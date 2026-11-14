@@ -1,9 +1,10 @@
 // Three.js scene: board, lighting, and one mesh per networked entity.
-// Pieces and players are placeholder primitives until glTF models exist
-// (see `assets/loader.ts`).
+// Board and pieces use the glTF chess set (`public/models/chess-set.glb`);
+// until it loads they show as flat tiles and cylinders. Players are capsules.
 import * as THREE from "three";
-import type { EntityState, NetId, PieceKind } from "../net/protocol";
+import type { Color, EntityState, NetId, PieceKind } from "../net/protocol";
 import { SQUARE_SIZE } from "../net/protocol";
+import { loadModel } from "../assets/loader";
 
 const EYE_HEIGHT = 1.7;
 
@@ -11,13 +12,23 @@ const PIECE_HEIGHT: Record<PieceKind, number> = {
   pawn: 1.5, knight: 2.2, bishop: 2.5, rook: 2.2, queen: 3, king: 3.3,
 };
 
+/** Square size in the chess-set model (metres), used to scale board and pieces to the arena. */
+const MODEL_SQUARE_SIZE = 0.0578880906;
+const PIECE_SCALE = SQUARE_SIZE / MODEL_SQUARE_SIZE;
+
+type PieceKey = `${PieceKind}_${Color}`;
+
 export class GameScene {
   readonly renderer = new THREE.WebGLRenderer({ antialias: true });
   readonly camera = new THREE.PerspectiveCamera(75, 1, 0.1, 500);
   private scene = new THREE.Scene();
   private meshes = new Map<NetId, THREE.Object3D>();
+  private pieceTemplates: Map<PieceKey, THREE.Object3D> | null = null;
+  /** Flat tiles until the chess set's board replaces them. */
+  private board: THREE.Object3D = buildBoard();
 
   constructor(container: HTMLElement) {
+    this.loadChessSet();
     this.renderer.setPixelRatio(devicePixelRatio);
     container.appendChild(this.renderer.domElement);
     this.camera.rotation.order = "YXZ";
@@ -28,7 +39,7 @@ export class GameScene {
     const sun = new THREE.DirectionalLight(0xffffff, 1.5);
     sun.position.set(10, 30, 10);
     this.scene.add(sun);
-    this.scene.add(buildBoard());
+    this.scene.add(this.board);
 
     const resize = () => {
       this.renderer.setSize(innerWidth, innerHeight);
@@ -53,7 +64,7 @@ export class GameScene {
       seen.add(e.id);
       let mesh = this.meshes.get(e.id);
       if (!mesh) {
-        mesh = meshFor(e);
+        mesh = this.meshFor(e);
         this.meshes.set(e.id, mesh);
         this.scene.add(mesh);
       }
@@ -70,6 +81,59 @@ export class GameScene {
 
   render(): void {
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Use the chess set's board and one piece template per type/color. */
+  private async loadChessSet(): Promise<void> {
+    try {
+      const gltf = await loadModel("chess-set.glb");
+
+      const boardNode = gltf.scene.getObjectByName("board");
+      if (boardNode) {
+        // Same orientation as the arena (white on -z, a-file on -x); scale it
+        // and sink it so its playing surface sits at y = 0.
+        const board = boardNode.clone();
+        board.position.set(0, 0, 0);
+        board.scale.setScalar(PIECE_SCALE);
+        board.updateMatrixWorld(true);
+        board.position.y = -new THREE.Box3().setFromObject(board).max.y;
+        this.scene.remove(this.board);
+        this.scene.add(board);
+        this.board = board;
+      }
+
+      const templates = new Map<PieceKey, THREE.Object3D>();
+      gltf.scene.traverse((node) => {
+        // Node names look like `piece_knight_white_01` / `piece_king_black`.
+        const m = /^piece_([a-z]+)_(white|black)/.exec(node.name);
+        if (!m) return;
+        const key = `${m[1]}_${m[2]}` as PieceKey;
+        if (templates.has(key)) return;
+        const t = node.clone();
+        t.position.set(0, 0, 0);
+        t.scale.setScalar(PIECE_SCALE);
+        templates.set(key, t);
+      });
+      this.pieceTemplates = templates;
+      // Swap placeholders of pieces that spawned before the model loaded.
+      for (const obj of this.meshes.values()) {
+        const key = obj.userData.pieceKey as PieceKey | undefined;
+        const tpl = key && templates.get(key);
+        if (tpl) obj.clear().add(tpl.clone());
+      }
+    } catch (err) {
+      console.warn("chess set failed to load, keeping placeholders", err);
+    }
+  }
+
+  private meshFor(e: EntityState): THREE.Object3D {
+    if (e.kind.type === "player") return playerMesh();
+    const key: PieceKey = `${e.kind.piece}_${e.kind.color}`;
+    const holder = new THREE.Group();
+    holder.userData.pieceKey = key;
+    const tpl = this.pieceTemplates?.get(key);
+    holder.add(tpl ? tpl.clone() : placeholderPiece(e.kind.piece, e.kind.color));
+    return holder;
   }
 }
 
@@ -89,19 +153,21 @@ function buildBoard(): THREE.Object3D {
   return group;
 }
 
-function meshFor(e: EntityState): THREE.Object3D {
-  if (e.kind.type === "player") {
-    const mesh = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.4, 1.0, 4, 8),
-      new THREE.MeshStandardMaterial({ color: 0x3fa7ff }),
-    );
-    mesh.geometry.translate(0, 0.9, 0);
-    return mesh;
-  }
-  const h = PIECE_HEIGHT[e.kind.piece];
+function playerMesh(): THREE.Object3D {
+  const mesh = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.4, 1.0, 4, 8),
+    new THREE.MeshStandardMaterial({ color: 0x3fa7ff }),
+  );
+  mesh.geometry.translate(0, 0.9, 0);
+  return mesh;
+}
+
+/** Shown while the chess set loads, or if it fails to. */
+function placeholderPiece(kind: PieceKind, color: Color): THREE.Object3D {
+  const h = PIECE_HEIGHT[kind];
   const mesh = new THREE.Mesh(
     new THREE.CylinderGeometry(0.6, 0.9, h, 16),
-    new THREE.MeshStandardMaterial({ color: e.kind.color === "white" ? 0xf2f2f2 : 0x222222 }),
+    new THREE.MeshStandardMaterial({ color: color === "white" ? 0xf2f2f2 : 0x222222 }),
   );
   mesh.geometry.translate(0, h / 2, 0);
   return mesh;
