@@ -1,0 +1,38 @@
+name: Task
+description: Concrete piece of work with no new behaviour (refactor, chore, setup, tuning, docs).
+title: "[Task]: "
+labels: ["task", "needs-triage"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What needs doing and why.
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: Files, modules or systems involved. What is explicitly out of scope.
+      placeholder: |
+        In: server/src/game/, shared/src/protocol.rs
+        Out: client changes
+
+  - type: textarea
+    id: done
+    attributes:
+      label: Definition of done
+      placeholder: |
+        - [ ] cargo test --workspace passes
+        - [ ] Docs updated
+    validations:
+      required: true
+
+  - type: input
+    id: parent
+    attributes:
+      label: Parent issue
+      description: Feature or bug this task belongs to, if any.
+      placeholder: "#12"

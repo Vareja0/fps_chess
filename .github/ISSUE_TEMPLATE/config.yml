@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Game design
+    url: https://github.com/Vareja0/fps_chess/blob/main/docs/game-design.md
+    about: Read the rules (and their open questions) before proposing gameplay changes.

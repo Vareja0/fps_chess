@@ -1,0 +1,63 @@
+name: Feature
+description: New gameplay, mechanic or capability.
+title: "[Feature]: "
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / motivation
+      description: What is missing or what should players be able to do? Why does it matter?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: How it should work, from the player's point of view.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Chess phase (moves, rules, board)
+        - Duel (FPS, weapons, hits, health)
+        - Networking (sync, prediction, lag)
+        - Rendering / models
+        - UI / HUD
+        - Server infra (matchmaking, auth, storage)
+        - Docs
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: design-impact
+    attributes:
+      label: Design impact
+      description: Tick what this changes, so docs get updated in the same PR.
+      options:
+        - label: Changes or answers a rule in docs/game-design.md
+        - label: Needs a new ADR (architecture / tech decision)
+        - label: Changes the wire protocol (shared + client mirror)
+        - label: Adds new terms to GLOSSARY.md
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Checkable conditions for "done".
+      placeholder: |
+        - [ ] Capturing a queen with a pawn starts a duel
+        - [ ] Pawn player spawns with the pistol, queen player with the heavy weapon
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

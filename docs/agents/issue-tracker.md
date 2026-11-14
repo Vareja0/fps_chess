@@ -14,6 +14,17 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
 
+## Issue types and templates
+
+Three types, each with a form in `.github/ISSUE_TEMPLATE/`: **bug** (`bug.yml`), **feature** (`feature.yml`), **task** (`task.yml`).
+`gh issue create` bypasses the forms, so when creating issues from the CLI:
+
+- Prefix the title: `[Bug]: `, `[Feature]: ` or `[Task]: `.
+- Apply the type label (`bug`, `enhancement` or `task`) plus `needs-triage`.
+- Use the form's section headings as `##` headings in the body (e.g. a bug has What happened / Expected behaviour / Steps to reproduce / Area).
+
+PRs follow `.github/pull_request_template.md`.
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
