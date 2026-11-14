@@ -1,0 +1,21 @@
+//! Runtime configuration from environment variables (see `.env.example`).
+
+pub struct Config {
+    /// `BIND_ADDR`, default `0.0.0.0:3000`.
+    pub bind_addr: String,
+    /// `DATABASE_URL`. Unset = run without PostgreSQL.
+    pub database_url: Option<String>,
+    /// `REDIS_URL`. Unset = run without Redis.
+    pub redis_url: Option<String>,
+}
+
+impl Config {
+    pub fn from_env() -> anyhow::Result<Self> {
+        let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+        Ok(Self {
+            bind_addr: var("BIND_ADDR").unwrap_or_else(|| "0.0.0.0:3000".into()),
+            database_url: var("DATABASE_URL"),
+            redis_url: var("REDIS_URL"),
+        })
+    }
+}

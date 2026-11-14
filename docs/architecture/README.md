@@ -1,0 +1,57 @@
+# Architecture
+
+![Overview](overview.png)
+
+Three tiers: browser client, one Rust server process, and backing stores.
+
+## Browser (client/)
+
+| Box in diagram | Code | Role |
+| --- | --- | --- |
+| Rendering (Three.js) | `client/src/render/scene.ts` | Board, lights, one mesh per networked entity, first-person camera |
+| Local prediction | `client/src/game/prediction.ts`, `interpolation.ts`, `movement.ts` | Predict own player, reconcile on snapshots; interpolate remote entities 100 ms in the past |
+| UI and assets | `client/src/ui/`, `client/src/assets/loader.ts` | HUD/overlay; glTF loading from `VITE_ASSETS_URL` (CDN) or `/models` in dev |
+
+`client/src/input/controls.ts` turns pointer-lock mouse + WASD into one `InputFrame` per tick.
+`client/src/net/` holds the WebSocket wrapper and the TypeScript mirror of the protocol.
+
+## Transport
+
+WebSocket at `/ws`, JSON messages tagged by `type`. WebTransport is a later option (ADR-0003).
+Vite proxies `/ws` in dev so the client always uses a same-origin URL.
+
+## Server (server/)
+
+| Box in diagram | Code | Role |
+| --- | --- | --- |
+| Gateway (axum + sessions) | `server/src/gateway/` | `/health`, `/ws` upgrade; one task per socket decoding `ClientMessage`, forwarding to the match |
+| Game loop (ECS, fixed tick) | `server/src/game/` | One tokio task per match, `TICK_RATE_HZ` = 30, hecs world, systems apply inputs then emit snapshots |
+| Services (auth, matchmaking) | `server/src/services/` | Guest auth stub; matchmaker that currently puts everyone in one lobby match |
+
+`server/src/storage/` connects to PostgreSQL and Redis when `DATABASE_URL` / `REDIS_URL` are set, otherwise runs without them.
+
+## Shared (shared/)
+
+Rust crate used by the server and mirrored by hand in the client:
+
+- `chess.rs`: `Board`, `Piece`, `Square`, square-to-world mapping (`SQUARE_SIZE`)
+- `protocol.rs`: `ClientMessage`, `ServerMessage`, `InputFrame`, `EntityState`
+- `movement.rs`: deterministic `step()` used for both authority and prediction
+
+## Network loop, one tick
+
+```
+client                                server (match task)
+------                                -------------------
+sample input (seq n) ──Input──▶       queue per player
+predict locally                       tick: apply queued inputs, ack = last seq
+                       ◀──Snapshot──  send state + ack to every client
+reconcile: reset to server pos,
+replay inputs with seq > ack
+remote entities: interpolate
+```
+
+## Backing stores
+
+- **PostgreSQL**: accounts, progress (`server/migrations/`)
+- **Redis**: sessions, pub/sub between server processes (not used yet)

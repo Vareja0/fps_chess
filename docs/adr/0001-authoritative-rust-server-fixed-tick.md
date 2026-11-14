@@ -1,0 +1,22 @@
+# ADR-0001: Authoritative Rust server with fixed tick and ECS
+
+Status: accepted (2026-11-14)
+
+## Context
+
+A competitive FPS needs one source of truth for positions and hits, or clients can cheat and disagree.
+Chess state also needs a single authority.
+
+## Decision
+
+- Server is authoritative. Clients send only inputs; server sends state.
+- Rust on tokio. axum for HTTP and WebSocket.
+- Each match runs in its own tokio task with a fixed tick (`TICK_RATE_HZ` = 30) and owns its world; sessions talk to it through an mpsc channel, so match state needs no locks.
+- Simulation state lives in an ECS (hecs): small, no scheduler or engine attached, easy to swap.
+- Movement step lives in `shared` so client prediction uses the same math.
+
+## Consequences
+
+- Clients need prediction + reconciliation for responsive movement (implemented).
+- Hit detection will need lag compensation (rewind) later.
+- One match per task scales across cores; crossing processes needs Redis pub/sub.

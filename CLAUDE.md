@@ -1,3 +1,28 @@
+# FPS Chess
+
+3D browser game mixing chess with FPS. Rust authoritative server, Three.js client.
+Read `docs/architecture/README.md` before structural changes; `GLOSSARY.md` for terms.
+
+## Layout
+
+- `server/`: Rust (tokio, axum, hecs). `gateway/` sockets, `game/` per-match tick loop, `services/` auth + matchmaking, `storage/` Postgres + Redis (both optional).
+- `shared/`: Rust crate: chess model, wire protocol, movement step.
+- `client/`: Vite + TypeScript + Three.js.
+
+## Commands
+
+- Server: `cargo run -p server` (port 3000)
+- Client: `cd client && npm run dev` (port 5173, proxies `/ws`)
+- Tests: `cargo test --workspace`
+- Client typecheck + build: `cd client && npm run build`
+- Infra: `docker compose up -d` (Postgres, Redis)
+
+## Rules
+
+- Server is authoritative: client sends inputs only, never positions or outcomes.
+- `shared/src/protocol.rs` ↔ `client/src/net/protocol.ts` and `shared/src/movement.rs` ↔ `client/src/game/movement.ts` are mirrored by hand. Change both together (ADR-0002).
+- Match state is owned by its task; reach it through `MatchCommand`, never shared locks.
+
 ## Agent skills
 
 ### Issue tracker

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FPS Chess</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #111; color: #eee; font-family: system-ui, sans-serif; }
+      #app { position: fixed; inset: 0; }
+      #hud { position: fixed; top: 8px; left: 8px; font: 12px/1.4 monospace; pointer-events: none; white-space: pre; }
+      #crosshair { position: fixed; top: 50%; left: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #fff; pointer-events: none; }
+      #overlay { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.6); cursor: pointer; font-size: 20px; }
+      #overlay.hidden { display: none; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="hud"></div>
+    <div id="crosshair"></div>
+    <div id="overlay">Click to play (WASD + mouse)</div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
