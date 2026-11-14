@@ -4,6 +4,10 @@
 
 Three tiers: browser client, one Rust server process, and backing stores.
 
+> The code below is the skeleton: a free-roam FPS lobby on the board. The target game
+> ([game-design.md](../game-design.md), ADR-0004) makes each match a two-player state machine:
+> turn-based chess, with captures resolved by a real-time duel that reuses the tick loop described here.
+
 ## Browser (client/)
 
 | Box in diagram | Code | Role |

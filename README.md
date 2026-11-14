@@ -1,8 +1,11 @@
 # FPS Chess
 
-A 3D multiplayer browser game that mixes chess with first-person shooting.
-Players walk a giant chessboard in first person; chess pieces are entities in the arena.
-The actual game rules (how chess and combat interact) are still being designed.
+A 3D multiplayer browser game: normal chess between two players, except every capture is
+decided by a 1v1 first-person gunfight between the two pieces. The more valuable the piece,
+the better its gun. Full rules: [docs/game-design.md](docs/game-design.md).
+
+> Current state: technical skeleton. Players free-roam the board in first person; the chess
+> phase, duels and weapons are not built yet (see ADR-0004).
 
 - **Client:** TypeScript + [Three.js](https://threejs.org/), bundled with Vite
 - **Server:** Rust, tokio + axum, authoritative fixed-tick simulation on an ECS (hecs)

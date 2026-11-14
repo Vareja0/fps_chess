@@ -1,7 +1,9 @@
 # FPS Chess
 
-3D browser game mixing chess with FPS. Rust authoritative server, Three.js client.
-Read `docs/architecture/README.md` before structural changes; `GLOSSARY.md` for terms.
+3D browser game: two-player chess where every capture is decided by a 1v1 FPS duel; better piece = better gun.
+Rust authoritative server, Three.js client.
+Read `docs/game-design.md` for rules, `docs/architecture/README.md` before structural changes, `GLOSSARY.md` for terms.
+Current code is a skeleton (free-roam lobby); chess phase, duels and weapons are not built yet (ADR-0004).
 
 ## Layout
 

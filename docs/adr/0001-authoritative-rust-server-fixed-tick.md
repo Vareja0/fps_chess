@@ -4,7 +4,7 @@ Status: accepted (2026-11-14)
 
 ## Context
 
-A competitive FPS needs one source of truth for positions and hits, or clients can cheat and disagree.
+The duel phase (ADR-0004) is a competitive FPS, which needs one source of truth for positions and hits, or clients can cheat and disagree.
 Chess state also needs a single authority.
 
 ## Decision

@@ -1,28 +1,33 @@
 # Glossary
 
 Terms used in code, issues and docs. Use these words; avoid the listed synonyms.
+Game rules: [docs/game-design.md](docs/game-design.md).
 
 ## Game
 
-- **Match**: one running game instance on the server, with its own world and tick loop. _Avoid:_ room, game (ambiguous).
-- **Lobby**: the single default match everyone joins until real matchmaking exists.
-- **Player**: an entity controlled by a connected client's inputs.
-- **Piece**: a chess piece standing in the arena as an entity (`ChessPiece` component). Has a color and a kind.
-- **Board**: the 8x8 chess position (`shared::chess::Board`), and the arena floor it maps to.
+- **Match**: one game between two players (white and black), from first move to game over. _Avoid:_ room, game (ambiguous).
+- **Side**: white or black; the player controlling those pieces. _Avoid:_ team.
+- **Chess phase**: turn-based part of a match where the side to move picks a move on the board.
+- **Move**: a chess move proposed by a player and validated by the server.
+- **Capture**: a move that would take an enemy piece. Does not resolve immediately; starts a duel.
+- **Duel**: real-time 1v1 first-person fight that decides a capture. _Avoid:_ fight, battle, round.
+- **Attacker**: in a duel, the player whose piece made the capturing move, and that piece.
+- **Defender**: in a duel, the owner of the piece being captured, and that piece.
+- **Arena**: the map a duel is played in.
+- **Weapon tier**: gun strength (1-4) given by the piece a player duels as; follows piece value.
+- **Piece value**: standard chess value (pawn 1, knight/bishop 3, rook 5, queen 9) used to pick the weapon tier.
+- **Piece**: a chess piece on the board (`ChessPiece` component). Has a color and a kind.
+- **Board**: the 8x8 chess position (`shared::chess::Board`), and its 3D model.
 - **Square**: one board cell, `file` 0..8 (a..h) and `rank` 0..8 (1..8). `SQUARE_SIZE` world units wide.
+- **Lobby** _(temporary)_: the current free-roam match everyone joins; replaced by two-player matches (ADR-0004).
 
 ## Networking
 
 - **Session**: one WebSocket connection on the server, identified by a `session_id`. _Avoid:_ connection (client-side only).
-- **Tick**: one fixed step of the server simulation (`TICK_RATE_HZ` per second).
-- **Input frame**: a client's controls for one tick (`InputFrame`), numbered by `seq`.
+- **Tick**: one fixed step of the server simulation (`TICK_RATE_HZ` per second). Drives the duel phase.
+- **Input frame**: a client's FPS controls for one tick (`InputFrame`), numbered by `seq`.
 - **Ack**: the last input `seq` the server applied for a given player (`ack_input_seq`).
 - **Snapshot**: server state of every networked entity after a tick, sent to each client.
 - **NetId**: stable network id of an entity within a match.
 - **Prediction**: client applying its own inputs immediately, then **reconciling** against snapshots.
 - **Interpolation**: client drawing remote entities slightly in the past, between two snapshots.
-
-## Open questions
-
-Game rules mixing chess and FPS are not yet defined (turns vs. real time, what shooting a piece does,
-whether players *are* pieces). Add terms here as those get decided.
