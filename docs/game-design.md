@@ -1,19 +1,19 @@
 # Game design
 
-Status: draft (2026-11-14). Rules marked **(proposed)** are defaults pending a decision; see [Open questions](#open-questions).
+Status: rules decided (2026-11-14, #1). Numbers marked _tuning_ are starting values to adjust in playtests, not design decisions.
 
 ## Pitch
 
 A normal 3D chess game between two players, except captures are not automatic:
 when a piece tries to take another, both players drop into a first-person **duel** and fight it out with guns.
-The more valuable the piece, the better its gun.
+The more valuable the piece, the better its gun, and each piece moves in the duel the way it moves on the board.
 
 ## Core loop
 
 ```
             ┌──────────────────────────────────────────┐
             ▼                                          │
-   Chess phase (turn-based)                            │
+   Chess phase (turn-based, chess clock running)       │
    player to move picks a legal move                   │
             │                                          │
      ┌──────┴────────┐                                 │
@@ -21,93 +21,136 @@ The more valuable the piece, the better its gun.
      │               │                                 │
      │               ▼                                 │
      │        Duel phase (real-time FPS, 1v1)          │
-     │        attacker vs defender, guns by piece      │
+     │        clocks paused; gun + trait by piece      │
      │               │                                 │
      │        winner decides the square                │
      │               │                                 │
      └───────┬───────┘                                 │
              ▼                                         │
-   apply result, check mate / draw ──── game goes on ──┘
+   apply result, check game end ──── game goes on ─────┘
              │
           game over
 ```
 
 ## Chess phase
 
-- Standard chess rules: legal moves, check, checkmate, stalemate, castling, en passant, promotion, draw rules.
+- Standard chess rules: legal moves, check, checkmate, stalemate, castling, en passant, promotion, draw rules,
+  with one addition: [king capture](#king-capture).
 - Server validates every move; clients only propose moves.
 - Played on the 3D board (`chess-set.glb`). Camera is a free/orbit view over the board, not first person.
-- Move clock per player **(proposed:** optional chess clock, paused during duels).
+- **Chess clock**: 10 minutes per side, no increment. The clock runs only in the chess phase and is
+  paused during duels. Running out of time loses the game (standard chess flag rules).
+- Resigning and offering a draw work as in normal chess, during the chess phase.
 
 ## Capture → duel
 
-A move that would capture a piece does not resolve immediately. It starts a duel:
+**Every capture is a duel.** No capture is certain, even queen takes pawn.
+The only exception is [king capture](#king-capture).
 
-- **Attacker**: the player whose piece moved, playing as that piece.
+- **Attacker**: the player whose piece made the capturing move, playing as that piece.
 - **Defender**: the owner of the piece being taken, playing as that piece.
-- Both players are moved into a duel arena in first person. Same FPS controls for both.
-- Each side gets the weapon of the piece they are playing (see [Weapon tiers](#weapon-tiers)).
-- Both start with the same health **(proposed)**; the piece's power comes from the gun, not extra HP.
+- En passant is a capture: the defender is the pawn being taken.
+- A promoted pawn duels as the piece it promoted to.
+- Both players move into the [arena](#arena) in first person, with the [weapon](#weapon-tiers) and
+  [trait](#movement-traits) of the piece they are playing.
+- Both start with **full, equal health** in every duel. Health does not carry over between duels.
+
+### Duel end
+
+- A duelist reaching 0 health loses.
+- **Time limit: 60 s.** On timeout the duelist with more health remaining wins; an exact tie goes to the defender.
+- No respawns inside a duel.
 
 ### Outcomes
 
 | Result | Board effect |
 | --- | --- |
 | Attacker wins | Capture happens as in normal chess: defender's piece removed, attacker's piece takes the square. |
-| Defender wins **(proposed)** | Capture fails: attacking piece is removed, defending piece stays on its square. Turn passes to the defender's side. |
-| Time runs out **(proposed)** | Player with more health remaining wins; exact tie = defender wins. |
+| Defender wins | Capture fails: **attacking piece is removed**, defending piece stays on its square. |
 
-### King
+Either way the turn then passes to the other side, as after any chess move.
 
-- The king is never captured in chess (checkmate ends the game first), so a king is never a **defender**.
-- A king can be an **attacker** when it captures an adjacent piece.
-- If a duel result leaves a player in an illegal position (e.g. the attacking piece was pinned and is removed), standard legality still applies to the *proposed* move only; the post-duel board is accepted as-is. **(proposed)**
+If the attacking piece was the **king** and it loses, the king is removed and **its side loses the game**.
+
+### King capture
+
+Losing a duel can leave the attacker's side in a position normal chess forbids: still in check
+(they captured to escape check and lost), or with their king newly exposed (the piece that died was pinned).
+
+- In that case the post-duel board is accepted as-is, and the other side moves next.
+- If the king of the side that just lost the duel is attacked, the side to move may **capture the king**.
+- **Capturing a king wins the game immediately, with no duel.**
+- If they don't (or can't), play continues; the exposed side must deal with check on its next turn as normal.
+
+This is the only time a king can be captured. In normal play a king is never left in check, so checkmate
+still ends most games.
 
 ## Weapon tiers
 
-Better piece = better gun, tied to standard chess value. Weapon categories are generic; exact stats are tuning, not design.
+Better piece = better gun, tied to standard chess value. Weapon categories are generic; exact stats are _tuning_.
 
-| Piece | Value | Tier | Weapon (proposed) |
+| Piece | Value | Tier | Weapon |
 | --- | --- | --- | --- |
 | Pawn | 1 | 1 | Pistol |
 | Knight | 3 | 2 | Shotgun (strong close range) |
 | Bishop | 3 | 2 | SMG |
 | Rook | 5 | 3 | Assault rifle |
 | Queen | 9 | 4 | Heavy weapon (e.g. LMG or high-damage rifle) |
-| King | ∞ | 3 **(proposed)** | Assault rifle; strong but not best, so the king does not dominate attacks |
+| King | — | 3 | Assault rifle: strong but not the best, so the king does not dominate attacks |
 
 Design intent: a pawn taking a queen should be possible but hard; a queen taking a pawn should be likely but not guaranteed.
 
-## Duel arena
+## Movement traits
 
-- Small enclosed map, short time limit **(proposed: 60 s)**, first to drop the other's health to 0 wins.
-- **(proposed)** One arena to start; later, arena theme/layout may depend on the square or the pieces involved.
-- No respawns inside a duel.
+Each piece has one movement ability in duels that echoes how it moves on the board.
+Health and base movement speed are the same for every piece; only the gun and the trait differ.
+Cooldowns, distances and speeds are _tuning_.
+
+| Piece | Trait |
+| --- | --- |
+| Pawn | **Forward charge**: short burst of speed, forward only |
+| Knight | **Double jump**: second jump in mid-air, hops over cover |
+| Bishop | **Diagonal dash**: quick dash at 45° to the facing direction |
+| Rook | **Sprint**: very fast in straight lines, slow to turn while sprinting |
+| Queen | **Dash**: quick dash in any direction (rook + bishop) |
+| King | **Blink**: short teleport (about one square's distance), long cooldown |
+
+## Arena
+
+- **One arena for every duel** to start: small enclosed map with cover, two spawn points facing each other.
+- Arena variety (a pool of maps, or maps chosen by square or matchup) is deferred, not rejected.
 
 ## Match structure
 
 - A match is exactly two players: white and black.
 - Matchmaking pairs two players and creates the match.
-- Spectating and rematch are later features.
 
-## Open questions
+### Disconnects
 
-1. Defender wins: should the attacker lose its piece (proposed) or just bounce back to its origin square?
-2. Duel time limit and timeout rule.
-3. Does health carry over between duels for the same piece (wounded pieces)?
-4. King's weapon tier.
-5. One arena or arena-per-square/piece pairing?
-6. Chess clock: on/off, paused during duels?
-7. Disconnect during a duel: forfeit the duel, or the whole game?
+- **During a duel**: the duel pauses for a **15 s grace period**. If the player reconnects, the duel resumes;
+  if not, they lose the duel.
+- **Any disconnect** longer than **60 s** in total forfeits the game.
+- During the chess phase the disconnected player's clock keeps running.
+
+## Deferred
+
+Decided to leave for later; not blocking current work.
+
+- Arena variety (see [Arena](#arena)).
+- Time-control options other than 10 min (e.g. blitz, increment), chosen per match.
+- Spectating, rematch, ranked rating.
+- Exact weapon stats, trait cooldowns and distances (playtest tuning).
 
 ## Implications for the code
 
 The current skeleton is a free-roam lobby: everyone walks the board in first person. Target shape:
 
 - **Server match = state machine**: `ChessTurn { side }` → `Duel { attacker, defender, move }` → back to `ChessTurn` or `GameOver`.
-- **Chess rules engine** on the server (move generation, check/mate); a crate such as `shakmaty` is a candidate.
-- **Duel** reuses the existing fixed-tick FPS loop, prediction and interpolation, with weapons, hits and health added.
+- **Chess rules engine** on the server (move generation, check/mate), extended to allow king capture after a lost duel.
+- **Chess clocks** on the server, paused in duels.
+- **Duel** reuses the existing fixed-tick FPS loop, prediction and interpolation, adding weapons, traits, hits and health.
+  Traits must be part of the shared movement step so client prediction stays correct.
 - **Client modes**: board view (pick moves) and first-person duel view.
-- **Protocol** grows chess messages (propose move, board state, turn) and duel messages (start, hit, health, end).
+- **Protocol** grows chess messages (propose move, board state, turn, clocks) and duel messages (start, hit, health, end).
 
 See [ADR-0004](adr/0004-captures-resolved-by-fps-duel.md).

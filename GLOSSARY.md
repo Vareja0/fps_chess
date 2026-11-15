@@ -15,6 +15,10 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Defender**: in a duel, the owner of the piece being captured, and that piece.
 - **Arena**: the map a duel is played in.
 - **Weapon tier**: gun strength (1-4) given by the piece a player duels as; follows piece value.
+- **Trait**: the one movement ability a piece has in duels (e.g. knight double jump). _Avoid:_ skill, power.
+- **King capture**: taking a king left attacked after a lost duel; wins the game instantly, no duel.
+- **Chess clock**: per-side thinking time (10 min); runs in the chess phase, paused during duels.
+- **Grace period**: time a duel waits for a disconnected duelist to return (15 s) before they lose it.
 - **Piece value**: standard chess value (pawn 1, knight/bishop 3, rook 5, queen 9) used to pick the weapon tier.
 - **Piece**: a chess piece on the board (`ChessPiece` component). Has a color and a kind.
 - **Board**: the 8x8 chess position (`shared::chess::Board`), and its 3D model.
