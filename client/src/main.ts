@@ -36,8 +36,6 @@ const conn = new Connection();
 
 /** The match as this client sees it (pure; tested in clientMatch.test.ts). */
 const match = new ClientMatch();
-/** My side, for board input (from the match-start effect). */
-let mySide: Color | undefined;
 
 // ---- board-view input (plan D3, D14, D15) ----
 /** Latest chess-relevant state; null outside a match. */
@@ -81,6 +79,7 @@ function propose(move: ChessMove): void {
 }
 
 function onBoardClick(square: Square | null): void {
+  const mySide = match.mySide;
   if (!current || !mySide || match.myId !== undefined || promo) return;
   const result = click(sel, square, {
     mySide,
@@ -159,7 +158,6 @@ function playAgain(): void {
   scene.clearBoard();
   current = null;
   refreshHighlights();
-  mySide = undefined;
   hud.setStatus("Waiting for opponent…");
   conn.send({ type: "join", name: myName });
 }
@@ -253,7 +251,6 @@ conn.onMessage((msg) => {
         legalMoves: msg.legal_moves,
         check: msg.check,
       };
-      refreshHighlights();
       break;
     case "move_rejected":
       // Only clear for a rejection of our own pending move, not a stale one.
@@ -281,6 +278,8 @@ conn.onMessage((msg) => {
       return;
   }
   for (const effect of match.receive(msg, performance.now())) apply(effect);
+  // After the board effect, so highlights land on the new board.
+  if (msg.type === "match_state") refreshHighlights();
 });
 
 /** Do what the match asks for. */
@@ -290,7 +289,6 @@ function apply(effect: Effect): void {
       droppedAt = null;
       clearTimeout(retryTimer);
       setToken(effect.rejoinToken);
-      mySide = effect.side;
       scene.startBoardView(effect.side);
       break;
     case "board":

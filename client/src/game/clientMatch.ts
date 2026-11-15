@@ -67,13 +67,23 @@ export interface MatchView {
 const sideName = (c: Color) => (c === "white" ? "White" : "Black");
 
 export class ClientMatch {
+  private _myId: NetId | undefined;
+  private _paused = false;
   /** Own duel body; set only while in first person. */
-  myId: NetId | undefined;
+  get myId(): NetId | undefined {
+    return this._myId;
+  }
   /** The duel waits for a disconnected duelist. */
-  paused = false;
+  get paused(): boolean {
+    return this._paused;
+  }
+  /** My side, once the match has started. */
+  get mySide(): Color | undefined {
+    return this._mySide;
+  }
   /** Our socket dropped in a duel and we are trying to rejoin. */
   private rejoining = false;
-  private mySide: Color | undefined;
+  private _mySide: Color | undefined;
   private opponentName = "";
   private shown: { phase: PhaseView; toMove: Color; clocks: Clocks; drawOffer: Color | null; at: number } | undefined;
   private lastBoard: Board | null = null;
@@ -87,7 +97,7 @@ export class ClientMatch {
     switch (msg.type) {
       case "match_started":
         this.rejoining = false;
-        this.mySide = msg.side;
+        this._mySide = msg.side;
         this.opponentName = msg.opponent_name;
         return [{ type: "matchStarted", side: msg.side, rejoinToken: msg.rejoin_token }];
       case "match_state":
@@ -112,9 +122,9 @@ export class ClientMatch {
       case "match_ended": {
         const fx: Effect[] = [{ type: "hideOutcome" }];
         this.outcomes.clear();
-        if (this.myId !== undefined) fx.push(...this.leaveDuel());
+        fx.push(...this.leaveDuel()); // leaving first person is harmless when not in it
         this.shown = undefined;
-        fx.push({ type: "gameOver", text: resultText(msg.result, this.mySide) });
+        fx.push({ type: "gameOver", text: resultText(msg.result, this._mySide) });
         return fx;
       }
       default:
@@ -128,7 +138,7 @@ export class ClientMatch {
    */
   socketClosed(): boolean {
     if (this.duelPhase() === null) return false;
-    this.myId = undefined;
+    this._myId = undefined;
     this.rejoining = true;
     return true;
   }
@@ -140,10 +150,10 @@ export class ClientMatch {
 
   /** Forget the match (Play again, failed rejoin). */
   reset(): void {
-    this.myId = undefined;
-    this.paused = false;
+    this._myId = undefined;
+    this._paused = false;
     this.rejoining = false;
-    this.mySide = undefined;
+    this._mySide = undefined;
     this.opponentName = "";
     this.shown = undefined;
     this.lastBoard = null;
@@ -155,16 +165,16 @@ export class ClientMatch {
   view(now: number): MatchView {
     const s = this.shown;
     if (this.rejoining) return { status: "Connection lost, rejoining…", duelHud: null, buttons: "hidden" };
-    if (!s || !this.mySide) return { status: null, duelHud: null, buttons: "hidden" };
+    if (!s || !this._mySide) return { status: null, duelHud: null, buttons: "hidden" };
     const elapsed = now - s.at;
-    const buttons = drawButtons({ inMatch: true, phase: s.phase.type, drawOffer: s.drawOffer, mySide: this.mySide });
+    const buttons = drawButtons({ inMatch: true, phase: s.phase.type, drawOffer: s.drawOffer, mySide: this._mySide });
     if (s.phase.type === "duel") return { status: "", duelHud: this.hud(s.phase, elapsed), buttons };
     const left = (c: Color) => {
       const base = c === "white" ? s.clocks.white_ms : s.clocks.black_ms;
       return s.clocks.running === c ? base - elapsed : base;
     };
     return {
-      status: `You are ${sideName(this.mySide)} vs ${this.opponentName} · ${sideName(s.toMove)} to move · W ${clockText(left("white"))} | B ${clockText(left("black"))}`,
+      status: `You are ${sideName(this._mySide)} vs ${this.opponentName} · ${sideName(s.toMove)} to move · W ${clockText(left("white"))} | B ${clockText(left("black"))}`,
       duelHud: null,
       buttons,
     };
@@ -185,12 +195,12 @@ export class ClientMatch {
       fx.push({ type: "resumed" });
     }
     if (outcome) fx.push({ type: "outcome", lines: outcome });
-    this.paused = p.type === "duel" && p.waiting_for !== null;
+    this._paused = p.type === "duel" && p.waiting_for !== null;
     return fx;
   }
 
   private enterDuel(p: DuelPhase): Effect {
-    this.myId = p.entity_id;
+    this._myId = p.entity_id;
     this.healths = { me: null, enemy: null };
     this.ammo = null;
     this.weapon = new WeaponModel(p.weapon);
@@ -209,9 +219,9 @@ export class ClientMatch {
   }
 
   private leaveDuel(): Effect[] {
-    this.myId = undefined;
+    this._myId = undefined;
     this.weapon = null;
-    this.paused = false;
+    this._paused = false;
     return [{ type: "leaveDuel" }];
   }
 
@@ -265,6 +275,6 @@ export class ClientMatch {
   }
 
   private myRole(p: DuelPhase) {
-    return p.attacker.color === this.mySide ? ("attacker" as const) : ("defender" as const);
+    return p.attacker.color === this._mySide ? ("attacker" as const) : ("defender" as const);
   }
 }
