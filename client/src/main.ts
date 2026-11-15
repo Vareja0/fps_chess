@@ -1,6 +1,6 @@
 // Entry point: wires network, input, prediction, interpolation and render.
 import { Connection } from "./net/connection";
-import { TICK_DT, type EntityState, type NetId } from "./net/protocol";
+import { TICK_DT, type Color, type EntityState, type NetId } from "./net/protocol";
 import { Controls } from "./input/controls";
 import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
@@ -15,7 +15,9 @@ const predictor = new Predictor();
 const interp = new Interpolator();
 const conn = new Connection();
 
+/** Own player entity; set only during a duel (first person). */
 let myId: NetId | undefined;
+let mySide: Color | undefined;
 let serverTick = 0;
 let rttMs = 0;
 
@@ -33,18 +35,20 @@ conn.onMessage((msg) => {
       hud.setStatus("Waiting for opponent…");
       break;
     case "match_started":
-      myId = msg.entity_id;
-      predictor.reset(msg.spawn_pos);
-      interp.clear();
-      controls.yaw = msg.spawn_yaw;
-      controls.pitch = 0;
+      mySide = msg.side;
       hud.setStatus(`You are ${msg.side === "white" ? "White" : "Black"} vs ${msg.opponent_name}`);
+      break;
+    case "match_state":
+      scene.setBoard(msg.board);
+      break;
+    case "move_rejected":
+      console.warn("move rejected:", msg.reason);
       break;
     case "match_ended":
       myId = undefined;
       predictor.reset(predictor.pos);
       interp.clear();
-      hud.setStatus("Opponent left — reload to play again");
+      hud.setStatus("Game over — reload to play again");
       break;
     case "snapshot": {
       serverTick = msg.tick;
@@ -79,7 +83,8 @@ function frame(now: number): void {
   }
 
   scene.sync(interp.sample(now), myId);
-  scene.setView(predictor.pos, controls.yaw, controls.pitch);
+  if (myId !== undefined) scene.setView(predictor.pos, controls.yaw, controls.pitch);
+  else if (mySide) scene.setOverview(mySide);
   scene.render();
   hud.setStats({ tick: serverTick, rtt: `${rttMs.toFixed(0)}ms`, connected: conn.open ? "yes" : "no" });
   requestAnimationFrame(frame);

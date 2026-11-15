@@ -7,7 +7,7 @@ use shared::{
     protocol::{EntityKind, EntityState, InputFrame},
 };
 
-use super::components::{ChessPiece, NetId, Player, Transform};
+use super::components::{NetId, Player, Transform};
 
 /// Apply every queued input for one player, in order.
 pub fn apply_inputs(
@@ -36,17 +36,6 @@ pub fn snapshot(world: &hecs::World) -> Vec<EntityState> {
             id: id.0,
             kind: EntityKind::Player {
                 name: player.name.clone(),
-            },
-            pos: t.pos,
-            yaw: t.yaw,
-        });
-    }
-    for (_, (id, t, cp)) in world.query::<(&NetId, &Transform, &ChessPiece)>().iter() {
-        out.push(EntityState {
-            id: id.0,
-            kind: EntityKind::Piece {
-                color: cp.piece.color,
-                piece: cp.piece.kind,
             },
             pos: t.pos,
             yaw: t.yaw,

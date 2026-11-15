@@ -83,10 +83,17 @@ pub enum ResultReason {
     FiftyMoveRule,
     /// Only the two kings are left.
     BareKings,
+    /// The opponent left the match (forfeit).
+    OpponentLeft,
+    Resignation,
+    /// A chess clock ran out.
+    Timeout,
+    DrawAgreement,
 }
 
-/// 8x8 board, indexed `[rank][file]`.
+/// 8x8 board, indexed `[rank][file]`. Serialises as the bare 8x8 array.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct Board {
     squares: [[Option<Piece>; 8]; 8],
 }

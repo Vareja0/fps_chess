@@ -11,7 +11,7 @@ use std::sync::Arc;
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{stream::SplitSink, SinkExt, StreamExt};
 use shared::{
-    protocol::{ClientMessage, MatchEndReason, ServerMessage},
+    protocol::{ClientMessage, ServerMessage},
     TICK_RATE_HZ,
 };
 use tokio::sync::mpsc;
@@ -104,6 +104,15 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                         }
                     }
                     (ClientMessage::Input(_), _) => None,
+                    // Forwarded to the match from slice 2a of #5.
+                    (
+                        ClientMessage::ProposeMove { .. }
+                        | ClientMessage::OfferDraw
+                        | ClientMessage::AcceptDraw
+                        | ClientMessage::DeclineDraw
+                        | ClientMessage::Resign,
+                        _,
+                    ) => None,
                     (ClientMessage::Ping { t }, _) => Some(ServerMessage::Pong { t }),
                 };
                 if let Some(reply) = reply {
@@ -150,7 +159,11 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
 
 /// What the client is told when its match disappears without a `MatchEnded`.
 fn match_vanished() -> ServerMessage {
+    // Winner becomes the session's own side once `Assigned` carries it (#5, slice 3).
     ServerMessage::MatchEnded {
-        reason: MatchEndReason::OpponentLeft,
+        result: shared::chess::GameResult {
+            winner: None,
+            reason: shared::chess::ResultReason::OpponentLeft,
+        },
     }
 }

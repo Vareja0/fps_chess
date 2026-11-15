@@ -19,14 +19,54 @@ export interface InputFrame {
   fire: boolean;
 }
 
+export interface Square {
+  file: number;
+  rank: number;
+}
+
+export interface Piece {
+  color: Color;
+  kind: PieceKind;
+}
+
+export interface ChessMove {
+  from: Square;
+  to: Square;
+  promotion: PieceKind | null;
+}
+
+/** 8 ranks (1..8) of 8 files (a..h). */
+export type Board = (Piece | null)[][];
+
+export type ResultReason =
+  | "checkmate"
+  | "king_capture"
+  | "king_lost_duel"
+  | "stalemate"
+  | "threefold_repetition"
+  | "fifty_move_rule"
+  | "bare_kings"
+  | "opponent_left"
+  | "resignation"
+  | "timeout"
+  | "draw_agreement";
+
+export interface GameResult {
+  winner: Color | null;
+  reason: ResultReason;
+}
+
 export type ClientMessage =
   | { type: "join"; name: string }
   | ({ type: "input" } & InputFrame)
-  | { type: "ping"; t: number };
+  | { type: "ping"; t: number }
+  | { type: "propose_move"; move: ChessMove }
+  | { type: "offer_draw" }
+  | { type: "accept_draw" }
+  | { type: "decline_draw" }
+  | { type: "resign" };
 
-export type EntityKind =
-  | { type: "player"; name: string }
-  | { type: "piece"; color: Color; piece: PieceKind };
+export type EntityKind = { type: "player"; name: string };
 
 export interface EntityState {
   id: NetId;
@@ -35,20 +75,39 @@ export interface EntityState {
   yaw: number;
 }
 
-export type MatchEndReason = "opponent_left";
+export type PhaseView =
+  | { type: "chess" }
+  | {
+      type: "duel";
+      attacker: Piece;
+      defender: Piece;
+      entity_id: NetId;
+      spawn_pos: Vec3;
+      spawn_yaw: number;
+    };
+
+export interface Clocks {
+  white_ms: number;
+  black_ms: number;
+  running: Color | null;
+}
+
+export type RejectReason = "illegal" | "not_your_turn" | "wrong_phase";
 
 export type ServerMessage =
   | { type: "welcome"; session_id: string; tick_rate: number }
   | { type: "snapshot"; tick: number; ack_input_seq: number; entities: EntityState[] }
+  | { type: "match_started"; match_id: string; side: Color; opponent_name: string }
   | {
-      type: "match_started";
-      match_id: string;
-      side: Color;
-      opponent_name: string;
-      entity_id: NetId;
-      spawn_pos: Vec3;
-      spawn_yaw: number;
+      type: "match_state";
+      phase: PhaseView;
+      board: Board;
+      side_to_move: Color;
+      clocks: Clocks;
+      legal_moves: ChessMove[];
+      draw_offer: Color | null;
     }
-  | { type: "match_ended"; reason: MatchEndReason }
+  | { type: "move_rejected"; reason: RejectReason }
+  | { type: "match_ended"; result: GameResult }
   | { type: "pong"; t: number }
   | { type: "error"; message: string };

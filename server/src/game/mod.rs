@@ -11,8 +11,8 @@ use std::{
 };
 
 use shared::{
-    chess::{Board, Color},
-    protocol::{InputFrame, MatchEndReason, ServerMessage},
+    chess::{Color, GameResult, ResultReason},
+    protocol::{InputFrame, ServerMessage},
     TICK_DT, TICK_RATE_HZ,
 };
 use tokio::{
@@ -23,7 +23,7 @@ use tokio::{
 pub mod components;
 mod systems;
 
-use components::{ChessPiece, NetId, Player, Transform};
+use components::{NetId, Player, Transform};
 
 /// White starts behind rank 1 (-z) facing the board (+z, yaw PI).
 const WHITE_SPAWN: ([f32; 3], f32) = ([0.0, 0.0, -20.0], PI);
@@ -42,6 +42,8 @@ pub enum MatchCommand {
 }
 
 /// What a match (or the matchmaker) sends to a session.
+// Nearly every event is `ToClient`, so boxing it would not save memory.
+#[allow(clippy::large_enum_variant)]
 pub enum SessionEvent {
     /// Forward this message to the client.
     ToClient(ServerMessage),
@@ -87,8 +89,6 @@ struct Client {
     side: Color,
     name: String,
     entity: hecs::Entity,
-    net_id: u64,
-    spawn: ([f32; 3], f32),
     tx: mpsc::Sender<SessionEvent>,
     pending: VecDeque<InputFrame>,
     ack_input_seq: u32,
@@ -111,7 +111,6 @@ impl Match {
             tick: 0,
             next_net_id: 1,
         };
-        m.spawn_board(&Board::standard());
         m.seat(Color::White, white, WHITE_SPAWN);
         m.seat(Color::Black, black, BLACK_SPAWN);
         m
@@ -129,21 +128,6 @@ impl Match {
         let id = self.next_net_id;
         self.next_net_id += 1;
         id
-    }
-
-    fn spawn_board(&mut self, board: &Board) {
-        for (square, piece) in board.pieces() {
-            let [x, z] = square.world_center();
-            let id = self.alloc_net_id();
-            self.world.spawn((
-                NetId(id),
-                Transform {
-                    pos: [x, 0.0, z],
-                    yaw: 0.0,
-                },
-                ChessPiece { piece, square },
-            ));
-        }
     }
 
     fn seat(&mut self, side: Color, seat: Seat, spawn: ([f32; 3], f32)) {
@@ -165,8 +149,6 @@ impl Match {
                 side,
                 name: seat.name,
                 entity,
-                net_id,
-                spawn,
                 tx: seat.tx,
                 pending: VecDeque::new(),
                 ack_input_seq: 0,
@@ -194,9 +176,6 @@ impl Match {
                     match_id: self.match_id.clone(),
                     side: client.side,
                     opponent_name,
-                    entity_id: client.net_id,
-                    spawn_pos: client.spawn.0,
-                    spawn_yaw: client.spawn.1,
                 }));
             if is_gone(&assigned) || is_gone(&started) {
                 gone.push(session_id.clone());
@@ -249,7 +228,10 @@ impl Match {
     async fn finish(&mut self) {
         for client in self.clients.values() {
             let ended = SessionEvent::ToClient(ServerMessage::MatchEnded {
-                reason: MatchEndReason::OpponentLeft,
+                result: GameResult {
+                    winner: Some(client.side),
+                    reason: ResultReason::OpponentLeft,
+                },
             });
             let _ = tokio::time::timeout(MATCH_ENDED_TIMEOUT, client.tx.send(ended)).await;
         }
@@ -313,7 +295,7 @@ mod tests {
     use super::*;
     use shared::{
         chess::Color,
-        protocol::{EntityKind, EntityState, MatchEndReason},
+        protocol::{EntityKind, EntityState},
     };
     use std::f32::consts::PI;
     use tokio::time::timeout;
@@ -350,9 +332,6 @@ mod tests {
         match_id: String,
         side: Color,
         opponent_name: String,
-        entity_id: u64,
-        spawn_pos: [f32; 3],
-        spawn_yaw: f32,
     }
 
     /// Asserts the first two events are `Assigned` then `MatchStarted`.
@@ -366,16 +345,10 @@ mod tests {
                 match_id,
                 side,
                 opponent_name,
-                entity_id,
-                spawn_pos,
-                spawn_yaw,
             }) => Started {
                 match_id,
                 side,
                 opponent_name,
-                entity_id,
-                spawn_pos,
-                spawn_yaw,
             },
             _ => panic!("second event must be MatchStarted"),
         }
@@ -406,11 +379,12 @@ mod tests {
         }
     }
 
-    fn entity(entities: &[EntityState], id: u64) -> &EntityState {
+    /// The player entity called `name` ("alice" = white, "bob" = black).
+    fn player<'a>(entities: &'a [EntityState], name: &str) -> &'a EntityState {
         entities
             .iter()
-            .find(|e| e.id == id)
-            .expect("entity in snapshot")
+            .find(|e| matches!(&e.kind, EntityKind::Player { name: n } if n == name))
+            .expect("player in snapshot")
     }
 
     fn forward(seq: u32, yaw: f32) -> MatchCommand {
@@ -428,27 +402,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn players_spawn_behind_their_own_side_next_to_all_pieces() {
+    async fn players_spawn_behind_their_own_side() {
         let (_handle, mut rw, mut rb) = start();
-        let white = expect_started(&mut rw).await;
-        let black = expect_started(&mut rb).await;
+        expect_started(&mut rw).await;
+        expect_started(&mut rb).await;
 
         let (_, entities) = next_snapshot(&mut rw).await;
-        let w = entity(&entities, white.entity_id);
+        let w = player(&entities, "alice");
         assert_eq!(w.pos, [0.0, 0.0, -20.0]);
         assert_eq!(w.yaw, PI);
-        let b = entity(&entities, black.entity_id);
+        let b = player(&entities, "bob");
         assert_eq!(b.pos, [0.0, 0.0, 20.0]);
         assert_eq!(b.yaw, 0.0);
-        let pieces = entities
-            .iter()
-            .filter(|e| matches!(e.kind, EntityKind::Piece { .. }))
-            .count();
-        assert_eq!(pieces, 32);
+        assert_eq!(entities.len(), 2);
     }
 
     #[tokio::test]
-    async fn each_player_is_told_side_opponent_and_spawn_before_any_snapshot() {
+    async fn each_player_is_told_side_and_opponent_before_any_snapshot() {
         let (_handle, mut rw, mut rb) = start();
         let white = expect_started(&mut rw).await;
         let black = expect_started(&mut rb).await;
@@ -459,11 +429,6 @@ mod tests {
         assert_eq!(black.side, Color::Black);
         assert_eq!(white.opponent_name, "bob");
         assert_eq!(black.opponent_name, "alice");
-        assert_eq!(white.spawn_pos, [0.0, 0.0, -20.0]);
-        assert_eq!(white.spawn_yaw, PI);
-        assert_eq!(black.spawn_pos, [0.0, 0.0, 20.0]);
-        assert_eq!(black.spawn_yaw, 0.0);
-        assert_ne!(white.entity_id, black.entity_id);
         assert!(matches!(
             next_event(&mut rw).await,
             SessionEvent::ToClient(ServerMessage::Snapshot { .. })
@@ -473,13 +438,13 @@ mod tests {
     #[tokio::test]
     async fn inputs_move_the_senders_player_and_advance_its_ack() {
         let (handle, mut rw, mut rb) = start();
-        let white = expect_started(&mut rw).await;
+        expect_started(&mut rw).await;
         expect_started(&mut rb).await;
 
         // White faces +z (yaw PI); one tick forward = 8 units/s * 1/30 s.
         handle.send(forward(1, PI)).await.unwrap();
         let entities = snapshot_with_ack(&mut rw, 1).await;
-        let pos = entity(&entities, white.entity_id).pos;
+        let pos = player(&entities, "alice").pos;
         assert!((pos[2] - (-20.0 + 8.0 / 30.0)).abs() < 1e-4, "got {pos:?}");
         assert!(pos[0].abs() < 1e-4, "got {pos:?}");
     }
@@ -487,24 +452,24 @@ mod tests {
     #[tokio::test]
     async fn inputs_with_an_already_applied_seq_are_ignored() {
         let (handle, mut rw, mut rb) = start();
-        let white = expect_started(&mut rw).await;
+        expect_started(&mut rw).await;
         expect_started(&mut rb).await;
 
         handle.send(forward(5, PI)).await.unwrap();
-        let before = entity(&snapshot_with_ack(&mut rw, 5).await, white.entity_id).pos;
+        let before = player(&snapshot_with_ack(&mut rw, 5).await, "alice").pos;
         handle.send(forward(3, PI)).await.unwrap();
         for _ in 0..3 {
             let (ack, entities) = next_snapshot(&mut rw).await;
             assert_eq!(ack, 5);
-            assert_eq!(entity(&entities, white.entity_id).pos, before);
+            assert_eq!(player(&entities, "alice").pos, before);
         }
     }
 
     #[tokio::test]
     async fn inputs_from_a_session_not_in_the_match_are_ignored() {
         let (handle, mut rw, mut rb) = start();
-        let white = expect_started(&mut rw).await;
-        let black = expect_started(&mut rb).await;
+        expect_started(&mut rw).await;
+        expect_started(&mut rb).await;
 
         let MatchCommand::Input { frame, .. } = forward(1, PI) else {
             unreachable!()
@@ -519,18 +484,20 @@ mod tests {
         for _ in 0..3 {
             let (ack, entities) = next_snapshot(&mut rw).await;
             assert_eq!(ack, 0);
-            assert_eq!(entity(&entities, white.entity_id).pos, [0.0, 0.0, -20.0]);
-            assert_eq!(entity(&entities, black.entity_id).pos, [0.0, 0.0, 20.0]);
+            assert_eq!(player(&entities, "alice").pos, [0.0, 0.0, -20.0]);
+            assert_eq!(player(&entities, "bob").pos, [0.0, 0.0, 20.0]);
         }
     }
 
     /// Skips snapshots; the next other event must be `MatchEnded`, within 1 s.
-    async fn expect_ended(rx: &mut mpsc::Receiver<SessionEvent>) -> MatchEndReason {
+    async fn expect_ended(rx: &mut mpsc::Receiver<SessionEvent>) -> ResultReason {
         timeout(Duration::from_secs(1), async {
             loop {
                 match next_event(rx).await {
                     SessionEvent::ToClient(ServerMessage::Snapshot { .. }) => continue,
-                    SessionEvent::ToClient(ServerMessage::MatchEnded { reason }) => return reason,
+                    SessionEvent::ToClient(ServerMessage::MatchEnded { result }) => {
+                        return result.reason
+                    }
                     _ => panic!("expected MatchEnded"),
                 }
             }
@@ -562,7 +529,7 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(expect_ended(&mut rb).await, MatchEndReason::OpponentLeft);
+        assert_eq!(expect_ended(&mut rb).await, ResultReason::OpponentLeft);
         expect_stopped(&handle).await;
     }
 
@@ -592,7 +559,7 @@ mod tests {
         let handle = Match::new("m1".into(), white, black).spawn();
 
         expect_started(&mut rb).await;
-        assert_eq!(expect_ended(&mut rb).await, MatchEndReason::OpponentLeft);
+        assert_eq!(expect_ended(&mut rb).await, ResultReason::OpponentLeft);
         expect_stopped(&handle).await;
     }
 
@@ -604,7 +571,7 @@ mod tests {
         next_snapshot(&mut rb).await;
 
         drop(rw);
-        assert_eq!(expect_ended(&mut rb).await, MatchEndReason::OpponentLeft);
+        assert_eq!(expect_ended(&mut rb).await, ResultReason::OpponentLeft);
         expect_stopped(&handle).await;
     }
 
@@ -651,6 +618,6 @@ mod tests {
         // White's channel closes once the match has processed the Leave;
         // only then let black catch up, so MatchEnded met a full queue.
         while rw.recv().await.is_some() {}
-        assert_eq!(expect_ended(&mut rb).await, MatchEndReason::OpponentLeft);
+        assert_eq!(expect_ended(&mut rb).await, ResultReason::OpponentLeft);
     }
 }

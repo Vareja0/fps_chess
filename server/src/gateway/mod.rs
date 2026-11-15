@@ -130,7 +130,7 @@ mod tests {
 
         drop(a);
         let ended = next_of(&mut b, "match_ended").await;
-        assert_eq!(ended["reason"], "opponent_left");
+        assert_eq!(ended["result"]["reason"], "opponent_left");
     }
 
     #[tokio::test]
@@ -176,7 +176,7 @@ mod tests {
         let (a, mut b) = paired_pair(&url).await;
         drop(a);
         let old = next_of(&mut b, "match_ended").await;
-        assert_eq!(old["reason"], "opponent_left");
+        assert_eq!(old["result"]["reason"], "opponent_left");
 
         send(&mut b, json!({"type": "join", "name": "bob"})).await;
         next_of(&mut b, "welcome").await;

@@ -3,7 +3,7 @@
 // generated from `assets-src/` by `npm run optimize:models`);
 // until it loads they show as flat tiles and cylinders. Players are capsules.
 import * as THREE from "three";
-import type { Color, EntityState, NetId, PieceKind } from "../net/protocol";
+import type { Board, Color, EntityState, NetId, PieceKind } from "../net/protocol";
 import { SQUARE_SIZE } from "../net/protocol";
 import { loadModel } from "../assets/loader";
 
@@ -24,6 +24,8 @@ export class GameScene {
   readonly camera = new THREE.PerspectiveCamera(75, 1, 0.1, 500);
   private scene = new THREE.Scene();
   private meshes = new Map<NetId, THREE.Object3D>();
+  /** Pieces currently on the board, rebuilt from each `MatchState`. */
+  private pieces = new THREE.Group();
   private pieceTemplates: Map<PieceKey, THREE.Object3D> | null = null;
   /** Flat tiles until the chess set's board replaces them. */
   private board: THREE.Object3D = buildBoard();
@@ -41,6 +43,7 @@ export class GameScene {
     sun.position.set(10, 30, 10);
     this.scene.add(sun);
     this.scene.add(this.board);
+    this.scene.add(this.pieces);
 
     const resize = () => {
       this.renderer.setSize(innerWidth, innerHeight);
@@ -55,6 +58,31 @@ export class GameScene {
   setView(pos: [number, number, number], yaw: number, pitch: number): void {
     this.camera.position.set(pos[0], pos[1] + EYE_HEIGHT, pos[2]);
     this.camera.rotation.set(pitch, yaw, 0);
+  }
+
+  /** Fixed raised view behind `side`, looking at the board centre (chess phase). */
+  setOverview(side: Color): void {
+    const z = side === "white" ? -30 : 30;
+    this.camera.position.set(0, 25, z);
+    this.camera.lookAt(0, 0, 0);
+  }
+
+  /** Show exactly the pieces of `board`. */
+  setBoard(board: Board): void {
+    this.pieces.clear();
+    const half = 4 * SQUARE_SIZE;
+    board.forEach((rank, r) =>
+      rank.forEach((piece, f) => {
+        if (!piece) return;
+        const key: PieceKey = `${piece.kind}_${piece.color}`;
+        const holder = new THREE.Group();
+        holder.userData.pieceKey = key;
+        const tpl = this.pieceTemplates?.get(key);
+        holder.add(tpl ? tpl.clone() : placeholderPiece(piece.kind, piece.color));
+        holder.position.set(f * SQUARE_SIZE - half + SQUARE_SIZE / 2, 0, r * SQUARE_SIZE - half + SQUARE_SIZE / 2);
+        this.pieces.add(holder);
+      }),
+    );
   }
 
   /** Sync meshes to entity states. `skip` hides the local player's body. */
@@ -114,7 +142,7 @@ export class GameScene {
       });
       this.pieceTemplates = templates;
       // Swap placeholders of pieces that spawned before the model loaded.
-      for (const obj of this.meshes.values()) {
+      for (const obj of this.pieces.children) {
         const key = obj.userData.pieceKey as PieceKey | undefined;
         const tpl = key && templates.get(key);
         if (tpl) obj.clear().add(tpl.clone());
@@ -124,14 +152,8 @@ export class GameScene {
     }
   }
 
-  private meshFor(e: EntityState): THREE.Object3D {
-    if (e.kind.type === "player") return playerMesh();
-    const key: PieceKey = `${e.kind.piece}_${e.kind.color}`;
-    const holder = new THREE.Group();
-    holder.userData.pieceKey = key;
-    const tpl = this.pieceTemplates?.get(key);
-    holder.add(tpl ? tpl.clone() : placeholderPiece(e.kind.piece, e.kind.color));
-    return holder;
+  private meshFor(_e: EntityState): THREE.Object3D {
+    return playerMesh();
   }
 }
 
