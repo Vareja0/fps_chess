@@ -19,7 +19,7 @@ value decides the gun. Full rules: [docs/game-design.md](../game-design.md).
 
 ## Consequences
 
-- The free-roam lobby and "everyone joins one match" matchmaking are temporary and will be replaced by two-player matches.
+- The free-roam lobby and "everyone joins one match" matchmaking were temporary; replaced by queue-paired two-player matches in #3.
 - Protocol needs phase-aware messages; the client needs a board view and a first-person duel view.
 - Weapons, hit detection (with lag compensation), and health become core server features.
 - Chess clocks, disconnect rules and timeout rules interact with duels and must be specified (open questions in the design doc).

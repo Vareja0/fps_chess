@@ -4,7 +4,7 @@
 
 Three tiers: browser client, one Rust server process, and backing stores.
 
-> The code below is the skeleton: a free-roam FPS lobby on the board. The target game
+> The code below is the skeleton: two-player free-roam FPS matches on the board. The target game
 > ([game-design.md](../game-design.md), ADR-0004) makes each match a two-player state machine:
 > turn-based chess, with captures resolved by a real-time duel that reuses the tick loop described here.
 
@@ -28,9 +28,9 @@ Vite proxies `/ws` in dev so the client always uses a same-origin URL.
 
 | Box in diagram | Code | Role |
 | --- | --- | --- |
-| Gateway (axum + sessions) | `server/src/gateway/` | `/health`, `/ws` upgrade; one task per socket decoding `ClientMessage`, forwarding to the match |
-| Game loop (ECS, fixed tick) | `server/src/game/` | One tokio task per match, `TICK_RATE_HZ` = 30, hecs world, systems apply inputs then emit snapshots |
-| Services (auth, matchmaking) | `server/src/services/` | Guest auth stub; matchmaker that currently puts everyone in one lobby match |
+| Gateway (axum + sessions) | `server/src/gateway/` | `/health`, `/ws` upgrade; one task per socket. A session is Idle, Queued (after `Join`, replies `Welcome`) or in a match (after the match sends it `Assigned`); each `Join` gets a fresh event channel |
+| Game loop (ECS, fixed tick) | `server/src/game/` | One tokio task per match with two seats (white, black), `TICK_RATE_HZ` = 30, hecs world, systems apply inputs then emit snapshots. Sends each seat `Assigned` then `MatchStarted` before any snapshot; a player leaving (or whose session is gone) ends it with `MatchEnded` |
+| Services (auth, matchmaking) | `server/src/services/` | Guest auth stub; in-memory FIFO queue that pairs players two at a time into a new match, side by coin flip |
 
 `server/src/storage/` connects to PostgreSQL and Redis when `DATABASE_URL` / `REDIS_URL` are set, otherwise runs without them.
 

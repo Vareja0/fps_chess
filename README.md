@@ -4,7 +4,8 @@ A 3D multiplayer browser game: normal chess between two players, except every ca
 decided by a 1v1 first-person gunfight between the two pieces. The more valuable the piece,
 the better its gun. Full rules: [docs/game-design.md](docs/game-design.md).
 
-> Current state: technical skeleton. Players free-roam the board in first person; the chess
+> Current state: technical skeleton. Players are paired two at a time into a
+> match and free-roam the board in first person; the chess
 > phase, duels and weapons are not built yet (see ADR-0004).
 
 - **Client:** TypeScript + [Three.js](https://threejs.org/), bundled with Vite
@@ -37,7 +38,8 @@ cd client && npm install && npm run dev
 ```
 
 Open http://localhost:5173, click to lock the mouse, move with WASD.
-Open a second tab to see another player.
+The first tab waits in the queue; open a second tab and the two are paired into a match
+(one white, one black), each starting behind their own side of the board.
 
 ### With PostgreSQL and Redis
 

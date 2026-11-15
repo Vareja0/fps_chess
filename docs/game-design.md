@@ -143,7 +143,8 @@ Decided to leave for later; not blocking current work.
 
 ## Implications for the code
 
-The current skeleton is a free-roam lobby: everyone walks the board in first person. Target shape:
+The current skeleton pairs queued players into two-player matches (white and black), but play is
+still free-roam: both walk the board in first person. Target shape:
 
 - **Server match = state machine**: `ChessTurn { side }` → `Duel { attacker, defender, move }` → back to `ChessTurn` or `GameOver`.
 - **Chess rules engine** on the server (move generation, check/mate), extended to allow king capture after a lost duel.
