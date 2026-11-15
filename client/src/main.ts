@@ -10,6 +10,8 @@ import {
   type Square,
   type NetId,
   type PhaseView,
+  type DuelRole,
+  DUEL_HEALTH,
 } from "./net/protocol";
 import { Controls } from "./input/controls";
 import { Predictor } from "./game/prediction";
@@ -28,7 +30,7 @@ import {
 } from "./game/selection";
 import { GameScene } from "./render/scene";
 import { Hud } from "./ui/hud";
-import { drawButtons, rejectText, resultText } from "./ui/text";
+import { clockText, drawButtons, duelEndedText, duelStatus, rejectText, resultText } from "./ui/text";
 
 const container = document.getElementById("app")!;
 const scene = new GameScene(container);
@@ -46,6 +48,8 @@ let opponent = "";
 let shown: { phase: PhaseView; toMove: Color; clocks: Clocks; at: number } | undefined;
 /** Board of the previous `MatchState`, for animating the next one. */
 let lastBoard: Board | null = null;
+/** Duelists' health from the latest snapshot (own, enemy). */
+let healths = { me: DUEL_HEALTH, enemy: DUEL_HEALTH };
 
 // ---- board-view input (plan D3, D14, D15) ----
 /** Latest chess-relevant state; null outside a match. */
@@ -212,6 +216,7 @@ conn.onMessage((msg) => {
       if (msg.phase.type === "duel" && myId === undefined) {
         // Duel starts: first person at our spawn.
         myId = msg.phase.entity_id;
+        healths = { me: DUEL_HEALTH, enemy: DUEL_HEALTH };
         scene.enterFirstPerson();
         hud.setCrosshair(true);
         predictor.reset(msg.phase.spawn_pos);
@@ -222,6 +227,9 @@ conn.onMessage((msg) => {
       } else if (msg.phase.type === "chess" && myId !== undefined) {
         leaveFirstPerson();
       }
+      break;
+    case "duel_ended":
+      if (shown?.phase.type === "duel") hud.showToast(duelEndedText(msg, myRole(shown.phase)));
       break;
     case "move_rejected":
       hud.showToast(rejectText(msg.reason));
@@ -248,6 +256,10 @@ conn.onMessage((msg) => {
       interp.push(msg.entities);
       const me = msg.entities.find((e: EntityState) => e.id === myId);
       if (me) predictor.reconcile(me.pos, msg.ack_input_seq);
+      for (const e of msg.entities) {
+        if (e.id === myId) healths.me = e.kind.health;
+        else healths.enemy = e.kind.health;
+      }
       break;
     }
     case "pong":
@@ -261,9 +273,9 @@ conn.onMessage((msg) => {
 
 const sideName = (c: Color) => (c === "white" ? "White" : "Black");
 
-function clockText(ms: number): string {
-  const s = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+/** My role in a duel. */
+function myRole(phase: Extract<PhaseView, { type: "duel" }>): DuelRole {
+  return phase.attacker.color === mySide ? "attacker" : "defender";
 }
 
 /** "You are White vs bob · White to move · W 9:58 | B 10:00", live clocks. */
@@ -274,9 +286,16 @@ function statusLine(now: number): string | undefined {
     const base = c === "white" ? shown!.clocks.white_ms : shown!.clocks.black_ms;
     return shown!.clocks.running === c ? base - elapsed : base;
   };
+  const p = shown.phase;
   const turn =
-    shown.phase.type === "duel"
-      ? `Duel: ${sideName(shown.phase.attacker.color)} ${shown.phase.attacker.kind} vs ${sideName(shown.phase.defender.color)} ${shown.phase.defender.kind}`
+    p.type === "duel"
+      ? `Duel: ${sideName(p.attacker.color)} ${p.attacker.kind} vs ${sideName(p.defender.color)} ${p.defender.kind} · ` +
+        duelStatus({
+          myHealth: healths.me,
+          enemyHealth: healths.enemy,
+          timeLeftMs: p.waiting_for === null ? p.time_left_ms - elapsed : p.time_left_ms,
+          waitingGraceMs: p.grace_ms === null ? null : p.grace_ms - elapsed,
+        })
       : `${sideName(shown.toMove)} to move`;
   return `You are ${sideName(mySide)} vs ${opponent} · ${turn} · W ${clockText(left("white"))} | B ${clockText(left("black"))}`;
 }

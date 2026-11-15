@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import type { GameResult, ResultReason } from "../net/protocol";
-import { drawButtons, rejectText, resultText } from "./text";
+import type { DuelEndReason, DuelRole, GameResult, ResultReason } from "../net/protocol";
+import { drawButtons, duelEndedText, duelStatus, rejectText, resultText } from "./text";
 
 const r = (winner: GameResult["winner"], reason: ResultReason): GameResult => ({ winner, reason });
 
@@ -47,5 +47,30 @@ describe("drawButtons", () => {
     expect(drawButtons(base)).toBe("offer");
     expect(drawButtons({ ...base, drawOffer: "white" })).toBe("pending");
     expect(drawButtons({ ...base, drawOffer: "black" })).toBe("answer");
+  });
+});
+
+describe("duelStatus", () => {
+  test("shows both healths and the time left", () => {
+    expect(duelStatus({ myHealth: 80, enemyHealth: 60, timeLeftMs: 42_000, waitingGraceMs: null })).toBe(
+      "You 80 · Enemy 60 · 0:42",
+    );
+  });
+  test("shows the grace countdown while the duel waits", () => {
+    expect(duelStatus({ myHealth: 80, enemyHealth: 60, timeLeftMs: 42_000, waitingGraceMs: 12_000 })).toBe(
+      "Waiting for opponent 0:12",
+    );
+  });
+});
+
+describe("duelEndedText", () => {
+  const ended = (winner: DuelRole, reason: DuelEndReason) => ({ winner, reason });
+  test("won or lost from my role", () => {
+    expect(duelEndedText(ended("attacker", "eliminated"), "attacker")).toBe("Duel won — eliminated");
+    expect(duelEndedText(ended("attacker", "eliminated"), "defender")).toBe("Duel lost — eliminated");
+  });
+  test("reasons", () => {
+    expect(duelEndedText(ended("defender", "timeout"), "defender")).toBe("Duel won — time up");
+    expect(duelEndedText(ended("defender", "abandoned"), "defender")).toBe("Duel won — opponent didn't return");
   });
 });

@@ -1,5 +1,5 @@
 // Player-facing text and button states. Pure: no DOM, no three.js.
-import type { Color, GameResult, RejectReason, ResultReason } from "../net/protocol";
+import type { Color, DuelEndReason, DuelRole, GameResult, RejectReason, ResultReason } from "../net/protocol";
 
 const REASON_TEXT: Record<ResultReason, string> = {
   checkmate: "checkmate",
@@ -44,4 +44,32 @@ export function drawButtons(input: {
   if (!input.inMatch || input.phase !== "chess") return "hidden";
   if (input.drawOffer === null) return "offer";
   return input.drawOffer === input.mySide ? "pending" : "answer";
+}
+
+/** "m:ss", rounding up so 0:00 means time is really up. */
+export function clockText(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** Duel status line: healths and time left, or the grace countdown while paused. */
+export function duelStatus(input: {
+  myHealth: number;
+  enemyHealth: number;
+  timeLeftMs: number;
+  waitingGraceMs: number | null;
+}): string {
+  if (input.waitingGraceMs !== null) return `Waiting for opponent ${clockText(input.waitingGraceMs)}`;
+  return `You ${input.myHealth} · Enemy ${input.enemyHealth} · ${clockText(input.timeLeftMs)}`;
+}
+
+const DUEL_REASON_TEXT: Record<DuelEndReason, string> = {
+  eliminated: "eliminated",
+  timeout: "time up",
+  abandoned: "opponent didn't return",
+};
+
+/** "Duel won — time up" / "Duel lost — eliminated", from my role in the duel. */
+export function duelEndedText(ended: { winner: DuelRole; reason: DuelEndReason }, myRole: DuelRole): string {
+  return `Duel ${ended.winner === myRole ? "won" : "lost"} — ${DUEL_REASON_TEXT[ended.reason]}`;
 }
