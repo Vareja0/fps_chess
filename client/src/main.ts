@@ -5,16 +5,15 @@ import {
   type Clocks,
   type Color,
   type EntityState,
-  type GameResult,
   type NetId,
   type PhaseView,
-  type ResultReason,
 } from "./net/protocol";
 import { Controls } from "./input/controls";
 import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
 import { GameScene } from "./render/scene";
 import { Hud } from "./ui/hud";
+import { resultText } from "./ui/text";
 
 const container = document.getElementById("app")!;
 const scene = new GameScene(container);
@@ -74,7 +73,7 @@ conn.onMessage((msg) => {
     case "match_ended":
       leaveFirstPerson();
       shown = undefined;
-      hud.setStatus(`${resultText(msg.result)} — reload to play again`);
+      hud.setStatus(`${resultText(msg.result, mySide)} — reload to play again`);
       break;
     case "snapshot": {
       serverTick = msg.tick;
@@ -91,26 +90,6 @@ conn.onMessage((msg) => {
       break;
   }
 });
-
-const REASON_TEXT: Record<ResultReason, string> = {
-  checkmate: "checkmate",
-  king_capture: "king captured",
-  king_lost_duel: "king lost its duel",
-  stalemate: "stalemate",
-  threefold_repetition: "threefold repetition",
-  fifty_move_rule: "fifty-move rule",
-  bare_kings: "only kings left",
-  opponent_left: "opponent left",
-  resignation: "resignation",
-  timeout: "time",
-  draw_agreement: "agreement",
-};
-
-function resultText(r: GameResult): string {
-  const why = REASON_TEXT[r.reason];
-  if (r.winner === null) return `Draw — ${why}`;
-  return r.winner === mySide ? `You win — ${why}` : `You lose — ${why}`;
-}
 
 const sideName = (c: Color) => (c === "white" ? "White" : "Black");
 
