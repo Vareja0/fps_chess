@@ -32,6 +32,16 @@ function squareCenter(s: Square): THREE.Vector3 {
   return new THREE.Vector3(s.file * SQUARE_SIZE - half + SQUARE_SIZE / 2, 0, s.rank * SQUARE_SIZE - half + SQUARE_SIZE / 2);
 }
 
+/** Squares to mark on the board (plan D17). */
+export interface Highlights {
+  check: Square | null;
+  selected: Square | null;
+  lastMove: [Square, Square] | null;
+  targets: Square[];
+}
+
+const HIGHLIGHT_COLOR = { check: 0xdd3333, selected: 0x3399ff, lastMove: 0xffcc33, target: 0x33cc66 };
+
 interface Slide {
   obj: THREE.Object3D;
   from: THREE.Vector3;
@@ -48,6 +58,9 @@ export class GameScene {
   private pieces = new THREE.Group();
   private pieceAt = new Map<string, THREE.Object3D>();
   private slides: Slide[] = [];
+  private highlights = new THREE.Group();
+  private raycaster = new THREE.Raycaster();
+  private boardPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private pieceTemplates: Map<PieceKey, THREE.Object3D> | null = null;
   /** Flat tiles until the chess set's board replaces them. */
   private board: THREE.Object3D = buildBoard();
@@ -70,6 +83,7 @@ export class GameScene {
     this.scene.add(sun);
     this.scene.add(this.board);
     this.scene.add(this.pieces);
+    this.scene.add(this.highlights);
 
     this.orbit = new OrbitControls(this.camera, this.renderer.domElement);
     this.orbit.target.set(0, 0, 0);
@@ -159,9 +173,64 @@ export class GameScene {
     );
   }
 
+  /** Mark squares; priority check > selected > last move, targets on top. */
+  setHighlights(h: Highlights): void {
+    this.highlights.clear();
+    const tint = new Map<string, { square: Square; color: number }>();
+    const mark = (s: Square | null, color: number) => {
+      if (s && !tint.has(squareKey(s))) tint.set(squareKey(s), { square: s, color });
+    };
+    mark(h.check, HIGHLIGHT_COLOR.check);
+    mark(h.selected, HIGHLIGHT_COLOR.selected);
+    for (const s of h.lastMove ?? []) mark(s, HIGHLIGHT_COLOR.lastMove);
+    for (const { square, color } of tint.values()) {
+      const tile = new THREE.Mesh(
+        new THREE.PlaneGeometry(SQUARE_SIZE * 0.95, SQUARE_SIZE * 0.95),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, depthWrite: false }),
+      );
+      tile.rotation.x = -Math.PI / 2;
+      tile.position.copy(squareCenter(square)).setY(0.02);
+      this.highlights.add(tile);
+    }
+    for (const s of h.targets) {
+      const disc = new THREE.Mesh(
+        new THREE.CircleGeometry(0.6, 24),
+        new THREE.MeshBasicMaterial({ color: HIGHLIGHT_COLOR.target, transparent: true, opacity: 0.85, depthWrite: false }),
+      );
+      disc.rotation.x = -Math.PI / 2;
+      disc.position.copy(squareCenter(s)).setY(0.03);
+      this.highlights.add(disc);
+    }
+  }
+
+  /**
+   * Square under a canvas point (client pixels), or null off the board.
+   * Pieces first, so a tall piece selects its own square (plan D16).
+   */
+  pick(clientX: number, clientY: number): Square | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(ndc, this.camera);
+    for (const hit of this.raycaster.intersectObjects(this.pieces.children, true)) {
+      let obj: THREE.Object3D | null = hit.object;
+      while (obj && obj.parent !== this.pieces) obj = obj.parent;
+      if (obj?.userData.square) return obj.userData.square as Square;
+    }
+    const point = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(this.boardPlane, point)) return null;
+    const half = 4 * SQUARE_SIZE;
+    const file = Math.floor((point.x + half) / SQUARE_SIZE);
+    const rank = Math.floor((point.z + half) / SQUARE_SIZE);
+    return file >= 0 && file < 8 && rank >= 0 && rank < 8 ? { file, rank } : null;
+  }
+
   /** Remove every piece (Play again). */
   clearBoard(): void {
     this.slides = [];
+    this.highlights.clear();
     this.pieces.clear();
     this.pieceAt.clear();
   }

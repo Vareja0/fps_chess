@@ -5,7 +5,9 @@ import {
   type Clocks,
   type Color,
   type Board,
+  type ChessMove,
   type EntityState,
+  type Square,
   type NetId,
   type PhaseView,
 } from "./net/protocol";
@@ -13,6 +15,7 @@ import { Controls } from "./input/controls";
 import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
 import { diffMoves } from "./game/boardDiff";
+import { click, escape, stateChanged, targets, type PromotionChoice, type Selection, type StateKey } from "./game/selection";
 import { GameScene } from "./render/scene";
 import { Hud } from "./ui/hud";
 import { resultText } from "./ui/text";
@@ -33,6 +36,82 @@ let opponent = "";
 let shown: { phase: PhaseView; toMove: Color; clocks: Clocks; at: number } | undefined;
 /** Board of the previous `MatchState`, for animating the next one. */
 let lastBoard: Board | null = null;
+
+// ---- board-view input (plan D3, D14, D15) ----
+/** Latest chess-relevant state; null outside a match. */
+let current: (StateKey & { legalMoves: ChessMove[]; check: Color | null }) | null = null;
+let sel: Selection = null;
+/** A proposed move awaits the server's answer (D14). */
+let pending = false;
+/** Open promotion choice (slice 9a shows the panel). */
+let promo: PromotionChoice | null = null;
+
+function kingSquare(board: Board, color: Color): Square | null {
+  for (let rank = 0; rank < 8; rank++)
+    for (let file = 0; file < 8; file++) {
+      const p = board[rank][file];
+      if (p && p.kind === "king" && p.color === color) return { file, rank };
+    }
+  return null;
+}
+
+function refreshHighlights(): void {
+  if (!current) {
+    scene.setHighlights({ check: null, selected: null, lastMove: null, targets: [] });
+    return;
+  }
+  const last = current.last_move;
+  scene.setHighlights({
+    check: current.check ? kingSquare(current.board, current.check) : null,
+    selected: sel?.from ?? null,
+    lastMove: last ? [last.from, last.to] : null,
+    targets: targets(sel, current.legalMoves),
+  });
+}
+
+function clearSelection(): void {
+  sel = null;
+  promo = null;
+  refreshHighlights();
+}
+
+function onBoardClick(square: Square | null): void {
+  if (!current || !mySide || myId !== undefined || promo) return;
+  const result = click(sel, square, {
+    mySide,
+    myTurn: current.phase.type === "chess" && current.side_to_move === mySide,
+    pending,
+    board: current.board,
+    legalMoves: current.legalMoves,
+  });
+  sel = result.sel;
+  if (result.propose) {
+    conn.send({ type: "propose_move", move: result.propose });
+    pending = true;
+  }
+  if (result.promotion) promo = result.promotion;
+  refreshHighlights();
+}
+
+// A click is a press and release of the primary button that moved < 4 px;
+// anything more is an orbit drag (D16).
+let downAt: { x: number; y: number } | null = null;
+scene.renderer.domElement.addEventListener("pointerdown", (e) => {
+  downAt = e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
+});
+scene.renderer.domElement.addEventListener("pointerup", (e) => {
+  if (e.button !== 0 || !downAt) return;
+  const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
+  downAt = null;
+  if (moved < 4) onBoardClick(scene.pick(e.clientX, e.clientY));
+});
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && myId === undefined) {
+    sel = escape(sel);
+    promo = null;
+    refreshHighlights();
+  }
+});
 let serverTick = 0;
 let rttMs = 0;
 
@@ -60,6 +139,20 @@ conn.onMessage((msg) => {
     case "match_state":
       scene.setBoard(msg.board, diffMoves(lastBoard, msg.board));
       lastBoard = msg.board;
+      if (stateChanged(current, msg)) {
+        sel = null;
+        promo = null;
+        pending = false;
+      }
+      current = {
+        board: msg.board,
+        side_to_move: msg.side_to_move,
+        phase: msg.phase,
+        last_move: msg.last_move,
+        legalMoves: msg.legal_moves,
+        check: msg.check,
+      };
+      refreshHighlights();
       shown = { phase: msg.phase, toMove: msg.side_to_move, clocks: msg.clocks, at: performance.now() };
       if (msg.phase.type === "duel" && myId === undefined) {
         // Duel starts: first person at our spawn.
@@ -76,9 +169,14 @@ conn.onMessage((msg) => {
       break;
     case "move_rejected":
       console.warn("move rejected:", msg.reason);
+      pending = false;
+      clearSelection();
       break;
     case "match_ended":
       leaveFirstPerson();
+      current = null;
+      pending = false;
+      clearSelection();
       shown = undefined;
       hud.setStatus(`${resultText(msg.result, mySide)} — reload to play again`);
       break;
