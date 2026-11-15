@@ -3,7 +3,7 @@
 3D browser game: two-player chess where every capture is decided by a 1v1 FPS duel; better piece = better gun.
 Rust authoritative server, Three.js client.
 Read `docs/game-design.md` for rules, `docs/architecture/README.md` before structural changes, `GLOSSARY.md` for terms.
-Current code: queued players are paired into matches that run server-side chess with clocks; captures start a 5 s stand-in duel until #7; no client move input yet (#6); weapons not built (ADR-0004).
+Current code: queued players are paired into matches that run server-side chess with clocks; captures start a 5 s stand-in duel until #7; weapons not built (ADR-0004).
 
 ## Layout
 
@@ -17,6 +17,7 @@ Current code: queued players are paired into matches that run server-side chess 
 - Client: `cd client && npm run dev` (port 5173, proxies `/ws`)
 - Tests: `cargo test --workspace`
 - Lint (CI fails on any finding): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`
+- Client unit tests (Vitest, pure modules in `client/src/game`, `client/src/ui/text.ts`): `cd client && npm test`
 - Client typecheck + build: `cd client && npm run build`
 - Infra: `docker compose up -d` (Postgres, Redis)
 

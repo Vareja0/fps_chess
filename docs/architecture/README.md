@@ -11,9 +11,10 @@ Three tiers: browser client, one Rust server process, and backing stores.
 
 | Box in diagram | Code | Role |
 | --- | --- | --- |
-| Rendering (Three.js) | `client/src/render/scene.ts` | Board, lights, one mesh per networked entity, first-person camera. Board (node `board`) and pieces (nodes `piece_<kind>_<color>_NN`) come from `client/public/models/chess-set.glb` (compressed from `client/assets-src/` by `npm run optimize:models`), scaled so a model square matches `SQUARE_SIZE`; board surface sits at y = 0 |
+| Rendering (Three.js) | `client/src/render/scene.ts` | Board view: orbit camera (no pan; saved and restored around duels), one persistent mesh per piece with 200 ms slides, square highlights (check, selection, last move, move targets), ray-cast picking. First-person camera in duels; one mesh per networked entity. Board (node `board`) and pieces (nodes `piece_<kind>_<color>_NN`) come from `client/public/models/chess-set.glb` (compressed from `client/assets-src/` by `npm run optimize:models`), scaled so a model square matches `SQUARE_SIZE`; board surface sits at y = 0 |
 | Local prediction | `client/src/game/prediction.ts`, `interpolation.ts`, `movement.ts` | Predict own player, reconcile on snapshots; interpolate remote entities 100 ms in the past |
-| UI and assets | `client/src/ui/`, `client/src/assets/loader.ts` | HUD/overlay; glTF loading from `VITE_ASSETS_URL` (CDN) or `/models` in dev |
+| Board-view logic | `client/src/game/selection.ts`, `promotion.ts`, `boardDiff.ts` | Pure, unit-tested (Vitest): click → select / propose / promotion choice, when a state change clears the selection, which pieces slide |
+| UI and assets | `client/src/ui/`, `client/src/assets/loader.ts` | HUD: status line with live clocks, buttons (resign, draw), toast, promotion and game-over panels; `ui/text.ts` (pure) holds the wording. glTF loading from `VITE_ASSETS_URL` (CDN) or `/models` in dev |
 
 `client/src/input/controls.ts` turns pointer-lock mouse + WASD into one `InputFrame` per tick.
 `client/src/net/` holds the WebSocket wrapper and the TypeScript mirror of the protocol.

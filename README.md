@@ -4,9 +4,8 @@ A 3D multiplayer browser game: normal chess between two players, except every ca
 decided by a 1v1 first-person gunfight between the two pieces. The more valuable the piece,
 the better its gun. Full rules: [docs/game-design.md](docs/game-design.md).
 
-> Current state: players are paired into a match and the server runs real chess with clocks, resign and
-> draw offers. Captures start a 5 s stand-in duel (first person, attacker always wins) until the real duel
-> (#7). The client can't make moves yet (#6), so moves come only from tests for now.
+> Current state: two browser tabs can play a full game of chess with clocks, resign and draw offers.
+> Captures start a 5 s stand-in duel (first person, attacker always wins) until the real duel (#7).
 
 - **Client:** TypeScript + [Three.js](https://threejs.org/), bundled with Vite
 - **Server:** Rust, tokio + axum, authoritative fixed-tick simulation on an ECS (hecs)
@@ -37,9 +36,16 @@ cargo run -p server
 cd client && npm install && npm run dev
 ```
 
-Open http://localhost:5173, click to lock the mouse, move with WASD.
-The first tab waits in the queue; open a second tab and the two are paired into a match
-(one white, one black). Each tab shows the board from its own side, with a status line for turn and clocks.
+Open http://localhost:5173. The first tab waits in the queue; open a second tab and the two are paired
+into a match (one white, one black). How to play:
+
+- **Board view**: drag to orbit, scroll to zoom. On your turn click one of your pieces to see its moves
+  (green dots), then click a dot to move. Escape deselects. Pawns reaching the last rank ask for a piece.
+- Yellow squares mark the last move, red the king in check. The status line shows whose turn it is and
+  both clocks (10 minutes each).
+- **Resign** (click twice to confirm) and **Offer draw** buttons sit under the status line.
+- A capture starts a duel: click to lock the mouse, move with WASD. When it ends you are back on the board.
+- At the end, **Play again** puts you back in the queue.
 
 ### With PostgreSQL and Redis
 
@@ -72,7 +78,7 @@ Run them locally before pushing:
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cd client && npm ci && npm run build   # typecheck + bundle
+cd client && npm ci && npm test && npm run build   # unit tests, typecheck + bundle
 ```
 
 `rustup component add rustfmt clippy` if fmt or clippy is missing.
