@@ -299,6 +299,8 @@ impl Combat {
         let view = match_tick - rewind;
         let at = |i: usize| {
             let history = &self.duelists[i].history;
+            // `present` is unreachable: the history is pushed (this tick
+            // included) before any pull resolves; the fallback is defensive.
             history
                 .iter()
                 .rev()
@@ -521,7 +523,6 @@ mod tests {
         }
     }
 
-    /// Fires at `match_tick` reporting `view_tick`; returns the shot.
     /// Fires at `match_tick` reporting `view_tick`, aimed at the chest; returns the shot.
     fn fire_at(d: &mut Combat, match_tick: u64, view_tick: u64, pos: [f32; 3]) -> Shot {
         d.aim(
