@@ -37,6 +37,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Grace period**: time a duel waits, paused, for a disconnected duelist to return before they lose it. 15 s per duelist per duel, used up across all their disconnects in that duel.
 - **Away**: a duelist whose connection is gone during a duel; the duel is paused until they rejoin or their grace period runs out.
 - **Rejoin**: a disconnected player's new connection taking back their seat in the match. Until #15 only possible during their grace period in a duel. _Avoid:_ reconnect (the client's act of opening a new socket).
+- **Display name**: the name a player chooses in the menu, shown to the opponent; sanitized by the server; not unique. _Avoid:_ username, nickname.
 - **Piece value**: standard chess value (pawn 1, knight/bishop 3, rook 5, queen 9) used to pick the weapon tier.
 - **Piece**: a chess piece on the board. Has a color and a kind.
 - **Forfeit**: losing because you left the match (opponent wins, reason "opponent left").
@@ -48,7 +49,10 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Board view**: the client's chess-phase view: orbit camera over the board, click to select and move pieces.
 - **First-person view**: the client's duel view: you are the piece, WASD + mouse.
 - **Duel HUD**: the on-screen information during a duel: matchup, time left, both healths, weapon and ammo.
+- **Menu**: the screens around a match — main menu (title, name, Play, How to play, Settings), matchmaking and the match-found splash. _Avoid:_ lobby, frontend.
+- **Settings**: the player's local preferences, stored in the browser: mouse sensitivity, invert Y, field of view, volume.
 - **Outcome panel**: the screen after a duel saying who won it and what happened to the board. _Avoid:_ result screen (a **Result** is how the match ended).
+- **Game over screen**: the screen after the match ends: the result, the duel tally, and Play again / Main menu. _Avoid:_ end screen, result screen.
 
 ## Networking
 
