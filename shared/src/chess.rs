@@ -53,6 +53,38 @@ impl Square {
     }
 }
 
+/// A chess move as players send it. Castling is the king moving two squares
+/// (e1g1, e1c1, e8g8, e8c8). `promotion` is required exactly when a pawn
+/// reaches the last rank.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ChessMove {
+    pub from: Square,
+    pub to: Square,
+    pub promotion: Option<PieceKind>,
+}
+
+/// How a chess game ended. `winner: None` is a draw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameResult {
+    pub winner: Option<Color>,
+    pub reason: ResultReason,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResultReason {
+    Checkmate,
+    /// An exposed king was taken.
+    KingCapture,
+    /// A king attacked, lost the duel and was removed.
+    KingLostDuel,
+    Stalemate,
+    ThreefoldRepetition,
+    FiftyMoveRule,
+    /// Only the two kings are left.
+    BareKings,
+}
+
 /// 8x8 board, indexed `[rank][file]`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Board {
@@ -153,5 +185,48 @@ mod tests {
         let h8 = Square::new(7, 7).unwrap().world_center();
         assert_eq!(a1[0], -h8[0]);
         assert_eq!(a1[1], -h8[1]);
+    }
+
+    fn json(s: &str) -> serde_json::Value {
+        serde_json::from_str(s).unwrap()
+    }
+
+    #[test]
+    fn chess_move_json_shape() {
+        let e2e4 = ChessMove {
+            from: Square::new(4, 1).unwrap(),
+            to: Square::new(4, 3).unwrap(),
+            promotion: None,
+        };
+        assert_eq!(
+            serde_json::to_value(e2e4).unwrap(),
+            json(r#"{"from":{"file":4,"rank":1},"to":{"file":4,"rank":3},"promotion":null}"#)
+        );
+        let e7e8q = ChessMove {
+            from: Square::new(4, 6).unwrap(),
+            to: Square::new(4, 7).unwrap(),
+            promotion: Some(PieceKind::Queen),
+        };
+        assert_eq!(serde_json::to_value(e7e8q).unwrap()["promotion"], "queen");
+    }
+
+    #[test]
+    fn game_result_json_shape() {
+        let win = GameResult {
+            winner: Some(Color::Black),
+            reason: ResultReason::KingLostDuel,
+        };
+        assert_eq!(
+            serde_json::to_value(win).unwrap(),
+            json(r#"{"winner":"black","reason":"king_lost_duel"}"#)
+        );
+        let draw = GameResult {
+            winner: None,
+            reason: ResultReason::Stalemate,
+        };
+        assert_eq!(
+            serde_json::to_value(draw).unwrap(),
+            json(r#"{"winner":null,"reason":"stalemate"}"#)
+        );
     }
 }
