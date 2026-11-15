@@ -2,9 +2,10 @@
 //! player for a match, forwards inputs to it, and writes `ServerMessage`s
 //! back to the client.
 //!
-//! States: Idle (not queued) → Queued (after `Join`) → InMatch (after
-//! `Assigned`). Each `Join` gets a fresh event channel, so nothing from an
-//! earlier match can reach a later one.
+//! States: Idle (not queued) → Queued (after `Join`) or Rejoining (after
+//! `Rejoin`, ADR-0006) → InMatch (after `Assigned`). Each `Join` / `Rejoin`
+//! gets a fresh event channel, so nothing from an earlier match can reach a
+//! later one.
 
 use std::sync::Arc;
 
@@ -31,6 +32,10 @@ enum State {
     Queued {
         events: mpsc::Receiver<SessionEvent>,
     },
+    /// Asked a match to take back our seat; waiting for its answer.
+    Rejoining {
+        events: mpsc::Receiver<SessionEvent>,
+    },
     InMatch {
         events: mpsc::Receiver<SessionEvent>,
         handle: MatchHandle,
@@ -43,7 +48,9 @@ impl State {
     async fn next_event(&mut self) -> Option<SessionEvent> {
         match self {
             State::Idle => std::future::pending().await,
-            State::Queued { events } | State::InMatch { events, .. } => events.recv().await,
+            State::Queued { events }
+            | State::Rejoining { events }
+            | State::InMatch { events, .. } => events.recv().await,
         }
     }
 }
@@ -92,9 +99,29 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                         state.matchmaker.join(session_id.clone(), name, tx);
                         None
                     }
-                    (ClientMessage::Join { .. }, _) => Some(ServerMessage::Error {
-                        message: "already joined".into(),
-                    }),
+                    (ClientMessage::Rejoin { token }, State::Idle) => {
+                        let (tx, events) = mpsc::channel(EVENT_BUFFER);
+                        let cmd = MatchCommand::Rejoin {
+                            token: token.clone(),
+                            session_id: session_id.clone(),
+                            tx,
+                        };
+                        let sent = match state.matchmaker.rejoin_handle(&token) {
+                            Some(handle) => handle.send(cmd).await.is_ok(),
+                            None => false,
+                        };
+                        if sent {
+                            session = State::Rejoining { events };
+                            None
+                        } else {
+                            Some(ServerMessage::RejoinRejected)
+                        }
+                    }
+                    (ClientMessage::Join { .. } | ClientMessage::Rejoin { .. }, _) => {
+                        Some(ServerMessage::Error {
+                            message: "already joined".into(),
+                        })
+                    }
                     (ClientMessage::Ping { t }, _) => Some(ServerMessage::Pong { t }),
                     // Everything else is for the match; ignored outside one (D15).
                     (msg, State::InMatch { handle, side, .. }) => {
@@ -119,7 +146,9 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
             }
             event = session.next_event() => match event {
                 Some(SessionEvent::Assigned(handle, side)) => {
-                    if let State::Queued { events } = std::mem::replace(&mut session, State::Idle) {
+                    if let State::Queued { events } | State::Rejoining { events } =
+                        std::mem::replace(&mut session, State::Idle)
+                    {
                         session = State::InMatch { events, handle, side };
                     }
                 }
@@ -130,7 +159,10 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                     if !send(&mut sink, &err).await { break; }
                 }
                 Some(SessionEvent::ToClient(msg)) => {
-                    let ended = matches!(msg, ServerMessage::MatchEnded { .. });
+                    let ended = matches!(
+                        msg,
+                        ServerMessage::MatchEnded { .. } | ServerMessage::RejoinRejected
+                    );
                     if !send(&mut sink, &msg).await { break; }
                     if ended {
                         // Drop the receiver: nothing from this match after MatchEnded.
@@ -139,13 +171,18 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                 }
                 None => {
                     // All senders dropped without a MatchEnded reaching us.
-                    let side = match &session {
-                        State::InMatch { side, .. } => Some(*side),
-                        _ => None,
+                    let reply = match std::mem::replace(&mut session, State::Idle) {
+                        // The match still runs: our seat went to another
+                        // session and its `Replaced` was lost (D27).
+                        State::InMatch { handle, .. } if !handle.is_closed() => {
+                            Some(ServerMessage::Error { message: "rejoined elsewhere".into() })
+                        }
+                        State::InMatch { side, .. } => Some(match_vanished(side)),
+                        State::Rejoining { .. } => Some(ServerMessage::RejoinRejected),
+                        State::Queued { .. } | State::Idle => None,
                     };
-                    session = State::Idle;
-                    if let Some(side) = side {
-                        if !send(&mut sink, &match_vanished(side)).await { break; }
+                    if let Some(reply) = reply {
+                        if !send(&mut sink, &reply).await { break; }
                     }
                 }
             },
@@ -161,7 +198,7 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                 })
                 .await;
         }
-        State::Idle => {}
+        State::Idle | State::Rejoining { .. } => {}
     }
     tracing::debug!(%session_id, "session closed");
 }

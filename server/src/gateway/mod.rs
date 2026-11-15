@@ -280,4 +280,110 @@ mod tests {
         send(&mut a, json!({"type": "join", "name": "alice"})).await;
         next_of(&mut a, "welcome").await;
     }
+
+    /// Paired clients as (white, black) with their rejoin tokens, after
+    /// reading each one's first `match_state`.
+    async fn sides(url: &str) -> ((Client, String), (Client, String)) {
+        let mut a = connect(url).await;
+        let mut b = connect(url).await;
+        send(&mut a, json!({"type": "join", "name": "alice"})).await;
+        next_of(&mut a, "welcome").await;
+        send(&mut b, json!({"type": "join", "name": "bob"})).await;
+        next_of(&mut b, "welcome").await;
+        let started_a = next_of(&mut a, "match_started").await;
+        let started_b = next_of(&mut b, "match_started").await;
+        let token = |v: &Value| v["rejoin_token"].as_str().unwrap().to_string();
+        let (ta, tb) = (token(&started_a), token(&started_b));
+        next_of(&mut b, "match_state").await;
+        if started_a["side"] == "white" {
+            next_of(&mut a, "match_state").await;
+            ((a, ta), (b, tb))
+        } else {
+            next_of(&mut a, "match_state").await;
+            ((b, tb), (a, ta))
+        }
+    }
+
+    fn uci(m: &str) -> Value {
+        let b = m.as_bytes();
+        json!({"from": {"file": b[0] - b'a', "rank": b[1] - b'1'},
+               "to": {"file": b[2] - b'a', "rank": b[3] - b'1'}, "promotion": null})
+    }
+
+    /// Plays `e2e4 d7d5 e4d5`: both clients end up in a duel.
+    async fn into_duel(white: &mut Client, black: &mut Client) {
+        for (i, m) in ["e2e4", "d7d5", "e4d5"].iter().enumerate() {
+            let mover = if i % 2 == 0 { &mut *white } else { &mut *black };
+            send(mover, json!({"type": "propose_move", "move": uci(m)})).await;
+            next_of(white, "match_state").await;
+            next_of(black, "match_state").await;
+        }
+    }
+
+    #[tokio::test]
+    async fn match_started_carries_a_rejoin_token() {
+        let url = serve().await;
+        let ((_, tw), (_, tb)) = sides(&url).await;
+        assert!(!tw.is_empty());
+        assert_ne!(tw, tb);
+    }
+
+    #[tokio::test]
+    async fn a_rejoin_with_an_unknown_token_is_rejected_and_the_client_can_join() {
+        let url = serve().await;
+        let mut a = connect(&url).await;
+        send(&mut a, json!({"type": "rejoin", "token": "nope"})).await;
+        next_of(&mut a, "rejoin_rejected").await;
+        send(&mut a, json!({"type": "join", "name": "alice"})).await;
+        next_of(&mut a, "welcome").await;
+    }
+
+    #[tokio::test]
+    async fn rejoining_after_joining_is_rejected() {
+        let url = serve().await;
+        let mut a = connect(&url).await;
+        send(&mut a, json!({"type": "join", "name": "alice"})).await;
+        next_of(&mut a, "welcome").await;
+        send(&mut a, json!({"type": "rejoin", "token": "t"})).await;
+        assert_eq!(next_of(&mut a, "error").await["message"], "already joined");
+    }
+
+    #[tokio::test]
+    async fn a_duelist_who_drops_can_rejoin_on_a_new_socket() {
+        let url = serve().await;
+        let ((mut white, token), (mut black, _)) = sides(&url).await;
+        into_duel(&mut white, &mut black).await;
+        drop(white);
+        let paused = next_of(&mut black, "match_state").await;
+        assert_eq!(paused["phase"]["waiting_for"], "white");
+
+        let mut again = connect(&url).await;
+        send(&mut again, json!({"type": "rejoin", "token": token})).await;
+        let started = next_of(&mut again, "match_started").await;
+        assert_eq!(started["side"], "white");
+        assert_eq!(started["rejoin_token"], token.as_str());
+        let state = next_of(&mut again, "match_state").await;
+        assert_eq!(state["phase"]["type"], "duel");
+        assert_eq!(state["phase"]["waiting_for"], Value::Null);
+        let resumed = next_of(&mut black, "match_state").await;
+        assert_eq!(resumed["phase"]["waiting_for"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn a_rejoin_elsewhere_detaches_the_old_socket() {
+        let url = serve().await;
+        let ((mut white, token), (mut black, _)) = sides(&url).await;
+        into_duel(&mut white, &mut black).await;
+
+        let mut again = connect(&url).await;
+        send(&mut again, json!({"type": "rejoin", "token": token})).await;
+        next_of(&mut again, "match_started").await;
+        let err = next_of(&mut white, "error").await;
+        assert_eq!(err["message"], "rejoined elsewhere");
+        let later = timeout(Duration::from_millis(300), white.next()).await;
+        assert!(
+            later.is_err(),
+            "unexpected message after replacement: {later:?}"
+        );
+    }
 }
