@@ -26,7 +26,7 @@ const HALF_BOARD = 4 * SQUARE_SIZE;
 export function squareCenter(s: Square): THREE.Vector3 {
   return new THREE.Vector3(
     HALF_BOARD - s.file * SQUARE_SIZE - SQUARE_SIZE / 2,
-    0,
+    TILE_TOP, // pieces rest on the tiles, not sunk into them (#21)
     s.rank * SQUARE_SIZE - HALF_BOARD + SQUARE_SIZE / 2,
   );
 }
@@ -48,13 +48,30 @@ export function pieceColor(side: Color): number {
   return side === "white" ? PALETTE.whitePiece : PALETTE.blackPiece;
 }
 
+/**
+ * Push a board material slightly back in depth. Outlines are drawn as an
+ * enlarged shell behind each mesh; near a piece's base that shell would
+ * otherwise lose the depth test to the board just in front of it (#21).
+ */
+function behindInDepth<M extends THREE.Material>(m: M): M {
+  m.polygonOffset = true;
+  m.polygonOffsetFactor = 2;
+  m.polygonOffsetUnits = 2;
+  return m;
+}
+
+/** The model board frame's material: toon, frame colour, behind in depth. */
+export function boardFrameMaterial(): THREE.MeshToonMaterial {
+  return behindInDepth(toonMaterial(PALETTE.frame));
+}
+
 /** The 64 squares as flat toon tiles; a1 is dark. Not outlined (D11). */
 export function buildBoard(): THREE.Object3D {
   const group = new THREE.Group();
   const geo = new THREE.BoxGeometry(SQUARE_SIZE, TILE_DEPTH, SQUARE_SIZE);
   // Own copies: the shared cached toon materials must keep their outlines.
-  const light = noOutline(toonMaterial(PALETTE.lightSquare).clone());
-  const dark = noOutline(toonMaterial(PALETTE.darkSquare).clone());
+  const light = behindInDepth(noOutline(toonMaterial(PALETTE.lightSquare).clone()));
+  const dark = behindInDepth(noOutline(toonMaterial(PALETTE.darkSquare).clone()));
   for (let rank = 0; rank < 8; rank++) {
     for (let file = 0; file < 8; file++) {
       const tile = new THREE.Mesh(geo, (file + rank) % 2 === 0 ? dark : light);
@@ -100,7 +117,9 @@ export function scaleToHeight(obj: THREE.Object3D, height: number): THREE.Object
  */
 export function duelBody(template: THREE.Object3D | null, kind: PieceKind, color: Color): THREE.Object3D {
   const model = template ? toonify(template.clone(), pieceColor(color)) : placeholderPiece(kind, color);
-  return scaleToHeight(model, HITBOX_HEIGHT);
+  const body = scaleToHeight(model, HITBOX_HEIGHT);
+  body.position.y = TILE_TOP; // feet on the board surface (#21)
+  return body;
 }
 
 const tints = new Map<number, THREE.MeshBasicMaterial>();

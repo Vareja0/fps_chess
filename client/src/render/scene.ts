@@ -15,6 +15,7 @@ import {
   highlightMaterial,
   pieceColor,
   placeholderPiece,
+  boardFrameMaterial,
   duelBody,
   kickOffset,
   weaponMesh,
@@ -366,6 +367,7 @@ export class GameScene {
         // centred on the origin; scale it and sink it so its playing surface
         // sits at y = 0.
         const board = toonify(new THREE.Group().add(boardNode.clone()), PALETTE.frame);
+        boardFrameMaterial(); // the frame colour's material sits behind in depth (#21)
         board.scale.setScalar(PIECE_SCALE);
         board.updateMatrixWorld(true);
         board.position.y = -new THREE.Box3().setFromObject(board).max.y;

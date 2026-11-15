@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
 import {
+  boardFrameMaterial,
   buildBoard,
   duelBody,
   kickOffset,
@@ -12,6 +13,7 @@ import {
   squareAt,
   squareCenter,
   TARGET_DISC_MATERIAL,
+  TILE_TOP,
 } from "./meshes";
 import { HITBOX_HEIGHT } from "../game/aim";
 import { HIGHLIGHT, PALETTE } from "./palette";
@@ -157,5 +159,29 @@ describe("board orientation", () => {
       }
     expect(squareAt(100, 0)).toBeNull();
     expect(squareAt(0, -100)).toBeNull();
+  });
+});
+
+describe("pieces rest on the board surface (#21)", () => {
+  test("square centres are at the tile top", () => {
+    expect(squareCenter({ file: 3, rank: 4 }).y).toBe(TILE_TOP);
+  });
+
+  test("duel bodies stand on the tile top", () => {
+    const body = duelBody(null, "rook", "white");
+    body.updateMatrixWorld(true);
+    expect(new THREE.Box3().setFromObject(body).min.y).toBeCloseTo(TILE_TOP, 6);
+  });
+
+  test("the board draws a little behind in depth, so outlines at a piece's base win", () => {
+    for (const t of buildBoard().children as THREE.Mesh[]) {
+      const m = t.material as THREE.Material;
+      expect(m.polygonOffset).toBe(true);
+      expect(m.polygonOffsetFactor).toBeGreaterThan(0);
+      expect(m.polygonOffsetUnits).toBeGreaterThan(0);
+    }
+    const frame = boardFrameMaterial();
+    expect(frame.polygonOffset).toBe(true);
+    expect(frame.polygonOffsetUnits).toBeGreaterThan(0);
   });
 });
