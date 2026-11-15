@@ -45,7 +45,7 @@ Server rewind (`server/src/game/duel/combat.rs`; `Combat::tick` gains a `match_t
 Plumbing:
 
 - G1. `Duel::tick` receives the post-increment `self.tick` from `Match::on_tick` (the value `Snapshot.tick` carries) and passes it through to `Combat::tick`.
-- G2. Existing duel, weapon and movement tests keep passing through the new signature (fixtures updated, behavior unchanged where `view_tick` is the present tick). One fixture needs care: `shots_are_reported_by_net_id_and_a_kill_ends_the_duel` (server/src/game/duel/tests.rs) walks the queen 130 ticks and fires with a pitch computed for the present distance — its frame helper must set `view_tick` to the processing tick (seq == tick there), otherwise the rewound eye misses.
+- G2. Existing duel, weapon and movement tests keep passing through the new signature (fixtures updated, behavior unchanged where `view_tick` is the present tick). One fixture needs care: `shots_are_reported_by_net_id_and_a_kill_ends_the_duel` (server/src/game/duel/tests.rs) walks the queen 130 ticks and fires with a pitch computed for the present distance — its frame helper must set `view_tick` to the processing tick (seq == tick there), i.e. rewind 0 and today's geometry; otherwise the shot is checked against tick-(processing−6) positions that the pitch and falloff don't assume.
 
 Client (`client/src/game/interpolation.ts`, node-tested):
 
@@ -83,7 +83,8 @@ Manual:
 Each slice: tests first, all suites, clippy/fmt, `npm run build`, commit.
 
 1. **Wire**: `view_tick` on `InputFrame` (Rust + TS mirror together, ADR-0002): field, serde default, `neutral`/`neutralFrame`,
-   guard test, W1–W2 (and the TS type), movement/prediction fixture updates.
+   guard test, W1–W2 (and the TS type), movement/prediction fixture updates, and `controls.ts` (`sample` constructs
+   `view_tick: 0`, overridden by the send path in slice 3).
 2. **Server rewind**: `Combat` history + rewind + clamp (R1–R6), `Duel::tick`/`Match::on_tick` plumbing (G1–G2);
    fixtures updated.
 3. **Client**: interpolator stores snapshot ticks and returns the view tick (V1), `main.ts` sends it (V2; manual check).
