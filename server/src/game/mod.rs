@@ -1,21 +1,17 @@
-//! Match: one tokio task per match, owning the chess game, the chess clocks
-//! and (during duels) the FPS world. Server is authoritative; clients only
+//! Match: one tokio task per match, owning the seats, the chess game, the
+//! chess clocks and (during a capture) its `Duel`, which owns everything
+//! about the fight. Server is authoritative; clients only
 //! propose moves and send inputs. Plans: docs/plans/match-phases.md,
 //! docs/plans/capture-duel.md.
 //!
 //! On start each seat gets `Assigned`, `MatchStarted`, then a `MatchState`.
 
-use std::{
-    collections::{HashMap, VecDeque},
-    f32::consts::PI,
-};
+use std::collections::HashMap;
 
 use shared::{
     chess::{ChessMove, Color, GameResult, Piece, ResultReason},
-    protocol::{
-        self, DuelRole, InputFrame, PhaseView, RejectReason, ServerMessage, ShotEvent, WeaponView,
-    },
-    TICK_DT, TICK_RATE_HZ,
+    protocol::{self, DuelRole, InputFrame, PhaseView, RejectReason, ServerMessage, WeaponView},
+    TICK_RATE_HZ,
 };
 use tokio::{
     sync::mpsc,
@@ -24,33 +20,13 @@ use tokio::{
 
 use crate::rules::{ChessGame, DuelWinner, MoveError, MoveKind};
 
-pub mod components;
 mod duel;
-mod systems;
 
-use components::{NetId, Player, Transform};
-use duel::{Duel, Outcome};
-
-/// In a duel, white starts at -z facing +z (yaw PI)...
-const WHITE_SPAWN: ([f32; 3], f32) = ([0.0, 0.0, -20.0], PI);
-/// ...and black at +z facing -z (yaw 0).
-const BLACK_SPAWN: ([f32; 3], f32) = ([0.0, 0.0, 20.0], 0.0);
-
-/// The only arena until #9: open floor, bounded by `ARENA_HALF_SIZE`.
-const ARENA: &str = "placeholder";
-
-/// Grace per duelist per duel (D15).
-const GRACE_PERIOD: Duration = Duration::from_secs(15);
-
-/// A duel's time limit (D6).
-const DUEL_TIME_LIMIT: Duration = Duration::from_secs(60);
+use duel::{Due, Duel, Entrant, Outcome, Tick, ARENA};
 
 /// Free event slots kept for state messages; snapshots are skipped when a
 /// seat's queue has this few or fewer (D17).
 const STATE_RESERVE: usize = 8;
-
-/// Max queued inputs per player; older ones are dropped.
-const MAX_PENDING_INPUTS: usize = 32;
 
 /// Chess clock per side at the start (D7).
 const CLOCK_START: Duration = Duration::from_secs(600);
@@ -161,23 +137,9 @@ struct Client {
     side: Color,
     name: String,
     tx: mpsc::Sender<SessionEvent>,
-    /// The player's FPS body and its net id, only during a duel.
-    body: Option<(hecs::Entity, u64)>,
-    pending: VecDeque<InputFrame>,
+    /// Last input seq applied for this seat; the duel holds it while one
+    /// runs, so it keeps counting across duels.
     ack_input_seq: u32,
-    /// In a duel: since when this seat's connection is gone (D13).
-    away_since: Option<Instant>,
-    /// Grace period left in the current duel (D15).
-    grace_left: Duration,
-}
-
-impl Client {
-    fn spawn_point(&self) -> ([f32; 3], f32) {
-        match self.side {
-            Color::White => WHITE_SPAWN,
-            Color::Black => BLACK_SPAWN,
-        }
-    }
 }
 
 /// Chess clocks: time left per side, and whose clock runs since when.
@@ -258,12 +220,6 @@ enum MatchPhase {
     /// A capture waiting on its duel.
     Duel {
         mv: ChessMove,
-        attacker: Piece,
-        defender: Piece,
-        /// When the time limit runs out; `None` while paused (D29).
-        ends_at: Option<Instant>,
-        /// Time limit left when last paused.
-        time_left: Duration,
         duel: Duel,
     },
 }
@@ -301,12 +257,9 @@ pub struct Match {
     draw_offer: Option<Color>,
     /// Seats by side (D26); a side is missing once it has been removed.
     clients: HashMap<Color, Client>,
-    /// FPS world: player bodies, only during a duel.
-    world: hecs::World,
+    /// Snapshot tick counter; keeps counting across duels.
     tick: u64,
     next_net_id: u64,
-    /// Bumped whenever the duel ticker must (re)start: duel start, resume.
-    runs: u64,
     /// Our own handle, for `Assigned` on rejoin; weak so the match does not
     /// keep its command channel open (D21).
     me: Option<WeakMatchHandle>,
@@ -327,10 +280,8 @@ impl Match {
         let mut m = Self {
             match_id,
             game,
-            world: hecs::World::new(),
             tick: 0,
             next_net_id: 1,
-            runs: 0,
             me: None,
             phase: MatchPhase::Chess,
             clocks: Clocks::new(),
@@ -359,11 +310,7 @@ impl Match {
                 side,
                 name: seat.name,
                 tx: seat.tx,
-                body: None,
-                pending: VecDeque::new(),
                 ack_input_seq: 0,
-                away_since: None,
-                grace_left: GRACE_PERIOD,
             },
         );
     }
@@ -376,23 +323,21 @@ impl Match {
         // run, so the first snapshot after a start or resume is immediate.
         let mut ticker: Option<(u64, Interval)> = None;
         while let Flow::Continue = flow {
-            let duel_end = match self.phase {
-                MatchPhase::Duel {
-                    ends_at: Some(ends_at),
-                    ..
-                } => {
-                    if ticker.as_ref().map(|(n, _)| *n) != Some(self.runs) {
-                        ticker = Some((self.runs, duel_ticker()));
+            let duel_due = match &self.phase {
+                MatchPhase::Duel { duel, .. } => {
+                    if !duel.ticking() {
+                        ticker = None;
+                    } else if ticker.as_ref().map(|(n, _)| *n) != Some(duel.runs()) {
+                        ticker = Some((duel.runs(), duel_ticker()));
                     }
-                    Some(ends_at)
+                    duel.deadline()
                 }
-                _ => {
+                MatchPhase::Chess => {
                     ticker = None;
                     None
                 }
             };
             let flag = self.clocks.deadline();
-            let grace = self.grace_deadline();
             flow = tokio::select! {
                 biased;
                 cmd = rx.recv() => match cmd {
@@ -400,9 +345,8 @@ impl Match {
                     None => Flow::End(None),
                 },
                 _ = tick_opt(ticker.as_mut().map(|(_, t)| t)) => self.on_tick(Instant::now()),
-                _ = sleep_until_opt(duel_end) => self.before(Instant::now()),
+                _ = sleep_until_opt(duel_due) => self.before(Instant::now()),
                 _ = sleep_until_opt(flag) => self.before(Instant::now()),
-                _ = sleep_until_opt(grace) => self.before(Instant::now()),
             };
         }
         if let Flow::End(Some(result)) = flow {
@@ -443,14 +387,6 @@ impl Match {
         }
     }
 
-    /// The away side and its grace left, if a duelist is away.
-    fn waiting_for(&self, now: Instant) -> Option<(Color, Duration)> {
-        self.clients.values().find_map(|c| {
-            c.away_since
-                .map(|since| (c.side, c.grace_left.saturating_sub(now - since)))
-        })
-    }
-
     /// The state as `client` sees it.
     fn state_for(&self, client: &Client, now: Instant) -> ServerMessage {
         let to_move = self.game.side_to_move();
@@ -460,34 +396,20 @@ impl Match {
         };
         let phase = match &self.phase {
             MatchPhase::Chess => PhaseView::Chess,
-            MatchPhase::Duel {
-                attacker,
-                defender,
-                ends_at,
-                time_left,
-                duel,
-                ..
-            } => {
-                let (spawn_pos, spawn_yaw) = client.spawn_point();
-                let me = role_of(client.side, attacker);
-                let enemy = role_of(client.side.opposite(), attacker);
-                let time_left = match ends_at {
-                    Some(at) => at.saturating_duration_since(now),
-                    None => *time_left,
-                };
-                let waiting = self.waiting_for(now);
+            MatchPhase::Duel { duel, .. } => {
+                let v = duel.view(client.side, now);
                 PhaseView::Duel {
-                    attacker: *attacker,
-                    defender: *defender,
+                    attacker: v.attacker,
+                    defender: v.defender,
                     arena: ARENA.into(),
-                    entity_id: client.body.map(|(_, id)| id).unwrap_or_default(),
-                    spawn_pos,
-                    spawn_yaw,
-                    time_left_ms: time_left.as_millis() as u64,
-                    waiting_for: waiting.map(|(side, _)| side),
-                    grace_ms: waiting.map(|(_, grace)| grace.as_millis() as u64),
-                    weapon: WeaponView::of(duel.weapon(me)),
-                    enemy_weapon: WeaponView::of(duel.weapon(enemy)),
+                    entity_id: v.entity_id,
+                    spawn_pos: v.spawn_pos,
+                    spawn_yaw: v.spawn_yaw,
+                    time_left_ms: v.time_left.as_millis() as u64,
+                    waiting_for: v.waiting.map(|(side, _)| side),
+                    grace_ms: v.waiting.map(|(_, grace)| grace.as_millis() as u64),
+                    weapon: WeaponView::of(v.weapon),
+                    enemy_weapon: WeaponView::of(v.enemy_weapon),
                 }
             }
         };
@@ -507,7 +429,7 @@ impl Match {
     fn broadcast_state(&mut self, now: Instant) -> Flow {
         let mut failed = Vec::new();
         for (side, client) in &self.clients {
-            if client.away_since.is_some() {
+            if self.away(*side) {
                 continue;
             }
             let msg = SessionEvent::ToClient(self.state_for(client, now));
@@ -521,14 +443,14 @@ impl Match {
     /// Delivery failures (D28): in a duel a closed session is away (D13);
     /// otherwise, or when a session is stalled, it forfeits.
     fn seats_failed(&mut self, failed: Vec<(Color, Failure)>, now: Instant) -> Flow {
-        let in_duel = matches!(self.phase, MatchPhase::Duel { .. });
         let mut forfeit = Vec::new();
         let mut went_away = false;
         for (side, failure) in failed {
-            if in_duel && failure == Failure::Closed {
-                went_away |= self.mark_away(side, now);
-            } else {
-                forfeit.push(side);
+            match (&mut self.phase, failure) {
+                (MatchPhase::Duel { duel, .. }, Failure::Closed) => {
+                    went_away |= duel.away(side, now)
+                }
+                _ => forfeit.push(side),
             }
         }
         match self.remove(forfeit) {
@@ -537,61 +459,9 @@ impl Match {
         }
     }
 
-    /// A seat's connection is gone during a duel: pause (D13, D14).
-    /// `false` if it was already away (D31).
-    fn mark_away(&mut self, side: Color, now: Instant) -> bool {
-        let Some(client) = self.clients.get_mut(&side) else {
-            return false;
-        };
-        if client.away_since.is_some() {
-            return false;
-        }
-        client.away_since = Some(now);
-        for c in self.clients.values_mut() {
-            c.pending.clear();
-        }
-        if let MatchPhase::Duel {
-            ends_at, time_left, ..
-        } = &mut self.phase
-        {
-            if let Some(at) = ends_at.take() {
-                *time_left = at.saturating_duration_since(now);
-            }
-        }
-        true
-    }
-
-    /// When the first away duelist's grace runs out.
-    fn grace_deadline(&self) -> Option<Instant> {
-        self.clients
-            .values()
-            .filter_map(|c| c.away_since.map(|since| since + c.grace_left))
-            .min()
-    }
-
-    /// `side`'s grace ran out: it loses the duel, then, still absent in the
-    /// chess phase, the match (D16). Nobody left to play: stop quietly.
-    fn abandon(&mut self, side: Color, now: Instant) -> Flow {
-        let other_away = self
-            .clients
-            .get(&side.opposite())
-            .is_some_and(|c| c.away_since.is_some());
-        if other_away {
-            return Flow::End(None);
-        }
-        let MatchPhase::Duel { attacker, duel, .. } = &self.phase else {
-            return Flow::Continue;
-        };
-        let role = role_of(side, attacker);
-        let outcome = duel.abandoned(role);
-        match self.end_duel(outcome, now) {
-            Flow::Continue => self.remove(vec![side]),
-            flow => flow,
-        }
-    }
-
-    fn paused(&self) -> bool {
-        self.clients.values().any(|c| c.away_since.is_some())
+    /// `side` is away from a running duel (D13): skipped by every send.
+    fn away(&self, side: Color) -> bool {
+        matches!(&self.phase, MatchPhase::Duel { duel, .. } if duel.is_away(side))
     }
 
     /// Players who left or whose session is gone forfeit (D1, D25).
@@ -600,13 +470,7 @@ impl Match {
             return Flow::Continue;
         }
         for side in &gone {
-            if let Some(Client {
-                body: Some((entity, _)),
-                ..
-            }) = self.clients.remove(side)
-            {
-                let _ = self.world.despawn(entity);
-            }
+            self.clients.remove(side);
         }
         match self.clients.keys().next() {
             Some(winner) => Flow::End(Some(win_for(*winner, ResultReason::OpponentLeft))),
@@ -631,29 +495,24 @@ impl Match {
         }
     }
 
-    /// Due timers first, on every wake: flag (D18), grace (D16), then the
-    /// duel's time limit while it runs (D6).
+    /// Due timers first, on every wake: the flag (D18), then whatever the
+    /// duel has due: a grace expiry (D16) or its time limit (D6).
     fn before(&mut self, now: Instant) -> Flow {
         if let Flow::End(result) = self.check_flag(now) {
             return Flow::End(result);
         }
-        let expired = self.clients.values().find_map(|c| {
-            let since = c.away_since?;
-            (now >= since + c.grace_left).then_some(c.side)
-        });
-        if let Some(side) = expired {
-            return self.abandon(side, now);
-        }
-        match &self.phase {
-            MatchPhase::Duel {
-                ends_at: Some(at),
-                duel,
-                ..
-            } if now >= *at => {
-                let outcome = duel.timeout();
-                self.end_duel(outcome, now)
-            }
-            _ => Flow::Continue,
+        let MatchPhase::Duel { duel, .. } = &mut self.phase else {
+            return Flow::Continue;
+        };
+        match duel.due(now) {
+            None => Flow::Continue,
+            Some(Due::Over(outcome)) => self.end_duel(outcome, now),
+            // Lost the duel, then, still absent in the chess phase, the match.
+            Some(Due::Abandoned { side, outcome }) => match self.end_duel(outcome, now) {
+                Flow::Continue => self.remove(vec![side]),
+                flow => flow,
+            },
+            Some(Due::Deserted) => Flow::End(None),
         }
     }
 
@@ -663,17 +522,11 @@ impl Match {
         }
         match cmd {
             MatchCommand::Input { session_id, frame } => {
-                // Inputs only feed a running duel (D9, D14).
-                let paused = self.paused();
-                if let Some(c) = self.client_mut(&session_id) {
-                    let in_duel = c.body.is_some();
-                    if in_duel
-                        && !paused
-                        && frame.seq > c.ack_input_seq
-                        && c.pending.len() < MAX_PENDING_INPUTS
-                    {
-                        c.pending.push_back(frame);
-                    }
+                // Inputs only feed a duel (D9); the duel drops what it can't use.
+                if let (Some(side), MatchPhase::Duel { duel, .. }) =
+                    (self.side_of(&session_id), &mut self.phase)
+                {
+                    duel.input(side, frame);
                 }
                 Flow::Continue
             }
@@ -736,31 +589,26 @@ impl Match {
             .find(|c| c.rejoin_token == token)
             .map(|c| c.side);
         let handle = self.me.as_ref().and_then(WeakMatchHandle::upgrade);
-        let (Some(side), Some(handle), MatchPhase::Duel { attacker, duel, .. }) =
+        let (Some(side), Some(handle), MatchPhase::Duel { duel, .. }) =
             (side, handle, &mut self.phase)
         else {
             let _ = tx.try_send(SessionEvent::ToClient(ServerMessage::RejoinRejected));
             return Flow::Continue;
         };
-        let role = role_of(side, attacker);
-        duel.release(role);
+        let was_away = duel.is_away(side);
+        duel.back(side, now);
         let opponent_name = self
             .clients
             .get(&side.opposite())
             .map(|c| c.name.clone())
             .unwrap_or_default();
         let client = self.clients.get_mut(&side).expect("found above");
-        match client.away_since.take() {
-            Some(since) => client.grace_left = client.grace_left.saturating_sub(now - since),
+        if !was_away {
             // Taking over a seated session (D19, D27).
-            None => {
-                let _ = client.tx.try_send(SessionEvent::Replaced);
-            }
+            let _ = client.tx.try_send(SessionEvent::Replaced);
         }
         client.session_id = session_id;
         client.tx = tx;
-        client.ack_input_seq = 0;
-        client.pending.clear();
         let _ = client.tx.try_send(SessionEvent::Assigned(handle, side));
         let _ = client
             .tx
@@ -770,24 +618,7 @@ impl Match {
                 opponent_name,
                 rejoin_token: client.rejoin_token.clone(),
             }));
-        if !self.paused() {
-            self.resume(now);
-        }
         self.broadcast_state(now)
-    }
-
-    /// Nobody is away any more: a paused duel's time limit runs again
-    /// (D14). A running duel (takeover) is left as it is.
-    fn resume(&mut self, now: Instant) {
-        if let MatchPhase::Duel {
-            ends_at: ends_at @ None,
-            time_left,
-            ..
-        } = &mut self.phase
-        {
-            *ends_at = Some(now + *time_left);
-            self.runs += 1;
-        }
     }
 
     fn side_of(&self, session_id: &str) -> Option<Color> {
@@ -795,12 +626,6 @@ impl Match {
             .values()
             .find(|c| c.session_id == session_id)
             .map(|c| c.side)
-    }
-
-    fn client_mut(&mut self, session_id: &str) -> Option<&mut Client> {
-        self.clients
-            .values_mut()
-            .find(|c| c.session_id == session_id)
     }
 
     /// `session_id` may answer the open draw offer: it is the receiver and
@@ -864,49 +689,33 @@ impl Match {
         now: Instant,
     ) -> Flow {
         self.clocks.stop(now);
-        self.runs += 1;
-        self.phase = MatchPhase::Duel {
-            mv,
-            attacker,
-            defender,
-            ends_at: Some(now + DUEL_TIME_LIMIT),
-            time_left: DUEL_TIME_LIMIT,
-            duel: Duel::new(attacker.kind, defender.kind),
-        };
-        for client in self.clients.values_mut() {
+        let entrants = [Color::White, Color::Black].map(|side| {
+            let client = &self.clients[&side];
             let net_id = self.next_net_id;
             self.next_net_id += 1;
-            let (pos, yaw) = client.spawn_point();
-            let role = role_of(client.side, &attacker);
-            let piece = match role {
-                DuelRole::Attacker => attacker,
-                DuelRole::Defender => defender,
-            };
-            let entity = self.world.spawn((
-                NetId(net_id),
-                Transform { pos, yaw },
-                Player {
-                    name: client.name.clone(),
-                    role,
-                    piece,
-                },
-            ));
-            client.body = Some((entity, net_id));
-            client.pending.clear();
-            client.away_since = None;
-            client.grace_left = GRACE_PERIOD;
-        }
+            Entrant {
+                side,
+                name: client.name.clone(),
+                net_id,
+                ack: client.ack_input_seq,
+            }
+        });
+        self.phase = MatchPhase::Duel {
+            mv,
+            duel: Duel::start(attacker, defender, entrants, now),
+        };
         self.broadcast_state(now)
     }
 
     /// The duel is decided: tell both, apply it to the board (D8, D10).
     fn end_duel(&mut self, outcome: Outcome, now: Instant) -> Flow {
-        let MatchPhase::Duel { mv, .. } = std::mem::replace(&mut self.phase, MatchPhase::Chess)
+        let MatchPhase::Duel { mv, duel } = std::mem::replace(&mut self.phase, MatchPhase::Chess)
         else {
             return Flow::Continue;
         };
         for client in self.clients.values_mut() {
-            if client.away_since.is_none() {
+            client.ack_input_seq = duel.ack(client.side);
+            if !duel.is_away(client.side) {
                 let _ = client
                     .tx
                     .try_send(SessionEvent::ToClient(ServerMessage::DuelEnded {
@@ -916,10 +725,6 @@ impl Match {
                         defender_health: outcome.defender_health,
                     }));
             }
-            if let Some((entity, _)) = client.body.take() {
-                let _ = self.world.despawn(entity);
-            }
-            client.pending.clear();
         }
         let winner = match outcome.winner {
             DuelRole::Attacker => DuelWinner::Attacker,
@@ -931,67 +736,25 @@ impl Match {
         self.after_move(now)
     }
 
-    /// One fixed FPS tick: apply inputs, shoot, send each seat a snapshot.
+    /// One fixed FPS tick: the duel steps, each present seat gets a snapshot.
     fn on_tick(&mut self, now: Instant) -> Flow {
         if let Flow::End(result) = self.before(now) {
             return Flow::End(result);
         }
-        let MatchPhase::Duel {
-            attacker,
-            duel,
-            ends_at: Some(_),
-            ..
-        } = &mut self.phase
-        else {
+        let MatchPhase::Duel { duel, .. } = &mut self.phase else {
             return Flow::Continue;
         };
+        if !duel.ticking() {
+            return Flow::Continue;
+        }
         self.tick += 1;
-        let mut attacker_pos = [0.0; 3];
-        let mut defender_pos = [0.0; 3];
-        let mut net_ids = [0; 2];
-        for client in self.clients.values_mut() {
-            let Some((entity, net_id)) = client.body else {
-                continue;
-            };
-            let role = role_of(client.side, attacker);
-            let applied = systems::apply_inputs(
-                &mut self.world,
-                entity,
-                &mut client.pending,
-                &mut client.ack_input_seq,
-                TICK_DT,
-            );
-            if let Some(frame) = applied.last {
-                duel.aim(role, &frame, applied.reload);
-            }
-            if let Ok(t) = self.world.get::<&Transform>(entity) {
-                match role {
-                    DuelRole::Attacker => attacker_pos = t.pos,
-                    DuelRole::Defender => defender_pos = t.pos,
-                }
-            }
-            net_ids[role.index()] = net_id;
-        }
-        let step = duel.tick(attacker_pos, defender_pos);
-        if let Some(outcome) = step.outcome {
-            return self.end_duel(outcome, now);
-        }
-        let entities = systems::snapshot(&self.world, |role| duel.view(role));
-        let net_id = |role: DuelRole| net_ids[role.index()];
-        let shots: Vec<ShotEvent> = step
-            .shots
-            .iter()
-            .map(|s| ShotEvent {
-                shooter: net_id(s.shooter),
-                origin: s.origin,
-                dir: s.dir,
-                hit: s.hit.then(|| net_id(s.shooter.opposite())),
-                damage: s.damage,
-            })
-            .collect();
+        let (entities, shots) = match duel.tick() {
+            Tick::Over(outcome) => return self.end_duel(outcome, now),
+            Tick::Snapshot { entities, shots } => (entities, shots),
+        };
         let mut failed = Vec::new();
         for (side, client) in &self.clients {
-            if client.away_since.is_some() {
+            if duel.is_away(*side) {
                 continue;
             }
             if client.tx.is_closed() {
@@ -1004,7 +767,7 @@ impl Match {
                     .tx
                     .try_send(SessionEvent::ToClient(ServerMessage::Snapshot {
                         tick: self.tick,
-                        ack_input_seq: client.ack_input_seq,
+                        ack_input_seq: duel.ack(*side),
                         entities: entities.clone(),
                         shots: shots.clone(),
                     }));
@@ -1022,15 +785,6 @@ impl Match {
             Ok(()) => Flow::Continue,
             Err(e) => self.seats_failed(vec![(side, Failure::from(&e))], now),
         }
-    }
-}
-
-/// `side`'s role in a duel whose attacking piece is `attacker`.
-fn role_of(side: Color, attacker: &Piece) -> DuelRole {
-    if side == attacker.color {
-        DuelRole::Attacker
-    } else {
-        DuelRole::Defender
     }
 }
 

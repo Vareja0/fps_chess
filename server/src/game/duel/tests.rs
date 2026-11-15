@@ -1,0 +1,256 @@
+//! The duel through its interface, synchronously: time is passed in, no
+//! tokio task, no channels.
+
+use super::*;
+use shared::{chess::PieceKind, protocol::DuelEndReason};
+use std::f32::consts::PI;
+
+fn piece(color: Color, kind: PieceKind) -> Piece {
+    Piece { color, kind }
+}
+
+/// White pawn takes black pawn; white = alice (net id 1, ack 0), black = bob (2, 0).
+fn start(now: Instant) -> Duel {
+    start_with(now, PieceKind::Pawn, [0, 0])
+}
+
+fn start_with(now: Instant, attacker: PieceKind, acks: [u32; 2]) -> Duel {
+    Duel::start(
+        piece(Color::White, attacker),
+        piece(Color::Black, PieceKind::Pawn),
+        [
+            Entrant {
+                side: Color::White,
+                name: "alice".into(),
+                net_id: 1,
+                ack: acks[0],
+            },
+            Entrant {
+                side: Color::Black,
+                name: "bob".into(),
+                net_id: 2,
+                ack: acks[1],
+            },
+        ],
+        now,
+    )
+}
+
+fn frame(seq: u32, move_z: f32, yaw: f32, fire: bool) -> InputFrame {
+    InputFrame {
+        seq,
+        move_x: 0.0,
+        move_z,
+        yaw,
+        pitch: -(0.7_f32 / 40.0).atan(), // at the other spawn's chest
+        fire,
+        reload: false,
+    }
+}
+
+fn secs(s: u64) -> Duration {
+    Duration::from_secs(s)
+}
+
+fn snapshot(t: Tick) -> (Vec<EntityState>, Vec<ShotEvent>) {
+    match t {
+        Tick::Snapshot { entities, shots } => (entities, shots),
+        Tick::Over(o) => panic!("duel ended: {o:?}"),
+    }
+}
+
+fn pos_of(entities: &[EntityState], id: u64) -> [f32; 3] {
+    entities.iter().find(|e| e.id == id).expect("entity").pos
+}
+
+#[test]
+fn a_duel_starts_running_with_each_side_at_its_spawn() {
+    let t0 = Instant::now();
+    let duel = start(t0);
+    assert!(duel.ticking());
+    assert_eq!(duel.deadline(), Some(t0 + DUEL_TIME_LIMIT));
+    let white = duel.view(Color::White, t0);
+    assert_eq!(white.attacker, piece(Color::White, PieceKind::Pawn));
+    assert_eq!(white.entity_id, 1);
+    assert_eq!((white.spawn_pos, white.spawn_yaw), ([0.0, 0.0, -20.0], PI));
+    assert_eq!(white.time_left, DUEL_TIME_LIMIT);
+    assert_eq!(white.waiting, None);
+    let black = duel.view(Color::Black, t0);
+    assert_eq!((black.entity_id, black.spawn_pos), (2, [0.0, 0.0, 20.0]));
+}
+
+#[test]
+fn nothing_is_due_before_the_time_limit_and_a_timeout_goes_to_the_defender() {
+    let t0 = Instant::now();
+    let mut duel = start(t0);
+    assert_eq!(duel.due(t0 + secs(59)), None);
+    match duel.due(t0 + DUEL_TIME_LIMIT) {
+        Some(Due::Over(o)) => {
+            assert_eq!(
+                (o.winner, o.reason),
+                (DuelRole::Defender, DuelEndReason::Timeout)
+            )
+        }
+        other => panic!("expected a timeout, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_duelist_who_goes_away_pauses_the_duel() {
+    let t0 = Instant::now();
+    let mut duel = start(t0);
+    assert!(duel.away(Color::White, t0 + secs(10)));
+    assert!(!duel.away(Color::White, t0 + secs(11)), "already away");
+    assert!(duel.is_away(Color::White));
+    assert!(!duel.ticking());
+    let view = duel.view(Color::Black, t0 + secs(12));
+    assert_eq!(view.time_left, secs(50), "frozen");
+    assert_eq!(view.waiting, Some((Color::White, secs(13))));
+    assert_eq!(duel.deadline(), Some(t0 + secs(25)), "white's grace");
+}
+
+#[test]
+fn a_duelist_who_does_not_return_abandons_the_duel() {
+    let t0 = Instant::now();
+    let mut duel = start(t0);
+    duel.away(Color::White, t0 + secs(10));
+    assert_eq!(duel.due(t0 + secs(24)), None);
+    match duel.due(t0 + secs(25)) {
+        Some(Due::Abandoned { side, outcome }) => {
+            assert_eq!(side, Color::White);
+            assert_eq!(
+                (outcome.winner, outcome.reason),
+                (DuelRole::Defender, DuelEndReason::Abandoned)
+            );
+        }
+        other => panic!("expected abandoned, got {other:?}"),
+    }
+}
+
+#[test]
+fn coming_back_resumes_the_time_limit_where_it_stopped() {
+    let t0 = Instant::now();
+    let mut duel = start(t0);
+    duel.away(Color::White, t0 + secs(10));
+    duel.back(Color::White, t0 + secs(15));
+    assert!(duel.ticking());
+    assert_eq!(duel.deadline(), Some(t0 + secs(65)));
+    assert!(matches!(duel.due(t0 + secs(65)), Some(Due::Over(_))));
+}
+
+#[test]
+fn the_grace_period_is_a_budget_for_the_whole_duel() {
+    let t0 = Instant::now();
+    let mut duel = start(t0);
+    duel.away(Color::White, t0);
+    duel.back(Color::White, t0 + secs(10));
+    duel.away(Color::White, t0 + secs(20));
+    assert_eq!(
+        duel.view(Color::Black, t0 + secs(20)).waiting,
+        Some((Color::White, secs(5)))
+    );
+    assert_eq!(duel.deadline(), Some(t0 + secs(25)));
+}
+
+#[test]
+fn taking_over_a_present_seat_uses_no_grace() {
+    let t0 = Instant::now();
+    let mut duel = start(t0);
+    duel.back(Color::White, t0 + secs(5)); // new session, old one still seated
+    assert!(duel.ticking());
+    duel.away(Color::White, t0 + secs(6));
+    assert_eq!(
+        duel.view(Color::Black, t0 + secs(6)).waiting,
+        Some((Color::White, GRACE_PERIOD))
+    );
+}
+
+#[test]
+fn when_both_are_away_the_first_expiry_deserts_the_duel() {
+    let t0 = Instant::now();
+    let mut duel = start(t0);
+    duel.away(Color::White, t0);
+    duel.away(Color::Black, t0 + secs(10));
+    assert_eq!(duel.deadline(), Some(t0 + GRACE_PERIOD));
+    assert_eq!(duel.due(t0 + GRACE_PERIOD), Some(Due::Deserted));
+}
+
+#[test]
+fn inputs_move_their_duelist_and_are_acknowledged() {
+    let t0 = Instant::now();
+    let mut duel = start(t0);
+    duel.input(Color::White, frame(1, 1.0, PI, false));
+    let (entities, _) = snapshot(duel.tick());
+    assert!(pos_of(&entities, 1)[2] > -20.0, "white moved towards +z");
+    assert_eq!(pos_of(&entities, 2), [0.0, 0.0, 20.0]);
+    assert_eq!(duel.ack(Color::White), 1);
+}
+
+#[test]
+fn stale_inputs_and_inputs_while_paused_are_dropped() {
+    let t0 = Instant::now();
+    let mut duel = start_with(t0, PieceKind::Pawn, [5, 0]);
+    duel.input(Color::White, frame(3, 1.0, PI, false)); // already acked
+    let (entities, _) = snapshot(duel.tick());
+    assert_eq!(pos_of(&entities, 1), [0.0, 0.0, -20.0]);
+    duel.away(Color::Black, t0);
+    duel.input(Color::White, frame(6, 1.0, PI, false)); // paused
+    duel.back(Color::Black, t0 + secs(1));
+    let (entities, _) = snapshot(duel.tick());
+    assert_eq!(pos_of(&entities, 1), [0.0, 0.0, -20.0]);
+    assert_eq!(duel.ack(Color::White), 5);
+}
+
+#[test]
+fn a_rejoined_seat_counts_inputs_from_one_again() {
+    let t0 = Instant::now();
+    let mut duel = start_with(t0, PieceKind::Pawn, [9, 0]);
+    duel.away(Color::White, t0);
+    duel.back(Color::White, t0 + secs(1));
+    assert_eq!(duel.ack(Color::White), 0);
+    duel.input(Color::White, frame(1, 1.0, PI, false));
+    snapshot(duel.tick());
+    assert_eq!(duel.ack(Color::White), 1);
+}
+
+#[test]
+fn shots_are_reported_by_net_id_and_a_kill_ends_the_duel() {
+    let t0 = Instant::now();
+    let mut duel = start_with(t0, PieceKind::Queen, [0, 0]);
+    // The queen walks up to about 5 m, then fires at the chest.
+    for seq in 1..=130 {
+        duel.input(Color::White, frame(seq, 1.0, PI, false));
+        snapshot(duel.tick());
+    }
+    let mut fire = frame(131, 0.0, PI, true);
+    fire.pitch = -(0.7_f32 / 5.33).atan();
+    duel.input(Color::White, fire);
+    let first = duel.tick();
+    let (_, shots) = snapshot(first);
+    assert_eq!(shots.len(), 1);
+    assert_eq!((shots[0].shooter, shots[0].hit), (1, Some(2)));
+    let over = (0..40).find_map(|_| match duel.tick() {
+        Tick::Over(o) => Some(o),
+        Tick::Snapshot { .. } => None,
+    });
+    assert_eq!(
+        over.map(|o| (o.winner, o.reason, o.defender_health)),
+        Some((DuelRole::Attacker, DuelEndReason::Eliminated, 0))
+    );
+}
+
+#[test]
+fn each_side_sees_its_own_and_its_enemys_weapon() {
+    let t0 = Instant::now();
+    let duel = start_with(t0, PieceKind::Queen, [0, 0]);
+    let white = duel.view(Color::White, t0);
+    assert_eq!(
+        (white.weapon, white.enemy_weapon),
+        (WeaponKind::Heavy, WeaponKind::Pistol)
+    );
+    let black = duel.view(Color::Black, t0);
+    assert_eq!(
+        (black.weapon, black.enemy_weapon),
+        (WeaponKind::Pistol, WeaponKind::Heavy)
+    );
+}

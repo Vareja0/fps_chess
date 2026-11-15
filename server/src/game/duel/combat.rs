@@ -1,7 +1,7 @@
-//! The duel's rules, without time or networking: each duelist's weapon
-//! (by the piece it plays), hitscan shots, health, and who wins. `Match`
-//! drives it once per tick. Plans: docs/plans/capture-duel.md (D1-D7, D30),
-//! docs/plans/weapons.md.
+//! Combat, the duel's rules without time or networking: each duelist's
+//! weapon (by the piece it plays), hitscan shots, health, and who wins. The
+//! `Duel` module drives it once per tick. Plans: docs/plans/capture-duel.md
+//! (D1-D7, D30), docs/plans/weapons.md.
 
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use shared::{
@@ -116,7 +116,7 @@ impl Duelist {
 
 /// One duel's state. Index 0 = attacker, 1 = defender.
 #[derive(Debug, Clone)]
-pub struct Duel {
+pub struct Combat {
     duelists: [Duelist; 2],
     /// Duel ticks run so far (frozen while paused).
     duel_tick: u64,
@@ -126,7 +126,7 @@ pub struct Duel {
 
 const ROLES: [DuelRole; 2] = [DuelRole::Attacker, DuelRole::Defender];
 
-impl Duel {
+impl Combat {
     /// Both at full health with their pieces' weapons, nobody firing.
     pub fn new(attacker: PieceKind, defender: PieceKind) -> Self {
         Self::with_seed(attacker, defender, rand::random())
@@ -388,8 +388,8 @@ mod tests {
         ([0.0; 3], [0.0, 0.0, -d])
     }
 
-    fn duel(attacker: PieceKind, defender: PieceKind) -> Duel {
-        Duel::new(attacker, defender)
+    fn duel(attacker: PieceKind, defender: PieceKind) -> Combat {
+        Combat::new(attacker, defender)
     }
 
     #[test]
@@ -554,7 +554,7 @@ mod tests {
     }
 
     fn pistol_dirs(seed: u64, pulls: usize) -> Vec<[f32; 3]> {
-        let mut d = Duel::with_seed(Pawn, Pawn, seed);
+        let mut d = Combat::with_seed(Pawn, Pawn, seed);
         d.aim(DuelRole::Attacker, &frame(PI, chest(40.0), true), false);
         (0..pulls * 12)
             .flat_map(|_| d.tick(WHITE, BLACK).shots)
@@ -577,7 +577,7 @@ mod tests {
     #[test]
     fn the_pistol_cone_stays_on_the_body_across_the_spawns() {
         for seed in 0..1000 {
-            let mut d = Duel::with_seed(Pawn, Pawn, seed);
+            let mut d = Combat::with_seed(Pawn, Pawn, seed);
             d.aim(DuelRole::Attacker, &frame(PI, chest(40.0), true), false);
             assert!(d.tick(WHITE, BLACK).shots[0].hit, "seed {seed} missed");
         }
@@ -585,14 +585,14 @@ mod tests {
 
     /// Attacker at the origin aiming away from a defender 5 m off, so the
     /// magazine can be emptied without killing anyone.
-    fn firing_away(attacker: PieceKind, reload: bool) -> (Duel, [f32; 3], [f32; 3]) {
+    fn firing_away(attacker: PieceKind, reload: bool) -> (Combat, [f32; 3], [f32; 3]) {
         let (a, b) = close(5.0);
         let mut d = duel(attacker, Pawn);
         d.aim(DuelRole::Attacker, &frame(PI, 0.0, true), reload);
         (d, a, b)
     }
 
-    fn fired(d: &mut Duel, a: [f32; 3], b: [f32; 3]) -> bool {
+    fn fired(d: &mut Combat, a: [f32; 3], b: [f32; 3]) -> bool {
         !d.tick(a, b).shots.is_empty()
     }
 

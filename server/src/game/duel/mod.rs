@@ -1,0 +1,407 @@
+//! The duel: everything about one capture's 1v1 fight, behind one interface.
+//! It owns the combat rules, the time limit, pause and grace per duelist
+//! (rejoin), the duelists' bodies and their inputs. Time is passed in; there
+//! is no tokio inside, so it is tested synchronously (`tests.rs`). The match
+//! keeps seats, delivery, chess clocks and the board.
+//! Plans: docs/plans/capture-duel.md, docs/plans/weapons.md.
+
+use std::{collections::VecDeque, f32::consts::PI};
+
+use shared::{
+    chess::{Color, Piece},
+    movement,
+    protocol::{DuelRole, EntityKind, EntityState, InputFrame, ShotEvent},
+    weapons::WeaponKind,
+    TICK_DT,
+};
+use tokio::time::{Duration, Instant};
+
+use components::{NetId, Player, Transform};
+
+mod combat;
+mod components;
+
+use combat::Combat;
+pub use combat::Outcome;
+
+/// The only arena until #9: open floor, bounded by `ARENA_HALF_SIZE`.
+pub const ARENA: &str = "placeholder";
+/// A duel's time limit (capture-duel D6).
+pub const DUEL_TIME_LIMIT: Duration = Duration::from_secs(60);
+/// Grace per duelist per duel (capture-duel D15).
+pub const GRACE_PERIOD: Duration = Duration::from_secs(15);
+/// Max queued inputs per duelist; later ones are dropped.
+const MAX_PENDING_INPUTS: usize = 32;
+
+/// White starts at -z facing +z (yaw PI), black at +z facing -z (yaw 0).
+const WHITE_SPAWN: ([f32; 3], f32) = ([0.0, 0.0, -20.0], PI);
+const BLACK_SPAWN: ([f32; 3], f32) = ([0.0, 0.0, 20.0], 0.0);
+
+/// A player entering the duel.
+pub struct Entrant {
+    pub side: Color,
+    pub name: String,
+    pub net_id: u64,
+    /// Last input seq already applied for this player (keeps counting across duels).
+    pub ack: u32,
+}
+
+/// What became due at some instant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Due {
+    /// The time limit ran out.
+    Over(Outcome),
+    /// `side`'s grace ran out while the other side was present: it loses.
+    Abandoned { side: Color, outcome: Outcome },
+    /// A grace ran out while both sides were away: nobody is left to tell.
+    Deserted,
+}
+
+/// What one tick did.
+pub enum Tick {
+    /// Everyone's state after the tick, and every shot fired in it.
+    Snapshot {
+        entities: Vec<EntityState>,
+        shots: Vec<ShotEvent>,
+    },
+    /// Someone reached 0 health (no snapshot for this tick).
+    Over(Outcome),
+}
+
+/// The duel as one side sees it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DuelView {
+    pub attacker: Piece,
+    pub defender: Piece,
+    pub entity_id: u64,
+    pub spawn_pos: [f32; 3],
+    pub spawn_yaw: f32,
+    pub time_left: Duration,
+    /// The away side and its grace left, while paused.
+    pub waiting: Option<(Color, Duration)>,
+    pub weapon: WeaponKind,
+    pub enemy_weapon: WeaponKind,
+}
+
+/// One side's part in the duel.
+struct Seat {
+    side: Color,
+    entity: hecs::Entity,
+    net_id: u64,
+    pending: VecDeque<InputFrame>,
+    ack: u32,
+    away_since: Option<Instant>,
+    grace_left: Duration,
+}
+
+pub struct Duel {
+    attacker: Piece,
+    defender: Piece,
+    combat: Combat,
+    world: hecs::World,
+    /// By role: index 0 attacker, 1 defender.
+    seats: [Seat; 2],
+    /// When the time limit runs out; `None` while paused.
+    ends_at: Option<Instant>,
+    /// Time limit left when last paused.
+    time_left: Duration,
+    /// Bumped at start and at each resume, so the ticker restarts.
+    runs: u64,
+}
+
+impl Duel {
+    /// A capture's duel starts now, running, both at their spawns.
+    pub fn start(attacker: Piece, defender: Piece, entrants: [Entrant; 2], now: Instant) -> Self {
+        let mut world = hecs::World::new();
+        let mut seats = entrants.map(|e| {
+            let role = role_of(e.side, &attacker);
+            let piece = match role {
+                DuelRole::Attacker => attacker,
+                DuelRole::Defender => defender,
+            };
+            let (pos, yaw) = spawn(e.side);
+            let entity = world.spawn((
+                NetId(e.net_id),
+                Transform { pos, yaw },
+                Player {
+                    name: e.name,
+                    role,
+                    piece,
+                },
+            ));
+            (
+                role,
+                Seat {
+                    side: e.side,
+                    entity,
+                    net_id: e.net_id,
+                    pending: VecDeque::new(),
+                    ack: e.ack,
+                    away_since: None,
+                    grace_left: GRACE_PERIOD,
+                },
+            )
+        });
+        if seats[0].0 != DuelRole::Attacker {
+            seats.swap(0, 1);
+        }
+        let [(_, a), (_, d)] = seats;
+        Self {
+            attacker,
+            defender,
+            combat: Combat::new(attacker.kind, defender.kind),
+            world,
+            seats: [a, d],
+            ends_at: Some(now + DUEL_TIME_LIMIT),
+            time_left: DUEL_TIME_LIMIT,
+            runs: 1,
+        }
+    }
+
+    fn seat(&self, side: Color) -> &Seat {
+        &self.seats[role_of(side, &self.attacker).index()]
+    }
+
+    fn seat_mut(&mut self, side: Color) -> &mut Seat {
+        &mut self.seats[role_of(side, &self.attacker).index()]
+    }
+
+    fn paused(&self) -> bool {
+        self.seats.iter().any(|s| s.away_since.is_some())
+    }
+
+    /// Queue `side`'s input for the next tick; dropped while paused, if
+    /// already acknowledged, or when the queue is full.
+    pub fn input(&mut self, side: Color, frame: InputFrame) {
+        if self.paused() {
+            return;
+        }
+        let seat = self.seat_mut(side);
+        if frame.seq > seat.ack && seat.pending.len() < MAX_PENDING_INPUTS {
+            seat.pending.push_back(frame);
+        }
+    }
+
+    /// `side`'s connection is gone: pause (time limit frozen, inputs
+    /// dropped). `false` if it was already away.
+    pub fn away(&mut self, side: Color, now: Instant) -> bool {
+        if self.seat(side).away_since.is_some() {
+            return false;
+        }
+        self.seat_mut(side).away_since = Some(now);
+        for s in &mut self.seats {
+            s.pending.clear();
+        }
+        if let Some(at) = self.ends_at.take() {
+            self.time_left = at.saturating_duration_since(now);
+        }
+        true
+    }
+
+    pub fn is_away(&self, side: Color) -> bool {
+        self.seat(side).away_since.is_some()
+    }
+
+    /// A new session plays `side` (rejoin, or takeover of a seated one): its
+    /// grace is charged for the time away, its inputs count from 1 again and
+    /// its trigger is released. The duel resumes once nobody is away.
+    pub fn back(&mut self, side: Color, now: Instant) {
+        let role = role_of(side, &self.attacker);
+        self.combat.release(role);
+        let seat = self.seat_mut(side);
+        if let Some(since) = seat.away_since.take() {
+            seat.grace_left = seat.grace_left.saturating_sub(now - since);
+        }
+        seat.ack = 0;
+        seat.pending.clear();
+        if !self.paused() && self.ends_at.is_none() {
+            self.ends_at = Some(now + self.time_left);
+            self.runs += 1;
+        }
+    }
+
+    /// The ticker runs only while nobody is away.
+    pub fn ticking(&self) -> bool {
+        self.ends_at.is_some()
+    }
+
+    /// Changes whenever the ticker must restart (start, resume), so the
+    /// first snapshot after it is immediate.
+    pub fn runs(&self) -> u64 {
+        self.runs
+    }
+
+    /// The next instant something becomes due: the time limit, or the
+    /// earliest grace expiry.
+    pub fn deadline(&self) -> Option<Instant> {
+        self.seats
+            .iter()
+            .filter_map(|s| s.away_since.map(|since| since + s.grace_left))
+            .chain(self.ends_at)
+            .min()
+    }
+
+    /// What is due at `now`, if anything: a grace expiry first, then the
+    /// time limit.
+    pub fn due(&mut self, now: Instant) -> Option<Due> {
+        let expired = self.seats.iter().find_map(|s| {
+            let since = s.away_since?;
+            (now >= since + s.grace_left).then_some(s.side)
+        });
+        if let Some(side) = expired {
+            if self.is_away(side.opposite()) {
+                return Some(Due::Deserted);
+            }
+            let outcome = self.combat.abandoned(role_of(side, &self.attacker));
+            return Some(Due::Abandoned { side, outcome });
+        }
+        match self.ends_at {
+            Some(at) if now >= at => Some(Due::Over(self.combat.timeout())),
+            _ => None,
+        }
+    }
+
+    /// One fixed tick (only while running): move both duelists by their
+    /// queued inputs, shoot, and report.
+    pub fn tick(&mut self) -> Tick {
+        let mut pos = [[0.0; 3]; 2];
+        for (i, seat) in self.seats.iter_mut().enumerate() {
+            let applied = apply_inputs(
+                &mut self.world,
+                seat.entity,
+                &mut seat.pending,
+                &mut seat.ack,
+            );
+            if let Some(frame) = applied.last {
+                self.combat.aim(ROLES[i], &frame, applied.reload);
+            }
+            if let Ok(t) = self.world.get::<&Transform>(seat.entity) {
+                pos[i] = t.pos;
+            }
+        }
+        let step = self.combat.tick(pos[0], pos[1]);
+        if let Some(outcome) = step.outcome {
+            return Tick::Over(outcome);
+        }
+        let net_id = |role: DuelRole| self.seats[role.index()].net_id;
+        let shots = step
+            .shots
+            .iter()
+            .map(|s| ShotEvent {
+                shooter: net_id(s.shooter),
+                origin: s.origin,
+                dir: s.dir,
+                hit: s.hit.then(|| net_id(s.shooter.opposite())),
+                damage: s.damage,
+            })
+            .collect();
+        Tick::Snapshot {
+            entities: self.entities(),
+            shots,
+        }
+    }
+
+    /// Last input seq applied for `side`.
+    pub fn ack(&self, side: Color) -> u32 {
+        self.seat(side).ack
+    }
+
+    /// The duel as `side` sees it at `now`.
+    pub fn view(&self, side: Color, now: Instant) -> DuelView {
+        let (spawn_pos, spawn_yaw) = spawn(side);
+        let me = role_of(side, &self.attacker);
+        DuelView {
+            attacker: self.attacker,
+            defender: self.defender,
+            entity_id: self.seat(side).net_id,
+            spawn_pos,
+            spawn_yaw,
+            time_left: match self.ends_at {
+                Some(at) => at.saturating_duration_since(now),
+                None => self.time_left,
+            },
+            waiting: self.seats.iter().find_map(|s| {
+                s.away_since
+                    .map(|since| (s.side, s.grace_left.saturating_sub(now - since)))
+            }),
+            weapon: self.combat.weapon(me),
+            enemy_weapon: self.combat.weapon(me.opposite()),
+        }
+    }
+
+    /// Every duelist's networked state.
+    fn entities(&self) -> Vec<EntityState> {
+        let mut out = Vec::new();
+        for (_, (id, t, player)) in self.world.query::<(&NetId, &Transform, &Player)>().iter() {
+            let v = self.combat.view(player.role);
+            out.push(EntityState {
+                id: id.0,
+                kind: EntityKind::Player {
+                    name: player.name.clone(),
+                    health: v.health,
+                    ammo: v.ammo,
+                    reloading: v.reloading,
+                },
+                pos: t.pos,
+                yaw: t.yaw,
+            });
+        }
+        out
+    }
+}
+
+const ROLES: [DuelRole; 2] = [DuelRole::Attacker, DuelRole::Defender];
+
+/// `side`'s role in a duel whose attacking piece is `attacker`.
+fn role_of(side: Color, attacker: &Piece) -> DuelRole {
+    if side == attacker.color {
+        DuelRole::Attacker
+    } else {
+        DuelRole::Defender
+    }
+}
+
+fn spawn(side: Color) -> ([f32; 3], f32) {
+    match side {
+        Color::White => WHITE_SPAWN,
+        Color::Black => BLACK_SPAWN,
+    }
+}
+
+/// What one duelist's queued inputs did this tick.
+#[derive(Default)]
+struct Applied {
+    last: Option<InputFrame>,
+    reload: bool,
+}
+
+/// Apply every queued input of one duelist, in order. A frame with a
+/// non-finite value is acknowledged but not applied (nor its `reload`), so
+/// it can never put a NaN into the world.
+fn apply_inputs(
+    world: &mut hecs::World,
+    entity: hecs::Entity,
+    pending: &mut VecDeque<InputFrame>,
+    ack: &mut u32,
+) -> Applied {
+    let Ok(mut t) = world.get::<&mut Transform>(entity) else {
+        pending.clear();
+        return Applied::default();
+    };
+    let mut applied = Applied::default();
+    while let Some(input) = pending.pop_front() {
+        *ack = input.seq;
+        let values = [input.move_x, input.move_z, input.yaw, input.pitch];
+        if !values.iter().all(|v| v.is_finite()) {
+            continue;
+        }
+        t.pos = movement::step(t.pos, &input, TICK_DT);
+        t.yaw = input.yaw;
+        applied.reload |= input.reload;
+        applied.last = Some(input);
+    }
+    applied
+}
+
+#[cfg(test)]
+mod tests;

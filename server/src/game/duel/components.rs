@@ -1,4 +1,5 @@
-//! ECS components. Plain data; behaviour lives in `systems`.
+//! ECS components of the duel's world. Plain data; behaviour lives in the
+//! duel module.
 
 use shared::{chess::Piece, protocol::DuelRole};
 
