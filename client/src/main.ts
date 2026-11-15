@@ -22,7 +22,10 @@ let serverTick = 0;
 let rttMs = 0;
 
 hud.onOverlayClick(() => controls.lock());
-document.addEventListener("pointerlockchange", () => hud.setLocked(controls.locked));
+/** The click-to-play overlay is only for first person (duels). */
+const updateOverlay = () => hud.setLocked(controls.locked || myId === undefined);
+document.addEventListener("pointerlockchange", updateOverlay);
+updateOverlay();
 
 conn.onOpen(() => {
   conn.send({ type: "join", name: `player-${Math.floor(Math.random() * 1000)}` });
@@ -40,14 +43,23 @@ conn.onMessage((msg) => {
       break;
     case "match_state":
       scene.setBoard(msg.board);
+      if (msg.phase.type === "duel" && myId === undefined) {
+        // Duel starts: first person at our spawn.
+        myId = msg.phase.entity_id;
+        predictor.reset(msg.phase.spawn_pos);
+        interp.clear();
+        controls.yaw = msg.phase.spawn_yaw;
+        controls.pitch = 0;
+        updateOverlay();
+      } else if (msg.phase.type === "chess" && myId !== undefined) {
+        leaveFirstPerson();
+      }
       break;
     case "move_rejected":
       console.warn("move rejected:", msg.reason);
       break;
     case "match_ended":
-      myId = undefined;
-      predictor.reset(predictor.pos);
-      interp.clear();
+      leaveFirstPerson();
       hud.setStatus("Game over — reload to play again");
       break;
     case "snapshot": {
@@ -65,6 +77,16 @@ conn.onMessage((msg) => {
       break;
   }
 });
+
+/** Back to the board view: stop inputs, drop duel bodies, free the mouse. */
+function leaveFirstPerson(): void {
+  myId = undefined;
+  predictor.reset(predictor.pos);
+  interp.clear();
+  scene.sync([]);
+  if (document.pointerLockElement) document.exitPointerLock();
+  updateOverlay();
+}
 
 // Fixed-rate input/prediction step, matching the server tick.
 let acc = 0;
