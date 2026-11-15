@@ -46,6 +46,8 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 
 - **Board view**: the client's chess-phase view: orbit camera over the board, click to select and move pieces.
 - **First-person view**: the client's duel view: you are the piece, WASD + mouse.
+- **Duel HUD**: the on-screen information during a duel: matchup, time left, both healths, weapon and ammo.
+- **Outcome panel**: the screen after a duel saying who won it and what happened to the board. _Avoid:_ result screen (a **Result** is how the match ended).
 
 ## Networking
 
