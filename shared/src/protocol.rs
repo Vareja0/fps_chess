@@ -91,6 +91,10 @@ pub enum ServerMessage {
         /// Yours; empty when it is not your turn or not the chess phase.
         legal_moves: Vec<ChessMove>,
         draw_offer: Option<Color>,
+        /// The side to move, if it is in check.
+        check: Option<Color>,
+        /// The last move applied to the board.
+        last_move: Option<ChessMove>,
     },
     /// Your proposed move was not applied.
     MoveRejected {
@@ -207,8 +211,12 @@ mod tests {
             },
             legal_moves: vec![],
             draw_offer: None,
+            check: None,
+            last_move: None,
         };
         let v = serde_json::to_value(&msg).unwrap();
+        assert_eq!(v["check"], serde_json::Value::Null);
+        assert_eq!(v["last_move"], serde_json::Value::Null);
         assert_eq!(v["type"], "match_state");
         assert_eq!(v["phase"], json(r#"{"type":"chess"}"#));
         assert_eq!(
@@ -286,5 +294,31 @@ mod tests {
                 r#"{"type":"match_started","match_id":"m","side":"black","opponent_name":"alice"}"#
             )
         );
+    }
+
+    #[test]
+    fn match_state_check_and_last_move_json_shape() {
+        let e2e4 = ChessMove {
+            from: Square::new(4, 1).unwrap(),
+            to: Square::new(4, 3).unwrap(),
+            promotion: None,
+        };
+        let msg = ServerMessage::MatchState {
+            phase: PhaseView::Chess,
+            board: Board::standard(),
+            side_to_move: Color::Black,
+            clocks: Clocks {
+                white_ms: 1,
+                black_ms: 1,
+                running: None,
+            },
+            legal_moves: vec![],
+            draw_offer: None,
+            check: Some(Color::White),
+            last_move: Some(e2e4),
+        };
+        let v = serde_json::to_value(&msg).unwrap();
+        assert_eq!(v["check"], "white");
+        assert_eq!(v["last_move"], serde_json::to_value(e2e4).unwrap());
     }
 }

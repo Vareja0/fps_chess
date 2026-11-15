@@ -106,6 +106,8 @@ export type ServerMessage =
       clocks: Clocks;
       legal_moves: ChessMove[];
       draw_offer: Color | null;
+      check: Color | null;
+      last_move: ChessMove | null;
     }
   | { type: "move_rejected"; reason: RejectReason }
   | { type: "match_ended"; result: GameResult }

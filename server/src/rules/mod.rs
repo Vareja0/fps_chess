@@ -67,6 +67,8 @@ pub struct ChessGame {
     /// position is the last entry. Used for threefold repetition.
     history: Vec<cc::Board>,
     result: Option<GameResult>,
+    /// The last move applied to the board (a failed capture: the attempt).
+    last_move: Option<ChessMove>,
 }
 
 impl ChessGame {
@@ -86,6 +88,7 @@ impl ChessGame {
             history: vec![board.clone()],
             position: Position::Normal(board),
             result: None,
+            last_move: None,
         };
         game.evaluate();
         game
@@ -156,6 +159,7 @@ impl ChessGame {
             (MoveKind::Capture { .. }, None, _) => return Err(MoveError::DuelResultMissing),
             _ => return Err(MoveError::UnexpectedDuelResult),
         }
+        self.last_move = Some(*mv);
         Ok(())
     }
 
@@ -197,6 +201,22 @@ impl ChessGame {
             winner: Some(winner),
             reason: ResultReason::KingCapture,
         });
+    }
+
+    /// The side to move, if it is in check on the current board (checkmate
+    /// included). `None` for exposed-king and finished positions.
+    pub fn in_check(&self) -> Option<Color> {
+        match &self.position {
+            Position::Normal(board) if !board.checkers().is_empty() => {
+                Some(color_from(board.side_to_move()))
+            }
+            _ => None,
+        }
+    }
+
+    /// The last move applied to the board.
+    pub fn last_move(&self) -> Option<ChessMove> {
+        self.last_move
     }
 
     pub fn result(&self) -> Option<GameResult> {

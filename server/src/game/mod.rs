@@ -384,6 +384,8 @@ impl Match {
             clocks: self.clocks.view(now),
             legal_moves,
             draw_offer: self.draw_offer,
+            check: self.game.in_check(),
+            last_move: self.game.last_move(),
         }
     }
 

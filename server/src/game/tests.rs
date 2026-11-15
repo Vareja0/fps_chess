@@ -52,6 +52,8 @@ struct State {
     clocks: Clocks,
     legal_moves: Vec<ChessMove>,
     draw_offer: Option<Color>,
+    check: Option<Color>,
+    last_move: Option<ChessMove>,
 }
 
 fn as_state(event: SessionEvent) -> State {
@@ -63,6 +65,8 @@ fn as_state(event: SessionEvent) -> State {
             clocks,
             legal_moves,
             draw_offer,
+            check,
+            last_move,
         }) => State {
             phase,
             board,
@@ -70,6 +74,8 @@ fn as_state(event: SessionEvent) -> State {
             clocks,
             legal_moves,
             draw_offer,
+            check,
+            last_move,
         },
         _ => panic!("expected MatchState"),
     }
@@ -893,4 +899,36 @@ async fn after_a_duel_the_side_to_move_can_still_run_out_of_time() {
             reason: ResultReason::Timeout
         }
     );
+}
+
+// ---- check and last move -------------------------------------------------
+
+#[tokio::test(start_paused = true)]
+async fn match_state_reports_the_last_move_through_a_duel() {
+    let (h, mut rw, mut rb) = start_both().await;
+    play_line(&h, &mut rw, &mut rb, &["e2e4"]).await;
+    let after_e4 = next_state(&mut rw).await;
+    assert_eq!(after_e4.last_move, Some(mv("e2e4")));
+    assert_eq!(after_e4.check, None);
+    assert_eq!(next_state(&mut rb).await.last_move, Some(mv("e2e4")));
+    propose(&h, "b", "d7d5").await;
+    next_state(&mut rw).await;
+    next_state(&mut rb).await;
+    propose(&h, "w", "e4d5").await;
+    let duel = next_state(&mut rw).await;
+    assert!(matches!(duel.phase, PhaseView::Duel { .. }));
+    assert_eq!(duel.last_move, Some(mv("d7d5")));
+    let after = until_chess_state(&mut rw).await;
+    assert_eq!(after.last_move, Some(mv("e4d5")));
+}
+
+#[tokio::test(start_paused = true)]
+async fn match_state_reports_who_is_in_check() {
+    let (h, mut rw, mut rb) = start_both().await;
+    play_line(&h, &mut rw, &mut rb, &["e2e4", "e7e5", "d1h5", "b8c6"]).await;
+    next_state(&mut rw).await;
+    next_state(&mut rb).await;
+    propose(&h, "w", "h5f7").await; // a capture: duel, then applied
+    assert_eq!(until_chess_state(&mut rw).await.check, Some(Color::Black));
+    assert_eq!(until_chess_state(&mut rb).await.check, Some(Color::Black));
 }

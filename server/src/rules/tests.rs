@@ -479,3 +479,41 @@ fn any_other_move_while_a_king_is_exposed_is_rejected() {
     assert_eq!(game.board(), before);
     assert_eq!(game.side_to_move(), Color::Black);
 }
+
+#[test]
+fn in_check_reports_the_side_to_move_when_attacked() {
+    let mut game = ChessGame::new();
+    assert_eq!(game.in_check(), None);
+    play_all(&mut game, &["e2e4", "e7e5", "d1h5", "b8c6"]);
+    game.play(&mv("h5f7"), Some(DuelWinner::Attacker)).unwrap();
+    assert_eq!(game.in_check(), Some(Color::Black));
+
+    let mut mated = ChessGame::new();
+    play_all(&mut mated, &["f2f3", "e7e5", "g2g4", "d8h4"]);
+    assert_eq!(mated.in_check(), Some(Color::White));
+}
+
+#[test]
+fn an_exposed_king_is_not_reported_as_in_check() {
+    let mut game = ChessGame::from_fen(PINNED_ROOK);
+    game.play(&mv("e2e8"), Some(DuelWinner::Defender)).unwrap();
+    assert_eq!(game.in_check(), None);
+}
+
+#[test]
+fn last_move_is_the_last_move_applied() {
+    let mut game = ChessGame::new();
+    assert_eq!(game.last_move(), None);
+    game.play(&mv("e2e4"), None).unwrap();
+    assert_eq!(game.last_move(), Some(mv("e2e4")));
+
+    let mut capture = ChessGame::from_fen(PAWN_TAKES_PAWN);
+    capture
+        .play(&mv("e4d5"), Some(DuelWinner::Attacker))
+        .unwrap();
+    assert_eq!(capture.last_move(), Some(mv("e4d5")));
+
+    let mut castle = ChessGame::from_fen(CASTLING);
+    castle.play(&mv("e1g1"), None).unwrap();
+    assert_eq!(castle.last_move(), Some(mv("e1g1")));
+}
