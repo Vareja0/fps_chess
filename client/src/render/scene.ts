@@ -3,6 +3,7 @@
 // generated from `assets-src/` by `npm run optimize:models`);
 // until it loads they show as flat tiles and cylinders. Players are capsules.
 import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { Board, Color, EntityState, NetId, PieceKind } from "../net/protocol";
 import { SQUARE_SIZE } from "../net/protocol";
 import { loadModel } from "../assets/loader";
@@ -29,6 +30,10 @@ export class GameScene {
   private pieceTemplates: Map<PieceKey, THREE.Object3D> | null = null;
   /** Flat tiles until the chess set's board replaces them. */
   private board: THREE.Object3D = buildBoard();
+  /** Board-view camera (plan D2); disabled in first person. */
+  private orbit: OrbitControls;
+  /** Orbit camera position saved when a duel starts. */
+  private savedOrbit: THREE.Vector3 | null = null;
 
   constructor(container: HTMLElement) {
     this.loadChessSet();
@@ -45,6 +50,16 @@ export class GameScene {
     this.scene.add(this.board);
     this.scene.add(this.pieces);
 
+    this.orbit = new OrbitControls(this.camera, this.renderer.domElement);
+    this.orbit.target.set(0, 0, 0);
+    this.orbit.enablePan = false;
+    this.orbit.minDistance = 20;
+    this.orbit.maxDistance = 70;
+    this.orbit.minPolarAngle = THREE.MathUtils.degToRad(10);
+    this.orbit.maxPolarAngle = THREE.MathUtils.degToRad(80);
+    this.camera.position.set(0, 25, -30);
+    this.orbit.update();
+
     const resize = () => {
       this.renderer.setSize(innerWidth, innerHeight);
       this.camera.aspect = innerWidth / innerHeight;
@@ -60,11 +75,26 @@ export class GameScene {
     this.camera.rotation.set(pitch, yaw, 0);
   }
 
-  /** Fixed raised view behind `side`, looking at the board centre (chess phase). */
-  setOverview(side: Color): void {
-    const z = side === "white" ? -30 : 30;
-    this.camera.position.set(0, 25, z);
-    this.camera.lookAt(0, 0, 0);
+  /** Board view from behind `side` (match start). */
+  startBoardView(side: Color): void {
+    this.camera.position.set(0, 25, side === "white" ? -30 : 30);
+    this.orbit.update();
+  }
+
+  /** Duel starts: freeze the orbit camera and remember where it was. */
+  enterFirstPerson(): void {
+    if (this.savedOrbit) return;
+    this.savedOrbit = this.camera.position.clone();
+    this.orbit.enabled = false;
+  }
+
+  /** Duel over: back to the orbit view the player had before. */
+  leaveFirstPerson(): void {
+    if (!this.savedOrbit) return;
+    this.camera.position.copy(this.savedOrbit);
+    this.savedOrbit = null;
+    this.orbit.enabled = true;
+    this.orbit.update();
   }
 
   /** Show exactly the pieces of `board`. */

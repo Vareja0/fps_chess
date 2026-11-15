@@ -51,6 +51,7 @@ conn.onMessage((msg) => {
     case "match_started":
       mySide = msg.side;
       opponent = msg.opponent_name;
+      scene.startBoardView(msg.side);
       break;
     case "match_state":
       scene.setBoard(msg.board);
@@ -58,6 +59,7 @@ conn.onMessage((msg) => {
       if (msg.phase.type === "duel" && myId === undefined) {
         // Duel starts: first person at our spawn.
         myId = msg.phase.entity_id;
+        scene.enterFirstPerson();
         predictor.reset(msg.phase.spawn_pos);
         interp.clear();
         controls.yaw = msg.phase.spawn_yaw;
@@ -119,6 +121,7 @@ function leaveFirstPerson(): void {
   predictor.reset(predictor.pos);
   interp.clear();
   scene.sync([]);
+  scene.leaveFirstPerson();
   if (document.pointerLockElement) document.exitPointerLock();
   updateOverlay();
 }
@@ -141,7 +144,6 @@ function frame(now: number): void {
 
   scene.sync(interp.sample(now), myId);
   if (myId !== undefined) scene.setView(predictor.pos, controls.yaw, controls.pitch);
-  else if (mySide) scene.setOverview(mySide);
   scene.render();
   const status = statusLine(now);
   if (status) hud.setStatus(status);
