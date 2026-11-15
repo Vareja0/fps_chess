@@ -26,7 +26,8 @@ import {
 } from "./game/selection";
 import { GameScene } from "./render/scene";
 import { Hud } from "./ui/hud";
-import { rejoinFailedText, type DrawButtons } from "./ui/text";
+import { Menu } from "./ui/menu";
+import { rejoinFailedText, sideName, type DrawButtons } from "./ui/text";
 import { nextRejoinAttempt } from "./net/rejoin";
 
 const container = document.getElementById("app")!;
@@ -138,7 +139,74 @@ document.addEventListener("pointerlockchange", updateOverlay);
 updateOverlay();
 hud.setCrosshair(false);
 
-const myName = `player-${Math.floor(Math.random() * 1000)}`;
+// ---- menu (plan interface D3, D8) ----
+const NAME_KEY = "fps-chess-name";
+const nameStorage = {
+  get: (): string | null => {
+    try {
+      return localStorage.getItem(NAME_KEY);
+    } catch {
+      return null;
+    }
+  },
+  set: (name: string): void => {
+    try {
+      localStorage.setItem(NAME_KEY, name);
+    } catch {
+      // Storage unavailable: the name lasts for this visit only.
+    }
+  },
+};
+let storedName = nameStorage.get() ?? `player-${Math.floor(Math.random() * 1000)}`;
+
+/** Non-null while the matchmaking screen is up (queueUp until paired/cancelled/closed). */
+let inQueue = false;
+/** A join waiting for the socket to open (queued intent, D8). */
+let wantJoin: string | null = null;
+/** The match-found splash defers the board view (D4). */
+const SPLASH_MS = 2000;
+let splashTimer: number | undefined;
+
+const menu = new Menu({
+  onPlay: (name) => {
+    storedName = name;
+    nameStorage.set(name);
+    queueUp(name);
+  },
+  onCancelQueue: cancelQueue,
+});
+
+/** Queue for a match: show matchmaking and send `join`, reconnecting first if the socket is down (D8). */
+function queueUp(name: string): void {
+  inQueue = true;
+  menu.showMatchmaking();
+  wantJoin = name;
+  if (!conn.open) conn.reconnect();
+  else sendJoin();
+}
+
+function sendJoin(): void {
+  if (wantJoin === null) return;
+  conn.send({ type: "join", name: wantJoin });
+  wantJoin = null;
+}
+
+/** Cancel (matchmaking screen): leave the queue, back to the menu (D1). */
+function cancelQueue(): void {
+  inQueue = false;
+  wantJoin = null;
+  conn.send({ type: "leave_queue" });
+  menu.showMenu(storedName);
+}
+
+/** The splash defers the board view; a duel or game over during it ends it immediately (D4). */
+function endSplash(): void {
+  if (splashTimer === undefined) return;
+  clearTimeout(splashTimer);
+  splashTimer = undefined;
+  menu.hideScreens();
+  if (match.mySide) scene.startBoardView(match.mySide);
+}
 
 hud.onButtons({
   resign: () => conn.send({ type: "resign" }),
@@ -163,8 +231,7 @@ function playAgain(): void {
   scene.clearBoard();
   current = null;
   refreshHighlights();
-  hud.setStatus("Waiting for opponent…");
-  conn.send({ type: "join", name: myName });
+  queueUp(storedName);
 }
 
 // ---- rejoin (plan D23) ----
@@ -191,6 +258,11 @@ let rejoinToken = storage.get();
 let droppedAt: number | null = null;
 let retryTimer: number | undefined;
 
+// Boot: a stored rejoin token goes straight back into the match (D7);
+// anything else lands on the main menu.
+if (rejoinToken) menu.showRejoining();
+else menu.showMenu(storedName);
+
 function setToken(token: string | null): void {
   rejoinToken = token;
   storage.set(token);
@@ -198,6 +270,7 @@ function setToken(token: string | null): void {
 
 /** Rejoin failed: the match is lost to us. */
 function rejoinFailed(): void {
+  menu.hideScreens();
   match.reset();
   hud.hideOutcome();
   droppedAt = null;
@@ -222,6 +295,14 @@ function scheduleRejoin(): void {
 }
 
 conn.onClose(() => {
+  if (inQueue) {
+    // The socket dropped while matchmaking: back to the menu (D8). The
+    // server drops a queued seat whose socket died on its own.
+    inQueue = false;
+    wantJoin = null;
+    menu.showMenu(storedName, "Connection lost");
+    return;
+  }
   if (!rejoinToken || droppedAt !== null) return;
   // Only a duel is worth rejoining; inputs stop until the rejoin's state restarts the duel view.
   if (!match.socketClosed()) return;
@@ -230,8 +311,11 @@ conn.onClose(() => {
 });
 
 conn.onOpen(() => {
-  if (rejoinToken) conn.send({ type: "rejoin", token: rejoinToken });
-  else conn.send({ type: "join", name: myName });
+  if (rejoinToken) {
+    conn.send({ type: "rejoin", token: rejoinToken });
+    return;
+  }
+  sendJoin();
 });
 setInterval(() => conn.send({ type: "ping", t: performance.now() }), 1000);
 
@@ -239,9 +323,6 @@ conn.onMessage((msg) => {
   // Board input (selection, promotion) follows the raw state; everything
   // else comes from the match's effects.
   switch (msg.type) {
-    case "welcome":
-      hud.setStatus("Waiting for opponent…");
-      break;
     case "match_state":
       if (stateChanged(current, msg)) {
         sel = null;
@@ -290,16 +371,25 @@ conn.onMessage((msg) => {
 /** Do what the match asks for. */
 function apply(effect: Effect): void {
   switch (effect.type) {
-    case "matchStarted":
+    case "matchStarted": {
       droppedAt = null;
       clearTimeout(retryTimer);
       setToken(effect.rejoinToken);
-      scene.startBoardView(effect.side);
+      inQueue = false;
+      // The splash stands for SPLASH_MS, then the board view starts (D4).
+      menu.showSplash(`You are ${sideName(effect.side)} vs ${effect.opponentName}`);
+      splashTimer = window.setTimeout(() => {
+        splashTimer = undefined;
+        menu.hideScreens();
+        scene.startBoardView(effect.side);
+      }, SPLASH_MS);
       break;
+    }
     case "board":
       scene.setBoard(effect.board, diffMoves(effect.previous, effect.board));
       break;
     case "enterDuel":
+      endSplash();
       // First person at our spawn, as the opponent's piece faces us.
       hud.setOverlayText(effect.prompt);
       scene.setDuelOpponent(effect.opponent);
@@ -343,6 +433,7 @@ function apply(effect: Effect): void {
       hud.showToast(effect.text);
       break;
     case "gameOver":
+      endSplash();
       droppedAt = null;
       clearTimeout(retryTimer);
       setToken(null);
@@ -432,6 +523,7 @@ function frame(now: number): void {
   hud.setDuelHud(view.duelHud);
   if (view.buttons !== shownButtons) hud.setButtons((shownButtons = view.buttons));
   hud.setStats({ tick: serverTick, rtt: `${rttMs.toFixed(0)}ms`, connected: conn.open ? "yes" : "no" });
+  menu.tick(now);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

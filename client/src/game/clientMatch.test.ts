@@ -62,7 +62,7 @@ describe("ClientMatch", () => {
   test("match start sets the side and the board view", () => {
     const m = new ClientMatch();
     const fx = m.receive({ type: "match_started", match_id: "m", side: "black", opponent_name: "al", rejoin_token: "tok" }, 0);
-    expect(fx).toContainEqual({ type: "matchStarted", side: "black", rejoinToken: "tok" });
+    expect(fx).toContainEqual({ type: "matchStarted", side: "black", rejoinToken: "tok", opponentName: "al" });
     expect(m.view(0).status).toBeNull();
     m.receive(state({ type: "chess" }, "white"), 0);
     expect(m.view(2_000).status).toBe("You are Black vs al · Black to move · W 9:58 | B 10:00");

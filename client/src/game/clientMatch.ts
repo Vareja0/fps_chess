@@ -23,6 +23,7 @@ import {
   fightPrompt,
   rejectText,
   resultText,
+  sideName,
   type DrawButtons,
   type DuelHudView,
 } from "../ui/text";
@@ -33,7 +34,13 @@ type DuelPhase = Extract<PhaseView, { type: "duel" }>;
 
 /** One-shot things the adapter must do. */
 export type Effect =
-  | { type: "matchStarted"; side: Color; rejoinToken: string }
+  | {
+      type: "matchStarted";
+      side: Color;
+      rejoinToken: string;
+      /** For the match-found splash (plan interface D4). */
+      opponentName: string;
+    }
   /** A new board to show (`previous` for animating the change). */
   | { type: "board"; board: Board; previous: Board | null }
   | {
@@ -67,7 +74,6 @@ export interface MatchView {
   buttons: DrawButtons;
 }
 
-const sideName = (c: Color) => (c === "white" ? "White" : "Black");
 
 export class ClientMatch {
   private _myId: NetId | undefined;
@@ -102,7 +108,14 @@ export class ClientMatch {
         this.rejoining = false;
         this._mySide = msg.side;
         this.opponentName = msg.opponent_name;
-        return [{ type: "matchStarted", side: msg.side, rejoinToken: msg.rejoin_token }];
+        return [
+          {
+            type: "matchStarted",
+            side: msg.side,
+            rejoinToken: msg.rejoin_token,
+            opponentName: msg.opponent_name,
+          },
+        ];
       case "match_state":
         return this.onState(msg, now);
       case "duel_ended": {

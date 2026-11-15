@@ -75,6 +75,9 @@ export function recordText(record: { won: number; lost: number }): string {
 
 const sideWord = (c: Color) => (c === "white" ? "White" : "Black");
 
+/** "White" / "Black" for any UI text. */
+export const sideName = sideWord;
+
 export interface DuelHudView {
   banner: string;
   timer: string;

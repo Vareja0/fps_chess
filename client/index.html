@@ -42,6 +42,22 @@
       #my-health { position: fixed; bottom: 16px; left: 16px; width: 280px; height: 22px; pointer-events: none; }
       #my-health .value { line-height: 22px; font-size: 14px; }
       #duel-weapon { position: fixed; bottom: 16px; right: 16px; font: 600 20px system-ui, sans-serif; pointer-events: none; text-shadow: 0 1px 2px #000; }
+      /* Menu screens (plan interface D3): toon panels over the rendered scene. */
+      .screen { position: fixed; inset: 0; display: grid; place-items: center; z-index: 10; background: rgba(26, 26, 26, .35); }
+      .screen.hidden { display: none; }
+      .screen .panel { background: #f3e3b5; color: #1a1a1a; border: 4px solid #1a1a1a; border-radius: 16px; box-shadow: 0 6px 0 #5b3a29; padding: 28px 36px; display: flex; flex-direction: column; gap: 14px; align-items: center; min-width: 300px; max-width: 520px; }
+      .screen h1 { margin: 0; font: 800 40px/1.1 system-ui, sans-serif; color: #5b3a29; }
+      .screen button { background: #5b3a29; color: #f3e3b5; font: 700 17px system-ui, sans-serif; border: 3px solid #1a1a1a; border-radius: 12px; padding: 9px 20px; box-shadow: 0 4px 0 #1a1a1a; min-width: 180px; }
+      .screen button:hover:not(:disabled) { background: #7a4f36; }
+      .screen button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 2px 0 #1a1a1a; }
+      .screen button:disabled { opacity: .55; cursor: default; }
+      .screen input[type="text"] { font: 18px system-ui, sans-serif; padding: 8px 10px; border: 3px solid #1a1a1a; border-radius: 10px; background: #fffdf5; color: #1a1a1a; width: 230px; }
+      .screen .error { color: #a12622; font: 600 13px system-ui, sans-serif; min-height: 16px; }
+      .screen .note { color: #5b3a29; font: 600 14px system-ui, sans-serif; min-height: 18px; }
+      .screen .body { font: 15px/1.5 system-ui, sans-serif; margin: 0; }
+      #matchmaking .panel, #rejoining .panel { font: 600 20px system-ui, sans-serif; }
+      #mm-time { font-variant-numeric: tabular-nums; color: #5b3a29; }
+      #splash .panel { font: 800 34px/1.2 system-ui, sans-serif; color: #1a1a1a; }
     </style>
   </head>
   <body>
@@ -71,6 +87,36 @@
     <div id="damage"></div>
     <div id="crosshair"></div>
     <div id="overlay">Click to play (WASD + mouse)</div>
+    <div id="menu" class="screen hidden">
+      <div class="panel">
+        <h1>FPS Chess</h1>
+        <input id="menu-name" type="text" autocomplete="off" spellcheck="false" aria-label="Display name" />
+        <div id="menu-error" class="error"></div>
+        <button id="menu-play">Play</button>
+        <button id="menu-howto">How to play</button>
+        <button id="menu-settings">Settings</button>
+        <div id="menu-note" class="note"></div>
+      </div>
+    </div>
+    <div id="howto" class="screen hidden">
+      <div class="panel">
+        <h1>How to play</h1>
+        <p class="body">Chess as usual — click a piece, then a highlighted square — but every capture is a
+          first-person duel. Win the firefight and the capture happens; lose it and your piece dies instead.</p>
+        <p class="body">Better piece, better gun: pawn pistol, knight shotgun, bishop SMG, rook and king assault
+          rifle, queen LMG. Everyone has 100 health and 60 seconds; cover stops bullets.</p>
+        <p class="body">In a duel: WASD moves, mouse aims, click fires, R reloads, Space jumps.</p>
+        <button id="howto-back">Back</button>
+      </div>
+    </div>
+    <div id="matchmaking" class="screen hidden">
+      <div class="panel">
+        <div>Looking for an opponent… <span id="mm-time">0:00</span></div>
+        <button id="mm-cancel">Cancel</button>
+      </div>
+    </div>
+    <div id="splash" class="screen hidden"><div class="panel" id="splash-text"></div></div>
+    <div id="rejoining" class="screen hidden"><div class="panel">Rejoining match…</div></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
