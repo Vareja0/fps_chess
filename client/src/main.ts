@@ -9,6 +9,7 @@ import {
   type Square,
   type NetId,
   type PhaseView,
+  type Vec3,
   type DuelRole,
   DUEL_HEALTH,
 } from "./net/protocol";
@@ -357,7 +358,12 @@ conn.onMessage((msg) => {
           iHit ||= s.hit !== null; // own tracers were drawn when fired
           continue;
         }
-        const target = s.hit === null ? undefined : s.hit === myId ? predictor.pos : msg.entities.find((e) => e.id === s.hit)?.pos;
+        const target =
+          s.hit === null
+            ? undefined
+            : s.hit === myId
+              ? predictor.drawn(lastAlpha)
+              : msg.entities.find((e) => e.id === s.hit)?.pos;
         const length = target ? Math.hypot(target[0] - s.origin[0], target[1] + CHEST_HEIGHT - s.origin[1], target[2] - s.origin[2]) : MISS_TRACER;
         scene.tracer(s.origin, s.dir, length);
       }
@@ -433,6 +439,10 @@ function leaveFirstPerson(): void {
 // player is drawn between ticks (smoothing, plan: smooth-own-movement.md).
 let acc = 0;
 let last = performance.now();
+/** Blend factor of the last drawn frame, for events between frames. */
+let lastAlpha = 0;
+/** Own shots fired in this frame's ticks, drawn after the tick loop. */
+const fired: { yaw: number; pitch: number }[] = [];
 
 function frame(now: number): void {
   const step = advance(acc, now - last);
@@ -445,20 +455,22 @@ function frame(now: number): void {
     } else {
       const input = controls.sample();
       predictor.apply(input);
-      if (weapon?.step(input.fire, input.reload)) {
-        scene.muzzleFlash();
-        // From a "gun" spot low and right of the eye, so the line is visible.
-        const p = predictor.pos;
-        const right = [Math.cos(input.yaw), 0, -Math.sin(input.yaw)];
-        const from: [number, number, number] = [
-          p[0] + right[0] * 0.3,
-          p[1] + EYE_HEIGHT - 0.25,
-          p[2] + right[2] * 0.3,
-        ];
-        scene.tracer(from, aimDir(input.yaw, input.pitch), MISS_TRACER);
-      }
+      if (weapon?.step(input.fire, input.reload)) fired.push({ yaw: input.yaw, pitch: input.pitch });
       conn.send({ type: "input", ...input });
     }
+  }
+
+  lastAlpha = step.alpha;
+  if (fired.length > 0) {
+    // Effects start where the player is drawn this frame (plan D5).
+    const p = predictor.drawn(step.alpha);
+    scene.muzzleFlash();
+    for (const { yaw, pitch } of fired) {
+      // From a "gun" spot low and right of the eye, so the line is visible.
+      const from: Vec3 = [p[0] + Math.cos(yaw) * 0.3, p[1] + EYE_HEIGHT - 0.25, p[2] - Math.sin(yaw) * 0.3];
+      scene.tracer(from, aimDir(yaw, pitch), MISS_TRACER);
+    }
+    fired.length = 0;
   }
 
   scene.sync(interp.sample(now), myId);
