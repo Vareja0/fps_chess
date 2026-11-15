@@ -30,6 +30,11 @@ export class Controls {
     });
   }
 
+  /** Forget an R press not yet sent (no frames are sampled while paused). */
+  dropReload(): void {
+    this.reload.take();
+  }
+
   get locked(): boolean {
     return document.pointerLockElement === this.element;
   }

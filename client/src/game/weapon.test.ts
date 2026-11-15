@@ -48,4 +48,23 @@ describe("WeaponModel", () => {
     w.sync(5, false);
     expect([w.ammo, w.reloading]).toEqual([5, false]);
   });
+
+  test("a reload the server already reports does not restart the local countdown", () => {
+    const w = new WeaponModel(pistol);
+    w.step(true, true); // tick 1 fires, no reload (ammo 7 after the pull)
+    w.step(false, true); // tick 2: reload until 47
+    for (let i = 0; i < 20; i++) w.step(false, false);
+    w.sync(7, true); // late snapshot: still reloading
+    expect(firing(w, 24)).toEqual([]); // ticks 23..46
+    expect(w.step(true, false)).toBe(true); // tick 47: done, not 22 + 45
+  });
+
+  test("the server ending a reload ends the local one", () => {
+    const w = new WeaponModel(pistol);
+    w.sync(0, true);
+    w.sync(8, false);
+    expect([w.ammo, w.reloading]).toEqual([8, false]);
+    expect(w.step(true, false)).toBe(true);
+  });
 });
+

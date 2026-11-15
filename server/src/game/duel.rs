@@ -296,10 +296,11 @@ fn spread(yaw: f32, pitch: f32, w: &WeaponStats, rng: &mut StdRng) -> Vec<[f32; 
             .chain((0..ring).map(|k| tilt(half, k as f32 * std::f32::consts::TAU / ring as f32)))
             .collect()
     } else {
-        // Uniform by solid angle: cos(theta) uniform in [cos(half), 1].
-        let cos_t = rng.gen_range(half.cos()..=1.0_f32);
+        // Uniform by solid angle: cos(theta) uniform in [cos(half), 1]. In
+        // f64, since f32 cosines of small angles are coarse.
+        let cos_t = rng.gen_range(f64::from(half).cos()..=1.0_f64);
         let phi = rng.gen_range(0.0..std::f32::consts::TAU);
-        vec![tilt(cos_t.clamp(-1.0, 1.0).acos(), phi)]
+        vec![tilt(cos_t.clamp(-1.0, 1.0).acos() as f32, phi)]
     }
 }
 

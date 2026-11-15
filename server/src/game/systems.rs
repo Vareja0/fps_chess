@@ -54,13 +54,14 @@ pub fn apply_inputs(
 pub fn snapshot(world: &hecs::World, view: impl Fn(DuelRole) -> DuelistView) -> Vec<EntityState> {
     let mut out = Vec::new();
     for (_, (id, t, player)) in world.query::<(&NetId, &Transform, &Player)>().iter() {
+        let v = view(player.role);
         out.push(EntityState {
             id: id.0,
             kind: EntityKind::Player {
                 name: player.name.clone(),
-                health: view(player.role).health,
-                ammo: view(player.role).ammo,
-                reloading: view(player.role).reloading,
+                health: v.health,
+                ammo: v.ammo,
+                reloading: v.reloading,
             },
             pos: t.pos,
             yaw: t.yaw,

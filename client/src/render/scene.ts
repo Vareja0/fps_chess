@@ -33,6 +33,7 @@ type PieceKey = `${PieceKind}_${Color}`;
 /** How long shot effects stay (plan D10). */
 const TRACER_MS = 80;
 const FLASH_MS = 50;
+const FLASH_INTENSITY = 6;
 const TRACER_MATERIAL = new THREE.LineBasicMaterial({ color: 0xfff1a8 });
 TRACER_MATERIAL.userData.outlineParameters = { visible: false };
 
@@ -86,8 +87,14 @@ export class GameScene {
   private orbit: OrbitControls;
   /** Orbit camera position saved when a duel starts. */
   private savedOrbit: THREE.Vector3 | null = null;
-  /** Shot effects that fade out: tracers and the muzzle flash. */
+  /** Tracers, removed when their time is up. */
   private effects: { obj: THREE.Object3D; until: number }[] = [];
+  /**
+   * Muzzle flash: one light kept in the scene and switched on and off, so the
+   * light count (and every lit shader) never changes.
+   */
+  private flash = new THREE.PointLight(0xffd27a, 0, 8);
+  private flashUntil = 0;
   /** Side of the duel body we draw (the opponent's), D4. */
   private opponentSide: Color = "white";
 
@@ -107,6 +114,7 @@ export class GameScene {
     this.scene.add(this.tiles);
     this.scene.add(this.pieces);
     this.scene.add(this.highlights);
+    this.scene.add(this.flash);
 
     this.orbit = new OrbitControls(this.camera, this.renderer.domElement);
     this.orbit.target.set(0, 0, 0);
@@ -309,13 +317,13 @@ export class GameScene {
 
   /** A flash of light at the camera: the own weapon fired. */
   muzzleFlash(now = performance.now()): void {
-    const light = new THREE.PointLight(0xffd27a, 6, 8);
-    light.position.copy(this.camera.position);
-    this.scene.add(light);
-    this.effects.push({ obj: light, until: now + FLASH_MS });
+    this.flash.position.copy(this.camera.position);
+    this.flash.intensity = FLASH_INTENSITY;
+    this.flashUntil = now + FLASH_MS;
   }
 
   private updateEffects(now: number): void {
+    if (now >= this.flashUntil) this.flash.intensity = 0;
     this.effects = this.effects.filter((e) => {
       if (now < e.until) return true;
       this.scene.remove(e.obj);

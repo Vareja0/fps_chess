@@ -17,6 +17,7 @@ import { Controls } from "./input/controls";
 import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
 import { WeaponModel } from "./game/weapon";
+import { aimDir, EYE_HEIGHT } from "./game/aim";
 import { diffMoves } from "./game/boardDiff";
 import { kingSquare } from "./game/board";
 import {
@@ -357,7 +358,7 @@ conn.onMessage((msg) => {
           continue;
         }
         const target = s.hit === null ? undefined : s.hit === myId ? predictor.pos : msg.entities.find((e) => e.id === s.hit)?.pos;
-        const length = target ? Math.hypot(target[0] - s.origin[0], target[1] + 1 - s.origin[1], target[2] - s.origin[2]) : MISS_TRACER;
+        const length = target ? Math.hypot(target[0] - s.origin[0], target[1] + CHEST_HEIGHT - s.origin[1], target[2] - s.origin[2]) : MISS_TRACER;
         scene.tracer(s.origin, s.dir, length);
       }
       if (iHit) hud.showHit();
@@ -380,14 +381,10 @@ conn.onMessage((msg) => {
 
 const sideName = (c: Color) => (c === "white" ? "White" : "Black");
 
-/** Eye height and how far a missed shot's tracer reaches (plan D10). */
-const EYE_HEIGHT = 1.7;
+/** How far a missed shot's tracer reaches (plan D10). */
 const MISS_TRACER = 60;
-
-/** Unit look direction, as the server's (yaw 0 looks down -z, pitch up). */
-function aimDir(yaw: number, pitch: number): [number, number, number] {
-  return [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
-}
+/** Tracers of hits end at the target's chest, this high above its feet. */
+const CHEST_HEIGHT = 1;
 
 /** My role in a duel. */
 function myRole(phase: Extract<PhaseView, { type: "duel" }>): DuelRole {
@@ -441,6 +438,7 @@ function frame(now: number): void {
   last = now;
   while (acc >= TICK_DT) {
     acc -= TICK_DT;
+    if (paused) controls.dropReload(); // R pressed while frozen is forgotten
     if (myId !== undefined && conn.open && !paused) {
       const input = controls.sample();
       predictor.apply(input);
