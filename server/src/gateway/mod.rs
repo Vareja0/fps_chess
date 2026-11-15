@@ -68,7 +68,8 @@ mod tests {
             .unwrap();
     }
 
-    /// Next message, skipping snapshots; must be of type `ty`. Fails after 2 s.
+    /// Next message of type `ty`, skipping snapshots (and match states unless
+    /// `ty` is one). Any other type fails the test. Fails after 2 s.
     async fn next_of(ws: &mut Client, ty: &str) -> Value {
         timeout(Duration::from_secs(2), async {
             loop {
@@ -79,7 +80,7 @@ mod tests {
                     .expect("socket error");
                 let Message::Text(text) = msg else { continue };
                 let v: Value = serde_json::from_str(text.as_str()).unwrap();
-                if v["type"] == "snapshot" {
+                if v["type"] == "snapshot" || (v["type"] == "match_state" && ty != "match_state") {
                     continue;
                 }
                 assert_eq!(v["type"], ty, "unexpected message {v}");
@@ -227,5 +228,33 @@ mod tests {
             reply.is_err(),
             "unexpected reply to an input while queued: {reply:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_move_sent_over_the_socket_reaches_both_players() {
+        let url = serve().await;
+        let (mut a, mut b) = paired_pair(&url).await;
+        // Who is white? The one whose match_state lists legal moves.
+        let sa = next_of(&mut a, "match_state").await;
+        next_of(&mut b, "match_state").await;
+        let (white, black) = if sa["legal_moves"].as_array().unwrap().is_empty() {
+            (&mut b, &mut a)
+        } else {
+            (&mut a, &mut b)
+        };
+        let e2e4 = json!({"from": {"file": 4, "rank": 1}, "to": {"file": 4, "rank": 3}, "promotion": null});
+        send(white, json!({"type": "propose_move", "move": e2e4})).await;
+        assert_eq!(next_of(white, "match_state").await["side_to_move"], "black");
+        assert_eq!(next_of(black, "match_state").await["side_to_move"], "black");
+    }
+
+    #[tokio::test]
+    async fn a_move_before_any_match_gets_no_reply() {
+        let url = serve().await;
+        let mut a = connect(&url).await;
+        let e2e4 = json!({"from": {"file": 4, "rank": 1}, "to": {"file": 4, "rank": 3}, "promotion": null});
+        send(&mut a, json!({"type": "propose_move", "move": e2e4})).await;
+        let reply = timeout(Duration::from_millis(300), a.next()).await;
+        assert!(reply.is_err(), "unexpected reply: {reply:?}");
     }
 }

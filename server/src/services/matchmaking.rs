@@ -92,7 +92,7 @@ mod tests {
     /// `(match_id, side, opponent_name)` after `Assigned` then `MatchStarted`.
     async fn paired(rx: &mut mpsc::Receiver<SessionEvent>) -> (String, Color, String) {
         assert!(
-            matches!(next_event(rx).await, SessionEvent::Assigned(_)),
+            matches!(next_event(rx).await, SessionEvent::Assigned(..)),
             "first event must be Assigned"
         );
         match next_event(rx).await {

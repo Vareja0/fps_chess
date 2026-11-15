@@ -1,9 +1,8 @@
-//! Game loop: one tokio task per match, fixed tick, ECS world (hecs).
-//! Server is authoritative; clients only send inputs.
+//! Match: one tokio task per match, owning the chess game, the chess clocks
+//! and (during duels) the FPS world. Server is authoritative; clients only
+//! propose moves and send inputs. Plan: docs/plans/match-phases.md.
 //!
-//! A match has exactly two seats, white and black. On start it sends each
-//! seat `Assigned` (the handle to talk back) and then `MatchStarted`, both
-//! before the first snapshot.
+//! On start each seat gets `Assigned`, `MatchStarted`, then a `MatchState`.
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -11,24 +10,31 @@ use std::{
 };
 
 use shared::{
-    chess::{Color, GameResult, ResultReason},
-    protocol::{InputFrame, ServerMessage},
-    TICK_DT, TICK_RATE_HZ,
+    chess::{ChessMove, Color, GameResult, ResultReason},
+    protocol::{self, InputFrame, PhaseView, RejectReason, ServerMessage},
 };
 use tokio::{
     sync::mpsc,
-    time::{interval, Duration, MissedTickBehavior},
+    time::{Duration, Instant},
 };
 
+use crate::rules::{ChessGame, DuelWinner, MoveError, MoveKind};
+
+// The FPS world is used only by duels (#5 slice 5).
+#[allow(dead_code)]
 pub mod components;
+#[allow(dead_code)]
 mod systems;
 
-use components::{NetId, Player, Transform};
-
 /// White starts behind rank 1 (-z) facing the board (+z, yaw PI).
+#[allow(dead_code)] // used by duels (#5 slice 5)
 const WHITE_SPAWN: ([f32; 3], f32) = ([0.0, 0.0, -20.0], PI);
 /// Black starts behind rank 8 (+z) facing the board (-z, yaw 0).
+#[allow(dead_code)] // used by duels (#5 slice 5)
 const BLACK_SPAWN: ([f32; 3], f32) = ([0.0, 0.0, 20.0], 0.0);
+
+/// Chess clock per side at the start (D7).
+const CLOCK_START: Duration = Duration::from_secs(600);
 
 /// Messages from sessions into a match task.
 pub enum MatchCommand {
@@ -39,6 +45,10 @@ pub enum MatchCommand {
     Leave {
         session_id: String,
     },
+    ProposeMove {
+        session_id: String,
+        mv: ChessMove,
+    },
 }
 
 /// What a match (or the matchmaker) sends to a session.
@@ -47,8 +57,8 @@ pub enum MatchCommand {
 pub enum SessionEvent {
     /// Forward this message to the client.
     ToClient(ServerMessage),
-    /// You are in this match; send inputs to it.
-    Assigned(MatchHandle),
+    /// You are in this match, playing this side; send commands to it.
+    Assigned(MatchHandle, Color),
 }
 
 /// A player taking one side of a match.
@@ -81,38 +91,106 @@ impl MatchHandle {
 /// How long an ending match waits to deliver `MatchEnded` to a slow client.
 const MATCH_ENDED_TIMEOUT: Duration = Duration::from_secs(1);
 
-/// Max queued inputs per player; older ones are dropped.
-const MAX_PENDING_INPUTS: usize = 32;
-
-/// Per-seat bookkeeping that is not simulation state.
+/// Per-seat bookkeeping.
 struct Client {
     side: Color,
     name: String,
-    entity: hecs::Entity,
     tx: mpsc::Sender<SessionEvent>,
+    #[allow(dead_code)] // used by duels (#5 slice 5)
     pending: VecDeque<InputFrame>,
-    ack_input_seq: u32,
+}
+
+/// Chess clocks: time left per side, and whose clock runs since when.
+struct Clocks {
+    remaining: [Duration; 2],
+    running: Option<(Color, Instant)>,
+}
+
+fn index(side: Color) -> usize {
+    match side {
+        Color::White => 0,
+        Color::Black => 1,
+    }
+}
+
+#[allow(dead_code)] // used by the flag (#5 slice 4)
+fn other(side: Color) -> Color {
+    match side {
+        Color::White => Color::Black,
+        Color::Black => Color::White,
+    }
+}
+
+impl Clocks {
+    fn new() -> Self {
+        Self {
+            remaining: [CLOCK_START; 2],
+            running: None,
+        }
+    }
+
+    fn left(&self, side: Color, now: Instant) -> Duration {
+        let base = self.remaining[index(side)];
+        match self.running {
+            Some((s, since)) if s == side => base.saturating_sub(now - since),
+            _ => base,
+        }
+    }
+
+    /// Charge the running side for its time and stop its clock.
+    fn stop(&mut self, now: Instant) {
+        if let Some((side, _)) = self.running {
+            self.remaining[index(side)] = self.left(side, now);
+            self.running = None;
+        }
+    }
+
+    fn start(&mut self, side: Color, now: Instant) {
+        self.stop(now);
+        self.running = Some((side, now));
+    }
+
+    fn view(&self, now: Instant) -> protocol::Clocks {
+        protocol::Clocks {
+            white_ms: self.left(Color::White, now).as_millis() as u64,
+            black_ms: self.left(Color::Black, now).as_millis() as u64,
+            running: self.running.map(|(s, _)| s),
+        }
+    }
+}
+
+enum MatchPhase {
+    Chess,
+}
+
+/// What the loop does after handling something.
+enum Flow {
+    Continue,
+    /// Game over: tell whoever is left (`None` = nobody to tell).
+    End(Option<GameResult>),
 }
 
 pub struct Match {
     match_id: String,
-    world: hecs::World,
+    game: ChessGame,
+    phase: MatchPhase,
+    clocks: Clocks,
+    draw_offer: Option<Color>,
     clients: HashMap<String, Client>,
-    tick: u64,
-    next_net_id: u64,
 }
 
 impl Match {
     pub fn new(match_id: String, white: Seat, black: Seat) -> Self {
         let mut m = Self {
             match_id,
-            world: hecs::World::new(),
+            game: ChessGame::new(),
+            phase: MatchPhase::Chess,
+            clocks: Clocks::new(),
+            draw_offer: None,
             clients: HashMap::new(),
-            tick: 0,
-            next_net_id: 1,
         };
-        m.seat(Color::White, white, WHITE_SPAWN);
-        m.seat(Color::Black, black, BLACK_SPAWN);
+        m.seat(Color::White, white);
+        m.seat(Color::Black, black);
         m
     }
 
@@ -124,41 +202,35 @@ impl Match {
         handle
     }
 
-    fn alloc_net_id(&mut self) -> u64 {
-        let id = self.next_net_id;
-        self.next_net_id += 1;
-        id
-    }
-
-    fn seat(&mut self, side: Color, seat: Seat, spawn: ([f32; 3], f32)) {
-        let net_id = self.alloc_net_id();
-        let entity = self.world.spawn((
-            NetId(net_id),
-            Transform {
-                pos: spawn.0,
-                yaw: spawn.1,
-            },
-            Player {
-                name: seat.name.clone(),
-                session_id: seat.session_id.clone(),
-            },
-        ));
+    fn seat(&mut self, side: Color, seat: Seat) {
         self.clients.insert(
             seat.session_id,
             Client {
                 side,
                 name: seat.name,
-                entity,
                 tx: seat.tx,
                 pending: VecDeque::new(),
-                ack_input_seq: 0,
             },
         );
     }
 
-    /// Tell each seat it is in this match, before any snapshot. Returns
-    /// the seats whose session is already gone.
-    fn announce(&self, handle: MatchHandle) -> Vec<String> {
+    async fn run(mut self, mut rx: mpsc::Receiver<MatchCommand>, handle: MatchHandle) {
+        self.clocks.start(Color::White, Instant::now());
+        let mut flow = self.announce(handle);
+        while let Flow::Continue = flow {
+            flow = match rx.recv().await {
+                Some(cmd) => self.handle(cmd, Instant::now()),
+                None => Flow::End(None),
+            };
+        }
+        if let Flow::End(Some(result)) = flow {
+            self.finish(result).await;
+        }
+        tracing::debug!(match_id = %self.match_id, "match stopped");
+    }
+
+    /// `Assigned`, `MatchStarted` and the first `MatchState` to each seat.
+    fn announce(&mut self, handle: MatchHandle) -> Flow {
         let mut gone = Vec::new();
         for (session_id, client) in &self.clients {
             let opponent_name = self
@@ -167,9 +239,9 @@ impl Match {
                 .find(|c| c.side != client.side)
                 .map(|c| c.name.clone())
                 .unwrap_or_default();
-            // Each Join gets a fresh, empty channel, so these two cannot hit
-            // `Full`; only `Closed` (session gone) is possible here.
-            let assigned = client.tx.try_send(SessionEvent::Assigned(handle.clone()));
+            let assigned = client
+                .tx
+                .try_send(SessionEvent::Assigned(handle.clone(), client.side));
             let started = client
                 .tx
                 .try_send(SessionEvent::ToClient(ServerMessage::MatchStarted {
@@ -181,107 +253,119 @@ impl Match {
                 gone.push(session_id.clone());
             }
         }
-        gone
+        let flow = self.remove(gone);
+        if let Flow::Continue = flow {
+            self.broadcast_state(Instant::now())
+        } else {
+            flow
+        }
     }
 
-    /// Remove players who left. `false` = the match is over.
-    fn remove_players(&mut self, gone: Vec<String>) -> bool {
-        let mut someone_left = false;
-        for session_id in gone {
-            if let Some(c) = self.clients.remove(&session_id) {
-                let _ = self.world.despawn(c.entity);
-                someone_left = true;
+    /// The state as `client` sees it.
+    fn state_for(&self, client: &Client, now: Instant) -> ServerMessage {
+        let to_move = self.game.side_to_move();
+        let legal_moves = match self.phase {
+            MatchPhase::Chess if client.side == to_move => self.game.legal_moves(),
+            _ => Vec::new(),
+        };
+        ServerMessage::MatchState {
+            phase: PhaseView::Chess,
+            board: self.game.board(),
+            side_to_move: to_move,
+            clocks: self.clocks.view(now),
+            legal_moves,
+            draw_offer: self.draw_offer,
+        }
+    }
+
+    /// Send each seat its `MatchState` (D17, D25).
+    fn broadcast_state(&mut self, now: Instant) -> Flow {
+        let mut gone = Vec::new();
+        for (session_id, client) in &self.clients {
+            let msg = SessionEvent::ToClient(self.state_for(client, now));
+            if client.tx.try_send(msg).is_err() {
+                gone.push(session_id.clone());
             }
         }
-        !someone_left
+        self.remove(gone)
     }
 
-    async fn run(mut self, mut rx: mpsc::Receiver<MatchCommand>, handle: MatchHandle) {
-        let gone = self.announce(handle);
-        if !self.remove_players(gone) {
-            self.finish().await;
-            return;
+    /// Players who left or whose session is gone forfeit (D1, D25).
+    fn remove(&mut self, gone: Vec<String>) -> Flow {
+        if gone.is_empty() {
+            return Flow::Continue;
         }
-        let mut ticker = interval(Duration::from_secs_f32(1.0 / TICK_RATE_HZ as f32));
-        ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
-        loop {
-            let running = tokio::select! {
-                cmd = rx.recv() => match cmd {
-                    Some(cmd) => self.handle(cmd),
-                    None => false,
-                },
-                _ = ticker.tick() => {
-                    let gone = self.step();
-                    self.remove_players(gone)
-                }
-            };
-            if !running {
-                break;
-            }
+        for session_id in &gone {
+            self.clients.remove(session_id);
         }
-        self.finish().await;
-        tracing::debug!(match_id = %self.match_id, "match stopped");
+        match self.clients.values().next() {
+            Some(winner) => Flow::End(Some(GameResult {
+                winner: Some(winner.side),
+                reason: ResultReason::OpponentLeft,
+            })),
+            None => Flow::End(None),
+        }
     }
 
-    /// Tell whoever is still seated that the match is over. Unlike
-    /// snapshots this waits for buffer space (bounded), so it is not lost.
-    async fn finish(&mut self) {
+    /// Tell whoever is still seated that the match is over. Unlike other
+    /// messages this waits for buffer space (bounded), so it is not lost.
+    async fn finish(&mut self, result: GameResult) {
         for client in self.clients.values() {
-            let ended = SessionEvent::ToClient(ServerMessage::MatchEnded {
-                result: GameResult {
-                    winner: Some(client.side),
-                    reason: ResultReason::OpponentLeft,
-                },
-            });
+            let ended = SessionEvent::ToClient(ServerMessage::MatchEnded { result });
             let _ = tokio::time::timeout(MATCH_ENDED_TIMEOUT, client.tx.send(ended)).await;
         }
     }
 
-    /// Apply one command. `false` = the match is over.
-    fn handle(&mut self, cmd: MatchCommand) -> bool {
+    fn handle(&mut self, cmd: MatchCommand, now: Instant) -> Flow {
         match cmd {
-            MatchCommand::Input { session_id, frame } => {
-                if let Some(c) = self.clients.get_mut(&session_id) {
-                    if frame.seq > c.ack_input_seq && c.pending.len() < MAX_PENDING_INPUTS {
-                        c.pending.push_back(frame);
-                    }
+            // No FPS world outside duels: inputs are dropped (D9).
+            MatchCommand::Input { .. } => Flow::Continue,
+            MatchCommand::Leave { session_id } => {
+                if self.clients.contains_key(&session_id) {
+                    self.remove(vec![session_id])
+                } else {
+                    Flow::Continue
                 }
             }
-            MatchCommand::Leave { session_id } => return self.remove_players(vec![session_id]),
+            MatchCommand::ProposeMove { session_id, mv } => self.propose(&session_id, mv, now),
         }
-        true
     }
 
-    /// One fixed simulation tick, then a snapshot to every client. Returns
-    /// the seats whose session is gone.
-    fn step(&mut self) -> Vec<String> {
-        self.tick += 1;
-        for client in self.clients.values_mut() {
-            systems::apply_inputs(
-                &mut self.world,
-                client.entity,
-                &mut client.pending,
-                &mut client.ack_input_seq,
-                TICK_DT,
-            );
+    fn propose(&mut self, session_id: &str, mv: ChessMove, now: Instant) -> Flow {
+        let Some(client) = self.clients.get(session_id) else {
+            return Flow::Continue;
+        };
+        let side = client.side;
+        if side != self.game.side_to_move() {
+            return self.reject(session_id, RejectReason::NotYourTurn);
         }
-        let entities = systems::snapshot(&self.world);
-        let mut gone = Vec::new();
-        for (session_id, client) in &self.clients {
-            // A full queue (slow client) drops the snapshot; only a closed
-            // one means the player has left.
-            let sent = client
-                .tx
-                .try_send(SessionEvent::ToClient(ServerMessage::Snapshot {
-                    tick: self.tick,
-                    ack_input_seq: client.ack_input_seq,
-                    entities: entities.clone(),
-                }));
-            if is_gone(&sent) {
-                gone.push(session_id.clone());
-            }
+        let duel = match self.game.check_move(&mv) {
+            Ok(MoveKind::Quiet | MoveKind::KingCapture) => None,
+            // Stand-in until the duel phase lands (#5 slice 5): attacker wins.
+            Ok(MoveKind::Capture { .. }) => Some(DuelWinner::Attacker),
+            Err(MoveError::Illegal) => return self.reject(session_id, RejectReason::Illegal),
+            Err(e) => unreachable!("match never sees {e:?}"),
+        };
+        self.game
+            .play(&mv, duel)
+            .expect("move was checked legal just above");
+        self.clocks.stop(now);
+        if let Some(result) = self.game.result() {
+            return Flow::End(Some(result));
         }
-        gone
+        self.clocks.start(self.game.side_to_move(), now);
+        self.broadcast_state(now)
+    }
+
+    fn reject(&mut self, session_id: &str, reason: RejectReason) -> Flow {
+        let Some(client) = self.clients.get(session_id) else {
+            return Flow::Continue;
+        };
+        let msg = SessionEvent::ToClient(ServerMessage::MoveRejected { reason });
+        if client.tx.try_send(msg).is_err() {
+            return self.remove(vec![session_id.to_string()]);
+        }
+        Flow::Continue
     }
 }
 
@@ -291,333 +375,4 @@ fn is_gone<T>(result: &Result<(), mpsc::error::TrySendError<T>>) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use shared::{
-        chess::Color,
-        protocol::{EntityKind, EntityState},
-    };
-    use std::f32::consts::PI;
-    use tokio::time::timeout;
-
-    fn seat(session_id: &str, name: &str) -> (Seat, mpsc::Receiver<SessionEvent>) {
-        let (tx, rx) = mpsc::channel(64);
-        let seat = Seat {
-            session_id: session_id.into(),
-            name: name.into(),
-            tx,
-        };
-        (seat, rx)
-    }
-
-    /// Spawned match "m1": alice (session "w") white, bob (session "b") black.
-    fn start() -> (
-        MatchHandle,
-        mpsc::Receiver<SessionEvent>,
-        mpsc::Receiver<SessionEvent>,
-    ) {
-        let (white, rw) = seat("w", "alice");
-        let (black, rb) = seat("b", "bob");
-        (Match::new("m1".into(), white, black).spawn(), rw, rb)
-    }
-
-    async fn next_event(rx: &mut mpsc::Receiver<SessionEvent>) -> SessionEvent {
-        timeout(Duration::from_secs(1), rx.recv())
-            .await
-            .expect("timed out waiting for an event")
-            .expect("event channel closed")
-    }
-
-    struct Started {
-        match_id: String,
-        side: Color,
-        opponent_name: String,
-    }
-
-    /// Asserts the first two events are `Assigned` then `MatchStarted`.
-    async fn expect_started(rx: &mut mpsc::Receiver<SessionEvent>) -> Started {
-        assert!(
-            matches!(next_event(rx).await, SessionEvent::Assigned(_)),
-            "first event must be Assigned"
-        );
-        match next_event(rx).await {
-            SessionEvent::ToClient(ServerMessage::MatchStarted {
-                match_id,
-                side,
-                opponent_name,
-            }) => Started {
-                match_id,
-                side,
-                opponent_name,
-            },
-            _ => panic!("second event must be MatchStarted"),
-        }
-    }
-
-    async fn next_snapshot(rx: &mut mpsc::Receiver<SessionEvent>) -> (u32, Vec<EntityState>) {
-        loop {
-            if let SessionEvent::ToClient(ServerMessage::Snapshot {
-                ack_input_seq,
-                entities,
-                ..
-            }) = next_event(rx).await
-            {
-                return (ack_input_seq, entities);
-            }
-        }
-    }
-
-    async fn snapshot_with_ack(
-        rx: &mut mpsc::Receiver<SessionEvent>,
-        ack: u32,
-    ) -> Vec<EntityState> {
-        loop {
-            let (got, entities) = next_snapshot(rx).await;
-            if got == ack {
-                return entities;
-            }
-        }
-    }
-
-    /// The player entity called `name` ("alice" = white, "bob" = black).
-    fn player<'a>(entities: &'a [EntityState], name: &str) -> &'a EntityState {
-        entities
-            .iter()
-            .find(|e| matches!(&e.kind, EntityKind::Player { name: n } if n == name))
-            .expect("player in snapshot")
-    }
-
-    fn forward(seq: u32, yaw: f32) -> MatchCommand {
-        MatchCommand::Input {
-            session_id: "w".into(),
-            frame: InputFrame {
-                seq,
-                move_x: 0.0,
-                move_z: 1.0,
-                yaw,
-                pitch: 0.0,
-                fire: false,
-            },
-        }
-    }
-
-    #[tokio::test]
-    async fn players_spawn_behind_their_own_side() {
-        let (_handle, mut rw, mut rb) = start();
-        expect_started(&mut rw).await;
-        expect_started(&mut rb).await;
-
-        let (_, entities) = next_snapshot(&mut rw).await;
-        let w = player(&entities, "alice");
-        assert_eq!(w.pos, [0.0, 0.0, -20.0]);
-        assert_eq!(w.yaw, PI);
-        let b = player(&entities, "bob");
-        assert_eq!(b.pos, [0.0, 0.0, 20.0]);
-        assert_eq!(b.yaw, 0.0);
-        assert_eq!(entities.len(), 2);
-    }
-
-    #[tokio::test]
-    async fn each_player_is_told_side_and_opponent_before_any_snapshot() {
-        let (_handle, mut rw, mut rb) = start();
-        let white = expect_started(&mut rw).await;
-        let black = expect_started(&mut rb).await;
-
-        assert_eq!(white.match_id, "m1");
-        assert_eq!(black.match_id, "m1");
-        assert_eq!(white.side, Color::White);
-        assert_eq!(black.side, Color::Black);
-        assert_eq!(white.opponent_name, "bob");
-        assert_eq!(black.opponent_name, "alice");
-        assert!(matches!(
-            next_event(&mut rw).await,
-            SessionEvent::ToClient(ServerMessage::Snapshot { .. })
-        ));
-    }
-
-    #[tokio::test]
-    async fn inputs_move_the_senders_player_and_advance_its_ack() {
-        let (handle, mut rw, mut rb) = start();
-        expect_started(&mut rw).await;
-        expect_started(&mut rb).await;
-
-        // White faces +z (yaw PI); one tick forward = 8 units/s * 1/30 s.
-        handle.send(forward(1, PI)).await.unwrap();
-        let entities = snapshot_with_ack(&mut rw, 1).await;
-        let pos = player(&entities, "alice").pos;
-        assert!((pos[2] - (-20.0 + 8.0 / 30.0)).abs() < 1e-4, "got {pos:?}");
-        assert!(pos[0].abs() < 1e-4, "got {pos:?}");
-    }
-
-    #[tokio::test]
-    async fn inputs_with_an_already_applied_seq_are_ignored() {
-        let (handle, mut rw, mut rb) = start();
-        expect_started(&mut rw).await;
-        expect_started(&mut rb).await;
-
-        handle.send(forward(5, PI)).await.unwrap();
-        let before = player(&snapshot_with_ack(&mut rw, 5).await, "alice").pos;
-        handle.send(forward(3, PI)).await.unwrap();
-        for _ in 0..3 {
-            let (ack, entities) = next_snapshot(&mut rw).await;
-            assert_eq!(ack, 5);
-            assert_eq!(player(&entities, "alice").pos, before);
-        }
-    }
-
-    #[tokio::test]
-    async fn inputs_from_a_session_not_in_the_match_are_ignored() {
-        let (handle, mut rw, mut rb) = start();
-        expect_started(&mut rw).await;
-        expect_started(&mut rb).await;
-
-        let MatchCommand::Input { frame, .. } = forward(1, PI) else {
-            unreachable!()
-        };
-        handle
-            .send(MatchCommand::Input {
-                session_id: "stranger".into(),
-                frame,
-            })
-            .await
-            .unwrap();
-        for _ in 0..3 {
-            let (ack, entities) = next_snapshot(&mut rw).await;
-            assert_eq!(ack, 0);
-            assert_eq!(player(&entities, "alice").pos, [0.0, 0.0, -20.0]);
-            assert_eq!(player(&entities, "bob").pos, [0.0, 0.0, 20.0]);
-        }
-    }
-
-    /// Skips snapshots; the next other event must be `MatchEnded`, within 1 s.
-    async fn expect_ended(rx: &mut mpsc::Receiver<SessionEvent>) -> ResultReason {
-        timeout(Duration::from_secs(1), async {
-            loop {
-                match next_event(rx).await {
-                    SessionEvent::ToClient(ServerMessage::Snapshot { .. }) => continue,
-                    SessionEvent::ToClient(ServerMessage::MatchEnded { result }) => {
-                        return result.reason
-                    }
-                    _ => panic!("expected MatchEnded"),
-                }
-            }
-        })
-        .await
-        .expect("timed out waiting for MatchEnded")
-    }
-
-    /// The match task has stopped (its command channel is closed).
-    async fn expect_stopped(handle: &MatchHandle) {
-        timeout(Duration::from_secs(1), async {
-            while !handle.is_closed() {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .expect("match task should have stopped");
-    }
-
-    #[tokio::test]
-    async fn when_a_player_leaves_the_opponent_is_told_and_the_match_stops() {
-        let (handle, mut rw, mut rb) = start();
-        expect_started(&mut rw).await;
-        expect_started(&mut rb).await;
-
-        handle
-            .send(MatchCommand::Leave {
-                session_id: "w".into(),
-            })
-            .await
-            .unwrap();
-        assert_eq!(expect_ended(&mut rb).await, ResultReason::OpponentLeft);
-        expect_stopped(&handle).await;
-    }
-
-    #[tokio::test]
-    async fn a_leave_from_a_session_not_in_the_match_is_ignored() {
-        let (handle, mut rw, mut rb) = start();
-        expect_started(&mut rw).await;
-        expect_started(&mut rb).await;
-
-        handle
-            .send(MatchCommand::Leave {
-                session_id: "stranger".into(),
-            })
-            .await
-            .unwrap();
-        for _ in 0..3 {
-            next_snapshot(&mut rw).await;
-        }
-        assert!(!handle.is_closed());
-    }
-
-    #[tokio::test]
-    async fn a_player_whose_session_is_gone_before_the_start_has_left() {
-        let (white, rw) = seat("w", "alice");
-        let (black, mut rb) = seat("b", "bob");
-        drop(rw);
-        let handle = Match::new("m1".into(), white, black).spawn();
-
-        expect_started(&mut rb).await;
-        assert_eq!(expect_ended(&mut rb).await, ResultReason::OpponentLeft);
-        expect_stopped(&handle).await;
-    }
-
-    #[tokio::test]
-    async fn a_player_whose_session_vanishes_mid_match_has_left() {
-        let (handle, mut rw, mut rb) = start();
-        expect_started(&mut rw).await;
-        expect_started(&mut rb).await;
-        next_snapshot(&mut rb).await;
-
-        drop(rw);
-        assert_eq!(expect_ended(&mut rb).await, ResultReason::OpponentLeft);
-        expect_stopped(&handle).await;
-    }
-
-    #[tokio::test]
-    async fn a_match_whose_players_are_both_gone_stops_quietly() {
-        let (white, rw) = seat("w", "alice");
-        let (black, rb) = seat("b", "bob");
-        drop((rw, rb));
-        let handle = Match::new("m1".into(), white, black).spawn();
-        expect_stopped(&handle).await;
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_slow_player_with_a_full_queue_has_not_left() {
-        let (handle, mut rw, mut rb) = start();
-        expect_started(&mut rw).await;
-        expect_started(&mut rb).await;
-
-        // Black never reads: wait until its queue is full, then a few more ticks.
-        while rb.len() < 64 {
-            next_snapshot(&mut rw).await;
-        }
-        for _ in 0..5 {
-            next_snapshot(&mut rw).await;
-        }
-        assert!(!handle.is_closed());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn match_ended_reaches_a_slow_player_once_it_catches_up() {
-        let (handle, mut rw, mut rb) = start();
-        expect_started(&mut rw).await;
-        expect_started(&mut rb).await;
-        while rb.len() < 64 {
-            next_snapshot(&mut rw).await;
-        }
-
-        handle
-            .send(MatchCommand::Leave {
-                session_id: "w".into(),
-            })
-            .await
-            .unwrap();
-        // White's channel closes once the match has processed the Leave;
-        // only then let black catch up, so MatchEnded met a full queue.
-        while rw.recv().await.is_some() {}
-        assert_eq!(expect_ended(&mut rb).await, ResultReason::OpponentLeft);
-    }
-}
+mod tests;

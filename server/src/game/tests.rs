@@ -1,0 +1,304 @@
+//! Match behaviour through its public seam: the `MatchHandle` and each
+//! seat's event channel. Time is paused (`start_paused`), so clocks are exact.
+
+use super::*;
+use shared::{
+    chess::{Board, ChessMove, PieceKind, Square},
+    protocol::{Clocks, PhaseView, RejectReason},
+};
+use tokio::time::{advance, timeout};
+
+fn seat(session_id: &str, name: &str) -> (Seat, mpsc::Receiver<SessionEvent>) {
+    let (tx, rx) = mpsc::channel(64);
+    let seat = Seat {
+        session_id: session_id.into(),
+        name: name.into(),
+        tx,
+    };
+    (seat, rx)
+}
+
+type Rx = mpsc::Receiver<SessionEvent>;
+
+/// Spawned match "m1": alice (session "w") white, bob (session "b") black.
+fn start() -> (MatchHandle, Rx, Rx) {
+    let (white, rw) = seat("w", "alice");
+    let (black, rb) = seat("b", "bob");
+    (Match::new("m1".into(), white, black).spawn(), rw, rb)
+}
+
+async fn next_event(rx: &mut Rx) -> SessionEvent {
+    timeout(Duration::from_secs(1), rx.recv())
+        .await
+        .expect("timed out waiting for an event")
+        .expect("event channel closed")
+}
+
+/// Nothing arrives on `rx` within `d` (of paused time).
+async fn assert_quiet(rx: &mut Rx, d: Duration) {
+    advance(d).await;
+    tokio::task::yield_now().await;
+    assert!(
+        matches!(rx.try_recv(), Err(mpsc::error::TryRecvError::Empty)),
+        "expected no event"
+    );
+}
+
+#[derive(Debug)]
+struct State {
+    phase: PhaseView,
+    board: Board,
+    side_to_move: Color,
+    clocks: Clocks,
+    legal_moves: Vec<ChessMove>,
+    draw_offer: Option<Color>,
+}
+
+fn as_state(event: SessionEvent) -> State {
+    match event {
+        SessionEvent::ToClient(ServerMessage::MatchState {
+            phase,
+            board,
+            side_to_move,
+            clocks,
+            legal_moves,
+            draw_offer,
+        }) => State {
+            phase,
+            board,
+            side_to_move,
+            clocks,
+            legal_moves,
+            draw_offer,
+        },
+        _ => panic!("expected MatchState"),
+    }
+}
+
+async fn next_state(rx: &mut Rx) -> State {
+    as_state(next_event(rx).await)
+}
+
+/// Reads `Assigned`, `MatchStarted`, first `MatchState`; returns the latter.
+async fn started(rx: &mut Rx, side: Color, opponent: &str) -> State {
+    match next_event(rx).await {
+        SessionEvent::Assigned(_, s) => assert_eq!(s, side),
+        _ => panic!("first event must be Assigned"),
+    }
+    match next_event(rx).await {
+        SessionEvent::ToClient(ServerMessage::MatchStarted {
+            match_id,
+            side: s,
+            opponent_name,
+        }) => {
+            assert_eq!(match_id, "m1");
+            assert_eq!(s, side);
+            assert_eq!(opponent_name, opponent);
+        }
+        _ => panic!("second event must be MatchStarted"),
+    }
+    next_state(rx).await
+}
+
+async fn start_both() -> (MatchHandle, Rx, Rx) {
+    let (h, mut rw, mut rb) = start();
+    started(&mut rw, Color::White, "bob").await;
+    started(&mut rb, Color::Black, "alice").await;
+    (h, rw, rb)
+}
+
+fn sq(name: &str) -> Square {
+    let b = name.as_bytes();
+    Square::new(b[0] - b'a', b[1] - b'1').expect("square")
+}
+
+fn mv(uci: &str) -> ChessMove {
+    ChessMove {
+        from: sq(&uci[0..2]),
+        to: sq(&uci[2..4]),
+        promotion: uci.chars().nth(4).map(|_| PieceKind::Queen),
+    }
+}
+
+async fn propose(h: &MatchHandle, session: &str, uci: &str) {
+    h.send(MatchCommand::ProposeMove {
+        session_id: session.into(),
+        mv: mv(uci),
+    })
+    .await
+    .unwrap();
+}
+
+async fn expect_rejected(rx: &mut Rx) -> RejectReason {
+    match next_event(rx).await {
+        SessionEvent::ToClient(ServerMessage::MoveRejected { reason }) => reason,
+        _ => panic!("expected MoveRejected"),
+    }
+}
+
+/// Skips snapshots and states; the next other event must be `MatchEnded`.
+async fn expect_ended(rx: &mut Rx) -> GameResult {
+    loop {
+        match next_event(rx).await {
+            SessionEvent::ToClient(
+                ServerMessage::Snapshot { .. } | ServerMessage::MatchState { .. },
+            ) => continue,
+            SessionEvent::ToClient(ServerMessage::MatchEnded { result }) => return result,
+            _ => panic!("expected MatchEnded"),
+        }
+    }
+}
+
+async fn expect_stopped(handle: &MatchHandle) {
+    timeout(Duration::from_secs(1), async {
+        while !handle.is_closed() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("match task should have stopped");
+}
+
+const FULL_CLOCKS: Clocks = Clocks {
+    white_ms: 600_000,
+    black_ms: 600_000,
+    running: Some(Color::White),
+};
+
+// ---- chess phase -------------------------------------------------------
+
+#[tokio::test(start_paused = true)]
+async fn a_match_starts_in_the_chess_phase_with_white_to_move() {
+    let (_h, mut rw, mut rb) = start();
+    let white = started(&mut rw, Color::White, "bob").await;
+    let black = started(&mut rb, Color::Black, "alice").await;
+    for state in [&white, &black] {
+        assert_eq!(state.phase, PhaseView::Chess);
+        assert_eq!(state.board, Board::standard());
+        assert_eq!(state.side_to_move, Color::White);
+        assert_eq!(state.clocks, FULL_CLOCKS);
+        assert_eq!(state.draw_offer, None);
+    }
+    assert_eq!(white.legal_moves.len(), 20);
+    assert!(black.legal_moves.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_is_sent_while_nobody_moves() {
+    let (_h, mut rw, _rb) = start_both().await;
+    assert_quiet(&mut rw, Duration::from_secs(1)).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_quiet_move_passes_the_turn() {
+    let (h, mut rw, mut rb) = start_both().await;
+    propose(&h, "w", "e2e4").await;
+    let white = next_state(&mut rw).await;
+    let black = next_state(&mut rb).await;
+    for state in [&white, &black] {
+        assert_eq!(
+            state.board.get(sq("e4")).map(|p| p.kind),
+            Some(PieceKind::Pawn)
+        );
+        assert_eq!(state.side_to_move, Color::Black);
+        assert_eq!(state.clocks.running, Some(Color::Black));
+    }
+    assert!(white.legal_moves.is_empty());
+    assert_eq!(black.legal_moves.len(), 20);
+}
+
+#[tokio::test(start_paused = true)]
+async fn moving_out_of_turn_is_rejected() {
+    let (h, mut rw, mut rb) = start_both().await;
+    propose(&h, "b", "e7e5").await;
+    assert_eq!(expect_rejected(&mut rb).await, RejectReason::NotYourTurn);
+    assert_quiet(&mut rw, Duration::from_millis(100)).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_out_of_turn_move_is_not_your_turn_even_if_illegal() {
+    let (h, _rw, mut rb) = start_both().await;
+    propose(&h, "b", "a1h8").await;
+    assert_eq!(expect_rejected(&mut rb).await, RejectReason::NotYourTurn);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_illegal_move_is_rejected_to_the_mover_only() {
+    let (h, mut rw, mut rb) = start_both().await;
+    propose(&h, "w", "e2e5").await;
+    assert_eq!(expect_rejected(&mut rw).await, RejectReason::Illegal);
+    assert_quiet(&mut rb, Duration::from_millis(100)).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn commands_from_a_session_not_in_the_match_are_ignored() {
+    let (h, mut rw, mut rb) = start_both().await;
+    propose(&h, "stranger", "e2e4").await;
+    assert_quiet(&mut rw, Duration::from_millis(100)).await;
+    assert_quiet(&mut rb, Duration::from_millis(0)).await;
+}
+
+// ---- leaving -------------------------------------------------------------
+
+#[tokio::test(start_paused = true)]
+async fn when_a_player_leaves_the_opponent_wins_and_the_match_stops() {
+    let (h, _rw, mut rb) = start_both().await;
+    h.send(MatchCommand::Leave {
+        session_id: "w".into(),
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        expect_ended(&mut rb).await,
+        GameResult {
+            winner: Some(Color::Black),
+            reason: ResultReason::OpponentLeft
+        }
+    );
+    expect_stopped(&h).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_leave_from_a_session_not_in_the_match_is_ignored() {
+    let (h, mut rw, _rb) = start_both().await;
+    h.send(MatchCommand::Leave {
+        session_id: "stranger".into(),
+    })
+    .await
+    .unwrap();
+    assert_quiet(&mut rw, Duration::from_millis(100)).await;
+    assert!(!h.is_closed());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_player_whose_session_is_gone_before_the_start_has_left() {
+    let (white, rw) = seat("w", "alice");
+    let (black, mut rb) = seat("b", "bob");
+    drop(rw);
+    let h = Match::new("m1".into(), white, black).spawn();
+    assert!(matches!(
+        next_event(&mut rb).await,
+        SessionEvent::Assigned(..)
+    ));
+    assert!(matches!(
+        next_event(&mut rb).await,
+        SessionEvent::ToClient(ServerMessage::MatchStarted { .. })
+    ));
+    assert_eq!(
+        expect_ended(&mut rb).await,
+        GameResult {
+            winner: Some(Color::Black),
+            reason: ResultReason::OpponentLeft
+        }
+    );
+    expect_stopped(&h).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_match_whose_players_are_both_gone_stops_quietly() {
+    let (white, rw) = seat("w", "alice");
+    let (black, rb) = seat("b", "bob");
+    drop((rw, rb));
+    let h = Match::new("m1".into(), white, black).spawn();
+    expect_stopped(&h).await;
+}

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{stream::SplitSink, SinkExt, StreamExt};
 use shared::{
+    chess::{Color, GameResult, ResultReason},
     protocol::{ClientMessage, ServerMessage},
     TICK_RATE_HZ,
 };
@@ -33,6 +34,7 @@ enum State {
     InMatch {
         events: mpsc::Receiver<SessionEvent>,
         handle: MatchHandle,
+        side: Color,
     },
 }
 
@@ -93,36 +95,32 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                     (ClientMessage::Join { .. }, _) => Some(ServerMessage::Error {
                         message: "already joined".into(),
                     }),
-                    (ClientMessage::Input(frame), State::InMatch { handle, .. }) => {
-                        let cmd = MatchCommand::Input { session_id: session_id.clone(), frame };
-                        if handle.send(cmd).await.is_err() {
-                            // Match is gone without having told us.
+                    (ClientMessage::Ping { t }, _) => Some(ServerMessage::Pong { t }),
+                    // Everything else is for the match; ignored outside one (D15).
+                    (msg, State::InMatch { handle, side, .. }) => {
+                        let side = *side;
+                        let gone = match to_command(msg, &session_id) {
+                            Some(cmd) => handle.send(cmd).await.is_err(),
+                            None => false,
+                        };
+                        if gone {
+                            // Match is gone without having told us (D29).
                             session = State::Idle;
-                            Some(match_vanished())
+                            Some(match_vanished(side))
                         } else {
                             None
                         }
                     }
-                    (ClientMessage::Input(_), _) => None,
-                    // Forwarded to the match from slice 2a of #5.
-                    (
-                        ClientMessage::ProposeMove { .. }
-                        | ClientMessage::OfferDraw
-                        | ClientMessage::AcceptDraw
-                        | ClientMessage::DeclineDraw
-                        | ClientMessage::Resign,
-                        _,
-                    ) => None,
-                    (ClientMessage::Ping { t }, _) => Some(ServerMessage::Pong { t }),
+                    (_, _) => None,
                 };
                 if let Some(reply) = reply {
                     if !send(&mut sink, &reply).await { break; }
                 }
             }
             event = session.next_event() => match event {
-                Some(SessionEvent::Assigned(handle)) => {
+                Some(SessionEvent::Assigned(handle, side)) => {
                     if let State::Queued { events } = std::mem::replace(&mut session, State::Idle) {
-                        session = State::InMatch { events, handle };
+                        session = State::InMatch { events, handle, side };
                     }
                 }
                 Some(SessionEvent::ToClient(msg)) => {
@@ -135,9 +133,14 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                 }
                 None => {
                     // All senders dropped without a MatchEnded reaching us.
-                    let was_in_match = matches!(session, State::InMatch { .. });
+                    let side = match &session {
+                        State::InMatch { side, .. } => Some(*side),
+                        _ => None,
+                    };
                     session = State::Idle;
-                    if was_in_match && !send(&mut sink, &match_vanished()).await { break; }
+                    if let Some(side) = side {
+                        if !send(&mut sink, &match_vanished(side)).await { break; }
+                    }
                 }
             },
         }
@@ -157,13 +160,28 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
     tracing::debug!(%session_id, "session closed");
 }
 
-/// What the client is told when its match disappears without a `MatchEnded`.
-fn match_vanished() -> ServerMessage {
-    // Winner becomes the session's own side once `Assigned` carries it (#5, slice 3).
+/// What the client is told when its match disappears without a `MatchEnded`
+/// (D19): it is still here, so it wins by the opponent leaving.
+fn match_vanished(side: Color) -> ServerMessage {
     ServerMessage::MatchEnded {
-        result: shared::chess::GameResult {
-            winner: None,
-            reason: shared::chess::ResultReason::OpponentLeft,
+        result: GameResult {
+            winner: Some(side),
+            reason: ResultReason::OpponentLeft,
         },
+    }
+}
+
+/// The match command for a client message, if it is one for the match.
+fn to_command(msg: ClientMessage, session_id: &str) -> Option<MatchCommand> {
+    let session_id = session_id.to_string();
+    match msg {
+        ClientMessage::Input(frame) => Some(MatchCommand::Input { session_id, frame }),
+        ClientMessage::ProposeMove { mv } => Some(MatchCommand::ProposeMove { session_id, mv }),
+        ClientMessage::OfferDraw
+        | ClientMessage::AcceptDraw
+        | ClientMessage::DeclineDraw
+        | ClientMessage::Resign
+        | ClientMessage::Join { .. }
+        | ClientMessage::Ping { .. } => None,
     }
 }
