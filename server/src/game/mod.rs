@@ -174,17 +174,19 @@ impl Match {
         );
     }
 
-    /// Tell each seat it is in this match, before any snapshot.
-    fn announce(&self, handle: MatchHandle) {
-        for client in self.clients.values() {
+    /// Tell each seat it is in this match, before any snapshot. Returns
+    /// the seats whose session is already gone.
+    fn announce(&self, handle: MatchHandle) -> Vec<String> {
+        let mut gone = Vec::new();
+        for (session_id, client) in &self.clients {
             let opponent_name = self
                 .clients
                 .values()
                 .find(|c| c.side != client.side)
                 .map(|c| c.name.clone())
                 .unwrap_or_default();
-            let _ = client.tx.try_send(SessionEvent::Assigned(handle.clone()));
-            let _ = client
+            let assigned = client.tx.try_send(SessionEvent::Assigned(handle.clone()));
+            let started = client
                 .tx
                 .try_send(SessionEvent::ToClient(ServerMessage::MatchStarted {
                     match_id: self.match_id.clone(),
@@ -194,11 +196,31 @@ impl Match {
                     spawn_pos: client.spawn.0,
                     spawn_yaw: client.spawn.1,
                 }));
+            if is_gone(&assigned) || is_gone(&started) {
+                gone.push(session_id.clone());
+            }
         }
+        gone
+    }
+
+    /// Remove players who left. `false` = the match is over.
+    fn remove_players(&mut self, gone: Vec<String>) -> bool {
+        let mut someone_left = false;
+        for session_id in gone {
+            if let Some(c) = self.clients.remove(&session_id) {
+                let _ = self.world.despawn(c.entity);
+                someone_left = true;
+            }
+        }
+        !someone_left
     }
 
     async fn run(mut self, mut rx: mpsc::Receiver<MatchCommand>, handle: MatchHandle) {
-        self.announce(handle);
+        let gone = self.announce(handle);
+        if !self.remove_players(gone) {
+            self.finish().await;
+            return;
+        }
         let mut ticker = interval(Duration::from_secs_f32(1.0 / TICK_RATE_HZ as f32));
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
@@ -207,7 +229,10 @@ impl Match {
                     Some(cmd) => self.handle(cmd),
                     None => false,
                 },
-                _ = ticker.tick() => { self.step(); true }
+                _ = ticker.tick() => {
+                    let gone = self.step();
+                    self.remove_players(gone)
+                }
             };
             if !running {
                 break;
@@ -238,18 +263,14 @@ impl Match {
                     }
                 }
             }
-            MatchCommand::Leave { session_id } => {
-                if let Some(c) = self.clients.remove(&session_id) {
-                    let _ = self.world.despawn(c.entity);
-                    return false;
-                }
-            }
+            MatchCommand::Leave { session_id } => return self.remove_players(vec![session_id]),
         }
         true
     }
 
-    /// One fixed simulation tick, then a snapshot to every client.
-    fn step(&mut self) {
+    /// One fixed simulation tick, then a snapshot to every client. Returns
+    /// the seats whose session is gone.
+    fn step(&mut self) -> Vec<String> {
         self.tick += 1;
         for client in self.clients.values_mut() {
             systems::apply_inputs(
@@ -261,17 +282,28 @@ impl Match {
             );
         }
         let entities = systems::snapshot(&self.world);
-        for client in self.clients.values() {
-            // Drop rather than block when a client falls behind.
-            let _ = client
+        let mut gone = Vec::new();
+        for (session_id, client) in &self.clients {
+            // A full queue (slow client) drops the snapshot; only a closed
+            // one means the player has left.
+            let sent = client
                 .tx
                 .try_send(SessionEvent::ToClient(ServerMessage::Snapshot {
                     tick: self.tick,
                     ack_input_seq: client.ack_input_seq,
                     entities: entities.clone(),
                 }));
+            if is_gone(&sent) {
+                gone.push(session_id.clone());
+            }
         }
+        gone
     }
+}
+
+/// A send failed because the session is gone (not merely full).
+fn is_gone<T>(result: &Result<(), mpsc::error::TrySendError<T>>) -> bool {
+    matches!(result, Err(mpsc::error::TrySendError::Closed(_)))
 }
 
 #[cfg(test)]
@@ -490,15 +522,19 @@ mod tests {
         }
     }
 
-    /// Skips snapshots; the next other event must be `MatchEnded`.
+    /// Skips snapshots; the next other event must be `MatchEnded`, within 1 s.
     async fn expect_ended(rx: &mut mpsc::Receiver<SessionEvent>) -> MatchEndReason {
-        loop {
-            match next_event(rx).await {
-                SessionEvent::ToClient(ServerMessage::Snapshot { .. }) => continue,
-                SessionEvent::ToClient(ServerMessage::MatchEnded { reason }) => return reason,
-                _ => panic!("expected MatchEnded"),
+        timeout(Duration::from_secs(1), async {
+            loop {
+                match next_event(rx).await {
+                    SessionEvent::ToClient(ServerMessage::Snapshot { .. }) => continue,
+                    SessionEvent::ToClient(ServerMessage::MatchEnded { reason }) => return reason,
+                    _ => panic!("expected MatchEnded"),
+                }
             }
-        }
+        })
+        .await
+        .expect("timed out waiting for MatchEnded")
     }
 
     /// The match task has stopped (its command channel is closed).
@@ -524,6 +560,36 @@ mod tests {
             })
             .await
             .unwrap();
+        assert_eq!(expect_ended(&mut rb).await, MatchEndReason::OpponentLeft);
+        expect_stopped(&handle).await;
+    }
+
+    #[tokio::test]
+    async fn a_leave_from_a_session_not_in_the_match_is_ignored() {
+        let (handle, mut rw, mut rb) = start();
+        expect_started(&mut rw).await;
+        expect_started(&mut rb).await;
+
+        handle
+            .send(MatchCommand::Leave {
+                session_id: "stranger".into(),
+            })
+            .await
+            .unwrap();
+        for _ in 0..3 {
+            next_snapshot(&mut rw).await;
+        }
+        assert!(!handle.is_closed());
+    }
+
+    #[tokio::test]
+    async fn a_player_whose_session_is_gone_before_the_start_has_left() {
+        let (white, rw) = seat("w", "alice");
+        let (black, mut rb) = seat("b", "bob");
+        drop(rw);
+        let handle = Match::new("m1".into(), white, black).spawn();
+
+        expect_started(&mut rb).await;
         assert_eq!(expect_ended(&mut rb).await, MatchEndReason::OpponentLeft);
         expect_stopped(&handle).await;
     }
