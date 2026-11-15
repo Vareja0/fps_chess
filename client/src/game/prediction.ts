@@ -1,31 +1,49 @@
 // Client-side prediction for the local player: apply inputs immediately,
 // then on each snapshot rewind to the server position and replay inputs the
-// server has not yet acknowledged.
+// server has not yet acknowledged. Smoothing: the player is drawn between
+// the start and end of the latest tick (plan: docs/plans/smooth-own-movement.md).
 import type { InputFrame, Vec3 } from "../net/protocol";
 import { TICK_DT } from "../net/protocol";
 import { step } from "./movement";
 
 export class Predictor {
+  /** Predicted position at the end of the latest tick. */
   pos: Vec3 = [0, 0, 0];
+  /** Position at the start of the latest tick. */
+  private prev: Vec3 = [0, 0, 0];
   private pending: InputFrame[] = [];
 
   /** Start over at `pos` with no inputs awaiting acknowledgement. */
   reset(pos: Vec3): void {
-    this.pos = pos;
+    this.pos = [...pos];
+    this.prev = [...pos];
     this.pending = [];
   }
 
   /** Apply a locally generated input and remember it for replay. */
   apply(input: InputFrame): void {
     this.pending.push(input);
+    this.prev = this.pos;
     this.pos = step(this.pos, input, TICK_DT);
   }
 
-  /** Correct against authoritative state. */
+  /** A tick with no input: nothing moves, so the blend settles. */
+  hold(): void {
+    this.prev = this.pos;
+  }
+
+  /** Correct against authoritative state; the blend shifts with it. */
   reconcile(serverPos: Vec3, ackSeq: number): void {
     this.pending = this.pending.filter((i) => i.seq > ackSeq);
     let pos = serverPos;
     for (const input of this.pending) pos = step(pos, input, TICK_DT);
-    this.pos = pos;
+    this.prev = [0, 1, 2].map((i) => this.prev[i] + pos[i] - this.pos[i]) as Vec3;
+    this.pos = [...pos];
+  }
+
+  /** Where to draw the player, `alpha` (0..1) of the way through the latest tick. */
+  drawn(alpha: number): Vec3 {
+    const t = Math.min(1, Math.max(0, alpha));
+    return [0, 1, 2].map((i) => this.prev[i] + (this.pos[i] - this.prev[i]) * t) as Vec3;
   }
 }
