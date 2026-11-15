@@ -1176,6 +1176,49 @@ async fn a_reload_survives_a_pause_and_a_rejoin_and_only_its_remaining_ticks_run
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_rejoin_gets_its_own_weapon_and_the_opponents_back() {
+    let (h, mut rw, mut rb) = start_from("4k3/8/8/3n4/8/8/8/3QK3 w - - 0 1").await;
+    white_captures(&h, &mut rw, &mut rb, "d1d5").await;
+    h.send(leave("b")).await.unwrap();
+    let mut rb2 = rejoin(&h, "token-b", "b2").await;
+    let resumed = rejoined(&mut rb2, Color::Black, "alice", "token-b").await;
+    assert_eq!(
+        weapons_of(&resumed),
+        (WeaponKind::Shotgun, WeaponKind::Heavy)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_defenders_miss_is_reported_with_no_hit() {
+    let (h, mut rw, mut rb) = start_both().await;
+    let (_, black) = to_duel(&h, &mut rw, &mut rb).await;
+    h.send(MatchCommand::Input {
+        session_id: "b".into(),
+        frame: InputFrame {
+            seq: 1,
+            move_x: 0.0,
+            move_z: 0.0,
+            yaw: PI, // facing away from white
+            pitch: 0.0,
+            fire: true,
+            reload: false,
+        },
+    })
+    .await
+    .unwrap();
+    let miss = loop {
+        let (_, _, shots) = next_snapshot_with_shots(&mut rb).await;
+        if let Some(s) = shots.into_iter().next() {
+            break s;
+        }
+    };
+    assert_eq!(
+        (miss.shooter, miss.hit, miss.damage),
+        (duel_entity(&black), None, 0)
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_promoting_capture_promotes_when_the_attacker_wins() {
     let (white, mut rw) = seat("w", "alice");
     let (black, mut rb) = seat("b", "bob");

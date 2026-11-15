@@ -214,6 +214,24 @@ pub enum DuelRole {
     Defender,
 }
 
+impl DuelRole {
+    /// The other duelist's role.
+    pub fn opposite(self) -> Self {
+        match self {
+            DuelRole::Attacker => DuelRole::Defender,
+            DuelRole::Defender => DuelRole::Attacker,
+        }
+    }
+
+    /// 0 for the attacker, 1 for the defender (array index).
+    pub fn index(self) -> usize {
+        match self {
+            DuelRole::Attacker => 0,
+            DuelRole::Defender => 1,
+        }
+    }
+}
+
 /// Why a duel ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

@@ -124,13 +124,6 @@ pub struct Duel {
     rng: StdRng,
 }
 
-fn idx(role: DuelRole) -> usize {
-    match role {
-        DuelRole::Attacker => 0,
-        DuelRole::Defender => 1,
-    }
-}
-
 const ROLES: [DuelRole; 2] = [DuelRole::Attacker, DuelRole::Defender];
 
 impl Duel {
@@ -149,15 +142,15 @@ impl Duel {
     }
 
     pub fn health(&self, role: DuelRole) -> u32 {
-        self.duelists[idx(role)].health
+        self.duelists[role.index()].health
     }
 
     pub fn weapon(&self, role: DuelRole) -> WeaponKind {
-        self.duelists[idx(role)].weapon
+        self.duelists[role.index()].weapon
     }
 
     pub fn view(&self, role: DuelRole) -> DuelistView {
-        let d = &self.duelists[idx(role)];
+        let d = &self.duelists[role.index()];
         DuelistView {
             health: d.health,
             ammo: d.ammo,
@@ -168,7 +161,7 @@ impl Duel {
     /// `role`'s latest applied input frame; it stays in force (trigger held)
     /// until the next one. `reload` asks for one reload at the next tick.
     pub fn aim(&mut self, role: DuelRole, frame: &InputFrame, reload: bool) {
-        let d = &mut self.duelists[idx(role)];
+        let d = &mut self.duelists[role.index()];
         d.trigger = Some(Trigger {
             yaw: frame.yaw,
             pitch: frame.pitch,
@@ -180,7 +173,7 @@ impl Duel {
     /// Forget `role`'s frame and reload request (rejoin): not firing until a
     /// new one.
     pub fn release(&mut self, role: DuelRole) {
-        let d = &mut self.duelists[idx(role)];
+        let d = &mut self.duelists[role.index()];
         d.trigger = None;
         d.reload_requested = false;
     }
@@ -251,11 +244,7 @@ impl Duel {
 
     /// `role` never came back: the other wins.
     pub fn abandoned(&self, role: DuelRole) -> Outcome {
-        let winner = match role {
-            DuelRole::Attacker => DuelRole::Defender,
-            DuelRole::Defender => DuelRole::Attacker,
-        };
-        self.outcome(winner, DuelEndReason::Abandoned)
+        self.outcome(role.opposite(), DuelEndReason::Abandoned)
     }
 
     fn outcome(&self, winner: DuelRole, reason: DuelEndReason) -> Outcome {

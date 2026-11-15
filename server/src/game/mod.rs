@@ -970,14 +970,14 @@ impl Match {
                     DuelRole::Defender => defender_pos = t.pos,
                 }
             }
-            net_ids[role_index(role)] = net_id;
+            net_ids[role.index()] = net_id;
         }
         let step = duel.tick(attacker_pos, defender_pos);
         if let Some(outcome) = step.outcome {
             return self.end_duel(outcome, now);
         }
         let entities = systems::snapshot(&self.world, |role| duel.view(role));
-        let net_id = |role| net_ids[role_index(role)];
+        let net_id = |role: DuelRole| net_ids[role.index()];
         let shots: Vec<ShotEvent> = step
             .shots
             .iter()
@@ -985,7 +985,7 @@ impl Match {
                 shooter: net_id(s.shooter),
                 origin: s.origin,
                 dir: s.dir,
-                hit: s.hit.then(|| net_id(other_role(s.shooter))),
+                hit: s.hit.then(|| net_id(s.shooter.opposite())),
                 damage: s.damage,
             })
             .collect();
@@ -1022,20 +1022,6 @@ impl Match {
             Ok(()) => Flow::Continue,
             Err(e) => self.seats_failed(vec![(side, Failure::from(&e))], now),
         }
-    }
-}
-
-fn role_index(role: DuelRole) -> usize {
-    match role {
-        DuelRole::Attacker => 0,
-        DuelRole::Defender => 1,
-    }
-}
-
-fn other_role(role: DuelRole) -> DuelRole {
-    match role {
-        DuelRole::Attacker => DuelRole::Defender,
-        DuelRole::Defender => DuelRole::Attacker,
     }
 }
 
