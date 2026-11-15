@@ -39,6 +39,8 @@ impl Matchmaker {
                 name,
                 tx,
             });
+            // Sessions whose socket died before they could `leave`.
+            queue.retain(|seat| !seat.tx.is_closed());
             if queue.len() >= 2 {
                 queue.pop_front().zip(queue.pop_front())
             } else {
@@ -173,5 +175,33 @@ mod tests {
         let mut c = join(&mm, "c", "carol");
         assert_eq!(paired(&mut b).await.2, "carol");
         assert_eq!(paired(&mut c).await.2, "bob");
+    }
+
+    #[tokio::test]
+    async fn a_queued_session_that_died_is_skipped() {
+        let mm = Matchmaker::with_coin(|| true);
+        drop(join(&mm, "a", "alice"));
+        let mut b = join(&mm, "b", "bob");
+        assert_still_waiting(&mut b).await;
+
+        let mut c = join(&mm, "c", "carol");
+        assert_eq!(paired(&mut b).await.2, "carol");
+        assert_eq!(paired(&mut c).await.2, "bob");
+    }
+
+    #[tokio::test]
+    async fn leaving_when_not_queued_changes_nothing() {
+        let mm = Matchmaker::with_coin(|| true);
+        let mut a = join(&mm, "a", "alice");
+        let mut b = join(&mm, "b", "bob");
+        paired(&mut a).await;
+        paired(&mut b).await;
+
+        mm.leave("a");
+        mm.leave("nobody");
+        let mut c = join(&mm, "c", "carol");
+        let mut d = join(&mm, "d", "dave");
+        assert_eq!(paired(&mut c).await.2, "dave");
+        assert_eq!(paired(&mut d).await.2, "carol");
     }
 }
