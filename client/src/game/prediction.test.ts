@@ -53,21 +53,33 @@ describe("Predictor smoothing", () => {
     near(p.drawn(1), [5, 0, 5]);
   });
 
-  test("a server correction moves the whole blend", () => {
+  /** Two forward ticks from the origin (prev = after seq 1, pos = after seq 2). */
+  const twoTicks = () => {
     const p = new Predictor();
     p.reset([0, 0, 0]);
     p.apply(forward(1));
     p.apply(forward(2));
+    return p;
+  };
+
+  test("a server that agrees changes nothing", () => {
+    const p = twoTicks();
     const before = p.drawn(0.5);
-    // Server agrees with seq 1: nothing changes.
     p.reconcile([0, 0, -TICK_MOVE], 1);
     near(p.drawn(0.5), before);
-    // Server is 1 m off on x after seq 1: both ends shift by +1 x.
-    p.reconcile([1, 0, -TICK_MOVE], 1);
+  });
+
+  test("a server correction moves the whole blend", () => {
+    const p = twoTicks();
+    const before = p.drawn(0.5);
+    p.reconcile([1, 0, -TICK_MOVE], 1); // 1 m off on x after seq 1
     near(p.drawn(0), [1, 0, -TICK_MOVE]);
     near(p.drawn(1), [1, 0, -2 * TICK_MOVE]);
     near(p.drawn(0.5), [before[0] + 1, before[1], before[2]]);
-    // Everything acked: prev moves with the correction.
+  });
+
+  test("with every input acked the blend moves by the correction", () => {
+    const p = twoTicks();
     p.reconcile([3, 0, -2 * TICK_MOVE], 2);
     near(p.drawn(0), [3, 0, -TICK_MOVE]);
     near(p.drawn(1), [3, 0, -2 * TICK_MOVE]);

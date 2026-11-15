@@ -37,3 +37,15 @@ test("alpha stays in [0, 1] and acc below one tick", () => {
     acc = r.acc;
   }
 });
+
+test("a leftover a hair under one tick never gives alpha above 1", () => {
+  const r = advance(TICK_DT - 1e-12, 0);
+  expect(r.ticks + r.alpha).toBeGreaterThan(0.99);
+  expect(r.alpha).toBeLessThanOrEqual(1);
+});
+
+test("exactly one tick of time runs one tick or nearly one, never two", () => {
+  const r = advance(0, 1000 / 30);
+  expect(r.ticks).toBeLessThanOrEqual(1);
+  expect(r.ticks + r.alpha).toBeCloseTo(1, 6);
+});

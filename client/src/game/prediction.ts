@@ -37,13 +37,17 @@ export class Predictor {
     this.pending = this.pending.filter((i) => i.seq > ackSeq);
     let pos = serverPos;
     for (const input of this.pending) pos = step(pos, input, TICK_DT);
-    this.prev = [0, 1, 2].map((i) => this.prev[i] + pos[i] - this.pos[i]) as Vec3;
+    this.prev = add(this.prev, sub(pos, this.pos));
     this.pos = [...pos];
   }
 
   /** Where to draw the player, `alpha` (0..1) of the way through the latest tick. */
   drawn(alpha: number): Vec3 {
     const t = Math.min(1, Math.max(0, alpha));
-    return [0, 1, 2].map((i) => this.prev[i] + (this.pos[i] - this.prev[i]) * t) as Vec3;
+    return lerp(this.prev, this.pos, t);
   }
 }
+
+const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const lerp = (a: Vec3, b: Vec3, t: number): Vec3 => add(a, sub(b, a).map((v) => v * t) as Vec3);

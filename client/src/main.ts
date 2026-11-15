@@ -9,7 +9,6 @@ import {
   type Square,
   type NetId,
   type PhaseView,
-  type Vec3,
   type DuelRole,
   DUEL_HEALTH,
 } from "./net/protocol";
@@ -17,7 +16,7 @@ import { Controls } from "./input/controls";
 import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
 import { WeaponModel } from "./game/weapon";
-import { aimDir, EYE_HEIGHT } from "./game/aim";
+import { aimDir, gunSpot } from "./game/aim";
 import { advance } from "./game/fixedStep";
 import { diffMoves } from "./game/boardDiff";
 import { kingSquare } from "./game/board";
@@ -445,10 +444,10 @@ let lastAlpha = 0;
 const fired: { yaw: number; pitch: number }[] = [];
 
 function frame(now: number): void {
-  const step = advance(acc, now - last);
-  acc = step.acc;
+  const frameStep = advance(acc, now - last);
+  acc = frameStep.acc;
   last = now;
-  for (let t = 0; t < step.ticks; t++) {
+  for (let t = 0; t < frameStep.ticks; t++) {
     if (paused) controls.dropReload(); // R pressed while frozen is forgotten
     if (myId === undefined || !conn.open || paused) {
       predictor.hold();
@@ -460,21 +459,17 @@ function frame(now: number): void {
     }
   }
 
-  lastAlpha = step.alpha;
+  lastAlpha = frameStep.alpha;
   if (fired.length > 0) {
     // Effects start where the player is drawn this frame (plan D5).
-    const p = predictor.drawn(step.alpha);
+    const p = predictor.drawn(frameStep.alpha);
     scene.muzzleFlash();
-    for (const { yaw, pitch } of fired) {
-      // From a "gun" spot low and right of the eye, so the line is visible.
-      const from: Vec3 = [p[0] + Math.cos(yaw) * 0.3, p[1] + EYE_HEIGHT - 0.25, p[2] - Math.sin(yaw) * 0.3];
-      scene.tracer(from, aimDir(yaw, pitch), MISS_TRACER);
-    }
+    for (const { yaw, pitch } of fired) scene.tracer(gunSpot(p, yaw), aimDir(yaw, pitch), MISS_TRACER);
     fired.length = 0;
   }
 
   scene.sync(interp.sample(now), myId);
-  if (myId !== undefined) scene.setView(predictor.drawn(step.alpha), controls.yaw, controls.pitch);
+  if (myId !== undefined) scene.setView(predictor.drawn(frameStep.alpha), controls.yaw, controls.pitch);
   scene.render(now);
   const status = statusLine(now);
   if (status) hud.setStatus(status);
