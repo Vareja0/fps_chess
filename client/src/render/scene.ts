@@ -9,7 +9,7 @@ import type { PieceMove } from "../game/boardDiff";
 import { squareKey } from "../game/board";
 import { SQUARE_SIZE } from "../net/protocol";
 import { loadModel } from "../assets/loader";
-import { buildBoard, highlightMaterial, placeholderPiece, squareCenter, TARGET_DISC_MATERIAL } from "./meshes";
+import { buildBoard, highlightMaterial, placeholderPiece, playerMesh, squareCenter, TARGET_DISC_MATERIAL } from "./meshes";
 import { HIGHLIGHT } from "./palette";
 
 const EYE_HEIGHT = 1.7;
@@ -65,6 +65,8 @@ export class GameScene {
   private orbit: OrbitControls;
   /** Orbit camera position saved when a duel starts. */
   private savedOrbit: THREE.Vector3 | null = null;
+  /** Side of the duel body we draw (the opponent's), D4. */
+  private opponentSide: Color = "white";
 
   constructor(container: HTMLElement) {
     this.loadChessSet();
@@ -107,8 +109,15 @@ export class GameScene {
     this.camera.rotation.set(pitch, yaw, 0);
   }
 
-  /** Board view from behind `side` (match start). */
+  /**
+   * Board view from behind `side` (every match start, rejoin included).
+   * The only body ever drawn is the opponent's, so duel bodies take the
+   * other side's colour; bodies of an earlier match are rebuilt (D4).
+   */
   startBoardView(side: Color): void {
+    this.opponentSide = side === "white" ? "black" : "white";
+    for (const mesh of this.meshes.values()) this.scene.remove(mesh);
+    this.meshes.clear();
     this.camera.position.set(0, 25, side === "white" ? -30 : 30);
     this.orbit.update();
   }
@@ -310,7 +319,7 @@ export class GameScene {
   }
 
   private meshFor(_e: EntityState): THREE.Object3D {
-    return playerMesh();
+    return playerMesh(this.opponentSide);
   }
 }
 
@@ -330,13 +339,4 @@ function pieceTemplate(node: THREE.Object3D): THREE.Object3D {
   const holder = new THREE.Group().add(inner);
   holder.scale.setScalar(PIECE_SCALE);
   return holder;
-}
-
-function playerMesh(): THREE.Object3D {
-  const mesh = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.4, 1.0, 4, 8),
-    new THREE.MeshStandardMaterial({ color: 0x3fa7ff }),
-  );
-  mesh.geometry.translate(0, 0.9, 0);
-  return mesh;
 }

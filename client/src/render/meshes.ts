@@ -55,6 +55,13 @@ export function placeholderPiece(kind: PieceKind, color: Color): THREE.Object3D 
   return mesh;
 }
 
+/** A duelist's body, in its side's colour (D4). Feet at the origin. */
+export function playerMesh(side: Color): THREE.Object3D {
+  const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.4, 1.0, 4, 8), toonMaterial(pieceColor(side)));
+  mesh.geometry.translate(0, 0.9, 0);
+  return mesh;
+}
+
 const tints = new Map<number, THREE.MeshBasicMaterial>();
 
 /** Square tint (check, selected, last move): unlit, see-through, never outlined. */

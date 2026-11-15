@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
-import { buildBoard, highlightMaterial, placeholderPiece, squareCenter, TARGET_DISC_MATERIAL } from "./meshes";
+import { buildBoard, highlightMaterial, placeholderPiece, playerMesh, squareCenter, TARGET_DISC_MATERIAL } from "./meshes";
 import { HIGHLIGHT, PALETTE } from "./palette";
 import { toonMaterial } from "./toon";
 
@@ -49,5 +49,12 @@ describe("highlight materials", () => {
     expect(TARGET_DISC_MATERIAL).toBeInstanceOf(THREE.MeshBasicMaterial);
     expect(TARGET_DISC_MATERIAL.opacity).toBe(0.85);
     expect(TARGET_DISC_MATERIAL.userData.outlineParameters.visible).toBe(false);
+  });
+});
+
+describe("playerMesh", () => {
+  test("toon body in its side's colour", () => {
+    expect((playerMesh("white") as THREE.Mesh).material).toBe(toonMaterial(PALETTE.whitePiece));
+    expect((playerMesh("black") as THREE.Mesh).material).toBe(toonMaterial(PALETTE.blackPiece));
   });
 });
