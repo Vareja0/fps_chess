@@ -158,7 +158,8 @@ impl Duel {
 /// `yaw`/`pitch`, hit the hitbox of one standing at `target` (feet)?
 /// Yaw 0 looks down -Z; positive pitch looks up. Infinite range, no walls.
 pub fn hits(from: [f32; 3], yaw: f32, pitch: f32, target: [f32; 3]) -> bool {
-    if !yaw.is_finite() || !pitch.is_finite() {
+    let finite = |v: &[f32]| v.iter().all(|x| x.is_finite());
+    if !finite(&[yaw, pitch]) || !finite(&from) || !finite(&target) {
         return false;
     }
     let o = [
@@ -255,6 +256,12 @@ mod tests {
     fn non_finite_aim_misses() {
         assert!(!hits(WHITE, f32::NAN, 0.0, BLACK));
         assert!(!hits(WHITE, PI, f32::INFINITY, BLACK));
+    }
+
+    #[test]
+    fn non_finite_positions_never_hit() {
+        assert!(!hits([f32::NAN, 0.0, f32::NAN], PI, 0.0, BLACK));
+        assert!(!hits(WHITE, PI, 0.0, [f32::NAN, 0.0, 20.0]));
     }
 
     #[test]

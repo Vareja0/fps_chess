@@ -10,7 +10,8 @@ use shared::{
 use super::components::{NetId, Player, Transform};
 
 /// Apply every queued input for one player, in order. Returns the last
-/// frame applied, if any.
+/// frame applied, if any. A frame with a non-finite value is acknowledged
+/// but not applied, so it can never put a NaN into the world.
 pub fn apply_inputs(
     world: &mut hecs::World,
     entity: hecs::Entity,
@@ -24,9 +25,13 @@ pub fn apply_inputs(
     };
     let mut last = None;
     while let Some(input) = pending.pop_front() {
+        *ack = input.seq;
+        let values = [input.move_x, input.move_z, input.yaw, input.pitch];
+        if !values.iter().all(|v| v.is_finite()) {
+            continue;
+        }
         t.pos = movement::step(t.pos, &input, dt);
         t.yaw = input.yaw;
-        *ack = input.seq;
         last = Some(input);
     }
     last

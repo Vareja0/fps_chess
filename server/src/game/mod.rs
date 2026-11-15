@@ -573,11 +573,7 @@ impl Match {
         let MatchPhase::Duel { attacker, duel, .. } = &self.phase else {
             return Flow::Continue;
         };
-        let role = if side == attacker.color {
-            DuelRole::Attacker
-        } else {
-            DuelRole::Defender
-        };
+        let role = role_of(side, attacker);
         let outcome = duel.abandoned(role);
         match self.end_duel(outcome, now) {
             Flow::Continue => self.remove(vec![side]),
@@ -737,11 +733,7 @@ impl Match {
             let _ = tx.try_send(SessionEvent::ToClient(ServerMessage::RejoinRejected));
             return Flow::Continue;
         };
-        let role = if side == attacker.color {
-            DuelRole::Attacker
-        } else {
-            DuelRole::Defender
-        };
+        let role = role_of(side, attacker);
         duel.release(role);
         let opponent_name = self
             .clients
@@ -775,10 +767,13 @@ impl Match {
         self.broadcast_state(now)
     }
 
-    /// Nobody is away any more: the time limit runs again (D14).
+    /// Nobody is away any more: a paused duel's time limit runs again
+    /// (D14). A running duel (takeover) is left as it is.
     fn resume(&mut self, now: Instant) {
         if let MatchPhase::Duel {
-            ends_at, time_left, ..
+            ends_at: ends_at @ None,
+            time_left,
+            ..
         } = &mut self.phase
         {
             *ends_at = Some(now + *time_left);
@@ -873,10 +868,10 @@ impl Match {
             let net_id = self.next_net_id;
             self.next_net_id += 1;
             let (pos, yaw) = client.spawn_point();
-            let (role, piece) = if client.side == attacker.color {
-                (DuelRole::Attacker, attacker)
-            } else {
-                (DuelRole::Defender, defender)
+            let role = role_of(client.side, &attacker);
+            let piece = match role {
+                DuelRole::Attacker => attacker,
+                DuelRole::Defender => defender,
             };
             let entity = self.world.spawn((
                 NetId(net_id),
@@ -948,11 +943,7 @@ impl Match {
             let Some((entity, _)) = client.body else {
                 continue;
             };
-            let role = if client.side == attacker.color {
-                DuelRole::Attacker
-            } else {
-                DuelRole::Defender
-            };
+            let role = role_of(client.side, attacker);
             let latest = systems::apply_inputs(
                 &mut self.world,
                 entity,
@@ -1006,6 +997,15 @@ impl Match {
             Ok(()) => Flow::Continue,
             Err(e) => self.seats_failed(vec![(side, Failure::from(&e))], now),
         }
+    }
+}
+
+/// `side`'s role in a duel whose attacking piece is `attacker`.
+fn role_of(side: Color, attacker: &Piece) -> DuelRole {
+    if side == attacker.color {
+        DuelRole::Attacker
+    } else {
+        DuelRole::Defender
     }
 }
 

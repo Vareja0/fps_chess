@@ -1338,6 +1338,66 @@ async fn a_rejoin_takes_over_a_seat_whose_old_session_is_still_seated() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_takeover_does_not_extend_the_time_limit() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    let started_at = Instant::now();
+    advance(Duration::from_secs(50)).await;
+    let mut rw2 = rejoin(&h, "token-w", "w2").await;
+    let state = rejoined(&mut rw2, Color::White, "bob", "token-w").await;
+    assert!(pause_of(&state).2 <= 10_000, "got {}", pause_of(&state).2);
+    let (_, reason, ..) = expect_duel_ended(&mut rw2).await;
+    assert_eq!(reason, DuelEndReason::Timeout);
+    assert_eq!(Instant::now() - started_at, Duration::from_secs(60));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_frame_with_a_non_finite_value_is_ignored() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    h.send(MatchCommand::Input {
+        session_id: "w".into(),
+        frame: InputFrame {
+            seq: 1,
+            move_x: 0.0,
+            move_z: 1.0,
+            yaw: f32::INFINITY,
+            pitch: 0.0,
+            fire: true,
+        },
+    })
+    .await
+    .unwrap();
+    let entities = loop {
+        let (ack, entities) = next_snapshot(&mut rw).await;
+        if ack == 1 {
+            break entities;
+        }
+    };
+    for e in &entities {
+        assert!(e.pos.iter().all(|v| v.is_finite()), "got {:?}", e.pos);
+    }
+    assert_eq!(health(&entities, "bob"), 100);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_duel_against_a_seat_already_gone_starts_paused() {
+    let (h, mut rw, mut rb) = start_both().await;
+    play_line(&h, &mut rw, &mut rb, &["e2e4", "d7d5"]).await;
+    next_state(&mut rw).await;
+    drop(rb);
+    propose(&h, "w", "e4d5").await;
+    let paused = loop {
+        let state = next_state(&mut rw).await;
+        if pause_of(&state).0.is_some() {
+            break state;
+        }
+    };
+    assert_eq!(pause_of(&paused).0, Some(Color::Black));
+    assert_quiet(&mut rw, Duration::from_secs(1)).await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_slow_player_still_gets_the_state_after_the_duel() {
     let (h, mut rw, mut rb) = start_both().await;
     to_duel(&h, &mut rw, &mut rb).await;

@@ -318,6 +318,8 @@ conn.onMessage((msg) => {
       rejoinFailed();
       break;
     case "match_ended":
+      droppedAt = null;
+      clearTimeout(retryTimer);
       setToken(null);
       leaveFirstPerson();
       // Keep the final last-move / check highlights on the game-over screen.
