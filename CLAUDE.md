@@ -24,7 +24,7 @@ Current code: queued players are paired into matches that run server-side chess 
 ## Rules
 
 - Server is authoritative: client sends inputs only, never positions or outcomes.
-- `shared/src/protocol.rs` ↔ `client/src/net/protocol.ts` `shared/src/movement.rs` ↔ `client/src/game/movement.ts` (the motion state step, ADR-0007) the aim maths in `server/src/game/duel.rs` ↔ `client/src/game/aim.ts` the shot-vs-box maths (`ray_box`, `obstacle_distance`) in `server/src/game/duel/combat.rs` ↔ `client/src/game/arena.ts` (`rayBox`, `ownTracerLength`), and square ↔ world mapping in `shared/src/chess.rs` (`world_center`) ↔ `client/src/render/meshes.ts` (`squareCenter`) are mirrored by hand. Change both together (ADR-0002).
+- `shared/src/protocol.rs` ↔ `client/src/net/protocol.ts` `shared/src/movement.rs` ↔ `client/src/game/movement.ts` (the motion state step, ADR-0007) the aim maths in `server/src/game/duel.rs` ↔ `client/src/game/aim.ts` the shot-vs-box maths (`ray_box`, `obstacle_distance`) in `server/src/game/duel/combat.rs` ↔ `client/src/game/arena.ts` (`rayBox`, `ownTracerLength`), square ↔ world mapping in `shared/src/chess.rs` (`world_center`) ↔ `client/src/render/meshes.ts` (`squareCenter`), and the display-name rules in `server/src/services/auth.rs` (`guest`) ↔ `client/src/game/name.ts` (`validateName`, kept in step modulo the noted Unicode drift, plan interface D2) are mirrored by hand. Change both together (ADR-0002).
 - Match state is owned by its task; reach it through `MatchCommand`, never shared locks.
 
 ## Agent skills

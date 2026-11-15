@@ -31,6 +31,7 @@
       #outcome.hidden { display: none; }
       #damage { position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 120px 40px rgba(255, 30, 30, .9); opacity: 0; }
       #outcome-headline { font: 600 20px system-ui, sans-serif; }
+      #gameover-record { font: 600 15px system-ui, sans-serif; color: #c8a16b; min-height: 18px; }
       #outcome-board { font: 16px system-ui, sans-serif; margin-top: 4px; }
       #duel-top { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; text-shadow: 0 1px 2px #000; }
       #duel-banner { font: 600 20px system-ui, sans-serif; }
@@ -77,7 +78,7 @@
       <button id="decline-draw">Decline</button>
     </div>
     <div id="toast"></div>
-    <div id="gameover" class="modal hidden"><div class="box"><div id="gameover-text"></div><button id="play-again">Play again</button></div></div>
+    <div id="gameover" class="modal hidden"><div class="box"><div id="gameover-text"></div><div id="gameover-record"></div><div class="row"><button id="play-again">Play again</button><button id="gameover-menu">Main menu</button></div></div></div>
     <div id="promotion" class="modal hidden"><div class="box">Promote to<div class="row" id="promotion-options"></div></div></div>
     <div id="duel-hud" class="hidden">
       <div id="duel-top">

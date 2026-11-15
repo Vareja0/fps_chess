@@ -64,7 +64,7 @@ export type Effect =
   /** An enemy shot's tracer, as long as the server says it flew (plan arena D5). */
   | { type: "enemyShot"; origin: Vec3; dir: Vec3; length: number }
   | { type: "toast"; text: string }
-  | { type: "gameOver"; text: string };
+  | { type: "gameOver"; text: string; record: { won: number; lost: number } };
 
 export interface MatchView {
   /** The board-view status line; "" in a duel; null = no match state, leave it alone. */
@@ -101,6 +101,8 @@ export class ClientMatch {
   /** From the latest snapshot; null until the duel's first one. */
   private healths: { me: number | null; enemy: number | null } = { me: null, enemy: null };
   private ammo: number | null = null;
+  /** Duels won and lost this match, for the game over screen (plan interface D6). */
+  private record = { won: 0, lost: 0 };
 
   receive(msg: ServerMessage, now: number): Effect[] {
     switch (msg.type) {
@@ -121,6 +123,8 @@ export class ClientMatch {
       case "duel_ended": {
         const p = this.duelPhase();
         if (p) {
+          if (this.myRole(p) === msg.winner) this.record.won += 1;
+          else this.record.lost += 1;
           this.outcomes.duelEnded({
             winner: msg.winner,
             reason: msg.reason,
@@ -140,7 +144,7 @@ export class ClientMatch {
         this.outcomes.clear();
         fx.push(...this.leaveDuel()); // leaving first person is harmless when not in it
         this.shown = undefined;
-        fx.push({ type: "gameOver", text: resultText(msg.result, this._mySide) });
+        fx.push({ type: "gameOver", text: resultText(msg.result, this._mySide), record: { ...this.record } });
         return fx;
       }
       default:
@@ -175,6 +179,7 @@ export class ClientMatch {
     this.lastBoard = null;
     this.outcomes.clear();
     this.weapon = null;
+    this.record = { won: 0, lost: 0 };
   }
 
   /** What to show at `now` (clocks and timers count down locally). */

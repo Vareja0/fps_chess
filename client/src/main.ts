@@ -267,6 +267,18 @@ function playAgain(): void {
   queueUp(storedName);
 }
 
+/** Main menu (from the game over screen): clean client, back to the menu. */
+function goMenu(): void {
+  match.reset();
+  hud.hideOutcome();
+  resetBoardInput();
+  hud.reset();
+  scene.clearBoard();
+  current = null;
+  refreshHighlights();
+  menu.showMenu(storedName);
+}
+
 // ---- rejoin (plan D23) ----
 const TOKEN_KEY = "fps-chess-rejoin-token";
 const storage = {
@@ -312,8 +324,7 @@ function rejoinFailed(): void {
   leaveFirstPerson();
   resetBoardInput();
   current = null;
-  hud.setStatus(rejoinFailedText());
-  hud.showGameOver(rejoinFailedText(), playAgain);
+  hud.showGameOver(rejoinFailedText(), { won: 0, lost: 0 }, playAgain, goMenu);
 }
 
 function scheduleRejoin(): void {
@@ -475,8 +486,7 @@ function apply(effect: Effect): void {
       refreshHighlights();
       current = null;
       hud.clearToast();
-      hud.setStatus(effect.text);
-      hud.showGameOver(effect.text, playAgain);
+      hud.showGameOver(effect.text, effect.record, playAgain, goMenu);
       break;
   }
 }

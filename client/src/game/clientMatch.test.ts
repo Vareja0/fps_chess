@@ -179,8 +179,25 @@ describe("ClientMatch", () => {
     m.receive({ type: "duel_ended", winner: "defender", reason: "eliminated", attacker_health: 0, defender_health: 100 }, 0);
     expect(types(m.receive(state({ type: "chess" }, null, d5capture), 0))).not.toContain("outcome");
     const fx = m.receive({ type: "match_ended", result: { winner: "black", reason: "king_lost_duel" } }, 0);
-    expect(fx).toContainEqual({ type: "gameOver", text: "You lose — king lost its duel" });
+    expect(fx).toContainEqual({ type: "gameOver", text: "You lose — king lost its duel", record: { won: 0, lost: 1 } });
     expect(types(fx)).toContain("hideOutcome");
+  });
+
+  test("the game over effect carries the duel tally, reset zeroes it", () => {
+    const m = inDuel();
+    // Win one (I am the attacker), lose one.
+    m.receive({ type: "duel_ended", winner: "attacker", reason: "eliminated", attacker_health: 100, defender_health: 0 }, 0);
+    m.receive(state({ type: "chess" }, "black", d5capture), 0);
+    m.receive(state(duelPhase()), 0);
+    m.receive({ type: "duel_ended", winner: "defender", reason: "timeout", attacker_health: 10, defender_health: 80 }, 0);
+    const fx = m.receive({ type: "match_ended", result: { winner: "white", reason: "checkmate" } }, 0);
+    expect(fx).toContainEqual({ type: "gameOver", text: "You win — checkmate", record: { won: 1, lost: 1 } });
+    // A fresh match counts from zero.
+    m.reset();
+    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+    m.receive(state({ type: "chess" }, "white"), 0);
+    const fresh = m.receive({ type: "match_ended", result: { winner: "black", reason: "resignation" } }, 0);
+    expect(fresh).toContainEqual({ type: "gameOver", text: "You lose — resignation", record: { won: 0, lost: 0 } });
   });
 
   test("match end during a duel leaves first person", () => {

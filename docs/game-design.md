@@ -157,6 +157,8 @@ Cooldowns, distances and speeds are _tuning_.
 
 - A match is exactly two players: white and black.
 - Matchmaking pairs two players and creates the match.
+- A player in the queue can leave any time before being paired (the menu's Cancel,
+  `leave_queue`); re-queueing is a fresh wait.
 
 ### Disconnects
 

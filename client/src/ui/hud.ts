@@ -1,7 +1,7 @@
 // Debug HUD, match status line, toast, promotion panel and click-to-play
 // overlay. Text is always set with textContent (names are user-supplied).
 import type { PieceKind } from "../net/protocol";
-import type { DrawButtons, DuelHudView } from "./text";
+import { recordText, type DrawButtons, type DuelHudView } from "./text";
 
 const TOAST_MS = 2000;
 /** How long "Confirm resign?" waits for the second click (plan D10). */
@@ -40,7 +40,9 @@ export class Hud {
   private resignTimer: number | undefined;
   private gameover = byId("gameover");
   private gameoverText = byId("gameover-text");
+  private gameoverRecord = byId("gameover-record");
   private playAgain = byId("play-again");
+  private mainMenu = byId("gameover-menu");
 
   constructor() {
     this.outcome.addEventListener("click", (e) => {
@@ -82,11 +84,22 @@ export class Hud {
     this.declineDraw.hidden = draw !== "answer";
   }
 
-  showGameOver(text: string, onPlayAgain: () => void): void {
+  /** The game over screen (plan interface D6): result, duel tally, Play again / Main menu. */
+  showGameOver(
+    text: string,
+    record: { won: number; lost: number },
+    onPlayAgain: () => void,
+    onMenu: () => void,
+  ): void {
     this.gameoverText.textContent = text;
+    this.gameoverRecord.textContent = record.won + record.lost > 0 ? recordText(record) : "";
     this.playAgain.onclick = () => {
       this.gameover.classList.add("hidden");
       onPlayAgain();
+    };
+    this.mainMenu.onclick = () => {
+      this.gameover.classList.add("hidden");
+      onMenu();
     };
     this.gameover.classList.remove("hidden");
   }
