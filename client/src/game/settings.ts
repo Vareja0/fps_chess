@@ -1,0 +1,53 @@
+// Local player settings (plan interface D5): mouse sensitivity, invert Y,
+// field of view, volume. Stored in the browser, validated per field on load
+// so corrupt or edited storage can never produce garbage in the game.
+
+export interface Settings {
+  /** Multiplier on the base look rate, 0.2..2.0. */
+  sensitivity: number;
+  invertY: boolean;
+  /** First-person field of view in degrees, 60..100. */
+  fov: number;
+  /** Master volume 0..100; inert until sounds exist. */
+  volume: number;
+}
+
+export const DEFAULT_SETTINGS: Settings = { sensitivity: 1, invertY: false, fov: 75, volume: 80 };
+
+export const SETTINGS_KEY = "fps-chess-settings";
+
+const RANGES: Record<Exclude<keyof Settings, "invertY">, readonly [number, number]> = {
+  sensitivity: [0.2, 2],
+  fov: [60, 100],
+  volume: [0, 100],
+};
+
+function numberField(value: unknown, [min, max]: readonly [number, number], fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
+/** Parse stored settings; every field falls back or clamps on its own. */
+export function loadSettings(raw: string | null): Settings {
+  if (raw === null) return { ...DEFAULT_SETTINGS };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return { ...DEFAULT_SETTINGS };
+  }
+  const obj = parsed as Record<string, unknown>;
+  return {
+    sensitivity: numberField(obj.sensitivity, RANGES.sensitivity, DEFAULT_SETTINGS.sensitivity),
+    invertY: typeof obj.invertY === "boolean" ? obj.invertY : DEFAULT_SETTINGS.invertY,
+    fov: numberField(obj.fov, RANGES.fov, DEFAULT_SETTINGS.fov),
+    volume: numberField(obj.volume, RANGES.volume, DEFAULT_SETTINGS.volume),
+  };
+}
+
+export function serializeSettings(settings: Settings): string {
+  return JSON.stringify(settings);
+}

@@ -62,6 +62,17 @@ export function clockText(ms: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+/** "m:ss" counting up (the matchmaking timer, plan interface D10). */
+export function elapsedText(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** The game over screen's duel tally (plan interface D6). */
+export function recordText(record: { won: number; lost: number }): string {
+  return `Duels: ${record.won} won · ${record.lost} lost`;
+}
+
 const sideWord = (c: Color) => (c === "white" ? "White" : "Black");
 
 export interface DuelHudView {

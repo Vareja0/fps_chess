@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DuelEndReason, DuelRole, GameResult, ResultReason } from "../net/protocol";
-import { drawButtons, duelEndedText, duelHud, fightPrompt, rejectText, rejoinFailedText, resultText, weaponHud } from "./text";
+import { drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, recordText, rejectText, rejoinFailedText, resultText, weaponHud } from "./text";
 
 const r = (winner: GameResult["winner"], reason: ResultReason): GameResult => ({ winner, reason });
 
@@ -120,5 +120,21 @@ describe("weaponHud", () => {
 describe("fightPrompt", () => {
   test("names both pieces", () => {
     expect(fightPrompt("bishop", "pawn")).toBe("Click to fight — your bishop vs their pawn");
+  });
+});
+
+describe("recordText", () => {
+  test("duel tally wording", () => {
+    expect(recordText({ won: 2, lost: 1 })).toBe("Duels: 2 won · 1 lost");
+    expect(recordText({ won: 0, lost: 3 })).toBe("Duels: 0 won · 3 lost");
+  });
+});
+
+describe("elapsedText", () => {
+  test("floor-based m:ss", () => {
+    expect(elapsedText(0)).toBe("0:00");
+    expect(elapsedText(999)).toBe("0:00");
+    expect(elapsedText(61_000)).toBe("1:01");
+    expect(elapsedText(600_000)).toBe("10:00");
   });
 });
