@@ -121,6 +121,10 @@ describe("stateChanged", () => {
       entity_id: 1,
       spawn_pos: [0, 0, 0] as [number, number, number],
       spawn_yaw: 0,
+      arena: "placeholder",
+      time_left_ms: 60_000,
+      waiting_for: null,
+      grace_ms: null,
     };
     expect(stateChanged(state, { ...state, phase: duel })).toBe(true);
   });
@@ -132,6 +136,10 @@ describe("stateChanged", () => {
       entity_id: 1,
       spawn_pos: [0, 0, 0] as [number, number, number],
       spawn_yaw: 0,
+      arena: "placeholder",
+      time_left_ms: 60_000,
+      waiting_for: null,
+      grace_ms: null,
     };
     expect(stateChanged({ ...state, phase: duel }, state)).toBe(true);
   });

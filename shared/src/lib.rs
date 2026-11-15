@@ -13,3 +13,6 @@ pub const TICK_RATE_HZ: u32 = 30;
 
 /// Seconds simulated by one tick.
 pub const TICK_DT: f32 = 1.0 / TICK_RATE_HZ as f32;
+
+/// Every duelist's health at the start of a duel.
+pub const DUEL_HEALTH: u32 = 100;

@@ -6,6 +6,9 @@ use crate::protocol::InputFrame;
 /// Player ground speed, world units per second.
 pub const PLAYER_SPEED: f32 = 8.0;
 
+/// Placeholder arena bound: players stay within ±this on x and z.
+pub const ARENA_HALF_SIZE: f32 = 30.0;
+
 /// Advance `pos` by one input frame over `dt` seconds.
 ///
 /// Yaw 0 looks down -Z (Three.js camera convention). `move_z` +1 is
@@ -26,10 +29,11 @@ pub fn step(pos: [f32; 3], input: &InputFrame, dt: f32) -> [f32; 3] {
         dz /= len;
     }
 
+    let bound = |v: f32| v.clamp(-ARENA_HALF_SIZE, ARENA_HALF_SIZE);
     [
-        pos[0] + dx * PLAYER_SPEED * dt,
+        bound(pos[0] + dx * PLAYER_SPEED * dt),
         pos[1],
-        pos[2] + dz * PLAYER_SPEED * dt,
+        bound(pos[2] + dz * PLAYER_SPEED * dt),
     ]
 }
 
@@ -60,6 +64,14 @@ mod tests {
         let p = step([0.0; 3], &input(1.0, 1.0, 0.0), 1.0);
         let dist = (p[0] * p[0] + p[2] * p[2]).sqrt();
         assert!((dist - PLAYER_SPEED).abs() < 1e-4);
+    }
+
+    #[test]
+    fn players_cannot_leave_the_arena() {
+        let p = step([29.9, 0.0, 0.0], &input(1.0, 0.0, 0.0), 1.0);
+        assert_eq!(p[0], ARENA_HALF_SIZE);
+        let p = step([0.0, 0.0, -29.9], &input(0.0, 1.0, 0.0), 1.0);
+        assert_eq!(p[2], -ARENA_HALF_SIZE);
     }
 
     #[test]

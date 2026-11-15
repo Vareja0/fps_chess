@@ -181,6 +181,8 @@ fn to_command(msg: ClientMessage, session_id: &str) -> Option<MatchCommand> {
         ClientMessage::OfferDraw => Some(MatchCommand::OfferDraw { session_id }),
         ClientMessage::AcceptDraw => Some(MatchCommand::AcceptDraw { session_id }),
         ClientMessage::DeclineDraw => Some(MatchCommand::DeclineDraw { session_id }),
-        ClientMessage::Join { .. } | ClientMessage::Ping { .. } => None,
+        ClientMessage::Join { .. } | ClientMessage::Ping { .. } | ClientMessage::Rejoin { .. } => {
+            None
+        }
     }
 }

@@ -36,6 +36,7 @@ pub fn snapshot(world: &hecs::World) -> Vec<EntityState> {
             id: id.0,
             kind: EntityKind::Player {
                 name: player.name.clone(),
+                health: shared::DUEL_HEALTH,
             },
             pos: t.pos,
             yaw: t.yaw,

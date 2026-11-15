@@ -4,6 +4,7 @@
 export const TICK_RATE_HZ = 30;
 export const TICK_DT = 1 / TICK_RATE_HZ;
 export const SQUARE_SIZE = 4;
+export const DUEL_HEALTH = 100;
 
 export type NetId = number;
 export type Color = "white" | "black";
@@ -64,9 +65,10 @@ export type ClientMessage =
   | { type: "offer_draw" }
   | { type: "accept_draw" }
   | { type: "decline_draw" }
-  | { type: "resign" };
+  | { type: "resign" }
+  | { type: "rejoin"; token: string };
 
-export type EntityKind = { type: "player"; name: string };
+export type EntityKind = { type: "player"; name: string; health: number };
 
 export interface EntityState {
   id: NetId;
@@ -81,10 +83,17 @@ export type PhaseView =
       type: "duel";
       attacker: Piece;
       defender: Piece;
+      arena: string;
       entity_id: NetId;
       spawn_pos: Vec3;
       spawn_yaw: number;
+      time_left_ms: number;
+      waiting_for: Color | null;
+      grace_ms: number | null;
     };
+
+export type DuelRole = "attacker" | "defender";
+export type DuelEndReason = "eliminated" | "timeout" | "abandoned";
 
 export interface Clocks {
   white_ms: number;
@@ -97,7 +106,7 @@ export type RejectReason = "illegal" | "not_your_turn" | "wrong_phase";
 export type ServerMessage =
   | { type: "welcome"; session_id: string; tick_rate: number }
   | { type: "snapshot"; tick: number; ack_input_seq: number; entities: EntityState[] }
-  | { type: "match_started"; match_id: string; side: Color; opponent_name: string }
+  | { type: "match_started"; match_id: string; side: Color; opponent_name: string; rejoin_token: string }
   | {
       type: "match_state";
       phase: PhaseView;
@@ -110,6 +119,14 @@ export type ServerMessage =
       last_move: ChessMove | null;
     }
   | { type: "move_rejected"; reason: RejectReason }
+  | {
+      type: "duel_ended";
+      winner: DuelRole;
+      reason: DuelEndReason;
+      attacker_health: number;
+      defender_health: number;
+    }
+  | { type: "rejoin_rejected" }
   | { type: "match_ended"; result: GameResult }
   | { type: "pong"; t: number }
   | { type: "error"; message: string };

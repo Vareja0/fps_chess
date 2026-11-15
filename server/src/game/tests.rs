@@ -96,6 +96,7 @@ async fn started(rx: &mut Rx, side: Color, opponent: &str) -> State {
             match_id,
             side: s,
             opponent_name,
+            ..
         }) => {
             assert_eq!(match_id, "m1");
             assert_eq!(s, side);
@@ -540,9 +541,13 @@ async fn a_capture_starts_a_duel_instead_of_capturing() {
         PhaseView::Duel {
             attacker: pawn(Color::White),
             defender: pawn(Color::Black),
+            arena: "placeholder".into(),
             entity_id: duel_entity(&white),
             spawn_pos: [0.0, 0.0, -20.0],
             spawn_yaw: PI,
+            time_left_ms: 5_000,
+            waiting_for: None,
+            grace_ms: None,
         }
     );
     assert_eq!(
@@ -550,9 +555,13 @@ async fn a_capture_starts_a_duel_instead_of_capturing() {
         PhaseView::Duel {
             attacker: pawn(Color::White),
             defender: pawn(Color::Black),
+            arena: "placeholder".into(),
             entity_id: duel_entity(&black),
             spawn_pos: [0.0, 0.0, 20.0],
             spawn_yaw: 0.0,
+            time_left_ms: 5_000,
+            waiting_for: None,
+            grace_ms: None,
         }
     );
     assert_ne!(duel_entity(&white), duel_entity(&black));

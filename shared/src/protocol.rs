@@ -44,12 +44,17 @@ pub enum ClientMessage {
     AcceptDraw,
     DeclineDraw,
     Resign,
+    /// First message on a new socket: take back your seat in a duel
+    /// (ADR-0006), instead of `Join`.
+    Rejoin {
+        token: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EntityKind {
-    Player { name: String },
+    Player { name: String, health: u32 },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -81,6 +86,8 @@ pub enum ServerMessage {
         match_id: String,
         side: Color,
         opponent_name: String,
+        /// Yours only: send it in `Rejoin` to take your seat back (ADR-0006).
+        rejoin_token: String,
     },
     /// The match changed: phase, board, turn, clocks, your legal moves.
     MatchState {
@@ -100,6 +107,15 @@ pub enum ServerMessage {
     MoveRejected {
         reason: RejectReason,
     },
+    /// A duel is over; the next `MatchState` shows its effect on the board.
+    DuelEnded {
+        winner: DuelRole,
+        reason: DuelEndReason,
+        attacker_health: u32,
+        defender_health: u32,
+    },
+    /// Your `Rejoin` was refused; send `Join` to queue again.
+    RejoinRejected,
     /// Your match is over; send `Join` to queue again.
     MatchEnded {
         result: GameResult,
@@ -121,10 +137,38 @@ pub enum PhaseView {
     Duel {
         attacker: Piece,
         defender: Piece,
+        /// Which map the duel is fought in.
+        arena: String,
         entity_id: NetId,
         spawn_pos: [f32; 3],
         spawn_yaw: f32,
+        /// Time limit left, whole ms (floored), when this was sent.
+        time_left_ms: u64,
+        /// The side the paused duel waits for; none while it runs.
+        waiting_for: Option<Color>,
+        /// That side's grace left, whole ms (floored), when this was sent.
+        grace_ms: Option<u64>,
     },
+}
+
+/// A duelist's role.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DuelRole {
+    Attacker,
+    Defender,
+}
+
+/// Why a duel ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DuelEndReason {
+    /// A duelist reached 0 health.
+    Eliminated,
+    /// The time limit ran out.
+    Timeout,
+    /// A duelist's grace period ran out.
+    Abandoned,
 }
 
 /// Remaining chess clock time, in whole milliseconds (floored).
@@ -231,9 +275,8 @@ mod tests {
         assert_eq!(v["board"][3][3], serde_json::Value::Null);
     }
 
-    #[test]
-    fn duel_phase_json_shape() {
-        let phase = PhaseView::Duel {
+    fn duel_phase(waiting_for: Option<Color>, grace_ms: Option<u64>) -> PhaseView {
+        PhaseView::Duel {
             attacker: Piece {
                 color: Color::White,
                 kind: PieceKind::Pawn,
@@ -242,17 +285,86 @@ mod tests {
                 color: Color::Black,
                 kind: PieceKind::Pawn,
             },
+            arena: "placeholder".into(),
             entity_id: 7,
             spawn_pos: [0.0, 0.0, -20.0],
             spawn_yaw: 0.5,
-        };
+            time_left_ms: 60_000,
+            waiting_for,
+            grace_ms,
+        }
+    }
+
+    #[test]
+    fn duel_phase_json_shape() {
         assert_eq!(
-            serde_json::to_value(&phase).unwrap(),
+            serde_json::to_value(duel_phase(None, None)).unwrap(),
             json(
                 r#"{"type":"duel","attacker":{"color":"white","kind":"pawn"},
-                    "defender":{"color":"black","kind":"pawn"},"entity_id":7,
-                    "spawn_pos":[0.0,0.0,-20.0],"spawn_yaw":0.5}"#
+                    "defender":{"color":"black","kind":"pawn"},"arena":"placeholder",
+                    "entity_id":7,"spawn_pos":[0.0,0.0,-20.0],"spawn_yaw":0.5,
+                    "time_left_ms":60000,"waiting_for":null,"grace_ms":null}"#
             )
+        );
+    }
+
+    #[test]
+    fn a_paused_duel_names_who_it_waits_for() {
+        let v = serde_json::to_value(duel_phase(Some(Color::White), Some(15_000))).unwrap();
+        assert_eq!(v["waiting_for"], "white");
+        assert_eq!(v["grace_ms"], 15_000);
+    }
+
+    #[test]
+    fn rejoin_parses() {
+        let msg: ClientMessage = serde_json::from_str(r#"{"type":"rejoin","token":"t"}"#).unwrap();
+        assert_eq!(msg, ClientMessage::Rejoin { token: "t".into() });
+    }
+
+    #[test]
+    fn duel_ended_json_shape() {
+        let msg = ServerMessage::DuelEnded {
+            winner: DuelRole::Attacker,
+            reason: DuelEndReason::Timeout,
+            attacker_health: 100,
+            defender_health: 80,
+        };
+        assert_eq!(
+            serde_json::to_value(&msg).unwrap(),
+            json(
+                r#"{"type":"duel_ended","winner":"attacker","reason":"timeout",
+                    "attacker_health":100,"defender_health":80}"#
+            )
+        );
+        for (reason, text) in [
+            (DuelEndReason::Eliminated, "eliminated"),
+            (DuelEndReason::Abandoned, "abandoned"),
+        ] {
+            assert_eq!(serde_json::to_value(reason).unwrap(), text);
+        }
+        assert_eq!(
+            serde_json::to_value(DuelRole::Defender).unwrap(),
+            "defender"
+        );
+    }
+
+    #[test]
+    fn rejoin_rejected_json_shape() {
+        assert_eq!(
+            serde_json::to_value(ServerMessage::RejoinRejected).unwrap(),
+            json(r#"{"type":"rejoin_rejected"}"#)
+        );
+    }
+
+    #[test]
+    fn player_entity_carries_health() {
+        let kind = EntityKind::Player {
+            name: "w".into(),
+            health: 100,
+        };
+        assert_eq!(
+            serde_json::to_value(kind).unwrap(),
+            json(r#"{"type":"player","name":"w","health":100}"#)
         );
     }
 
@@ -287,11 +399,12 @@ mod tests {
             match_id: "m".into(),
             side: Color::Black,
             opponent_name: "alice".into(),
+            rejoin_token: "tok".into(),
         };
         assert_eq!(
             serde_json::to_value(&msg).unwrap(),
             json(
-                r#"{"type":"match_started","match_id":"m","side":"black","opponent_name":"alice"}"#
+                r#"{"type":"match_started","match_id":"m","side":"black","opponent_name":"alice","rejoin_token":"tok"}"#
             )
         );
     }

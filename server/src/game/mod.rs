@@ -31,6 +31,9 @@ const WHITE_SPAWN: ([f32; 3], f32) = ([0.0, 0.0, -20.0], PI);
 /// ...and black at +z facing -z (yaw 0).
 const BLACK_SPAWN: ([f32; 3], f32) = ([0.0, 0.0, 20.0], 0.0);
 
+/// The only arena until #9: open floor, bounded by `ARENA_HALF_SIZE`.
+const ARENA: &str = "placeholder";
+
 /// Stand-in duel until #7: lasts this long, then the attacker wins (D2).
 const DUEL_STAND_IN: Duration = Duration::from_secs(5);
 
@@ -342,6 +345,7 @@ impl Match {
                     match_id: self.match_id.clone(),
                     side: client.side,
                     opponent_name,
+                    rejoin_token: String::new(),
                 }));
             if is_gone(&assigned) || is_gone(&started) {
                 gone.push(session_id.clone());
@@ -365,15 +369,22 @@ impl Match {
         let phase = match &self.phase {
             MatchPhase::Chess => PhaseView::Chess,
             MatchPhase::Duel {
-                attacker, defender, ..
+                attacker,
+                defender,
+                ends_at,
+                ..
             } => {
                 let (spawn_pos, spawn_yaw) = client.spawn_point();
                 PhaseView::Duel {
                     attacker: *attacker,
                     defender: *defender,
+                    arena: ARENA.into(),
                     entity_id: client.body.map(|(_, id)| id).unwrap_or_default(),
                     spawn_pos,
                     spawn_yaw,
+                    time_left_ms: ends_at.saturating_duration_since(now).as_millis() as u64,
+                    waiting_for: None,
+                    grace_ms: None,
                 }
             }
         };

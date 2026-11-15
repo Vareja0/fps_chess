@@ -3,8 +3,11 @@
 import type { InputFrame, Vec3 } from "../net/protocol";
 
 export const PLAYER_SPEED = 8;
+/** Placeholder arena bound: players stay within ±this on x and z. */
+export const ARENA_HALF_SIZE = 30;
 
 const clamp = (v: number) => Math.max(-1, Math.min(1, v));
+const bound = (v: number) => Math.max(-ARENA_HALF_SIZE, Math.min(ARENA_HALF_SIZE, v));
 
 export function step(pos: Vec3, input: InputFrame, dt: number): Vec3 {
   const sin = Math.sin(input.yaw);
@@ -18,5 +21,5 @@ export function step(pos: Vec3, input: InputFrame, dt: number): Vec3 {
     dx /= len;
     dz /= len;
   }
-  return [pos[0] + dx * PLAYER_SPEED * dt, pos[1], pos[2] + dz * PLAYER_SPEED * dt];
+  return [bound(pos[0] + dx * PLAYER_SPEED * dt), pos[1], bound(pos[2] + dz * PLAYER_SPEED * dt)];
 }
