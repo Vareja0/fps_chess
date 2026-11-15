@@ -1,5 +1,6 @@
 // Pointer-lock mouse look + WASD. Produces one InputFrame per tick.
 import type { InputFrame } from "../net/protocol";
+import { Latch } from "./latch";
 
 const MOUSE_SENSITIVITY = 0.0025;
 const MAX_PITCH = Math.PI / 2 - 0.01;
@@ -9,10 +10,15 @@ export class Controls {
   pitch = 0;
   private keys = new Set<string>();
   private firing = false;
+  /** R: one reload request per press. */
+  private reload = new Latch();
   private seq = 0;
 
   constructor(private element: HTMLElement) {
-    addEventListener("keydown", (e) => this.keys.add(e.code));
+    addEventListener("keydown", (e) => {
+      this.keys.add(e.code);
+      if (e.code === "KeyR" && !e.repeat && this.locked) this.reload.press();
+    });
     addEventListener("keyup", (e) => this.keys.delete(e.code));
     addEventListener("blur", () => this.keys.clear());
     addEventListener("mousedown", (e) => e.button === 0 && this.locked && (this.firing = true));
@@ -42,7 +48,7 @@ export class Controls {
       yaw: this.yaw,
       pitch: this.pitch,
       fire: this.firing,
-      reload: false,
+      reload: this.reload.take(),
     };
   }
 }

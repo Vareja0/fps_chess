@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DuelEndReason, DuelRole, GameResult, ResultReason } from "../net/protocol";
-import { drawButtons, duelEndedText, duelStatus, rejectText, rejoinFailedText, resultText } from "./text";
+import { drawButtons, duelEndedText, duelStatus, rejectText, rejoinFailedText, resultText, weaponHud } from "./text";
 
 const r = (winner: GameResult["winner"], reason: ResultReason): GameResult => ({ winner, reason });
 
@@ -78,5 +78,16 @@ describe("duelEndedText", () => {
 describe("rejoinFailedText", () => {
   test("wording", () => {
     expect(rejoinFailedText()).toBe("Could not rejoin the match");
+  });
+});
+
+describe("weaponHud", () => {
+  test("weapon name and magazine, or reloading", () => {
+    expect(weaponHud({ kind: "pistol", ammo: 8, magazine: 8, reloading: false })).toBe("Pistol 8/8");
+    expect(weaponHud({ kind: "pistol", ammo: 0, magazine: 8, reloading: true })).toBe("Pistol Reloading…");
+    const names = (["shotgun", "smg", "assault_rifle", "heavy"] as const).map((kind) =>
+      weaponHud({ kind, ammo: 1, magazine: 1, reloading: false }),
+    );
+    expect(names).toEqual(["Shotgun 1/1", "SMG 1/1", "Assault rifle 1/1", "LMG 1/1"]);
   });
 });

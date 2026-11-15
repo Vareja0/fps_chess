@@ -1,5 +1,13 @@
 // Player-facing text and button states. Pure: no DOM, no three.js.
-import type { Color, DuelEndReason, DuelRole, GameResult, RejectReason, ResultReason } from "../net/protocol";
+import type {
+  Color,
+  DuelEndReason,
+  DuelRole,
+  GameResult,
+  RejectReason,
+  ResultReason,
+  WeaponKind,
+} from "../net/protocol";
 
 const REASON_TEXT: Record<ResultReason, string> = {
   checkmate: "checkmate",
@@ -76,4 +84,17 @@ export function duelEndedText(ended: { winner: DuelRole; reason: DuelEndReason }
 
 export function rejoinFailedText(): string {
   return "Could not rejoin the match";
+}
+
+const WEAPON_NAME: Record<WeaponKind, string> = {
+  pistol: "Pistol",
+  shotgun: "Shotgun",
+  smg: "SMG",
+  assault_rifle: "Assault rifle",
+  heavy: "LMG",
+};
+
+/** "Pistol 8/8" / "Pistol Reloading…". */
+export function weaponHud(w: { kind: WeaponKind; ammo: number; magazine: number; reloading: boolean }): string {
+  return `${WEAPON_NAME[w.kind]} ${w.reloading ? "Reloading…" : `${w.ammo}/${w.magazine}`}`;
 }

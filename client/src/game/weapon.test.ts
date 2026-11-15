@@ -1,0 +1,51 @@
+import { describe, expect, test } from "vitest";
+import type { WeaponView } from "../net/protocol";
+import { WeaponModel } from "./weapon";
+
+const pistol: WeaponView = { kind: "pistol", interval_ticks: 12, magazine: 8, reload_ticks: 45 };
+
+/** Client ticks (1-based) on which `w` fires over `n` ticks of `fire`. */
+function firing(w: WeaponModel, n: number, fire = true): number[] {
+  const out: number[] = [];
+  for (let t = 1; t <= n; t++) if (w.step(fire, false)) out.push(t);
+  return out;
+}
+
+describe("WeaponModel", () => {
+  test("fires at the weapon's rate, empties the magazine, reloads, resumes", () => {
+    const w = new WeaponModel(pistol);
+    expect(firing(w, 85)).toEqual([1, 13, 25, 37, 49, 61, 73, 85]);
+    expect([w.ammo, w.reloading]).toEqual([0, true]);
+    expect(firing(w, 44)).toEqual([]); // ticks 86..129
+    expect(w.step(true, false)).toBe(true); // tick 130
+    expect([w.ammo, w.reloading]).toEqual([7, false]);
+  });
+
+  test("a reload request refills a used magazine and blocks that tick's shot", () => {
+    const w = new WeaponModel(pistol);
+    w.step(true, false);
+    expect(w.step(true, true)).toBe(false);
+    expect(w.reloading).toBe(true);
+    expect(firing(w, 44)).toEqual([]);
+    expect(w.step(true, false)).toBe(true);
+    expect(w.ammo).toBe(7);
+  });
+
+  test("a reload request with a full magazine does nothing", () => {
+    const w = new WeaponModel(pistol);
+    w.step(false, true);
+    expect([w.ammo, w.reloading]).toEqual([8, false]);
+  });
+
+  test("the server's ammo and reload state win", () => {
+    const w = new WeaponModel(pistol);
+    w.sync(3, false);
+    expect(w.ammo).toBe(3);
+    w.sync(0, true);
+    expect(w.reloading).toBe(true);
+    expect(firing(w, 44)).toEqual([]);
+    expect(w.step(true, false)).toBe(true); // the local countdown of 45 ended
+    w.sync(5, false);
+    expect([w.ammo, w.reloading]).toEqual([5, false]);
+  });
+});

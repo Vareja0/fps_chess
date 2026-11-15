@@ -16,6 +16,7 @@ import {
 import { Controls } from "./input/controls";
 import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
+import { WeaponModel } from "./game/weapon";
 import { diffMoves } from "./game/boardDiff";
 import { kingSquare } from "./game/board";
 import {
@@ -30,7 +31,16 @@ import {
 } from "./game/selection";
 import { GameScene } from "./render/scene";
 import { Hud } from "./ui/hud";
-import { clockText, drawButtons, duelEndedText, duelStatus, rejectText, rejoinFailedText, resultText } from "./ui/text";
+import {
+  clockText,
+  drawButtons,
+  duelEndedText,
+  duelStatus,
+  rejectText,
+  rejoinFailedText,
+  resultText,
+  weaponHud,
+} from "./ui/text";
 import { nextRejoinAttempt } from "./net/rejoin";
 
 const container = document.getElementById("app")!;
@@ -51,6 +61,8 @@ let opponent = "";
 let shown: { phase: PhaseView; toMove: Color; clocks: Clocks; at: number } | undefined;
 /** Board of the previous `MatchState`, for animating the next one. */
 let lastBoard: Board | null = null;
+/** Own weapon in the current duel (local timing for effects, plan D10). */
+let weapon: WeaponModel | null = null;
 /** Duelists' health from the latest snapshot (own, enemy). */
 let healths = { me: DUEL_HEALTH, enemy: DUEL_HEALTH };
 
@@ -287,6 +299,7 @@ conn.onMessage((msg) => {
         // Duel starts: first person at our spawn.
         myId = msg.phase.entity_id;
         healths = { me: DUEL_HEALTH, enemy: DUEL_HEALTH };
+        weapon = new WeaponModel(msg.phase.weapon);
         scene.enterFirstPerson();
         hud.setCrosshair(true);
         predictor.reset(msg.phase.spawn_pos);
@@ -338,8 +351,10 @@ conn.onMessage((msg) => {
       const me = msg.entities.find((e: EntityState) => e.id === myId);
       if (me) predictor.reconcile(me.pos, msg.ack_input_seq);
       for (const e of msg.entities) {
-        if (e.id === myId) healths.me = e.kind.health;
-        else healths.enemy = e.kind.health;
+        if (e.id === myId) {
+          healths.me = e.kind.health;
+          weapon?.sync(e.kind.ammo, e.kind.reloading);
+        } else healths.enemy = e.kind.health;
       }
       break;
     }
@@ -376,7 +391,10 @@ function statusLine(now: number): string | undefined {
           enemyHealth: healths.enemy,
           timeLeftMs: p.waiting_for === null ? p.time_left_ms - elapsed : p.time_left_ms,
           waitingGraceMs: p.grace_ms === null ? null : p.grace_ms - elapsed,
-        })
+        }) +
+        (weapon
+          ? ` · ${weaponHud({ kind: p.weapon.kind, ammo: weapon.ammo, magazine: p.weapon.magazine, reloading: weapon.reloading })}`
+          : "")
       : `${sideName(shown.toMove)} to move`;
   return `You are ${sideName(mySide)} vs ${opponent} · ${turn} · W ${clockText(left("white"))} | B ${clockText(left("black"))}`;
 }
@@ -384,6 +402,7 @@ function statusLine(now: number): string | undefined {
 /** Back to the board view: stop inputs, drop duel bodies, free the mouse. */
 function leaveFirstPerson(): void {
   myId = undefined;
+  weapon = null;
   predictor.reset(predictor.pos);
   interp.clear();
   scene.sync([]);
@@ -405,6 +424,7 @@ function frame(now: number): void {
     if (myId !== undefined && conn.open && !paused) {
       const input = controls.sample();
       predictor.apply(input);
+      weapon?.step(input.fire, input.reload);
       conn.send({ type: "input", ...input });
     }
   }
