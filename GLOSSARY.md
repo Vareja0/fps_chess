@@ -17,6 +17,9 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Duel**: real-time 1v1 first-person fight that decides a capture. _Avoid:_ fight, battle, round.
 - **Attacker**: in a duel, the player whose piece made the capturing move, and that piece.
 - **Defender**: in a duel, the owner of the piece being captured, and that piece.
+- **Duelist**: either player in a duel (the attacker or the defender). _Avoid:_ fighter, combatant.
+- **Health**: a duelist's hit points; full and equal for both at the start of every duel, never carried over. _Avoid:_ HP, life.
+- **Time limit**: the 60 s a duel lasts at most; on expiry more health wins, an exact tie goes to the defender. Paused while a duelist is away.
 - **Result**: how a match's chess game ended: the winning side (or a draw) and the reason. _Avoid:_ outcome (used for a single duel).
 - **Failed capture**: a capture whose attacker lost the duel; the attacking piece is removed and the defender stays.
 - **Exposed king**: a king left attacked by the side to move after its own side's failed capture; it can be taken (king capture).
@@ -25,7 +28,9 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Trait**: the one movement ability a piece has in duels (e.g. knight double jump). _Avoid:_ skill, power.
 - **King capture**: taking an exposed king; wins the game instantly, no duel.
 - **Chess clock**: per-side thinking time (10 min); runs in the chess phase, paused during duels.
-- **Grace period**: time a duel waits for a disconnected duelist to return (15 s) before they lose it.
+- **Grace period**: time a duel waits, paused, for a disconnected duelist to return before they lose it. 15 s per duelist per duel, used up across all their disconnects in that duel.
+- **Away**: a duelist whose connection is gone during a duel; the duel is paused until they rejoin or their grace period runs out.
+- **Rejoin**: a disconnected player's new connection taking back their seat in the match. Until #15 only possible during their grace period in a duel. _Avoid:_ reconnect (the client's act of opening a new socket).
 - **Piece value**: standard chess value (pawn 1, knight/bishop 3, rook 5, queen 9) used to pick the weapon tier.
 - **Piece**: a chess piece on the board. Has a color and a kind.
 - **Forfeit**: losing because you left the match (opponent wins, reason "opponent left").
