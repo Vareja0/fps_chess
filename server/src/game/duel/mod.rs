@@ -8,6 +8,7 @@
 use std::{collections::VecDeque, f32::consts::PI};
 
 use shared::{
+    arena::{self, Aabb, Arena},
     chess::{Color, Piece},
     movement::{self, MotionState},
     protocol::{DuelRole, EntityKind, EntityState, InputFrame, ShotEvent},
@@ -98,6 +99,8 @@ pub struct Duel {
     attacker: Piece,
     defender: Piece,
     combat: Combat,
+    /// The map the duel is fought in: walls and cover.
+    arena: Arena,
     world: hecs::World,
     /// By role: index 0 attacker, 1 defender.
     seats: [Seat; 2],
@@ -153,6 +156,7 @@ impl Duel {
             attacker,
             defender,
             combat: Combat::new(attacker.kind, defender.kind),
+            arena: arena::placeholder(),
             world,
             seats: [a, d],
             ends_at: Some(now + DUEL_TIME_LIMIT),
@@ -274,6 +278,7 @@ impl Duel {
                 seat.entity,
                 &mut seat.pending,
                 &mut seat.ack,
+                &self.arena.boxes,
             );
             if let Some(frame) = applied.last {
                 self.combat.aim(ROLES[i], &frame, applied.reload);
@@ -387,6 +392,7 @@ fn apply_inputs(
     entity: hecs::Entity,
     pending: &mut VecDeque<InputFrame>,
     ack: &mut u32,
+    boxes: &[Aabb],
 ) -> Applied {
     let Ok(mut t) = world.get::<&mut Transform>(entity) else {
         pending.clear();
@@ -398,10 +404,10 @@ fn apply_inputs(
         let values = [input.move_x, input.move_z, input.yaw, input.pitch];
         if !values.iter().all(|v| v.is_finite()) {
             let neutral = InputFrame::neutral(input.seq, t.yaw, 0.0);
-            t.motion = movement::step(t.motion, &neutral, TICK_DT);
+            t.motion = movement::step(t.motion, &neutral, TICK_DT, boxes);
             continue;
         }
-        t.motion = movement::step(t.motion, &input, TICK_DT);
+        t.motion = movement::step(t.motion, &input, TICK_DT, boxes);
         t.yaw = input.yaw;
         applied.reload |= input.reload;
         applied.last = Some(input);

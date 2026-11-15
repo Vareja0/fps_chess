@@ -5,7 +5,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::protocol::InputFrame;
+use crate::{
+    arena::{Aabb, BODY_HALF, BODY_HEIGHT},
+    protocol::InputFrame,
+};
 
 /// Top ground speed, m/s.
 pub const MAX_SPEED: f32 = 8.0;
@@ -19,8 +22,16 @@ pub const AIR_ACCEL: f32 = 15.0;
 pub const JUMP_SPEED: f32 = 6.5;
 /// m/s².
 pub const GRAVITY: f32 = 20.0;
-/// Placeholder arena bound: players stay within ±this on x and z.
-pub const ARENA_HALF_SIZE: f32 = 30.0;
+
+/// Does a duelist standing at `feet` overlap `b` (strictly: touching faces don't count)?
+fn overlaps(feet: [f32; 3], b: &Aabb) -> bool {
+    feet[0] - BODY_HALF < b.max[0]
+        && feet[0] + BODY_HALF > b.min[0]
+        && feet[2] - BODY_HALF < b.max[2]
+        && feet[2] + BODY_HALF > b.min[2]
+        && feet[1] < b.max[1]
+        && feet[1] + BODY_HEIGHT > b.min[1]
+}
 
 /// A duelist's motion state (glossary: **Motion state**).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -42,13 +53,14 @@ impl MotionState {
     }
 }
 
-/// Advance `state` by one input frame over `dt` seconds (plan D2).
+/// Advance `state` by one input frame over `dt` seconds, colliding with
+/// `boxes` and the floor at y = 0 (plans: movement-feel D2, arena D3).
 ///
 /// Yaw 0 looks down -Z (Three.js camera convention). `move_z` +1 is
 /// forward, `move_x` +1 is strafe right. Diagonal input is normalised.
-pub fn step(state: MotionState, input: &InputFrame, dt: f32) -> MotionState {
+pub fn step(state: MotionState, input: &InputFrame, dt: f32, boxes: &[Aabb]) -> MotionState {
     let [mut vx, mut vy, mut vz] = state.vel;
-    let mut on_ground = state.on_ground;
+    let on_ground = state.on_ground;
 
     // (1) Wish direction, length <= 1.
     let (sin, cos) = input.yaw.sin_cos();
@@ -88,32 +100,40 @@ pub fn step(state: MotionState, input: &InputFrame, dt: f32) -> MotionState {
     // (3) Jump, decided by the ground state at the start of the tick.
     if input.jump && on_ground {
         vy = JUMP_SPEED;
-        on_ground = false;
     }
-    // (4) Gravity.
-    if !on_ground {
-        vy -= GRAVITY * dt;
-    }
-    // (5) Move.
-    let mut pos = [
-        state.pos[0] + vx * dt,
-        state.pos[1] + vy * dt,
-        state.pos[2] + vz * dt,
-    ];
-    // (6) Ground at y = 0.
-    if pos[1] <= 0.0 && vy <= 0.0 {
-        pos[1] = 0.0;
-        vy = 0.0;
-        on_ground = true;
-    }
-    // (7) Walls stop the velocity into them.
-    let [px, _, pz] = &mut pos;
-    for (p, v) in [(px, &mut vx), (pz, &mut vz)] {
-        if p.abs() > ARENA_HALF_SIZE {
-            *p = p.clamp(-ARENA_HALF_SIZE, ARENA_HALF_SIZE);
-            *v = 0.0;
+    // (4) Gravity, always: walking off cover falls.
+    vy -= GRAVITY * dt;
+
+    // (5) Move one axis at a time (x, z, then y), pushing the body out of
+    // every box it ends up in, back to the side it came from.
+    let mut pos = state.pos;
+    let mut vel = [vx, vy, vz];
+    let mut landed = false;
+    for axis in [0, 2, 1] {
+        pos[axis] += vel[axis] * dt;
+        if axis == 1 && pos[1] < 0.0 {
+            pos[1] = 0.0;
+            vel[1] = 0.0;
+            landed = true;
+        }
+        for b in boxes {
+            if !overlaps(pos, b) {
+                continue;
+            }
+            match axis {
+                1 if vel[1] <= 0.0 => {
+                    pos[1] = b.max[1];
+                    landed = true;
+                }
+                1 => pos[1] = b.min[1] - BODY_HEIGHT,
+                _ if vel[axis] > 0.0 => pos[axis] = b.min[axis] - BODY_HALF,
+                _ => pos[axis] = b.max[axis] + BODY_HALF,
+            }
+            vel[axis] = 0.0;
         }
     }
+    let [vx, vy, vz] = vel;
+    let on_ground = landed;
     MotionState {
         pos,
         vel: [vx, vy, vz],
@@ -152,7 +172,7 @@ mod tests {
     fn speed_builds_up_to_the_top_over_four_ticks() {
         let mut s = MotionState::at_rest([0.0; 3]);
         for expected in [2.0, 4.0, 6.0, 8.0, 8.0, 8.0] {
-            s = step(s, &input(0.0, 1.0, false), DT);
+            s = step(s, &input(0.0, 1.0, false), DT, &[]);
             close(hspeed(&s), expected);
         }
         assert!(s.vel[2] < 0.0, "forward at yaw 0 is -z");
@@ -165,7 +185,7 @@ mod tests {
             ..MotionState::at_rest([0.0; 3])
         };
         for expected in [6.333, 4.667, 3.0, 1.333, 0.0, 0.0] {
-            s = step(s, &input(0.0, 0.0, false), DT);
+            s = step(s, &input(0.0, 0.0, false), DT, &[]);
             close(hspeed(&s), expected);
         }
     }
@@ -176,19 +196,24 @@ mod tests {
             vel: [0.0, 0.0, -8.0],
             ..MotionState::at_rest([0.0; 3])
         };
-        let s = step(s, &input(1.0, 0.0, false), DT);
+        let s = step(s, &input(1.0, 0.0, false), DT, &[]);
         close(-s.vel[2], 6.586);
         close(s.vel[0], 1.414);
     }
 
     #[test]
     fn a_jump_rises_about_95_cm_and_lands_on_tick_19() {
-        let mut s = step(MotionState::at_rest([0.0; 3]), &input(0.0, 0.0, true), DT);
+        let mut s = step(
+            MotionState::at_rest([0.0; 3]),
+            &input(0.0, 0.0, true),
+            DT,
+            &[],
+        );
         assert!(!s.on_ground);
         let mut apex = s.pos[1];
         let mut landed = None;
         for tick in 2..=40 {
-            s = step(s, &input(0.0, 0.0, false), DT);
+            s = step(s, &input(0.0, 0.0, false), DT, &[]);
             apex = apex.max(s.pos[1]);
             if s.on_ground {
                 landed = Some(tick);
@@ -203,17 +228,22 @@ mod tests {
 
     #[test]
     fn jumping_needs_the_ground_at_the_start_of_the_tick() {
-        let mut s = step(MotionState::at_rest([0.0; 3]), &input(0.0, 0.0, true), DT);
+        let mut s = step(
+            MotionState::at_rest([0.0; 3]),
+            &input(0.0, 0.0, true),
+            DT,
+            &[],
+        );
         let vy = s.vel[1];
-        s = step(s, &input(0.0, 0.0, true), DT); // in the air
+        s = step(s, &input(0.0, 0.0, true), DT, &[]); // in the air
         close(s.vel[1], vy - GRAVITY * DT);
         // Up to the landing tick (19): a jump frame on it does not jump.
         for _ in 3..=18 {
-            s = step(s, &input(0.0, 0.0, false), DT);
+            s = step(s, &input(0.0, 0.0, false), DT, &[]);
         }
-        s = step(s, &input(0.0, 0.0, true), DT);
+        s = step(s, &input(0.0, 0.0, true), DT, &[]);
         assert!(s.on_ground, "landed on tick 19 despite the jump frame");
-        s = step(s, &input(0.0, 0.0, true), DT);
+        s = step(s, &input(0.0, 0.0, true), DT, &[]);
         assert!(!s.on_ground, "the next tick's jump frame does jump");
     }
 
@@ -225,7 +255,7 @@ mod tests {
             ..MotionState::at_rest([0.0; 3])
         };
         for _ in 0..6 {
-            s = step(s, &input(0.0, 1.0, false), DT);
+            s = step(s, &input(0.0, 1.0, false), DT, &[]);
         }
         close(hspeed(&s), 3.0);
     }
@@ -237,26 +267,14 @@ mod tests {
             pos: [0.0, 5.0, 0.0],
             vel: [0.0, 0.0, -8.0],
         };
-        close(hspeed(&step(s, &input(0.0, 0.0, false), DT)), 8.0);
-    }
-
-    #[test]
-    fn walls_stop_the_velocity_into_them() {
-        let s = MotionState {
-            pos: [29.9, 0.0, 0.0],
-            vel: [8.0, 0.0, 0.0],
-            on_ground: true,
-        };
-        let s = step(s, &input(1.0, 0.0, false), DT);
-        assert_eq!(s.pos[0], ARENA_HALF_SIZE);
-        assert_eq!(s.vel[0], 0.0);
+        close(hspeed(&step(s, &input(0.0, 0.0, false), DT, &[])), 8.0);
     }
 
     #[test]
     fn diagonal_input_is_not_faster() {
         let mut s = MotionState::at_rest([0.0; 3]);
         for _ in 0..10 {
-            s = step(s, &input(1.0, 1.0, false), DT);
+            s = step(s, &input(1.0, 1.0, false), DT, &[]);
         }
         assert!((hspeed(&s) - MAX_SPEED).abs() < 1e-4);
     }
@@ -265,8 +283,129 @@ mod tests {
     fn oversized_input_is_clamped() {
         let mut s = MotionState::at_rest([0.0; 3]);
         for _ in 0..10 {
-            s = step(s, &input(0.0, 50.0, false), DT);
+            s = step(s, &input(0.0, 50.0, false), DT, &[]);
         }
         close(hspeed(&s), MAX_SPEED);
+    }
+
+    // ---- collision with the arena (plan: docs/plans/arena.md, C1-C8) ----
+
+    use crate::arena::{placeholder, Aabb};
+
+    fn yawed(move_x: f32, move_z: f32, yaw: f32, jump: bool) -> InputFrame {
+        InputFrame {
+            yaw,
+            ..input(move_x, move_z, jump)
+        }
+    }
+
+    fn near(a: f32, b: f32) {
+        assert!((a - b).abs() < 1e-4, "{a} vs {b}");
+    }
+
+    #[test]
+    fn walls_stop_a_runner_flush_against_them() {
+        let boxes = placeholder().boxes;
+        let mut s = MotionState::at_rest([0.0, 0.0, 27.0]);
+        let mut hit = None;
+        for tick in 1..=10 {
+            s = step(s, &yawed(0.0, 1.0, std::f32::consts::PI, false), DT, &boxes);
+            assert!(s.pos[2] <= 27.6 + 1e-4, "inside the wall on tick {tick}");
+            if hit.is_none() && s.vel[2] == 0.0 {
+                hit = Some(tick);
+            }
+        }
+        assert_eq!(hit, Some(4));
+        near(s.pos[2], 27.6);
+    }
+
+    #[test]
+    fn a_runner_slides_along_a_wall() {
+        let boxes = placeholder().boxes;
+        let s = MotionState {
+            pos: [19.6, 0.0, 0.0],
+            vel: [8.0, 0.0, 8.0],
+            on_ground: true,
+        };
+        let s = step(s, &input(1.0, -1.0, false), DT, &boxes);
+        near(s.pos[0], 19.6);
+        assert_eq!(s.vel[0], 0.0);
+        assert!(s.pos[2] > 0.0 && s.vel[2] > 0.0);
+    }
+
+    #[test]
+    fn a_duelist_can_stand_on_cover() {
+        let boxes = placeholder().boxes;
+        let mut s = MotionState::at_rest([12.0, 1.2, 16.0]);
+        for _ in 0..10 {
+            s = step(s, &input(0.0, 0.0, false), DT, &boxes);
+        }
+        near(s.pos[1], 1.2);
+        assert!(s.on_ground);
+    }
+
+    #[test]
+    fn walking_off_cover_falls() {
+        let boxes = placeholder().boxes;
+        let mut s = MotionState::at_rest([12.0, 1.2, 16.0]);
+        let mut fell = false;
+        for _ in 0..30 {
+            s = step(s, &input(1.0, 0.0, false), DT, &boxes);
+            if s.pos[0] > 13.4 && !s.on_ground {
+                fell = true;
+            }
+        }
+        assert!(fell);
+        assert_eq!((s.pos[1], s.on_ground), (0.0, true), "landed on the floor");
+    }
+
+    #[test]
+    fn low_cover_is_too_high_to_jump_onto() {
+        let boxes = placeholder().boxes;
+        let cover = Aabb::centred([12.0, 0.6, 16.0], [2.0, 1.2, 2.0]);
+        let mut s = MotionState::at_rest([12.0, 0.0, 18.0]);
+        for _ in 0..60 {
+            let jump = s.on_ground;
+            s = step(s, &input(0.0, 1.0, jump), DT, &boxes);
+            let overlaps = (0..3).all(|i| {
+                let (lo, hi) = match i {
+                    1 => (s.pos[1], s.pos[1] + BODY_HEIGHT),
+                    _ => (s.pos[i] - BODY_HALF, s.pos[i] + BODY_HALF),
+                };
+                lo < cover.max[i] && hi > cover.min[i]
+            });
+            assert!(!overlaps, "inside the cover at {:?}", s.pos);
+            assert!(s.pos[1] < 1.2, "on top of the cover at {:?}", s.pos);
+        }
+    }
+
+    #[test]
+    fn a_ceiling_stops_a_jump() {
+        let ceiling = [Aabb {
+            min: [-2.0, 2.5, -2.0],
+            max: [2.0, 3.0, 2.0],
+        }];
+        let mut s = step(
+            MotionState::at_rest([0.0; 3]),
+            &input(0.0, 0.0, true),
+            DT,
+            &ceiling,
+        );
+        for _ in 2..=5 {
+            s = step(s, &input(0.0, 0.0, false), DT, &ceiling);
+        }
+        near(s.pos[1], 0.7);
+        assert_eq!(s.vel[1], 0.0);
+        let s = step(s, &input(0.0, 0.0, false), DT, &ceiling);
+        assert!(s.pos[1] < 0.7, "falls back");
+    }
+
+    #[test]
+    fn gravity_on_the_ground_keeps_a_duelist_on_it() {
+        let mut s = MotionState::at_rest([0.0; 3]);
+        for _ in 0..5 {
+            s = step(s, &input(0.0, 0.0, false), DT, &[]);
+            assert_eq!((s.pos[1], s.vel[1], s.on_ground), (0.0, 0.0, true));
+        }
     }
 }

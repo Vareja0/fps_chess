@@ -2,7 +2,8 @@
 // same numbers (plan: docs/plans/movement-feel.md, M1-M10).
 import { describe, expect, test } from "vitest";
 import type { InputFrame } from "../net/protocol";
-import { ARENA_HALF_SIZE, atRest, GRAVITY, MAX_SPEED, step, type MotionState } from "./movement";
+import { atRest, BODY_HALF, BODY_HEIGHT, GRAVITY, MAX_SPEED, step, type MotionState } from "./movement";
+import type { Aabb } from "../net/protocol";
 
 const DT = 1 / 30;
 
@@ -23,7 +24,7 @@ describe("movement step", () => {
   test("speed builds up to the top over four ticks", () => {
     let s = atRest([0, 0, 0]);
     for (const expected of [2, 4, 6, 8, 8, 8]) {
-      s = step(s, input(0, 1), DT);
+      s = step(s, input(0, 1), DT, []);
       expect(hspeed(s)).toBeCloseTo(expected, 3);
     }
     expect(s.vel[2]).toBeLessThan(0);
@@ -32,24 +33,24 @@ describe("movement step", () => {
   test("friction stops a runner in five ticks", () => {
     let s: MotionState = { ...atRest([0, 0, 0]), vel: [0, 0, -8] };
     for (const expected of [6.333, 4.667, 3, 1.333, 0, 0]) {
-      s = step(s, input(0, 0), DT);
+      s = step(s, input(0, 0), DT, []);
       expect(hspeed(s)).toBeCloseTo(expected, 3);
     }
   });
 
   test("turning carries momentum", () => {
-    const s = step({ ...atRest([0, 0, 0]), vel: [0, 0, -8] }, input(1, 0), DT);
+    const s = step({ ...atRest([0, 0, 0]), vel: [0, 0, -8] }, input(1, 0), DT, []);
     expect(-s.vel[2]).toBeCloseTo(6.586, 3);
     expect(s.vel[0]).toBeCloseTo(1.414, 3);
   });
 
   test("a jump rises about 95 cm and lands on tick 19", () => {
-    let s = step(atRest([0, 0, 0]), input(0, 0, true), DT);
+    let s = step(atRest([0, 0, 0]), input(0, 0, true), DT, []);
     expect(s.onGround).toBe(false);
     let apex = s.pos[1];
     let landed: number | null = null;
     for (let tick = 2; tick <= 40; tick++) {
-      s = step(s, input(0, 0), DT);
+      s = step(s, input(0, 0), DT, []);
       apex = Math.max(apex, s.pos[1]);
       if (s.onGround) {
         landed = tick;
@@ -62,50 +63,122 @@ describe("movement step", () => {
   });
 
   test("jumping needs the ground at the start of the tick", () => {
-    let s = step(atRest([0, 0, 0]), input(0, 0, true), DT);
+    let s = step(atRest([0, 0, 0]), input(0, 0, true), DT, []);
     const vy = s.vel[1];
-    s = step(s, input(0, 0, true), DT);
+    s = step(s, input(0, 0, true), DT, []);
     expect(s.vel[1]).toBeCloseTo(vy - GRAVITY * DT, 5);
-    for (let t = 3; t <= 18; t++) s = step(s, input(0, 0), DT);
-    s = step(s, input(0, 0, true), DT);
+    for (let t = 3; t <= 18; t++) s = step(s, input(0, 0), DT, []);
+    s = step(s, input(0, 0, true), DT, []);
     expect(s.onGround).toBe(true);
-    s = step(s, input(0, 0, true), DT);
+    s = step(s, input(0, 0, true), DT, []);
     expect(s.onGround).toBe(false);
   });
 
   test("control in the air is reduced", () => {
     let s: MotionState = { ...atRest([0, 5, 0]), onGround: false };
-    for (let i = 0; i < 6; i++) s = step(s, input(0, 1), DT);
+    for (let i = 0; i < 6; i++) s = step(s, input(0, 1), DT, []);
     expect(hspeed(s)).toBeCloseTo(3, 3);
   });
 
   test("there is no friction in the air", () => {
     const s: MotionState = { pos: [0, 5, 0], vel: [0, 0, -8], onGround: false };
-    expect(hspeed(step(s, input(0, 0), DT))).toBeCloseTo(8, 3);
-  });
-
-  test("walls stop the velocity into them", () => {
-    const s = step({ pos: [29.9, 0, 0], vel: [8, 0, 0], onGround: true }, input(1, 0), DT);
-    expect(s.pos[0]).toBe(ARENA_HALF_SIZE);
-    expect(s.vel[0]).toBe(0);
+    expect(hspeed(step(s, input(0, 0), DT, []))).toBeCloseTo(8, 3);
   });
 
   test("diagonal input is not faster", () => {
     let s = atRest([0, 0, 0]);
-    for (let i = 0; i < 10; i++) s = step(s, input(1, 1), DT);
+    for (let i = 0; i < 10; i++) s = step(s, input(1, 1), DT, []);
     expect(hspeed(s)).toBeCloseTo(MAX_SPEED, 4);
   });
 
   test("oversized input is clamped", () => {
     let s = atRest([0, 0, 0]);
-    for (let i = 0; i < 10; i++) s = step(s, input(0, 50), DT);
+    for (let i = 0; i < 10; i++) s = step(s, input(0, 50), DT, []);
     expect(hspeed(s)).toBeCloseTo(MAX_SPEED, 3);
   });
 
   test("hands back a new state, never the one passed in", () => {
     const s = atRest([0, 0, 0]);
-    const next = step(s, input(0, 1), DT);
+    const next = step(s, input(0, 1), DT, []);
     expect(next).not.toBe(s);
     expect(s.vel).toEqual([0, 0, 0]);
+  });
+
+  // ---- collision (plan: docs/plans/arena.md, C1-C8; boxes as in the server's placeholder arena) ----
+  const box = (centre: [number, number, number], size: [number, number, number]): Aabb => ({
+    min: [centre[0] - size[0] / 2, centre[1] - size[1] / 2, centre[2] - size[2] / 2],
+    max: [centre[0] + size[0] / 2, centre[1] + size[1] / 2, centre[2] + size[2] / 2],
+  });
+  const northWall = box([0, 2, 28.5], [42, 4, 1]);
+  const eastWall = box([20.5, 2, 0], [1, 4, 56]);
+  const lowCover = box([12, 0.6, 16], [2, 1.2, 2]);
+  const yawed = (move_x: number, move_z: number, yaw: number, jump = false): InputFrame => ({ ...input(move_x, move_z, jump), yaw });
+
+  test("walls stop a runner flush against them", () => {
+    let s = atRest([0, 0, 27]);
+    let hit: number | null = null;
+    for (let tick = 1; tick <= 10; tick++) {
+      s = step(s, yawed(0, 1, Math.PI), DT, [northWall]);
+      expect(s.pos[2]).toBeLessThanOrEqual(27.6 + 1e-4);
+      if (hit === null && s.vel[2] === 0) hit = tick;
+    }
+    expect(hit).toBe(4);
+    expect(s.pos[2]).toBeCloseTo(27.6, 4);
+  });
+
+  test("a runner slides along a wall", () => {
+    const s = step({ pos: [19.6, 0, 0], vel: [8, 0, 8], onGround: true }, input(1, -1), DT, [eastWall]);
+    expect(s.pos[0]).toBeCloseTo(19.6, 4);
+    expect(s.vel[0]).toBe(0);
+    expect(s.pos[2]).toBeGreaterThan(0);
+    expect(s.vel[2]).toBeGreaterThan(0);
+  });
+
+  test("a duelist can stand on cover", () => {
+    let s = atRest([12, 1.2, 16]);
+    for (let i = 0; i < 10; i++) s = step(s, input(0, 0), DT, [lowCover]);
+    expect(s.pos[1]).toBeCloseTo(1.2, 4);
+    expect(s.onGround).toBe(true);
+  });
+
+  test("walking off cover falls", () => {
+    let s = atRest([12, 1.2, 16]);
+    let fell = false;
+    for (let i = 0; i < 30; i++) {
+      s = step(s, input(1, 0), DT, [lowCover]);
+      if (s.pos[0] > 13.4 && !s.onGround) fell = true;
+    }
+    expect(fell).toBe(true);
+    expect([s.pos[1], s.onGround]).toEqual([0, true]);
+  });
+
+  test("low cover is too high to jump onto", () => {
+    let s = atRest([12, 0, 18]);
+    for (let i = 0; i < 60; i++) {
+      s = step(s, input(0, 1, s.onGround), DT, [lowCover]);
+      const inside =
+        s.pos[0] - BODY_HALF < lowCover.max[0] && s.pos[0] + BODY_HALF > lowCover.min[0] &&
+        s.pos[2] - BODY_HALF < lowCover.max[2] && s.pos[2] + BODY_HALF > lowCover.min[2] &&
+        s.pos[1] < lowCover.max[1] && s.pos[1] + BODY_HEIGHT > lowCover.min[1];
+      expect(inside).toBe(false);
+      expect(s.pos[1]).toBeLessThan(1.2);
+    }
+  });
+
+  test("a ceiling stops a jump", () => {
+    const ceiling: Aabb[] = [{ min: [-2, 2.5, -2], max: [2, 3, 2] }];
+    let s = step(atRest([0, 0, 0]), input(0, 0, true), DT, ceiling);
+    for (let t = 2; t <= 5; t++) s = step(s, input(0, 0), DT, ceiling);
+    expect(s.pos[1]).toBeCloseTo(0.7, 4);
+    expect(s.vel[1]).toBe(0);
+    expect(step(s, input(0, 0), DT, ceiling).pos[1]).toBeLessThan(0.7);
+  });
+
+  test("gravity on the ground keeps a duelist on it", () => {
+    let s = atRest([0, 0, 0]);
+    for (let i = 0; i < 5; i++) {
+      s = step(s, input(0, 0), DT, []);
+      expect([s.pos[1], s.vel[1], s.onGround]).toEqual([0, 0, true]);
+    }
   });
 });

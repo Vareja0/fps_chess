@@ -11,6 +11,12 @@ export type Color = "white" | "black";
 export type PieceKind = "pawn" | "knight" | "bishop" | "rook" | "queen" | "king";
 export type Vec3 = [number, number, number];
 
+/** An axis-aligned box (arena walls and cover). */
+export interface Aabb {
+  min: Vec3;
+  max: Vec3;
+}
+
 export interface InputFrame {
   seq: number;
   move_x: number;

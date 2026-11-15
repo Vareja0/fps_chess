@@ -3,7 +3,7 @@
 // server's state and replay inputs the server has not yet acknowledged.
 // Smoothing: the player is drawn between the start and end of the latest
 // tick (plan: docs/plans/smooth-own-movement.md).
-import type { InputFrame, Vec3 } from "../net/protocol";
+import type { Aabb, InputFrame, Vec3 } from "../net/protocol";
 import { TICK_DT } from "../net/protocol";
 import { atRest, cloneState as copy, step, type MotionState } from "./movement";
 
@@ -12,6 +12,8 @@ export class Predictor {
   /** Position at the start of the latest tick. */
   private prev: Vec3 = [0, 0, 0];
   private pending: InputFrame[] = [];
+  /** The duel's walls and cover (set from the duel phase; none until then). */
+  private boxes: readonly Aabb[] = [];
 
   /** The latest tick's motion state (a copy). */
   get state(): MotionState {
@@ -35,7 +37,7 @@ export class Predictor {
   apply(input: InputFrame): void {
     this.pending.push(input);
     this.prev = this.current.pos;
-    this.current = step(this.current, input, TICK_DT);
+    this.current = step(this.current, input, TICK_DT, this.boxes);
   }
 
   /** A tick with no input: nothing moves, so the blend settles. */
@@ -47,7 +49,7 @@ export class Predictor {
   reconcile(server: MotionState, ackSeq: number): void {
     this.pending = this.pending.filter((i) => i.seq > ackSeq);
     let s = copy(server);
-    for (const input of this.pending) s = step(s, input, TICK_DT);
+    for (const input of this.pending) s = step(s, input, TICK_DT, this.boxes);
     this.prev = add(this.prev, sub(s.pos, this.current.pos));
     this.current = s;
   }
