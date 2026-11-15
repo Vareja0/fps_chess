@@ -1,8 +1,20 @@
 // Debug HUD, match status line, toast, promotion panel and click-to-play
 // overlay. Text is always set with textContent (names are user-supplied).
 import type { PieceKind } from "../net/protocol";
+import type { DrawButtons } from "./text";
 
 const TOAST_MS = 2000;
+/** How long "Confirm resign?" waits for the second click (plan D10). */
+const RESIGN_CONFIRM_MS = 3000;
+
+const byId = (id: string) => document.getElementById(id)!;
+
+export interface ButtonHandlers {
+  resign(): void;
+  offerDraw(): void;
+  acceptDraw(): void;
+  declineDraw(): void;
+}
 const PIECE_NAME: Record<PieceKind, string> = {
   pawn: "Pawn", knight: "Knight", bishop: "Bishop", rook: "Rook", queen: "Queen", king: "King",
 };
@@ -16,6 +28,66 @@ export class Hud {
   private promotion = document.getElementById("promotion")!;
   private promotionOptions = document.getElementById("promotion-options")!;
   private crosshair = document.getElementById("crosshair")!;
+  private buttons = byId("buttons");
+  private resign = byId("resign") as HTMLButtonElement;
+  private offerDraw = byId("offer-draw");
+  private drawPending = byId("draw-pending");
+  private acceptDraw = byId("accept-draw");
+  private declineDraw = byId("decline-draw");
+  private resignTimer: number | undefined;
+  private gameover = byId("gameover");
+  private gameoverText = byId("gameover-text");
+  private playAgain = byId("play-again");
+
+  /** Wire the match buttons once. Resign needs a confirming second click. */
+  onButtons(h: ButtonHandlers): void {
+    this.resign.addEventListener("click", () => {
+      if (this.resignTimer !== undefined) {
+        this.resetResign();
+        h.resign();
+        return;
+      }
+      this.resign.textContent = "Confirm resign?";
+      this.resignTimer = window.setTimeout(() => this.resetResign(), RESIGN_CONFIRM_MS);
+    });
+    this.offerDraw.addEventListener("click", h.offerDraw);
+    this.acceptDraw.addEventListener("click", h.acceptDraw);
+    this.declineDraw.addEventListener("click", h.declineDraw);
+  }
+
+  private resetResign(): void {
+    clearTimeout(this.resignTimer);
+    this.resignTimer = undefined;
+    this.resign.textContent = "Resign";
+  }
+
+  /** Show the match buttons for this draw state (plan D7, D11). */
+  setButtons(draw: DrawButtons): void {
+    const hidden = draw === "hidden";
+    this.buttons.classList.toggle("hidden", hidden);
+    if (hidden) this.resetResign();
+    this.offerDraw.hidden = draw !== "offer";
+    this.drawPending.hidden = draw !== "pending";
+    this.acceptDraw.hidden = draw !== "answer";
+    this.declineDraw.hidden = draw !== "answer";
+  }
+
+  showGameOver(text: string, onPlayAgain: () => void): void {
+    this.gameoverText.textContent = text;
+    this.playAgain.onclick = () => {
+      this.gameover.classList.add("hidden");
+      onPlayAgain();
+    };
+    this.gameover.classList.remove("hidden");
+  }
+
+  /** Back to a clean HUD (Play again, plan D13). */
+  reset(): void {
+    this.setButtons("hidden");
+    this.hidePromotion();
+    this.clearToast();
+    this.gameover.classList.add("hidden");
+  }
 
   onOverlayClick(handler: () => void): void {
     this.overlay.addEventListener("click", handler);

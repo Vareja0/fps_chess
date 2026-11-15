@@ -27,7 +27,7 @@ import {
 } from "./game/selection";
 import { GameScene } from "./render/scene";
 import { Hud } from "./ui/hud";
-import { rejectText, resultText } from "./ui/text";
+import { drawButtons, rejectText, resultText } from "./ui/text";
 
 const container = document.getElementById("app")!;
 const scene = new GameScene(container);
@@ -150,8 +150,31 @@ document.addEventListener("pointerlockchange", updateOverlay);
 updateOverlay();
 hud.setCrosshair(false);
 
+const myName = `player-${Math.floor(Math.random() * 1000)}`;
+
+hud.onButtons({
+  resign: () => conn.send({ type: "resign" }),
+  offerDraw: () => conn.send({ type: "offer_draw" }),
+  acceptDraw: () => conn.send({ type: "accept_draw" }),
+  declineDraw: () => conn.send({ type: "decline_draw" }),
+});
+
+/** Play again (plan D13): clean client, back into the queue. */
+function playAgain(): void {
+  hud.reset();
+  scene.clearBoard();
+  lastBoard = null;
+  current = null;
+  pending = false;
+  sel = null;
+  promo = null;
+  shown = undefined;
+  mySide = undefined;
+  conn.send({ type: "join", name: myName });
+}
+
 conn.onOpen(() => {
-  conn.send({ type: "join", name: `player-${Math.floor(Math.random() * 1000)}` });
+  conn.send({ type: "join", name: myName });
   setInterval(() => conn.send({ type: "ping", t: performance.now() }), 1000);
 });
 
@@ -182,6 +205,9 @@ conn.onMessage((msg) => {
         check: msg.check,
       };
       refreshHighlights();
+      hud.setButtons(
+        drawButtons({ inMatch: true, phase: msg.phase.type, drawOffer: msg.draw_offer, mySide: mySide ?? "white" }),
+      );
       shown = { phase: msg.phase, toMove: msg.side_to_move, clocks: msg.clocks, at: performance.now() };
       if (msg.phase.type === "duel" && myId === undefined) {
         // Duel starts: first person at our spawn.
@@ -208,7 +234,10 @@ conn.onMessage((msg) => {
       pending = false;
       clearSelection();
       shown = undefined;
-      hud.setStatus(`${resultText(msg.result, mySide)} — reload to play again`);
+      hud.setButtons("hidden");
+      hud.clearToast();
+      hud.setStatus(resultText(msg.result, mySide));
+      hud.showGameOver(resultText(msg.result, mySide), playAgain);
       break;
     case "snapshot": {
       serverTick = msg.tick;
