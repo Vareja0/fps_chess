@@ -129,9 +129,15 @@ mod tests {
         let url = serve().await;
         let (a, mut b) = paired_pair(&url).await;
 
+        let side_b = next_of(&mut b, "match_state").await;
+        let b_is_white = !side_b["legal_moves"].as_array().unwrap().is_empty();
         drop(a);
         let ended = next_of(&mut b, "match_ended").await;
         assert_eq!(ended["result"]["reason"], "opponent_left");
+        assert_eq!(
+            ended["result"]["winner"],
+            if b_is_white { "white" } else { "black" }
+        );
     }
 
     #[tokio::test]

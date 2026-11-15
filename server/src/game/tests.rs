@@ -302,3 +302,70 @@ async fn a_match_whose_players_are_both_gone_stops_quietly() {
     let h = Match::new("m1".into(), white, black).spawn();
     expect_stopped(&h).await;
 }
+
+// ---- game end ------------------------------------------------------------
+
+async fn play_line(h: &MatchHandle, rw: &mut Rx, rb: &mut Rx, moves: &[&str]) {
+    for (i, m) in moves.iter().enumerate() {
+        let who = if i % 2 == 0 { "w" } else { "b" };
+        propose(h, who, m).await;
+        if i + 1 < moves.len() {
+            next_state(rw).await;
+            next_state(rb).await;
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn checkmate_sends_the_final_board_then_ends_the_match() {
+    let (h, mut rw, mut rb) = start_both().await;
+    play_line(&h, &mut rw, &mut rb, &["f2f3", "e7e5", "g2g4", "d8h4"]).await;
+    for rx in [&mut rw, &mut rb] {
+        let last = next_state(rx).await;
+        assert_eq!(
+            last.board.get(sq("h4")).map(|p| p.kind),
+            Some(PieceKind::Queen)
+        );
+        assert!(last.legal_moves.is_empty());
+        assert_eq!(last.clocks.running, None);
+        assert_eq!(
+            expect_ended(rx).await,
+            GameResult {
+                winner: Some(Color::Black),
+                reason: ResultReason::Checkmate
+            }
+        );
+    }
+    expect_stopped(&h).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn threefold_repetition_ends_the_match_in_a_draw() {
+    let (h, mut rw, mut rb) = start_both().await;
+    let shuffle = ["g1f3", "g8f6", "f3g1", "f6g8"];
+    let line: Vec<&str> = shuffle.iter().chain(shuffle.iter()).copied().collect();
+    play_line(&h, &mut rw, &mut rb, &line).await;
+    assert_eq!(
+        expect_ended(&mut rw).await,
+        GameResult {
+            winner: None,
+            reason: ResultReason::ThreefoldRepetition
+        }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_seat_that_cannot_receive_its_state_forfeits() {
+    let (h, rw, mut rb) = start_both().await;
+    drop(rw);
+    // White's session is gone; the next MatchState cannot reach it.
+    propose(&h, "w", "e2e4").await;
+    assert_eq!(
+        expect_ended(&mut rb).await,
+        GameResult {
+            winner: Some(Color::Black),
+            reason: ResultReason::OpponentLeft
+        }
+    );
+    expect_stopped(&h).await;
+}

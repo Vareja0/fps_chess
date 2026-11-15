@@ -351,6 +351,9 @@ impl Match {
             .expect("move was checked legal just above");
         self.clocks.stop(now);
         if let Some(result) = self.game.result() {
+            // Final board first (D27); the rules result stands even if a
+            // seat can no longer receive it.
+            let _ = self.broadcast_state(now);
             return Flow::End(Some(result));
         }
         self.clocks.start(self.game.side_to_move(), now);
