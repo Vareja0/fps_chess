@@ -63,7 +63,14 @@ Never edit the files in `public/models/` by hand, and never re-optimize an alrea
 
 ## Checks
 
+CI (`.github/workflows/ci.yml`) runs these on every push to `main` and on every pull request.
+Run them locally before pushing:
+
 ```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cd client && npm run build   # typecheck + bundle
+cd client && npm ci && npm run build   # typecheck + bundle
 ```
+
+`rustup component add rustfmt clippy` if fmt or clippy is missing.

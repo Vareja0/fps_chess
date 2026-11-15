@@ -16,6 +16,7 @@ Current code is a skeleton (free-roam lobby); chess phase, duels and weapons are
 - Server: `cargo run -p server` (port 3000)
 - Client: `cd client && npm run dev` (port 5173, proxies `/ws`)
 - Tests: `cargo test --workspace`
+- Lint (CI fails on any finding): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`
 - Client typecheck + build: `cd client && npm run build`
 - Infra: `docker compose up -d` (Postgres, Redis)
 
