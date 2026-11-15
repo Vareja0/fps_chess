@@ -376,7 +376,7 @@ conn.onMessage((msg) => {
       return;
     case "snapshot": {
       serverTick = msg.tick;
-      interp.push(msg.entities);
+      interp.push(msg.entities, msg.tick);
       const me = msg.entities.find((e) => e.id === match.myId);
       if (me) predictor.reconcile({ pos: me.pos, vel: me.vel, onGround: me.on_ground }, msg.ack_input_seq);
       break;
@@ -501,6 +501,10 @@ function frame(now: number): void {
   const frameStep = advance(acc, now - last);
   acc = frameStep.acc;
   last = now;
+  // What the player sees this frame; inputs sampled this frame report its
+  // tick for lag compensation (plan lag-compensation D4). A stall can emit
+  // several inputs per frame; they share the frame's view tick.
+  const seen = interp.sample(now);
   for (let t = 0; t < frameStep.ticks; t++) {
     // Every running-duel tick sends a frame, so physics never stalls (movement-feel D11).
     const kind = frameFor({
@@ -516,7 +520,7 @@ function frame(now: number): void {
       const input = kind === "real" ? controls.sample() : controls.neutral();
       predictor.apply(input);
       if (match.pull(input.fire, input.reload)) fired.push({ yaw: input.yaw, pitch: input.pitch });
-      conn.send({ type: "input", ...input });
+      conn.send({ type: "input", ...input, view_tick: seen.tick });
     }
   }
 
@@ -534,7 +538,7 @@ function frame(now: number): void {
     fired.length = 0;
   }
 
-  scene.sync(interp.sample(now), match.myId);
+  scene.sync(seen.entities, match.myId);
   if (match.myId !== undefined) {
     // Frozen while paused; capped after a stall so the bob doesn't jump.
     const feelDt = match.paused ? 0 : Math.min(100, now - frameStart);

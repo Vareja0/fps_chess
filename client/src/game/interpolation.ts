@@ -1,5 +1,7 @@
 // Remote entities are drawn slightly in the past, interpolated between the
-// two snapshots that bracket the render time. Hides network jitter.
+// two snapshots that bracket the render time. Hides network jitter. The
+// sample also reports which server tick the view corresponds to, so inputs
+// can carry it for lag compensation (plan lag-compensation D4).
 import type { EntityState, NetId } from "../net/protocol";
 
 /** How far behind real time remote entities are rendered, ms. */
@@ -8,7 +10,15 @@ const MAX_BUFFER = 32;
 
 interface Timed {
   at: number;
+  /** The server tick this snapshot carries (Snapshot.tick). */
+  tick: number;
   entities: Map<NetId, EntityState>;
+}
+
+/** What `sample` saw: the interpolated entities and the tick of the view. */
+export interface Sample {
+  entities: EntityState[];
+  tick: number;
 }
 
 export class Interpolator {
@@ -19,16 +29,16 @@ export class Interpolator {
     this.buffer = [];
   }
 
-  push(entities: EntityState[], at = performance.now()): void {
-    this.buffer.push({ at, entities: new Map(entities.map((e) => [e.id, e])) });
+  push(entities: EntityState[], tick: number, at = performance.now()): void {
+    this.buffer.push({ at, tick, entities: new Map(entities.map((e) => [e.id, e])) });
     if (this.buffer.length > MAX_BUFFER) this.buffer.shift();
   }
 
-  /** Interpolated entity states at `now - INTERP_DELAY_MS`. */
-  sample(now = performance.now()): EntityState[] {
+  /** Interpolated entity states at `now - INTERP_DELAY_MS`, and the view tick. */
+  sample(now = performance.now()): Sample {
     const t = now - INTERP_DELAY_MS;
     const buf = this.buffer;
-    if (buf.length === 0) return [];
+    if (buf.length === 0) return { entities: [], tick: 0 };
 
     let i = buf.length - 1;
     while (i > 0 && buf[i - 1].at > t) i--;
@@ -36,6 +46,7 @@ export class Interpolator {
     const a = i > 0 ? buf[i - 1] : b;
     const span = b.at - a.at;
     const alpha = span > 0 ? Math.min(1, Math.max(0, (t - a.at) / span)) : 1;
+    const tick = Math.floor(a.tick + (b.tick - a.tick) * alpha);
 
     const out: EntityState[] = [];
     for (const eb of b.entities.values()) {
@@ -50,7 +61,7 @@ export class Interpolator {
         yaw: lerpAngle(ea.yaw, eb.yaw, alpha),
       });
     }
-    return out;
+    return { entities: out, tick };
   }
 }
 
