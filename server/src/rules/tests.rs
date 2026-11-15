@@ -1,5 +1,5 @@
 use super::*;
-use shared::chess::{Board, Color, GameResult, PieceKind, ResultReason, Square};
+use shared::chess::{Board, ResultReason, Square};
 
 /// "e2" → Square.
 fn sq(name: &str) -> Square {
@@ -430,4 +430,52 @@ fn a_pawn_takes_an_exposed_king_without_promoting() {
     game.play(&mv("d1d2"), Some(DuelWinner::Defender)).unwrap();
     assert_eq!(game.legal_moves(), vec![mv("d2e1")]);
     assert_eq!(game.check_move(&mv("d2e1q")), Err(MoveError::Illegal));
+}
+
+#[test]
+fn queenside_castling_moves_the_rook_to_d() {
+    let mut white = ChessGame::from_fen(CASTLING);
+    white.play(&mv("e1c1"), None).unwrap();
+    let board = white.board();
+    assert_eq!(board.get(sq("c1")), piece(Color::White, PieceKind::King));
+    assert_eq!(board.get(sq("d1")), piece(Color::White, PieceKind::Rook));
+    assert_eq!(board.get(sq("a1")), None);
+
+    let mut black = ChessGame::from_fen("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1");
+    black.play(&mv("e8c8"), None).unwrap();
+    let board = black.board();
+    assert_eq!(board.get(sq("c8")), piece(Color::Black, PieceKind::King));
+    assert_eq!(board.get(sq("d8")), piece(Color::Black, PieceKind::Rook));
+}
+
+#[test]
+fn a_promoting_capture_that_wins_promotes() {
+    let mut game = ChessGame::from_fen("3r4/4P3/8/8/8/8/k7/4K3 w - - 0 1");
+    game.play(&mv("e7d8q"), Some(DuelWinner::Attacker)).unwrap();
+    assert_eq!(
+        game.board().get(sq("d8")),
+        piece(Color::White, PieceKind::Queen)
+    );
+    assert_eq!(game.board().get(sq("e7")), None);
+}
+
+#[test]
+fn after_a_king_lost_its_duel_the_board_and_turn_are_final() {
+    let mut game = ChessGame::from_fen("k7/8/8/8/8/8/6p1/7K w - - 0 1");
+    game.play(&mv("h1g2"), Some(DuelWinner::Defender)).unwrap();
+    assert_eq!(game.side_to_move(), Color::Black);
+    let board = game.board();
+    assert_eq!(board.get(sq("g2")), piece(Color::Black, PieceKind::Pawn));
+    assert_eq!(board.get(sq("a8")), piece(Color::Black, PieceKind::King));
+    assert_eq!(board.pieces().count(), 2);
+}
+
+#[test]
+fn any_other_move_while_a_king_is_exposed_is_rejected() {
+    let mut game = ChessGame::from_fen(PINNED_ROOK);
+    game.play(&mv("e2e8"), Some(DuelWinner::Defender)).unwrap();
+    let before = game.board();
+    assert_eq!(game.play(&mv("h8h7"), None), Err(MoveError::Illegal));
+    assert_eq!(game.board(), before);
+    assert_eq!(game.side_to_move(), Color::Black);
 }
