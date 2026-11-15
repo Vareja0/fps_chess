@@ -53,6 +53,12 @@ enum Position {
     },
 }
 
+impl Default for ChessGame {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// One chess game, from the standard start to its result.
 pub struct ChessGame {
     position: Position,
@@ -120,59 +126,55 @@ impl ChessGame {
 
     /// Classify a move without playing it.
     pub fn check_move(&self, mv: &ChessMove) -> Result<MoveKind, MoveError> {
-        if let Position::Exposed { .. } = &self.position {
-            return if self.legal_moves().contains(mv) {
-                Ok(MoveKind::KingCapture)
-            } else {
-                Err(MoveError::Illegal)
-            };
-        }
-        let Position::Normal(board) = &self.position else {
-            return Err(MoveError::GameOver);
-        };
-        if self.result.is_some() {
-            return Err(MoveError::GameOver);
-        }
-        let engine_move = self.find(mv)?;
-        Ok(classify(board, engine_move))
+        self.resolve(mv).map(|(kind, _)| kind)
     }
 
     /// Play a move; captures need the duel's winner. On error nothing changes.
     pub fn play(&mut self, mv: &ChessMove, duel: Option<DuelWinner>) -> Result<(), MoveError> {
-        let kind = self.check_move(mv)?;
-        if kind == MoveKind::KingCapture {
-            if duel.is_some() {
-                return Err(MoveError::UnexpectedDuelResult);
-            }
-            self.capture_king(mv);
-            return Ok(());
-        }
-        let engine_move = self.find(mv)?;
-        let Position::Normal(board) = &mut self.position else {
-            return Err(MoveError::GameOver);
-        };
-        match (kind, duel) {
-            (MoveKind::Quiet, None) | (MoveKind::Capture { .. }, Some(DuelWinner::Attacker)) => {
-                board.play(engine_move);
-            }
-            (MoveKind::Capture { .. }, Some(DuelWinner::Defender)) => {
-                let board = board.clone();
-                self.position = failed_capture(&board, engine_move);
-                if let Position::Finished { side_to_move, .. } = &self.position {
-                    // Only a king that lost its duel ends here.
-                    self.result = Some(GameResult {
-                        winner: Some(*side_to_move),
-                        reason: ResultReason::KingLostDuel,
-                    });
+        let (kind, engine_move) = self.resolve(mv)?;
+        match (kind, duel, engine_move) {
+            (MoveKind::KingCapture, None, _) => self.capture_king(mv),
+            (MoveKind::Quiet, None, Some(m))
+            | (MoveKind::Capture { .. }, Some(DuelWinner::Attacker), Some(m)) => {
+                if let Position::Normal(board) = &mut self.position {
+                    board.play(m);
                 }
+                self.record();
+                self.evaluate();
             }
-            (MoveKind::Capture { .. }, None) => return Err(MoveError::DuelResultMissing),
-            (MoveKind::Quiet, Some(_)) => return Err(MoveError::UnexpectedDuelResult),
-            (MoveKind::KingCapture, _) => unreachable!("handled above"),
+            (MoveKind::Capture { .. }, Some(DuelWinner::Defender), Some(m)) => {
+                let Position::Normal(board) = &self.position else {
+                    unreachable!("captures exist only in a normal position");
+                };
+                let (position, result) = failed_capture(board, m);
+                self.position = position;
+                self.result = result;
+                self.record();
+                self.evaluate();
+            }
+            (MoveKind::Capture { .. }, None, _) => return Err(MoveError::DuelResultMissing),
+            _ => return Err(MoveError::UnexpectedDuelResult),
         }
-        self.record();
-        self.evaluate();
         Ok(())
+    }
+
+    /// Classify a move and find its engine form (none for a king capture).
+    /// Errors in precedence order: game over, then illegal.
+    fn resolve(&self, mv: &ChessMove) -> Result<(MoveKind, Option<cc::Move>), MoveError> {
+        if self.result.is_some() {
+            return Err(MoveError::GameOver);
+        }
+        match &self.position {
+            Position::Exposed { .. } if self.legal_moves().contains(mv) => {
+                Ok((MoveKind::KingCapture, None))
+            }
+            Position::Exposed { .. } => Err(MoveError::Illegal),
+            Position::Normal(board) => {
+                let m = self.find(mv)?;
+                Ok((classify(board, m), Some(m)))
+            }
+            Position::Finished { .. } => Err(MoveError::GameOver),
+        }
     }
 
     /// Take the exposed king with `mv` (already checked legal): game over.
@@ -201,7 +203,9 @@ impl ChessGame {
     }
 
     /// Add the current position to the repetition history, restarting it
-    /// after anything irreversible (capture, pawn move, duel: clock is 0).
+    /// after anything irreversible. A capture, a pawn move and every duel
+    /// (failed captures set it explicitly) leave the halfmove clock at 0,
+    /// so the clock is the signal (plan D4).
     fn record(&mut self) {
         if let Position::Normal(board) = &self.position {
             if board.halfmove_clock() == 0 {
@@ -296,17 +300,23 @@ fn classify(board: &cc::Board, m: cc::Move) -> MoveKind {
 
 /// The board after the attacker of `m` lost its duel: the attacking piece is
 /// removed, the defender stays, and the turn passes.
-fn failed_capture(board: &cc::Board, m: cc::Move) -> Position {
+fn failed_capture(board: &cc::Board, m: cc::Move) -> (Position, Option<GameResult>) {
     let attacker_side = board.side_to_move();
     let attacker = board.piece_on(m.from);
     let mut b = cc::BoardBuilder::from_board(board);
     *b.square_mut(m.from) = None;
     b.side_to_move = !attacker_side;
     if attacker == Some(cc::Piece::King) {
-        return Position::Finished {
+        let winner = color_from(!attacker_side);
+        let finished = Position::Finished {
             pieces: pieces_of(&b),
-            side_to_move: color_from(!attacker_side),
+            side_to_move: winner,
         };
+        let result = GameResult {
+            winner: Some(winner),
+            reason: ResultReason::KingLostDuel,
+        };
+        return (finished, Some(result));
     }
     b.en_passant = None;
     b.halfmove_clock = 0;
@@ -329,13 +339,15 @@ fn failed_capture(board: &cc::Board, m: cc::Move) -> Position {
     let attacker_king = find_king(&b, attacker_side);
     let attackers = attackers_of(&b, attacker_king, !attacker_side);
     if !attackers.is_empty() {
-        return Position::Exposed {
+        let exposed = Position::Exposed {
             pieces: b,
             king: attacker_king,
             attackers,
         };
+        return (exposed, None);
     }
-    Position::Normal(b.build().expect("a failed capture leaves a valid board"))
+    let board = b.build().expect("a failed capture leaves a valid board");
+    (Position::Normal(board), None)
 }
 
 fn find_king(b: &cc::BoardBuilder, color: cc::Color) -> cc::Square {
@@ -348,6 +360,7 @@ fn find_king(b: &cc::BoardBuilder, color: cc::Color) -> cc::Square {
 /// Squares of `by`'s pieces attacking `target`, using cozy's attack tables.
 /// No king branch: kings never stand next to each other.
 fn attackers_of(b: &cc::BoardBuilder, target: cc::Square, by: cc::Color) -> Vec<cc::Square> {
+    // Occupancy first: the sliding-piece attack sets depend on it.
     let mut occupied = cc::BitBoard::EMPTY;
     for sq in cc::Square::ALL {
         if b.square(sq).is_some() {
