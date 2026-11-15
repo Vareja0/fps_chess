@@ -12,7 +12,7 @@ use std::{
 
 use shared::{
     chess::{Board, Color},
-    protocol::{InputFrame, ServerMessage},
+    protocol::{InputFrame, MatchEndReason, ServerMessage},
     TICK_DT, TICK_RATE_HZ,
 };
 use tokio::{
@@ -69,7 +69,15 @@ impl MatchHandle {
     ) -> Result<(), mpsc::error::SendError<MatchCommand>> {
         self.tx.send(cmd).await
     }
+
+    /// The match task has stopped.
+    pub fn is_closed(&self) -> bool {
+        self.tx.is_closed()
+    }
 }
+
+/// How long an ending match waits to deliver `MatchEnded` to a slow client.
+const MATCH_ENDED_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Max queued inputs per player; older ones are dropped.
 const MAX_PENDING_INPUTS: usize = 32;
@@ -194,18 +202,34 @@ impl Match {
         let mut ticker = interval(Duration::from_secs_f32(1.0 / TICK_RATE_HZ as f32));
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
-            tokio::select! {
+            let running = tokio::select! {
                 cmd = rx.recv() => match cmd {
                     Some(cmd) => self.handle(cmd),
-                    None => break,
+                    None => false,
                 },
-                _ = ticker.tick() => self.step(),
+                _ = ticker.tick() => { self.step(); true }
+            };
+            if !running {
+                break;
             }
         }
+        self.finish().await;
         tracing::debug!(match_id = %self.match_id, "match stopped");
     }
 
-    fn handle(&mut self, cmd: MatchCommand) {
+    /// Tell whoever is still seated that the match is over. Unlike
+    /// snapshots this waits for buffer space (bounded), so it is not lost.
+    async fn finish(&mut self) {
+        for client in self.clients.values() {
+            let ended = SessionEvent::ToClient(ServerMessage::MatchEnded {
+                reason: MatchEndReason::OpponentLeft,
+            });
+            let _ = tokio::time::timeout(MATCH_ENDED_TIMEOUT, client.tx.send(ended)).await;
+        }
+    }
+
+    /// Apply one command. `false` = the match is over.
+    fn handle(&mut self, cmd: MatchCommand) -> bool {
         match cmd {
             MatchCommand::Input { session_id, frame } => {
                 if let Some(c) = self.clients.get_mut(&session_id) {
@@ -217,9 +241,11 @@ impl Match {
             MatchCommand::Leave { session_id } => {
                 if let Some(c) = self.clients.remove(&session_id) {
                     let _ = self.world.despawn(c.entity);
+                    return false;
                 }
             }
         }
+        true
     }
 
     /// One fixed simulation tick, then a snapshot to every client.
@@ -253,7 +279,7 @@ mod tests {
     use super::*;
     use shared::{
         chess::Color,
-        protocol::{EntityKind, EntityState},
+        protocol::{EntityKind, EntityState, MatchEndReason},
     };
     use std::f32::consts::PI;
     use tokio::time::timeout;
@@ -462,5 +488,43 @@ mod tests {
             assert_eq!(entity(&entities, white.entity_id).pos, [0.0, 0.0, -20.0]);
             assert_eq!(entity(&entities, black.entity_id).pos, [0.0, 0.0, 20.0]);
         }
+    }
+
+    /// Skips snapshots; the next other event must be `MatchEnded`.
+    async fn expect_ended(rx: &mut mpsc::Receiver<SessionEvent>) -> MatchEndReason {
+        loop {
+            match next_event(rx).await {
+                SessionEvent::ToClient(ServerMessage::Snapshot { .. }) => continue,
+                SessionEvent::ToClient(ServerMessage::MatchEnded { reason }) => return reason,
+                _ => panic!("expected MatchEnded"),
+            }
+        }
+    }
+
+    /// The match task has stopped (its command channel is closed).
+    async fn expect_stopped(handle: &MatchHandle) {
+        timeout(Duration::from_secs(1), async {
+            while !handle.is_closed() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("match task should have stopped");
+    }
+
+    #[tokio::test]
+    async fn when_a_player_leaves_the_opponent_is_told_and_the_match_stops() {
+        let (handle, mut rw, mut rb) = start();
+        expect_started(&mut rw).await;
+        expect_started(&mut rb).await;
+
+        handle
+            .send(MatchCommand::Leave {
+                session_id: "w".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(expect_ended(&mut rb).await, MatchEndReason::OpponentLeft);
+        expect_stopped(&handle).await;
     }
 }
