@@ -1,6 +1,5 @@
-import type { WeaponView } from "../net/protocol";
 import { describe, expect, test } from "vitest";
-import type { Board, ChessMove, Piece, PieceKind, Square } from "../net/protocol";
+import type { Board, ChessMove, Piece, PieceKind, Square, WeaponView } from "../net/protocol";
 import { choosePromotion, click, escape, stateChanged, targets, type Ctx } from "./selection";
 import { promotionOptions } from "./promotion";
 
