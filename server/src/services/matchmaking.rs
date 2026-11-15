@@ -83,10 +83,13 @@ impl Matchmaker {
         handle
     }
 
-    /// Take a session out of the queue. No-op if it is not queued.
-    pub fn leave(&self, session_id: &str) {
+    /// Take a session out of the queue. `true` if it was queued; `false` if
+    /// it was not (or was already paired off — pairing happens inside `join`).
+    pub fn leave(&self, session_id: &str) -> bool {
         let mut queue = self.queue.lock().expect("matchmaker queue poisoned");
+        let before = queue.len();
         queue.retain(|seat| seat.session_id != session_id);
+        queue.len() < before
     }
 }
 
@@ -278,6 +281,22 @@ mod tests {
         .await
         .expect("match should stop");
         assert!(mm.rejoin_handle(&token).is_none());
+    }
+
+    #[tokio::test]
+    async fn leave_reports_whether_it_removed_the_seat() {
+        let mm = Matchmaker::with_coin(|| true);
+        assert!(!mm.leave("nobody"));
+        let _a = join(&mm, "a", "alice");
+        assert!(mm.leave("a"));
+        assert!(!mm.leave("a"));
+
+        // Paired off = no longer in the queue: leave reports false.
+        let mut b = join(&mm, "b", "bob");
+        let mut c = join(&mm, "c", "carol");
+        paired(&mut b).await;
+        paired(&mut c).await;
+        assert!(!mm.leave("b"));
     }
 
     #[tokio::test]

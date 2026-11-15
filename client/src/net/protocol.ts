@@ -80,6 +80,7 @@ export type ClientMessage =
   | { type: "accept_draw" }
   | { type: "decline_draw" }
   | { type: "resign" }
+  | { type: "leave_queue" }
   | { type: "rejoin"; token: string };
 
 export type EntityKind = { type: "player"; name: string; health: number; ammo: number; reloading: boolean };

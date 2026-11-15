@@ -58,6 +58,8 @@ pub enum ClientMessage {
     Join {
         name: String,
     },
+    /// Leave the queue before being paired (menu Cancel, plan interface D1).
+    LeaveQueue,
     Input(InputFrame),
     Ping {
         t: f64,
@@ -399,6 +401,7 @@ mod tests {
         fn variant(m: &ClientMessage) -> &'static str {
             match m {
                 ClientMessage::Join { .. } => "join",
+                ClientMessage::LeaveQueue => "leave_queue",
                 ClientMessage::Input(InputFrame {
                     seq: _,
                     move_x: _,
@@ -537,6 +540,12 @@ mod tests {
         let v = serde_json::to_value(duel_phase(Some(Color::White), Some(15_000))).unwrap();
         assert_eq!(v["waiting_for"], "white");
         assert_eq!(v["grace_ms"], 15_000);
+    }
+
+    #[test]
+    fn leave_queue_parses() {
+        let msg: ClientMessage = serde_json::from_str(r#"{"type":"leave_queue"}"#).unwrap();
+        assert_eq!(msg, ClientMessage::LeaveQueue);
     }
 
     #[test]

@@ -117,6 +117,18 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                             Some(ServerMessage::RejoinRejected)
                         }
                     }
+                    (ClientMessage::LeaveQueue, State::Queued { .. }) => {
+                        // Only stand down when the seat was really removed:
+                        // a paired seat (leave -> false) gets its `Assigned`
+                        // next, and dropping it would ghost the match (D1).
+                        if state.matchmaker.leave(&session_id) {
+                            session = State::Idle;
+                        }
+                        None
+                    }
+                    (ClientMessage::LeaveQueue, _) => Some(ServerMessage::Error {
+                        message: "not queued".into(),
+                    }),
                     (ClientMessage::Join { .. } | ClientMessage::Rejoin { .. }, _) => {
                         Some(ServerMessage::Error {
                             message: "already joined".into(),
@@ -190,7 +202,9 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
     }
 
     match session {
-        State::Queued { .. } => state.matchmaker.leave(&session_id),
+        State::Queued { .. } => {
+            state.matchmaker.leave(&session_id);
+        }
         State::InMatch { handle, .. } => {
             let _ = handle
                 .send(MatchCommand::Leave {
@@ -224,8 +238,9 @@ fn to_command(msg: ClientMessage, session_id: &str) -> Option<MatchCommand> {
         ClientMessage::OfferDraw => Some(MatchCommand::OfferDraw { session_id }),
         ClientMessage::AcceptDraw => Some(MatchCommand::AcceptDraw { session_id }),
         ClientMessage::DeclineDraw => Some(MatchCommand::DeclineDraw { session_id }),
-        ClientMessage::Join { .. } | ClientMessage::Ping { .. } | ClientMessage::Rejoin { .. } => {
-            None
-        }
+        ClientMessage::Join { .. }
+        | ClientMessage::Ping { .. }
+        | ClientMessage::Rejoin { .. }
+        | ClientMessage::LeaveQueue => None,
     }
 }
