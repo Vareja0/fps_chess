@@ -48,6 +48,19 @@ sqlx migrate run --source server/migrations   # needs `cargo install sqlx-cli`
 cargo run -p server
 ```
 
+## 3D models
+
+Source models live uncompressed in `client/assets-src/`. The game loads compressed copies from
+`client/public/models/` (meshopt geometry + WebP textures, decoded by three.js). After changing a
+source model, regenerate:
+
+```sh
+cd client && npm run optimize:models
+```
+
+Never edit the files in `public/models/` by hand, and never re-optimize an already optimized file
+(compression is lossy and would stack).
+
 ## Checks
 
 ```sh

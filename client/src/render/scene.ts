@@ -1,5 +1,6 @@
 // Three.js scene: board, lighting, and one mesh per networked entity.
-// Board and pieces use the glTF chess set (`public/models/chess-set.glb`);
+// Board and pieces use the glTF chess set (`public/models/chess-set.glb`,
+// generated from `assets-src/` by `npm run optimize:models`);
 // until it loads they show as flat tiles and cylinders. Players are capsules.
 import * as THREE from "three";
 import type { Color, EntityState, NetId, PieceKind } from "../net/protocol";
@@ -90,10 +91,10 @@ export class GameScene {
 
       const boardNode = gltf.scene.getObjectByName("board");
       if (boardNode) {
-        // Same orientation as the arena (white on -z, a-file on -x); scale it
-        // and sink it so its playing surface sits at y = 0.
-        const board = boardNode.clone();
-        board.position.set(0, 0, 0);
+        // Same orientation as the arena (white on -z, a-file on -x) and
+        // centred on the origin; scale it and sink it so its playing surface
+        // sits at y = 0.
+        const board = new THREE.Group().add(boardNode.clone());
         board.scale.setScalar(PIECE_SCALE);
         board.updateMatrixWorld(true);
         board.position.y = -new THREE.Box3().setFromObject(board).max.y;
@@ -109,10 +110,7 @@ export class GameScene {
         if (!m) return;
         const key = `${m[1]}_${m[2]}` as PieceKey;
         if (templates.has(key)) return;
-        const t = node.clone();
-        t.position.set(0, 0, 0);
-        t.scale.setScalar(PIECE_SCALE);
-        templates.set(key, t);
+        templates.set(key, pieceTemplate(node));
       });
       this.pieceTemplates = templates;
       // Swap placeholders of pieces that spawned before the model loaded.
@@ -151,6 +149,24 @@ function buildBoard(): THREE.Object3D {
     }
   }
   return group;
+}
+
+/**
+ * Arena-scale piece with its base at the origin. The node is placed on some
+ * square of the model board; shift it back by that square's centre and rest
+ * it on y = 0. The node's own transform is kept (meshopt dequantisation).
+ */
+function pieceTemplate(node: THREE.Object3D): THREE.Object3D {
+  const inner = node.clone();
+  const squareCenter = (v: number) => (Math.floor(v / MODEL_SQUARE_SIZE) + 0.5) * MODEL_SQUARE_SIZE;
+  inner.position.x -= squareCenter(node.position.x);
+  inner.position.z -= squareCenter(node.position.z);
+  inner.updateMatrixWorld(true);
+  inner.position.y -= new THREE.Box3().setFromObject(inner).min.y;
+
+  const holder = new THREE.Group().add(inner);
+  holder.scale.setScalar(PIECE_SCALE);
+  return holder;
 }
 
 function playerMesh(): THREE.Object3D {
