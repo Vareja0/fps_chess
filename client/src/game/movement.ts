@@ -21,6 +21,11 @@ export interface MotionState {
   onGround: boolean;
 }
 
+/** An independent copy of a motion state. */
+export function cloneState(s: MotionState): MotionState {
+  return { pos: [...s.pos], vel: [...s.vel], onGround: s.onGround };
+}
+
 /** Standing still on the ground at `pos`. */
 export function atRest(pos: Vec3): MotionState {
   return { pos: [...pos], vel: [0, 0, 0], onGround: true };

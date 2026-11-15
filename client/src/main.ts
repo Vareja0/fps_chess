@@ -422,7 +422,9 @@ function frame(now: number): void {
 
   scene.sync(interp.sample(now), match.myId);
   if (match.myId !== undefined) {
-    const feel = cameraFeel.update(predictor.state, controls.yaw, now - frameStart);
+    // Frozen while paused; capped after a stall so the bob doesn't jump.
+    const feelDt = match.paused ? 0 : Math.min(100, now - frameStart);
+    const feel = cameraFeel.update(predictor.state, controls.yaw, feelDt);
     scene.setView(predictor.drawn(frameStep.alpha), controls.yaw, controls.pitch, feel);
   }
   scene.render(now);

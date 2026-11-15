@@ -33,6 +33,23 @@ pub struct InputFrame {
     pub jump: bool,
 }
 
+impl InputFrame {
+    /// A frame that moves nothing and asks for nothing, looking along `yaw`
+    /// (movement-feel D6, D11; mirror: `neutralFrame` in `client/src/game/movement.ts`).
+    pub fn neutral(seq: u32, yaw: f32, pitch: f32) -> Self {
+        Self {
+            seq,
+            move_x: 0.0,
+            move_z: 0.0,
+            yaw,
+            pitch,
+            fire: false,
+            reload: false,
+            jump: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientMessage {

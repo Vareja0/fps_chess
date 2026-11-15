@@ -54,6 +54,15 @@ describe("CameraFeel", () => {
     expect(y).toBeCloseTo(0, 6);
   });
 
+  test("a new landing during a dip restarts it from the new fall speed", () => {
+    const f = new CameraFeel();
+    f.update(state([0, -6.5, 0], false), 0, at60);
+    f.update(state([0, 0, 0]), 0, at60);
+    f.update(state([0, 0, 0]), 0, 50); // part-way through recovering
+    f.update(state([0, -3, 0], false), 0, at60);
+    expect(f.update(state([0, 0, 0]), 0, at60).offsetY).toBeCloseTo(-0.024, 6);
+  });
+
   test("a hard landing dips at most 8 cm", () => {
     const f = new CameraFeel();
     f.update(state([0, -30, 0], false), 0, at60);

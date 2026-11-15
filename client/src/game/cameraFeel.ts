@@ -41,6 +41,7 @@ export class CameraFeel {
     const [vx, vy, vz] = state.vel;
     const speed = Math.min(1, Math.hypot(vx, vz) / MAX_SPEED);
     const dt = dtMs / 1000;
+    let recoverMs = dtMs;
 
     // Head bob, on the ground only.
     let bob = 0;
@@ -57,14 +58,14 @@ export class CameraFeel {
       this.wasAirborne = false;
       this.dip = Math.min(MAX_DIP, DIP_PER_FALL_SPEED * this.fallSpeed);
       this.dipLeftMs = DIP_RECOVERY_MS;
-      dtMs = 0; // the landing frame shows the full dip
+      recoverMs = 0; // the landing frame shows the full dip
     }
-    this.dipLeftMs = Math.max(0, this.dipLeftMs - dtMs);
+    this.dipLeftMs = Math.max(0, this.dipLeftMs - recoverMs);
     const dip = this.dip * (this.dipLeftMs / DIP_RECOVERY_MS);
 
     // Strafe roll and FOV kick, eased frame-rate independently.
     const sideways = (vx * Math.cos(yaw) - vz * Math.sin(yaw)) / MAX_SPEED;
-    const k = ease(dt * 1000);
+    const k = ease(dtMs);
     this.roll += (-MAX_ROLL * sideways - this.roll) * k;
     this.fov += (MAX_FOV_KICK * speed - this.fov) * k;
 

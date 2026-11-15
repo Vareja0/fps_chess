@@ -397,16 +397,7 @@ fn apply_inputs(
         *ack = input.seq;
         let values = [input.move_x, input.move_z, input.yaw, input.pitch];
         if !values.iter().all(|v| v.is_finite()) {
-            let neutral = InputFrame {
-                seq: input.seq,
-                move_x: 0.0,
-                move_z: 0.0,
-                yaw: t.yaw,
-                pitch: 0.0,
-                fire: false,
-                reload: false,
-                jump: false,
-            };
+            let neutral = InputFrame::neutral(input.seq, t.yaw, 0.0);
             t.motion = movement::step(t.motion, &neutral, TICK_DT);
             continue;
         }

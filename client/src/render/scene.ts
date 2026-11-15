@@ -151,8 +151,7 @@ export class GameScene {
     resize();
   }
 
-  /** First-person camera at the local player's predicted position. */
-  /** First-person camera; `feel` is the cosmetic bob / dip / roll / FOV kick (movement-feel D8). */
+  /** First-person camera at the local player's drawn position; `feel` is the cosmetic bob / dip / roll / FOV kick (movement-feel D8). */
   setView(
     pos: [number, number, number],
     yaw: number,

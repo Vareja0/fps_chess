@@ -5,9 +5,7 @@
 // tick (plan: docs/plans/smooth-own-movement.md).
 import type { InputFrame, Vec3 } from "../net/protocol";
 import { TICK_DT } from "../net/protocol";
-import { atRest, step, type MotionState } from "./movement";
-
-const copy = (s: MotionState): MotionState => ({ pos: [...s.pos], vel: [...s.vel], onGround: s.onGround });
+import { atRest, cloneState as copy, step, type MotionState } from "./movement";
 
 export class Predictor {
   private current: MotionState = atRest([0, 0, 0]);
