@@ -404,17 +404,22 @@ async fn running_out_of_time_loses_at_exactly_ten_minutes() {
         rw.try_recv(),
         Err(mpsc::error::TryRecvError::Empty)
     ));
-    let ended = next_event_within(&mut rb, Duration::from_secs(1)).await;
-    let SessionEvent::ToClient(ServerMessage::MatchEnded { result }) = ended else {
-        panic!("expected MatchEnded");
+    advance(Duration::from_millis(1)).await;
+    for _ in 0..5 {
+        tokio::task::yield_now().await;
+    }
+    let timeout_loss = GameResult {
+        winner: Some(Color::Black),
+        reason: ResultReason::Timeout,
     };
-    assert_eq!(
-        result,
-        GameResult {
-            winner: Some(Color::Black),
-            reason: ResultReason::Timeout
+    for rx in [&mut rw, &mut rb] {
+        match rx.try_recv() {
+            Ok(SessionEvent::ToClient(ServerMessage::MatchEnded { result })) => {
+                assert_eq!(result, timeout_loss)
+            }
+            _ => panic!("MatchEnded must arrive at exactly 600 s"),
         }
-    );
+    }
 }
 
 #[test]
@@ -868,4 +873,24 @@ async fn no_draw_offers_during_a_duel() {
     send_cmd(&h, offer, "b").await;
     let after = until_chess_state(&mut rw).await;
     assert_eq!(after.draw_offer, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_duel_the_side_to_move_can_still_run_out_of_time() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    let after = until_chess_state(&mut rw).await;
+    assert_eq!(after.clocks.running, Some(Color::Black));
+    until_chess_state(&mut rb).await;
+    let ended = next_event_within(&mut rw, Duration::from_secs(601)).await;
+    let SessionEvent::ToClient(ServerMessage::MatchEnded { result }) = ended else {
+        panic!("expected MatchEnded");
+    };
+    assert_eq!(
+        result,
+        GameResult {
+            winner: Some(Color::White),
+            reason: ResultReason::Timeout
+        }
+    );
 }
