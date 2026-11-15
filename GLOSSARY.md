@@ -15,10 +15,13 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Duel**: real-time 1v1 first-person fight that decides a capture. _Avoid:_ fight, battle, round.
 - **Attacker**: in a duel, the player whose piece made the capturing move, and that piece.
 - **Defender**: in a duel, the owner of the piece being captured, and that piece.
+- **Result**: how a match's chess game ended: the winning side (or a draw) and the reason. _Avoid:_ outcome (used for a single duel).
+- **Failed capture**: a capture whose attacker lost the duel; the attacking piece is removed and the defender stays.
+- **Exposed king**: a king left attacked by the side to move after its own side's failed capture; it can be taken (king capture).
 - **Arena**: the map a duel is played in.
 - **Weapon tier**: gun strength (1-4) given by the piece a player duels as; follows piece value.
 - **Trait**: the one movement ability a piece has in duels (e.g. knight double jump). _Avoid:_ skill, power.
-- **King capture**: taking a king left attacked after a lost duel; wins the game instantly, no duel.
+- **King capture**: taking an exposed king; wins the game instantly, no duel.
 - **Chess clock**: per-side thinking time (10 min); runs in the chess phase, paused during duels.
 - **Grace period**: time a duel waits for a disconnected duelist to return (15 s) before they lose it.
 - **Piece value**: standard chess value (pawn 1, knight/bishop 3, rook 5, queen 9) used to pick the weapon tier.
