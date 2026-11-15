@@ -68,12 +68,31 @@ pub enum ServerMessage {
         ack_input_seq: u32,
         entities: Vec<EntityState>,
     },
+    /// Paired with an opponent: which side you play and where you start.
+    MatchStarted {
+        match_id: String,
+        side: Color,
+        opponent_name: String,
+        entity_id: NetId,
+        spawn_pos: [f32; 3],
+        spawn_yaw: f32,
+    },
+    /// Your match is over; send `Join` to queue again.
+    MatchEnded {
+        reason: MatchEndReason,
+    },
     Pong {
         t: f64,
     },
     Error {
         message: String,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MatchEndReason {
+    OpponentLeft,
 }
 
 #[cfg(test)]
@@ -106,5 +125,39 @@ mod tests {
         assert_eq!(v["kind"]["type"], "piece");
         assert_eq!(v["kind"]["color"], "white");
         assert_eq!(v["kind"]["piece"], "knight");
+    }
+
+    fn json(s: &str) -> serde_json::Value {
+        serde_json::from_str(s).unwrap()
+    }
+
+    #[test]
+    fn match_started_json_shape() {
+        let msg = ServerMessage::MatchStarted {
+            match_id: "m".into(),
+            side: Color::White,
+            opponent_name: "bob".into(),
+            entity_id: 3,
+            spawn_pos: [0.0, 0.0, -20.0],
+            spawn_yaw: 0.0,
+        };
+        assert_eq!(
+            serde_json::to_value(&msg).unwrap(),
+            json(
+                r#"{"type":"match_started","match_id":"m","side":"white","opponent_name":"bob",
+                    "entity_id":3,"spawn_pos":[0.0,0.0,-20.0],"spawn_yaw":0.0}"#
+            )
+        );
+    }
+
+    #[test]
+    fn match_ended_json_shape() {
+        let msg = ServerMessage::MatchEnded {
+            reason: MatchEndReason::OpponentLeft,
+        };
+        assert_eq!(
+            serde_json::to_value(&msg).unwrap(),
+            json(r#"{"type":"match_ended","reason":"opponent_left"}"#)
+        );
     }
 }

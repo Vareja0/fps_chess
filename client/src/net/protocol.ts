@@ -35,8 +35,20 @@ export interface EntityState {
   yaw: number;
 }
 
+export type MatchEndReason = "opponent_left";
+
 export type ServerMessage =
   | { type: "welcome"; session_id: string; entity_id: NetId; tick_rate: number }
   | { type: "snapshot"; tick: number; ack_input_seq: number; entities: EntityState[] }
+  | {
+      type: "match_started";
+      match_id: string;
+      side: Color;
+      opponent_name: string;
+      entity_id: NetId;
+      spawn_pos: Vec3;
+      spawn_yaw: number;
+    }
+  | { type: "match_ended"; reason: MatchEndReason }
   | { type: "pong"; t: number }
   | { type: "error"; message: string };

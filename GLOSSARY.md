@@ -5,7 +5,9 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 
 ## Game
 
-- **Match**: one game between two players (white and black), from first move to game over. _Avoid:_ room, game (ambiguous).
+- **Match**: one game between two players (white and black), from first move to game over. _Avoid:_ room, game (ambiguous), lobby.
+- **Queue**: players waiting to be paired into a match, first come first served. _Avoid:_ lobby, waiting room.
+- **Opponent**: the other player in a player's match.
 - **Side**: white or black; the player controlling those pieces. _Avoid:_ team.
 - **Chess phase**: turn-based part of a match where the side to move picks a move on the board.
 - **Move**: a chess move proposed by a player and validated by the server.
@@ -23,7 +25,6 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Piece**: a chess piece on the board (`ChessPiece` component). Has a color and a kind.
 - **Board**: the 8x8 chess position (`shared::chess::Board`), and its 3D model.
 - **Square**: one board cell, `file` 0..8 (a..h) and `rank` 0..8 (1..8). `SQUARE_SIZE` world units wide.
-- **Lobby** _(temporary)_: the current free-roam match everyone joins; replaced by two-player matches (ADR-0004).
 
 ## Networking
 
