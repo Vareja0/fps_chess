@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { OutlineEffect } from "three/examples/jsm/effects/OutlineEffect.js";
-import type { Board, Color, EntityState, NetId, Piece, PieceKind, Square } from "../net/protocol";
+import type { Board, Color, EntityState, NetId, Piece, PieceKind, Square, WeaponKind } from "../net/protocol";
 import type { PieceMove } from "../game/boardDiff";
 import { squareKey } from "../game/board";
 import { SQUARE_SIZE } from "../net/protocol";
@@ -16,6 +16,8 @@ import {
   pieceColor,
   placeholderPiece,
   duelBody,
+  kickOffset,
+  weaponMesh,
   squareCenter,
   TARGET_DISC_MATERIAL,
 } from "./meshes";
@@ -34,6 +36,8 @@ type PieceKey = `${PieceKind}_${Color}`;
 const TRACER_MS = 80;
 const FLASH_MS = 50;
 const FLASH_INTENSITY = 6;
+/** Where the weapon model sits in front of the eye (camera space, plan D3). */
+const WEAPON_POS = { x: 0.25, y: -0.22, z: -0.5 };
 const TRACER_MATERIAL = new THREE.LineBasicMaterial({ color: 0xfff1a8 });
 TRACER_MATERIAL.userData.outlineParameters = { visible: false };
 
@@ -95,6 +99,9 @@ export class GameScene {
    */
   private flash = new THREE.PointLight(0xffd27a, 0, 8);
   private flashUntil = 0;
+  /** First-person weapon model, a child of the camera (plan: duel-view.md, D3). */
+  private weapon = new THREE.Group();
+  private lastKick = -Infinity;
   /** The piece the opponent duels as; its body is drawn as that piece. */
   private opponent: Piece = { color: "white", kind: "pawn" };
 
@@ -115,6 +122,11 @@ export class GameScene {
     this.scene.add(this.pieces);
     this.scene.add(this.highlights);
     this.scene.add(this.flash);
+    // The camera joins the scene so the weapon model (its child) renders.
+    this.weapon.position.set(WEAPON_POS.x, WEAPON_POS.y, WEAPON_POS.z);
+    this.weapon.visible = false;
+    this.camera.add(this.weapon);
+    this.scene.add(this.camera);
 
     this.orbit = new OrbitControls(this.camera, this.renderer.domElement);
     this.orbit.target.set(0, 0, 0);
@@ -152,6 +164,7 @@ export class GameScene {
    * position is enough: the orbit target is always the board centre.
    */
   enterFirstPerson(): void {
+    this.weapon.visible = true;
     if (this.savedOrbit) return;
     this.savedOrbit = this.camera.position.clone();
     this.orbit.enabled = false;
@@ -159,6 +172,7 @@ export class GameScene {
 
   /** Duel over: back to the orbit view the player had before. */
   leaveFirstPerson(): void {
+    this.weapon.visible = false;
     if (!this.savedOrbit) return;
     this.camera.position.copy(this.savedOrbit);
     this.savedOrbit = null;
@@ -308,6 +322,16 @@ export class GameScene {
     this.effects.push({ obj: line, until: now + TRACER_MS });
   }
 
+  /** The weapon model for this duel. */
+  setWeapon(kind: WeaponKind): void {
+    this.weapon.clear().add(weaponMesh(kind));
+  }
+
+  /** The own weapon fired: kick it back. */
+  kick(now = performance.now()): void {
+    this.lastKick = now;
+  }
+
   /** A flash of light at the camera: the own weapon fired. */
   muzzleFlash(now = performance.now()): void {
     this.flash.position.copy(this.camera.position);
@@ -328,6 +352,7 @@ export class GameScene {
   render(now = performance.now()): void {
     this.updateSlides(now);
     this.updateEffects(now);
+    this.weapon.position.z = WEAPON_POS.z + kickOffset(now - this.lastKick);
     this.outline.render(this.scene, this.camera);
   }
 

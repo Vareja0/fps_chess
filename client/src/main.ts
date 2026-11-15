@@ -319,6 +319,7 @@ conn.onMessage((msg) => {
         const them = me === msg.phase.attacker ? msg.phase.defender : msg.phase.attacker;
         hud.setOverlayText(fightPrompt(me.kind, them.kind));
         scene.setDuelOpponent(them);
+        scene.setWeapon(msg.phase.weapon.kind);
         scene.enterFirstPerson();
         hud.setCrosshair(true);
         predictor.reset(msg.phase.spawn_pos);
@@ -501,6 +502,7 @@ function frame(now: number): void {
     // Effects start where the player is drawn this frame (plan D5).
     const p = predictor.drawn(frameStep.alpha);
     scene.muzzleFlash();
+    scene.kick();
     for (const { yaw, pitch } of fired) scene.tracer(gunSpot(p, yaw), aimDir(yaw, pitch), MISS_TRACER);
     fired.length = 0;
   }

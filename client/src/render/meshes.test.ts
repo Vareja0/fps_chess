@@ -3,6 +3,9 @@ import * as THREE from "three";
 import {
   buildBoard,
   duelBody,
+  kickOffset,
+  weaponMesh,
+  weaponModelSize,
   highlightMaterial,
   placeholderPiece,
   scaleToHeight,
@@ -100,5 +103,32 @@ describe("duel bodies", () => {
   test("without the chess set, the placeholder shape stands in", () => {
     const body = duelBody(null, "pawn", "white");
     expect(height(body).h).toBeCloseTo(1.8, 5);
+  });
+});
+
+describe("weapon model", () => {
+  test("one box size per weapon, LMG longest, pistol shortest", () => {
+    expect(weaponModelSize("pistol")).toEqual([0.06, 0.1, 0.2]);
+    expect(weaponModelSize("shotgun")).toEqual([0.09, 0.1, 0.55]);
+    expect(weaponModelSize("smg")).toEqual([0.07, 0.11, 0.32]);
+    expect(weaponModelSize("assault_rifle")).toEqual([0.07, 0.1, 0.5]);
+    expect(weaponModelSize("heavy")).toEqual([0.1, 0.14, 0.65]);
+  });
+
+  test("a toon box in the weapon's colour, outlined", () => {
+    const m = weaponMesh("shotgun") as THREE.Mesh;
+    m.geometry.computeBoundingBox();
+    const size = m.geometry.boundingBox!.getSize(new THREE.Vector3());
+    expect([size.x, size.y, size.z].map((v) => +v.toFixed(3))).toEqual([0.09, 0.1, 0.55]);
+    expect(m.material).toBe(toonMaterial(0x8a5a3c));
+    expect((m.material as THREE.Material).userData.outlineParameters).toBeUndefined();
+  });
+
+  test("the kick pulls back 5 cm and settles over 60 ms", () => {
+    expect(kickOffset(0)).toBeCloseTo(0.05, 6);
+    expect(kickOffset(30)).toBeCloseTo(0.025, 6);
+    expect(kickOffset(60)).toBe(0);
+    expect(kickOffset(500)).toBe(0);
+    expect(kickOffset(-1)).toBe(0);
   });
 });

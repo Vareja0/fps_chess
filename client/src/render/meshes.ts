@@ -2,7 +2,7 @@
 // player bodies and highlight materials, in the cartoon look
 // (plan: docs/plans/cartoon-look.md, D1, D4, D5, D11).
 import * as THREE from "three";
-import type { Color, PieceKind, Square } from "../net/protocol";
+import type { Color, PieceKind, Square, WeaponKind } from "../net/protocol";
 import { SQUARE_SIZE } from "../net/protocol";
 import { HIGHLIGHT, PALETTE, TARGET_OPACITY, TILE_OPACITY } from "./palette";
 import { toonify, toonMaterial } from "./toon";
@@ -102,3 +102,33 @@ export function highlightMaterial(color: number): THREE.Material {
 export const TARGET_DISC_MATERIAL = noOutline(
   new THREE.MeshBasicMaterial({ color: HIGHLIGHT.target, transparent: true, opacity: TARGET_OPACITY, depthWrite: false }),
 );
+
+// ---- first-person weapon model (plan: duel-view.md, D3) ----
+
+/** Width x height x length (metres) and colour of each weapon's placeholder box. */
+const WEAPON_MODEL: Record<WeaponKind, { size: [number, number, number]; color: number }> = {
+  pistol: { size: [0.06, 0.1, 0.2], color: 0x6b6f78 },
+  shotgun: { size: [0.09, 0.1, 0.55], color: 0x8a5a3c },
+  smg: { size: [0.07, 0.11, 0.32], color: 0x4c5a6b },
+  assault_rifle: { size: [0.07, 0.1, 0.5], color: 0x3f4a3a },
+  heavy: { size: [0.1, 0.14, 0.65], color: 0x2e2e33 },
+};
+
+export function weaponModelSize(kind: WeaponKind): [number, number, number] {
+  return WEAPON_MODEL[kind].size;
+}
+
+/** The weapon's box, pointing down -z (forward in camera space), outlined. */
+export function weaponMesh(kind: WeaponKind): THREE.Object3D {
+  const [w, h, l] = WEAPON_MODEL[kind].size;
+  return new THREE.Mesh(new THREE.BoxGeometry(w, h, l), toonMaterial(WEAPON_MODEL[kind].color));
+}
+
+const KICK_M = 0.05;
+const KICK_MS = 60;
+
+/** How far the weapon is pushed back `ms` after a shot. */
+export function kickOffset(ms: number): number {
+  return ms >= 0 && ms < KICK_MS ? KICK_M * (1 - ms / KICK_MS) : 0;
+}
+
