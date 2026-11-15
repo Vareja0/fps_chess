@@ -183,7 +183,7 @@ Client (typecheck + manual): C4 a capture → both tabs switch to first person (
 - Resign or leave during a duel ends the game; the duel is abandoned.
 - A flood of commands can delay ticks / timers (biased select); D18's check on every wake bounds the flag error. Accepted.
 - Real disconnects always reach the match as `Leave` from the session, so "noticed at the next send" only matters in tests.
-- A capture that ends the game (e.g. mates) when applied after the stand-in: `MatchEnded` directly, no new chess-phase `MatchState`.
+- A capture that ends the game (e.g. mates) when applied after the stand-in: a final `MatchState` with the new board, then `MatchEnded` (D27).
 - Stand-in: the attacker never loses, so `king_lost_duel` / exposed king cannot occur until #7.
 - A seat closed between messages in the chess phase is noticed at the next `MatchState` send (D17) or via `Leave`.
 

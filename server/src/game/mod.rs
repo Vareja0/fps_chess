@@ -144,10 +144,11 @@ fn index(side: Color) -> usize {
     }
 }
 
-fn other(side: Color) -> Color {
-    match side {
-        Color::White => Color::Black,
-        Color::Black => Color::White,
+/// `winner` wins for `reason`.
+fn win_for(winner: Color, reason: ResultReason) -> GameResult {
+    GameResult {
+        winner: Some(winner),
+        reason,
     }
 }
 
@@ -230,22 +231,29 @@ pub struct Match {
     world: hecs::World,
     tick: u64,
     next_net_id: u64,
+    /// Duels started so far (restarts the tick per duel).
+    duels: u64,
 }
 
 impl Match {
     pub fn new(match_id: String, white: Seat, black: Seat) -> Self {
-        Self::with_game(match_id, white, black, ChessGame::new())
+        Self::build(match_id, white, black, ChessGame::new())
     }
 
     /// Match starting from a given chess position (tests).
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn with_game(match_id: String, white: Seat, black: Seat, game: ChessGame) -> Self {
+        Self::build(match_id, white, black, game)
+    }
+
+    fn build(match_id: String, white: Seat, black: Seat, game: ChessGame) -> Self {
         let mut m = Self {
             match_id,
             game,
             world: hecs::World::new(),
             tick: 0,
             next_net_id: 1,
+            duels: 0,
             phase: MatchPhase::Chess,
             clocks: Clocks::new(),
             draw_offer: None,
@@ -281,12 +289,15 @@ impl Match {
     async fn run(mut self, mut rx: mpsc::Receiver<MatchCommand>, handle: MatchHandle) {
         self.clocks.start(Color::White, Instant::now());
         let mut flow = self.announce(handle);
-        let mut ticker: Option<Interval> = None;
+        // The fixed tick runs only during a duel and restarts with each duel,
+        // so a duel's first snapshot is immediate (D21).
+        let mut ticker: Option<(u64, Interval)> = None;
         while let Flow::Continue = flow {
-            // The fixed tick runs only during a duel (D21).
             let duel_end = match self.phase {
                 MatchPhase::Duel { ends_at, .. } => {
-                    ticker.get_or_insert_with(duel_ticker);
+                    if ticker.as_ref().map(|(n, _)| *n) != Some(self.duels) {
+                        ticker = Some((self.duels, duel_ticker()));
+                    }
                     Some(ends_at)
                 }
                 MatchPhase::Chess => {
@@ -301,7 +312,7 @@ impl Match {
                     Some(cmd) => self.handle(cmd, Instant::now()),
                     None => Flow::End(None),
                 },
-                _ = tick_opt(&mut ticker) => self.on_tick(Instant::now()),
+                _ = tick_opt(ticker.as_mut().map(|(_, t)| t)) => self.on_tick(Instant::now()),
                 _ = sleep_until_opt(duel_end) => self.before(Instant::now()),
                 _ = sleep_until_opt(flag) => self.before(Instant::now()),
             };
@@ -403,10 +414,7 @@ impl Match {
             }
         }
         match self.clients.values().next() {
-            Some(winner) => Flow::End(Some(GameResult {
-                winner: Some(winner.side),
-                reason: ResultReason::OpponentLeft,
-            })),
+            Some(winner) => Flow::End(Some(win_for(winner.side, ResultReason::OpponentLeft))),
             None => Flow::End(None),
         }
     }
@@ -423,10 +431,7 @@ impl Match {
     /// Running out of time loses (D7, D18).
     fn check_flag(&mut self, now: Instant) -> Flow {
         match self.clocks.flagged(now) {
-            Some(side) => Flow::End(Some(GameResult {
-                winner: Some(other(side)),
-                reason: ResultReason::Timeout,
-            })),
+            Some(side) => Flow::End(Some(win_for(side.opposite(), ResultReason::Timeout))),
             None => Flow::Continue,
         }
     }
@@ -470,10 +475,7 @@ impl Match {
             MatchCommand::ProposeMove { session_id, mv } => self.propose(&session_id, mv, now),
             MatchCommand::Resign { session_id } => match self.side_of(&session_id) {
                 // Any phase, including a duel (D6).
-                Some(side) => Flow::End(Some(GameResult {
-                    winner: Some(other(side)),
-                    reason: ResultReason::Resignation,
-                })),
+                Some(side) => Flow::End(Some(win_for(side.opposite(), ResultReason::Resignation))),
                 None => Flow::Continue,
             },
             MatchCommand::OfferDraw { session_id } => {
@@ -516,7 +518,7 @@ impl Match {
         let Some(side) = self.side_of(session_id) else {
             return false;
         };
-        matches!(self.phase, MatchPhase::Chess) && self.draw_offer == Some(other(side))
+        matches!(self.phase, MatchPhase::Chess) && self.draw_offer == Some(side.opposite())
     }
 
     fn propose(&mut self, session_id: &str, mv: ChessMove, now: Instant) -> Flow {
@@ -537,7 +539,7 @@ impl Match {
         };
         // The opponent's move (a capture too) declines an open offer; the
         // offerer's own move keeps it (D5, D12).
-        if self.draw_offer == Some(other(side)) {
+        if self.draw_offer == Some(side.opposite()) {
             self.draw_offer = None;
         }
         if let MoveKind::Capture { attacker, defender } = kind {
@@ -554,8 +556,8 @@ impl Match {
     /// next turn's clock and state.
     fn after_move(&mut self, now: Instant) -> Flow {
         if let Some(result) = self.game.result() {
-            // Final board first (D27); the rules result stands even if a
-            // seat can no longer receive it.
+            // Final board first (D27). A seat that cannot receive it does
+            // not change the result: the rules decided the game.
             let _ = self.broadcast_state(now);
             return Flow::End(Some(result));
         }
@@ -572,6 +574,7 @@ impl Match {
         now: Instant,
     ) -> Flow {
         self.clocks.stop(now);
+        self.duels += 1;
         self.phase = MatchPhase::Duel {
             mv,
             attacker,
@@ -676,7 +679,7 @@ fn duel_ticker() -> Interval {
 }
 
 /// Next tick, or forever when no ticker runs.
-async fn tick_opt(ticker: &mut Option<Interval>) {
+async fn tick_opt(ticker: Option<&mut Interval>) {
     match ticker {
         Some(t) => {
             t.tick().await;
