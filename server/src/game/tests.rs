@@ -932,19 +932,79 @@ async fn a_promoting_capture_promotes_when_the_attacker_wins() {
     );
 }
 
+fn leave(session_id: &str) -> MatchCommand {
+    MatchCommand::Leave {
+        session_id: session_id.into(),
+    }
+}
+
+/// `(waiting_for, grace_ms, time_left_ms)` of a duel-phase state.
+fn pause_of(state: &State) -> (Option<Color>, Option<u64>, u64) {
+    match state.phase {
+        PhaseView::Duel {
+            waiting_for,
+            grace_ms,
+            time_left_ms,
+            ..
+        } => (waiting_for, grace_ms, time_left_ms),
+        PhaseView::Chess => panic!("expected the duel phase"),
+    }
+}
+
+/// Skips snapshots; the next event must be a `MatchState`.
+async fn next_state_skipping_snapshots(rx: &mut Rx) -> State {
+    loop {
+        match next_event(rx).await {
+            SessionEvent::ToClient(ServerMessage::Snapshot { .. }) => continue,
+            other => return as_state(other),
+        }
+    }
+}
+
 #[tokio::test(start_paused = true)]
-async fn a_player_whose_session_vanishes_mid_duel_has_left() {
+async fn a_duelist_who_leaves_pauses_the_duel_for_the_grace_period() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    advance(Duration::from_secs(10)).await;
+    h.send(leave("w")).await.unwrap();
+    let paused = next_state_skipping_snapshots(&mut rb).await;
+    let (waiting_for, grace_ms, time_left_ms) = pause_of(&paused);
+    assert_eq!(waiting_for, Some(Color::White));
+    assert_eq!(grace_ms, Some(15_000));
+    assert!(
+        (49_900..=50_000).contains(&time_left_ms),
+        "got {time_left_ms}"
+    );
+    // Paused: no snapshots, no result, inputs ignored.
+    h.send(trigger("b", 1, true)).await.unwrap();
+    assert_quiet(&mut rb, Duration::from_secs(10)).await;
+    assert!(!h.is_closed());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_duelist_whose_session_vanishes_is_away() {
     let (h, mut rw, mut rb) = start_both().await;
     to_duel(&h, &mut rw, &mut rb).await;
     drop(rb);
+    let paused = next_state_skipping_snapshots(&mut rw).await;
+    assert_eq!(pause_of(&paused).0, Some(Color::Black));
+    assert!(!h.is_closed());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_present_duelist_can_resign_during_a_pause() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    h.send(leave("w")).await.unwrap();
+    next_state_skipping_snapshots(&mut rb).await;
+    send_cmd(&h, resign, "b").await;
     assert_eq!(
-        expect_ended(&mut rw).await,
+        expect_ended(&mut rb).await,
         GameResult {
             winner: Some(Color::White),
-            reason: ResultReason::OpponentLeft
+            reason: ResultReason::Resignation
         }
     );
-    expect_stopped(&h).await;
 }
 
 #[tokio::test(start_paused = true)]
@@ -968,19 +1028,15 @@ async fn a_slow_player_still_gets_the_state_after_the_duel() {
 async fn match_ended_reaches_a_slow_player_once_it_catches_up() {
     let (h, mut rw, mut rb) = start_both().await;
     to_duel(&h, &mut rw, &mut rb).await;
-    // Let black's queue fill up with snapshots, then white leaves.
+    // Let black's queue fill up with snapshots, then white resigns.
     for _ in 0..80 {
         next_snapshot(&mut rw).await;
     }
-    h.send(MatchCommand::Leave {
-        session_id: "w".into(),
-    })
-    .await
-    .unwrap();
+    send_cmd(&h, resign, "w").await;
     while rw.recv().await.is_some() {}
     assert_eq!(
         expect_ended(&mut rb).await.reason,
-        ResultReason::OpponentLeft
+        ResultReason::Resignation
     );
 }
 
