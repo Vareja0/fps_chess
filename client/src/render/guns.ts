@@ -16,6 +16,9 @@ export const GUN_MODEL: Record<WeaponKind, string | null> = {
   heavy: "guns/heavy.glb",
 };
 
+/** Gun models are drawn this much longer than the weapon's placeholder box (tuning). */
+export const GUN_SCALE = 1.3;
+
 const METAL = 0x2e3036;
 const WOOD = 0x8a5a3c;
 
@@ -32,8 +35,8 @@ export function gunMaterialColor([r, g, b]: [number, number, number], kind: Weap
 }
 
 /**
- * The gun turned to point down -z (camera forward), scaled so its length
- * matches the weapon's box, and centred on the origin, in a holder (the
+ * The gun turned to point down -z (camera forward), scaled to the weapon's
+ * box length × `GUN_SCALE`, and centred on the origin, in a holder (the
  * model's own transforms are kept).
  */
 export function fitGun(gun: THREE.Object3D, kind: WeaponKind): THREE.Object3D {
@@ -43,7 +46,7 @@ export function fitGun(gun: THREE.Object3D, kind: WeaponKind): THREE.Object3D {
   holder.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(holder, true);
   const length = box.max.z - box.min.z;
-  const s = weaponModelSize(kind)[2] / Math.max(1e-6, length);
+  const s = (weaponModelSize(kind)[2] * GUN_SCALE) / Math.max(1e-6, length);
   turned.scale.setScalar(s);
   turned.position.copy(box.getCenter(new THREE.Vector3()).multiplyScalar(-s));
   return holder;

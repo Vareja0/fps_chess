@@ -42,7 +42,7 @@ const TRACER_MS = 80;
 const FLASH_MS = 50;
 const FLASH_INTENSITY = 6;
 /** Where the weapon model sits in front of the eye (camera space, plan D3). */
-const WEAPON_POS = { x: 0.25, y: -0.22, z: -0.5 };
+const WEAPON_POS = { x: 0.25, y: -0.22, z: -0.6 };
 const TRACER_MATERIAL = new THREE.LineBasicMaterial({ color: 0xfff1a8 });
 TRACER_MATERIAL.userData.outlineParameters = { visible: false };
 

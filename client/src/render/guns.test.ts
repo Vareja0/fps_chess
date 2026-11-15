@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
-import { fitGun, gunMaterialColor, GUN_MODEL } from "./guns";
+import { fitGun, GUN_SCALE, gunMaterialColor, GUN_MODEL } from "./guns";
 import { weaponModelSize } from "./meshes";
 
 describe("gun models", () => {
@@ -21,6 +21,10 @@ describe("gun models", () => {
     expect(gunMaterialColor([0.8, 0.8, 0.8], "assault_rifle")).toBe(0x3f4a3a);
   });
 
+  test("gun models are drawn bigger than the placeholder boxes", () => {
+    expect(GUN_SCALE).toBe(1.3);
+  });
+
   test("a gun is turned to point forward, scaled to its length and centred", () => {
     // A 10-unit gun along +x (muzzle at +x), 3 high, 1 thick.
     const muzzle = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
@@ -31,9 +35,9 @@ describe("gun models", () => {
     fitted.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(fitted);
     const size = box.getSize(new THREE.Vector3());
-    expect(size.z).toBeCloseTo(weaponModelSize("assault_rifle")[2], 5); // length along forward
-    expect(size.x).toBeCloseTo(0.05, 5); // thickness sideways
-    expect(size.y).toBeCloseTo(0.15, 5);
+    expect(size.z).toBeCloseTo(weaponModelSize("assault_rifle")[2] * GUN_SCALE, 5); // length along forward
+    expect(size.x).toBeCloseTo(0.05 * GUN_SCALE, 5); // thickness sideways
+    expect(size.y).toBeCloseTo(0.15 * GUN_SCALE, 5);
     const centre = box.getCenter(new THREE.Vector3());
     centre.toArray().forEach((v) => expect(v).toBeCloseTo(0, 5));
     // The muzzle (old +x end) now points down -z (camera forward).
