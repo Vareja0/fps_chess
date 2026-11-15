@@ -355,3 +355,79 @@ fn a_halfmove_clock_of_one_hundred_loads() {
     let game = ChessGame::from_fen("7k/8/8/8/8/8/8/R6K w - - 100 80");
     assert_eq!(game.result(), draw(ResultReason::FiftyMoveRule));
 }
+
+#[test]
+fn a_king_that_attacks_and_loses_its_duel_loses_the_game() {
+    let mut game = ChessGame::from_fen("k7/8/8/8/8/8/6p1/7K w - - 0 1");
+    game.play(&mv("h1g2"), Some(DuelWinner::Defender)).unwrap();
+    assert_eq!(game.result(), win(Color::Black, ResultReason::KingLostDuel));
+    assert_eq!(game.board().get(sq("h1")), None);
+    assert!(game.legal_moves().is_empty());
+    assert_eq!(game.play(&mv("a8b8"), None), Err(MoveError::GameOver));
+}
+
+const PINNED_ROOK: &str = "4r2k/8/8/8/8/8/4R3/4K3 w - - 0 1";
+
+#[test]
+fn an_exposed_king_can_only_be_captured_and_that_wins() {
+    let mut game = ChessGame::from_fen(PINNED_ROOK);
+    game.play(&mv("e2e8"), Some(DuelWinner::Defender)).unwrap();
+    assert_eq!(game.result(), None);
+    assert_eq!(game.side_to_move(), Color::Black);
+    assert_eq!(game.legal_moves(), vec![mv("e8e1")]);
+    assert_eq!(game.check_move(&mv("e8e1")), Ok(MoveKind::KingCapture));
+    assert_eq!(game.check_move(&mv("h8h7")), Err(MoveError::Illegal));
+
+    game.play(&mv("e8e1"), None).unwrap();
+    assert_eq!(game.result(), win(Color::Black, ResultReason::KingCapture));
+    assert_eq!(
+        game.board().get(sq("e1")),
+        piece(Color::Black, PieceKind::Rook)
+    );
+    assert_eq!(game.board().get(sq("e8")), None);
+}
+
+#[test]
+fn a_king_capture_needs_no_duel() {
+    let mut game = ChessGame::from_fen(PINNED_ROOK);
+    game.play(&mv("e2e8"), Some(DuelWinner::Defender)).unwrap();
+    let before = game.board();
+    assert_eq!(
+        game.play(&mv("e8e1"), Some(DuelWinner::Attacker)),
+        Err(MoveError::UnexpectedDuelResult)
+    );
+    assert_eq!(game.board(), before);
+    assert_eq!(game.result(), None);
+}
+
+#[test]
+fn a_king_that_fails_to_capture_its_checker_loses() {
+    let mut game = ChessGame::from_fen("4k3/8/8/8/8/8/3q4/4K3 w - - 0 1");
+    game.play(&mv("e1d2"), Some(DuelWinner::Defender)).unwrap();
+    assert_eq!(game.result(), win(Color::Black, ResultReason::KingLostDuel));
+}
+
+#[test]
+fn failing_to_capture_the_checker_exposes_the_king() {
+    let mut game = ChessGame::from_fen("4k3/8/8/8/8/8/3q4/2B1K3 w - - 0 1");
+    game.play(&mv("c1d2"), Some(DuelWinner::Defender)).unwrap();
+    assert_eq!(game.board().get(sq("c1")), None);
+    assert_eq!(game.legal_moves(), vec![mv("d2e1")]);
+    game.play(&mv("d2e1"), None).unwrap();
+    assert_eq!(game.result(), win(Color::Black, ResultReason::KingCapture));
+}
+
+#[test]
+fn a_knight_can_take_an_exposed_king() {
+    let mut game = ChessGame::from_fen("4k3/8/8/8/8/3n4/8/3RK3 w - - 0 1");
+    game.play(&mv("d1d3"), Some(DuelWinner::Defender)).unwrap();
+    assert_eq!(game.legal_moves(), vec![mv("d3e1")]);
+}
+
+#[test]
+fn a_pawn_takes_an_exposed_king_without_promoting() {
+    let mut game = ChessGame::from_fen("4k3/8/8/8/8/8/3p4/3RK3 w - - 0 1");
+    game.play(&mv("d1d2"), Some(DuelWinner::Defender)).unwrap();
+    assert_eq!(game.legal_moves(), vec![mv("d2e1")]);
+    assert_eq!(game.check_move(&mv("d2e1q")), Err(MoveError::Illegal));
+}
