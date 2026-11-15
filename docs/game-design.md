@@ -147,8 +147,11 @@ Cooldowns, distances and speeds are _tuning_.
 
 - **One arena for every duel** to start: small enclosed map with cover, two spawn points facing each other.
 - Arena variety (a pool of maps, or maps chosen by square or matchup) is deferred, not rejected.
-- Until the real map (#9), duels use a **placeholder arena**: open floor, no cover, players kept within a
-  60 × 60 square, same spawn points.
+- **Placeholder arena** (built, #9): a 40 × 56 m room enclosed by 4 m walls, with point-symmetric cover —
+  two full-height pillars, two mid walls (tall cover) and four low covers (chest height, too high to jump
+  onto). Spawns face each other 40 m apart across a clear centre line. The layout is _tuning_ and lives in
+  code (`placeholder()` in `shared/src/arena.rs`); the floor is the plane y = 0. Cover stops both movement
+  and shots.
 
 ## Match structure
 
@@ -179,13 +182,15 @@ Decided to leave for later; not blocking current work.
 
 ## Implications for the code
 
-Built (#3–#7): queue-paired two-player matches; the server rules engine; the match as a state machine
+Built (#3–#9): queue-paired two-player matches; the server rules engine; the match as a state machine
 (chess phase → duel on a capture → chess phase … → over) with chess clocks, resign and draw offers; real
 duels on the fixed-tick FPS loop with health, a 60 s time limit, the grace period and rejoin. Every piece
-uses its tier's weapon (#8): server-side hitscan with spread, falloff, magazines and reloads.
+uses its tier's weapon (#8): server-side hitscan with spread, falloff, magazines and reloads. Duels run in
+the arena (#9): the server and the client's prediction collide with its walls and cover, and hitscan and
+tracers stop at them.
 
 Still to build:
-- **Arena** (#9), **duel view** polish (#10), **lag compensation** (#11), **traits** (#14). Traits must be part of the
+- **Duel view** polish (#10), **lag compensation** (#11), **traits** (#14). Traits must be part of the
   shared movement step so client prediction stays correct.
 
 See [ADR-0004](adr/0004-captures-resolved-by-fps-duel.md).

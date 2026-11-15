@@ -22,3 +22,7 @@ server's full state and replays its unacknowledged inputs exactly.
 - The server computes in `f32`, the client mirror in JS doubles. Predictions differ by tiny amounts; each snapshot
   reconciles from the server state, so differences never accumulate. Tests compare with tolerances, not equality.
 - All movement constants live in the shared step (and its mirror), not in callers.
+- The step takes the arena's boxes: `step(state, input, dt, boxes)` (plan arena D3), and gravity always applies,
+  so walking off cover falls. The old ±30 clamp (`ARENA_HALF_SIZE`) is gone; the floor and the boxes bound the
+  duelist. The body vs hitbox shape mismatch (an AABB body, a cylinder hitbox, both from `BODY_HALF` /
+  `BODY_HEIGHT` in `shared/src/arena.rs`) is accepted.

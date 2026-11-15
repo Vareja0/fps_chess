@@ -6,7 +6,8 @@ the better its gun. Full rules: [docs/game-design.md](docs/game-design.md).
 
 > Current state: two browser tabs can play a full game of chess with clocks, resign and draw offers.
 > Captures start a first-person duel (left click shoots, 60 s limit) whose winner decides the square; a
-> duelist who drops has 15 s to rejoin. One placeholder gun and open arena until #8 / #9.
+> duelist who drops has 15 s to rejoin. Each piece fires its tier's weapon (#8) in the walled arena
+> with cover (#9): the board hides, walls and cover collide and block shots.
 
 - **Client:** TypeScript + [Three.js](https://threejs.org/), bundled with Vite
 - **Server:** Rust, tokio + axum, authoritative fixed-tick simulation on an ECS (hecs)

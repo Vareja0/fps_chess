@@ -3,7 +3,7 @@
 3D browser game: two-player chess where every capture is decided by a 1v1 FPS duel; better piece = better gun.
 Rust authoritative server, Three.js client.
 Read `docs/game-design.md` for rules, `docs/architecture/README.md` before structural changes, `GLOSSARY.md` for terms.
-Current code: queued players are paired into matches that run server-side chess with clocks; captures start a real duel (health, 60 s limit, 15 s rejoin grace) where each piece fires its tier's weapon (table in `shared/src/weapons.rs`); the arena (#9) is a placeholder (ADR-0004, ADR-0006).
+Current code: queued players are paired into matches that run server-side chess with clocks; captures start a real duel (health, 60 s limit, 15 s rejoin grace) where each piece fires its tier's weapon (table in `shared/src/weapons.rs`); duels run in the placeholder arena (#9): server and prediction collide with its walls and cover, hitscan and tracers stop at them, and the client hides the board in first person (ADR-0004, ADR-0006).
 
 ## Layout
 
@@ -24,7 +24,7 @@ Current code: queued players are paired into matches that run server-side chess 
 ## Rules
 
 - Server is authoritative: client sends inputs only, never positions or outcomes.
-- `shared/src/protocol.rs` ↔ `client/src/net/protocol.ts` `shared/src/movement.rs` ↔ `client/src/game/movement.ts` (the motion state step, ADR-0007) the aim maths in `server/src/game/duel.rs` ↔ `client/src/game/aim.ts`, and square ↔ world mapping in `shared/src/chess.rs` (`world_center`) ↔ `client/src/render/meshes.ts` (`squareCenter`) are mirrored by hand. Change both together (ADR-0002).
+- `shared/src/protocol.rs` ↔ `client/src/net/protocol.ts` `shared/src/movement.rs` ↔ `client/src/game/movement.ts` (the motion state step, ADR-0007) the aim maths in `server/src/game/duel.rs` ↔ `client/src/game/aim.ts` the shot-vs-box maths (`ray_box`, `obstacle_distance`) in `server/src/game/duel/combat.rs` ↔ `client/src/game/arena.ts` (`rayBox`, `ownTracerLength`), and square ↔ world mapping in `shared/src/chess.rs` (`world_center`) ↔ `client/src/render/meshes.ts` (`squareCenter`) are mirrored by hand. Change both together (ADR-0002).
 - Match state is owned by its task; reach it through `MatchCommand`, never shared locks.
 
 ## Agent skills
