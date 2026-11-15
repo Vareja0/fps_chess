@@ -4,7 +4,7 @@
 // the start and end of the latest tick (plan: docs/plans/smooth-own-movement.md).
 import type { InputFrame, Vec3 } from "../net/protocol";
 import { TICK_DT } from "../net/protocol";
-import { step } from "./movement";
+import { stepPosition } from "./movement";
 
 export class Predictor {
   /** Predicted position at the end of the latest tick. */
@@ -24,7 +24,7 @@ export class Predictor {
   apply(input: InputFrame): void {
     this.pending.push(input);
     this.prev = this.pos;
-    this.pos = step(this.pos, input, TICK_DT);
+    this.pos = stepPosition(this.pos, input, TICK_DT);
   }
 
   /** A tick with no input: nothing moves, so the blend settles. */
@@ -36,7 +36,7 @@ export class Predictor {
   reconcile(serverPos: Vec3, ackSeq: number): void {
     this.pending = this.pending.filter((i) => i.seq > ackSeq);
     let pos = serverPos;
-    for (const input of this.pending) pos = step(pos, input, TICK_DT);
+    for (const input of this.pending) pos = stepPosition(pos, input, TICK_DT);
     this.prev = add(this.prev, sub(pos, this.pos));
     this.pos = [...pos];
   }

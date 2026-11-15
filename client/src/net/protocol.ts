@@ -19,6 +19,7 @@ export interface InputFrame {
   pitch: number;
   fire: boolean;
   reload: boolean;
+  jump: boolean;
 }
 
 export interface Square {

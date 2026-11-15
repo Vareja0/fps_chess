@@ -12,6 +12,7 @@ const forward = (seq: number): InputFrame => ({
   pitch: 0,
   fire: false,
   reload: false,
+  jump: false,
 });
 
 const near = (a: Vec3, b: Vec3) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i], 6));

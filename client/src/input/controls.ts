@@ -61,6 +61,7 @@ export class Controls {
       pitch: this.pitch,
       fire: this.firing,
       reload: this.reload.take(),
+      jump: false,
     };
   }
 }
