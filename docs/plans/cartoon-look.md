@@ -74,7 +74,7 @@ Manual (user, D9):
 
 ## Affected files
 
-- `client/src/render/palette.ts` (new: colours, `blend`, `deltaE`, `squareCenter` moved here from `scene.ts` as it is shared), `client/src/render/toon.ts` (new), `client/src/render/meshes.ts` (new: `buildBoard`, `placeholderPiece`, `playerMesh`, highlight materials moved out of `scene.ts`), and tests next to them.
+- `client/src/render/palette.ts` (new: colours, `blend`, `deltaE`), `client/src/render/toon.ts` (new), `client/src/render/meshes.ts` (new: `squareCenter`, `buildBoard`, `placeholderPiece`, `playerMesh`, highlight materials moved out of `scene.ts`), and tests next to them.
 - `client/src/render/scene.ts`: lights, background, fog, `OutlineEffect`, toonify model pieces / board frame on load, tiles always present, `setOpponentSide`.
 - `client/src/main.ts`: `scene.setOpponentSide(...)` on `match_started`.
 - `client/scripts/strip-textures.mjs` (new), `client/package.json` (`optimize:models`), `client/public/models/chess-set.glb` (regenerated).

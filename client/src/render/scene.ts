@@ -9,12 +9,10 @@ import type { PieceMove } from "../game/boardDiff";
 import { squareKey } from "../game/board";
 import { SQUARE_SIZE } from "../net/protocol";
 import { loadModel } from "../assets/loader";
+import { buildBoard, highlightMaterial, placeholderPiece, squareCenter, TARGET_DISC_MATERIAL } from "./meshes";
+import { HIGHLIGHT } from "./palette";
 
 const EYE_HEIGHT = 1.7;
-
-const PIECE_HEIGHT: Record<PieceKind, number> = {
-  pawn: 1.5, knight: 2.2, bishop: 2.5, rook: 2.2, queen: 3, king: 3.3,
-};
 
 /** Square size in the chess-set model (metres), used to scale board and pieces to the arena. */
 const MODEL_SQUARE_SIZE = 0.0578880906;
@@ -26,12 +24,6 @@ type PieceKey = `${PieceKind}_${Color}`;
 const SLIDE_MS = 200;
 
 
-/** World position of a square's centre on the board surface. */
-function squareCenter(s: Square): THREE.Vector3 {
-  const half = 4 * SQUARE_SIZE;
-  return new THREE.Vector3(s.file * SQUARE_SIZE - half + SQUARE_SIZE / 2, 0, s.rank * SQUARE_SIZE - half + SQUARE_SIZE / 2);
-}
-
 /** Squares to mark on the board (plan D17). */
 export interface Highlights {
   check: Square | null;
@@ -40,26 +32,12 @@ export interface Highlights {
   targets: Square[];
 }
 
-const HIGHLIGHT_COLOR = { check: 0xdd3333, selected: 0x3399ff, lastMove: 0xffcc33, target: 0x33cc66 };
-
 // Shared by every highlight, so redrawing allocates nothing on the GPU.
 const TILE_GEOMETRY = new THREE.PlaneGeometry(SQUARE_SIZE * 0.95, SQUARE_SIZE * 0.95);
 const DISC_GEOMETRY = new THREE.CircleGeometry(0.6, 24);
-const tileMaterial = new Map<number, THREE.Material>();
-function tintMaterial(color: number): THREE.Material {
-  let m = tileMaterial.get(color);
-  if (!m) {
-    m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, depthWrite: false });
-    tileMaterial.set(color, m);
-  }
-  return m;
-}
-const DISC_MATERIAL = new THREE.MeshBasicMaterial({
-  color: HIGHLIGHT_COLOR.target,
-  transparent: true,
-  opacity: 0.85,
-  depthWrite: false,
-});
+/** Highlight heights, above the tile tops (D1). */
+const TINT_Y = 0.03;
+const DISC_Y = 0.04;
 
 interface Slide {
   obj: THREE.Object3D;
@@ -81,8 +59,8 @@ export class GameScene {
   private raycaster = new THREE.Raycaster();
   private boardPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private pieceTemplates: Map<PieceKey, THREE.Object3D> | null = null;
-  /** Flat tiles until the chess set's board replaces them. */
-  private board: THREE.Object3D = buildBoard();
+  /** The squares: flat toon tiles, always shown (D1). */
+  private tiles: THREE.Object3D = buildBoard();
   /** Board-view camera (plan D2); disabled in first person. */
   private orbit: OrbitControls;
   /** Orbit camera position saved when a duel starts. */
@@ -100,7 +78,7 @@ export class GameScene {
     const sun = new THREE.DirectionalLight(0xffffff, 1.5);
     sun.position.set(10, 30, 10);
     this.scene.add(sun);
-    this.scene.add(this.board);
+    this.scene.add(this.tiles);
     this.scene.add(this.pieces);
     this.scene.add(this.highlights);
 
@@ -202,19 +180,19 @@ export class GameScene {
     const mark = (s: Square | null, color: number) => {
       if (s && !tint.has(squareKey(s))) tint.set(squareKey(s), { square: s, color });
     };
-    mark(h.check, HIGHLIGHT_COLOR.check);
-    mark(h.selected, HIGHLIGHT_COLOR.selected);
-    for (const s of h.lastMove ?? []) mark(s, HIGHLIGHT_COLOR.lastMove);
+    mark(h.check, HIGHLIGHT.check);
+    mark(h.selected, HIGHLIGHT.selected);
+    for (const s of h.lastMove ?? []) mark(s, HIGHLIGHT.lastMove);
     for (const { square, color } of tint.values()) {
-      const tile = new THREE.Mesh(TILE_GEOMETRY, tintMaterial(color));
+      const tile = new THREE.Mesh(TILE_GEOMETRY, highlightMaterial(color));
       tile.rotation.x = -Math.PI / 2;
-      tile.position.copy(squareCenter(square)).setY(0.02);
+      tile.position.copy(squareCenter(square)).setY(TINT_Y);
       this.highlights.add(tile);
     }
     for (const s of h.targets) {
-      const disc = new THREE.Mesh(DISC_GEOMETRY, DISC_MATERIAL);
+      const disc = new THREE.Mesh(DISC_GEOMETRY, TARGET_DISC_MATERIAL);
       disc.rotation.x = -Math.PI / 2;
-      disc.position.copy(squareCenter(s)).setY(0.03);
+      disc.position.copy(squareCenter(s)).setY(DISC_Y);
       this.highlights.add(disc);
     }
   }
@@ -306,9 +284,8 @@ export class GameScene {
         board.scale.setScalar(PIECE_SCALE);
         board.updateMatrixWorld(true);
         board.position.y = -new THREE.Box3().setFromObject(board).max.y;
-        this.scene.remove(this.board);
+        // The model board is the frame under the tiles (D1).
         this.scene.add(board);
-        this.board = board;
       }
 
       const templates = new Map<PieceKey, THREE.Object3D>();
@@ -337,22 +314,6 @@ export class GameScene {
   }
 }
 
-function buildBoard(): THREE.Object3D {
-  const group = new THREE.Group();
-  const geo = new THREE.BoxGeometry(SQUARE_SIZE, 0.2, SQUARE_SIZE);
-  const light = new THREE.MeshStandardMaterial({ color: 0xe8dcc0 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x6b4f36 });
-  const half = 4 * SQUARE_SIZE;
-  for (let rank = 0; rank < 8; rank++) {
-    for (let file = 0; file < 8; file++) {
-      const tile = new THREE.Mesh(geo, (file + rank) % 2 === 0 ? dark : light);
-      tile.position.set(file * SQUARE_SIZE - half + SQUARE_SIZE / 2, -0.1, rank * SQUARE_SIZE - half + SQUARE_SIZE / 2);
-      group.add(tile);
-    }
-  }
-  return group;
-}
-
 /**
  * Arena-scale piece with its base at the origin. The node is placed on some
  * square of the model board; shift it back by that square's centre and rest
@@ -377,16 +338,5 @@ function playerMesh(): THREE.Object3D {
     new THREE.MeshStandardMaterial({ color: 0x3fa7ff }),
   );
   mesh.geometry.translate(0, 0.9, 0);
-  return mesh;
-}
-
-/** Shown while the chess set loads, or if it fails to. */
-function placeholderPiece(kind: PieceKind, color: Color): THREE.Object3D {
-  const h = PIECE_HEIGHT[kind];
-  const mesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.6, 0.9, h, 16),
-    new THREE.MeshStandardMaterial({ color: color === "white" ? 0xf2f2f2 : 0x222222 }),
-  );
-  mesh.geometry.translate(0, h / 2, 0);
   return mesh;
 }
