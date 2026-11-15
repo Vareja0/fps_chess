@@ -22,7 +22,6 @@ pub enum MoveKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DuelWinner {
     Attacker,
-    #[allow(dead_code)] // the stand-in duel always lets the attacker win until #7
     Defender,
 }
 

@@ -1,5 +1,7 @@
 //! ECS components. Plain data; behaviour lives in `systems`.
 
+use shared::{chess::Piece, protocol::DuelRole};
+
 /// Network-visible id, stable for the entity's lifetime.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NetId(pub u64);
@@ -10,10 +12,12 @@ pub struct Transform {
     pub yaw: f32,
 }
 
-/// Entity driven by a connected player's inputs.
+/// A duelist's body, driven by its player's inputs and tagged with the
+/// piece it is playing.
 #[derive(Debug, Clone)]
 pub struct Player {
     pub name: String,
-    #[allow(dead_code)] // used once matches track reconnects
-    pub session_id: String,
+    pub role: DuelRole,
+    #[allow(dead_code)] // read once weapons depend on the piece (#8)
+    pub piece: Piece,
 }

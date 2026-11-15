@@ -4,39 +4,43 @@ use std::collections::VecDeque;
 
 use shared::{
     movement,
-    protocol::{EntityKind, EntityState, InputFrame},
+    protocol::{DuelRole, EntityKind, EntityState, InputFrame},
 };
 
 use super::components::{NetId, Player, Transform};
 
-/// Apply every queued input for one player, in order.
+/// Apply every queued input for one player, in order. Returns the last
+/// frame applied, if any.
 pub fn apply_inputs(
     world: &mut hecs::World,
     entity: hecs::Entity,
     pending: &mut VecDeque<InputFrame>,
     ack: &mut u32,
     dt: f32,
-) {
+) -> Option<InputFrame> {
     let Ok(mut t) = world.get::<&mut Transform>(entity) else {
         pending.clear();
-        return;
+        return None;
     };
+    let mut last = None;
     while let Some(input) = pending.pop_front() {
         t.pos = movement::step(t.pos, &input, dt);
         t.yaw = input.yaw;
         *ack = input.seq;
+        last = Some(input);
     }
+    last
 }
 
-/// Serialisable state of every networked entity.
-pub fn snapshot(world: &hecs::World) -> Vec<EntityState> {
+/// Serialisable state of every networked entity; `health` by duel role.
+pub fn snapshot(world: &hecs::World, health: impl Fn(DuelRole) -> u32) -> Vec<EntityState> {
     let mut out = Vec::new();
     for (_, (id, t, player)) in world.query::<(&NetId, &Transform, &Player)>().iter() {
         out.push(EntityState {
             id: id.0,
             kind: EntityKind::Player {
                 name: player.name.clone(),
-                health: shared::DUEL_HEALTH,
+                health: health(player.role),
             },
             pos: t.pos,
             yaw: t.yaw,

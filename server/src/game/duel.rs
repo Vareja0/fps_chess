@@ -92,6 +92,7 @@ impl Duel {
     }
 
     /// Forget `role`'s frame (rejoin): not firing until a new one.
+    #[allow(dead_code)] // used by rejoin (slice 6b)
     pub fn release(&mut self, role: DuelRole) {
         self.duelists[idx(role)].trigger = None;
     }
@@ -136,6 +137,7 @@ impl Duel {
     }
 
     /// `role` never came back: the other wins.
+    #[allow(dead_code)] // used by grace expiry (slice 5b)
     pub fn abandoned(&self, role: DuelRole) -> Outcome {
         let winner = match role {
             DuelRole::Attacker => DuelRole::Defender,

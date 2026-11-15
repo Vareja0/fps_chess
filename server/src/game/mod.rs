@@ -11,7 +11,7 @@ use std::{
 
 use shared::{
     chess::{ChessMove, Color, GameResult, Piece, ResultReason},
-    protocol::{self, InputFrame, PhaseView, RejectReason, ServerMessage},
+    protocol::{self, DuelRole, InputFrame, PhaseView, RejectReason, ServerMessage},
     TICK_DT, TICK_RATE_HZ,
 };
 use tokio::{
@@ -22,11 +22,11 @@ use tokio::{
 use crate::rules::{ChessGame, DuelWinner, MoveError, MoveKind};
 
 pub mod components;
-#[allow(dead_code)] // wired into the match in the next slice
 mod duel;
 mod systems;
 
 use components::{NetId, Player, Transform};
+use duel::{Duel, Outcome};
 
 /// In a duel, white starts at -z facing +z (yaw PI)...
 const WHITE_SPAWN: ([f32; 3], f32) = ([0.0, 0.0, -20.0], PI);
@@ -36,8 +36,8 @@ const BLACK_SPAWN: ([f32; 3], f32) = ([0.0, 0.0, 20.0], 0.0);
 /// The only arena until #9: open floor, bounded by `ARENA_HALF_SIZE`.
 const ARENA: &str = "placeholder";
 
-/// Stand-in duel until #7: lasts this long, then the attacker wins (D2).
-const DUEL_STAND_IN: Duration = Duration::from_secs(5);
+/// A duel's time limit (D6).
+const DUEL_TIME_LIMIT: Duration = Duration::from_secs(60);
 
 /// Free event slots kept for state messages; snapshots are skipped when a
 /// seat's queue has this few or fewer (D17).
@@ -209,12 +209,13 @@ impl Clocks {
 
 enum MatchPhase {
     Chess,
-    /// A capture waiting on its duel (stand-in until #7).
+    /// A capture waiting on its duel.
     Duel {
         mv: ChessMove,
         attacker: Piece,
         defender: Piece,
         ends_at: Instant,
+        duel: Duel,
     },
 }
 
@@ -456,8 +457,11 @@ impl Match {
         if let Flow::End(result) = self.check_flag(now) {
             return Flow::End(result);
         }
-        match self.phase {
-            MatchPhase::Duel { ends_at, .. } if now >= ends_at => self.end_duel(now),
+        match &self.phase {
+            MatchPhase::Duel { ends_at, duel, .. } if now >= *ends_at => {
+                let outcome = duel.timeout();
+                self.end_duel(outcome, now)
+            }
             _ => Flow::Continue,
         }
     }
@@ -594,7 +598,8 @@ impl Match {
             mv,
             attacker,
             defender,
-            ends_at: now + DUEL_STAND_IN,
+            ends_at: now + DUEL_TIME_LIMIT,
+            duel: Duel::new(),
         };
         let ids: Vec<String> = self.clients.keys().cloned().collect();
         for id in ids {
@@ -602,12 +607,18 @@ impl Match {
             self.next_net_id += 1;
             let client = self.clients.get_mut(&id).expect("seated");
             let (pos, yaw) = client.spawn_point();
+            let (role, piece) = if client.side == attacker.color {
+                (DuelRole::Attacker, attacker)
+            } else {
+                (DuelRole::Defender, defender)
+            };
             let entity = self.world.spawn((
                 NetId(net_id),
                 Transform { pos, yaw },
                 Player {
                     name: client.name.clone(),
-                    session_id: id.clone(),
+                    role,
+                    piece,
                 },
             ));
             client.body = Some((entity, net_id));
@@ -616,11 +627,25 @@ impl Match {
         self.broadcast_state(now)
     }
 
-    /// Stand-in resolution: the attacker wins (D2). Back to the chess phase.
-    fn end_duel(&mut self, now: Instant) -> Flow {
+    /// The duel is decided: tell both, apply it to the board (D8, D10).
+    fn end_duel(&mut self, outcome: Outcome, now: Instant) -> Flow {
         let MatchPhase::Duel { mv, .. } = std::mem::replace(&mut self.phase, MatchPhase::Chess)
         else {
             return Flow::Continue;
+        };
+        for client in self.clients.values() {
+            let _ = client
+                .tx
+                .try_send(SessionEvent::ToClient(ServerMessage::DuelEnded {
+                    winner: outcome.winner,
+                    reason: outcome.reason,
+                    attacker_health: outcome.attacker_health,
+                    defender_health: outcome.defender_health,
+                }));
+        }
+        let winner = match outcome.winner {
+            DuelRole::Attacker => DuelWinner::Attacker,
+            DuelRole::Defender => DuelWinner::Defender,
         };
         for client in self.clients.values_mut() {
             if let Some((entity, _)) = client.body.take() {
@@ -629,7 +654,7 @@ impl Match {
             client.pending.clear();
         }
         self.game
-            .play(&mv, Some(DuelWinner::Attacker))
+            .play(&mv, Some(winner))
             .expect("the duel's capture was checked legal");
         self.after_move(now)
     }
@@ -639,22 +664,38 @@ impl Match {
         if let Flow::End(result) = self.before(now) {
             return Flow::End(result);
         }
-        if !matches!(self.phase, MatchPhase::Duel { .. }) {
+        let MatchPhase::Duel { attacker, duel, .. } = &mut self.phase else {
             return Flow::Continue;
-        }
+        };
         self.tick += 1;
+        let mut pos = [[0.0; 3]; 2];
         for client in self.clients.values_mut() {
-            if let Some((entity, _)) = client.body {
-                systems::apply_inputs(
-                    &mut self.world,
-                    entity,
-                    &mut client.pending,
-                    &mut client.ack_input_seq,
-                    TICK_DT,
-                );
+            let Some((entity, _)) = client.body else {
+                continue;
+            };
+            let role = if client.side == attacker.color {
+                DuelRole::Attacker
+            } else {
+                DuelRole::Defender
+            };
+            let latest = systems::apply_inputs(
+                &mut self.world,
+                entity,
+                &mut client.pending,
+                &mut client.ack_input_seq,
+                TICK_DT,
+            );
+            if let Some(frame) = latest {
+                duel.aim(role, &frame);
+            }
+            if let Ok(t) = self.world.get::<&Transform>(entity) {
+                pos[role as usize] = t.pos;
             }
         }
-        let entities = systems::snapshot(&self.world);
+        if let Some(outcome) = duel.tick(pos[0], pos[1]) {
+            return self.end_duel(outcome, now);
+        }
+        let entities = systems::snapshot(&self.world, |role| duel.health(role));
         let mut gone = Vec::new();
         for (session_id, client) in &self.clients {
             if client.tx.is_closed() {
