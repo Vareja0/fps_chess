@@ -40,8 +40,10 @@ draw muzzle flash, tracers and hit markers; they never report hits.
 | D4 | Reload (Q3): `InputFrame` gains `reload: bool` (`#[serde(default)]`, R key). `reload` is an **edge**, not a held state: a tick's reload request is the OR of `reload` over every frame applied that tick (non-finite frames are dropped, so their `reload` is too), and it is consumed by that tick (not carried in the persisting trigger). A request starts a reload if the magazine is not full and no reload runs; otherwise it is ignored. A reload also starts automatically **on the tick of the pull that empties the magazine**, fire held or not. A reload started on duel tick n ends at tick n + `reload_ticks`, at the start of that tick's shooting step, with a full magazine (so a held trigger fires on tick n + `reload_ticks` if ready). No firing while reloading; no cancel. The snapshot of tick n already shows `ammo` 0 / `reloading` true. Timers count duel ticks, so they freeze while a duel is paused (CD-D14). Full magazine, no reload, at every duel start. |
 | D5 | Shot direction (Q6): base direction `f` from yaw/pitch (CD-D2); the shot frame's `up` is the camera up vector (world Y rotated by the same yaw/pitch) and `right = f × up`. Single-shot weapons: a direction uniform by solid angle in the cone of half-angle `spread` around `f` (`cos θ` uniform in [cos spread, 1], azimuth uniform in [0, 2π)), from the duel's RNG: `rand::rngs::StdRng` seeded at duel start from `rand::random()`; `Duel::with_seed(attacker, defender, seed)` for tests. Shotgun: fixed pattern, no randomness: 1 pellet on `f` and 7 at exactly `spread` from `f`, at azimuths k × 360°/7 (k = 0..6) measured from `up` towards `right`. |
 | D6 | Damage (Q7): each shot that hits deals `max(1, round(damage × falloff(d)))`, `d` = 3D distance from the shooter's eye to the target's eye (target position + `EYE_HEIGHT`). `shot_damage(stats, d) -> u32` is a pure function in `weapons.rs`. All shots of a tick resolve together, damage summed, health saturating at 0 (CD-D4); both at 0 → defender (CD-D5). |
-| D13 | `Duel::tick(attacker_pos, defender_pos) -> Tick { shots: Vec<Shot>, outcome: Option<Outcome> }`, `Shot { shooter: DuelRole, origin: [f32;3], dir: [f32;3], hit: bool, damage: u32 }`. `Match` maps roles to net ids for `ShotEvent` (`hit: Some(target's net id)` when `hit`). `Duel::view(role) -> DuelistView { health, ammo, reloading }`; `systems::snapshot` takes `Fn(DuelRole) -> DuelistView` (replaces the health closure). `apply_inputs` returns the last applied frame and whether any applied frame had `reload`; `Duel::aim(role, frame, reload_requested)`. |
-| D7 | Hitscan unchanged (CD-D1 hitbox, `hits()` incl. non-finite guards), applied per shot. Infinite range (falloff only lowers damage). |
+| D13 | `Duel::tick(attacker_pos, defender_pos) -> DuelStep { shots: Vec<Shot>, outcome: Option<Outcome> }`, `Shot { shooter: DuelRole, origin: [f32;3], dir: [f32;3], hit: bool, damage: u32 }`. `Match` maps roles to net ids for `ShotEvent` (`hit: Some(target's net id)` when `hit`). `Duel::view(role) -> DuelistView { health, ammo, reloading }`; `systems::snapshot` takes `Fn(DuelRole) -> DuelistView` (replaces the health closure). `apply_inputs` returns the last applied frame and whether any applied frame had `reload`; `Duel::aim(role, frame, reload_requested)`. |
+| D7 | Hitscan per shot: `hits(from, dir: [f32;3], target)` (was yaw/pitch) with the same CD-D1 hitbox and non-finite guards (now on `dir`, `from`, `target`); `aim_dir(yaw, pitch) -> [f32;3]` gives the base direction. Existing `hits` tests migrate to `aim_dir` in slice 3. Infinite range (falloff only lowers damage). |
+| D14 | Order inside a duel tick, per duelist: (1) a reload that is due completes (full magazine); (2) the tick's reload request is handled (starts a reload if allowed); (3) fire: only if not reloading — so a reload started in step 2 blocks this tick's pull; (4) a pull that empties the magazine starts the automatic reload. Then damage of both duelists resolves together (CD-D4). |
+| D15 | `WeaponStats { tier: u8, damage: u32, pellets: u32, interval_ticks: u32, spread_deg: f32, near: f32, far: f32, min: f32, magazine: u32, reload_ticks: u32 }`; `falloff(&WeaponStats, d: f32) -> f32`, `shot_damage(&WeaponStats, d: f32) -> u32`. |
 | D8 | Events (Q4): `Snapshot` gains `shots: Vec<ShotEvent>` for that tick, `ShotEvent { shooter: NetId, origin: [f32;3] (eye), dir: [f32;3] (unit), hit: Option<NetId>, damage: u32 (0 on a miss) }`, one per shot. `EntityKind::Player` gains `ammo: u32`, `reloading: bool`. A deciding tick sends no snapshot (CD-D5), so its shots are not sent; `DuelEnded` carries the final healths. |
 | D9 | Client knowledge (Q5): `PhaseView::Duel` gains `weapon: WeaponView` (own) and `enemy_weapon: WeaponView`, `WeaponView { kind: WeaponKind, interval_ticks: u32, magazine: u32, reload_ticks: u32 }` (every duel-phase `MatchState`, so a rejoin gets them too). The client keeps no copy of the stats table; display names come from `kind` in `client/src/ui/text.ts`. |
 | D10 | Client (Q8): own fire is drawn immediately on the client's own timing: a pure `client/src/game/weapon.ts` `WeaponModel` built from the `WeaponView` on each duel-start (and rejoin) `MatchState`, stepped once per sampled input frame (client tick 1 = the first frame sampled after that state) with the same rules as D3/D4. Each own-player snapshot `sync(ammo, reloading)` overrides ammo and the reloading flag (a reload the server started begins a local countdown of `reload_ticks`; one the server ended clears it); the interval timer is local only. Paused duels sample no frames (no stepping). Effects: muzzle flash (brief light at the camera) and a tracer along the aim. Enemy shots: tracers from snapshot `shots` whose `shooter` is not me. Tracers: hit → from origin to the target's chest; miss → fixed 60 m. Hit marker: once per snapshot that has any `hit` shot from me (pellets don't flash 8 times). HUD: weapon name (from `kind`), `ammo/magazine`, `Reloading…`. The R key sends `reload: true` on exactly one frame per key press (keydown edge), so holding R does not keep requesting. No recoil, sounds, gun models. Effects are checked manually (C1) by design. |
@@ -69,23 +71,24 @@ Shared (`shared/src/weapons.rs`, `protocol.rs`):
 - W3b. `falloff(pistol, 40.0) == 0.5` exactly, and `shot_damage(pistol, 40.0) == 8`.
 - W5. `shot_damage`: rook at 5 m → 14; at 60 m → round(14 × 0.6) = 8; shotgun at 40 m → round(8 × 0.2) = 2; never below 1.
 - P1. `{"type":"input",…,"fire":false}` without `reload` parses with `reload: false`; with `"reload":true` parses true.
-- P2. Duel phase JSON has `weapon` and `enemy_weapon` objects with `kind`, `name`, `interval_ticks`, `magazine`, `reload_ticks`.
+- P2. Duel phase JSON has `weapon` and `enemy_weapon` objects with exactly `kind`, `interval_ticks`, `magazine`, `reload_ticks`.
 - P3. Snapshot JSON has `shots` (array; a shot has `shooter, origin, dir, hit, damage`); player kind has `ammo` and `reloading`.
 
-Duel module (`server/src/game/duel.rs`, pure). Tests that need every shot to hit aim at the target's **chest** (1.0 m above
+Duel module (`server/src/game/duel.rs`, pure). Unless stated, the target sends no input and starts at 100 health. Tests that need every shot to hit aim at the target's **chest** (1.0 m above
 its feet) at close range, where the spread cone stays inside the hitbox for any seed:
 
 - U1. Each role gets its piece's weapon: `Duel::new(pawn, queen)` → attacker ammo 8, defender ammo 60.
 - U2. Fire-rate limit: rook (interval 4) holding fire at a target 5 m away shoots on duel ticks 1, 5, 9, …; 7 pulls in 25 ticks.
 - U3. Damage applied: one rook shot at 5 m → target health 86.
 - U4. Shotgun: one pull at 3 m aimed at the chest → 8 shots, all hit (pattern within the hitbox at 3 m), 64 damage; at 40 m most pellets miss (only the centre one can hit) and damage per hit is round(8 × 0.2) = 2.
-- U5. Magazine: pistol with fire held pulls on ticks 1, 13, …, 85 (8 pulls); the reload starts on tick 85 (ammo 0, reloading); nothing fires on ticks 86–129; on tick 130 (85 + 45) the magazine is full and the next pull fires (ready since tick 97).
+- U5. Magazine (target at the 40 m spawn, chest aim, 8 damage per hit, defender sends nothing): pistol with fire held pulls on ticks 1, 13, …, 85 (8 pulls); the reload starts on tick 85 (ammo 0, reloading); nothing fires on ticks 86–129; on tick 130 (85 + 45) the magazine is full and the next pull fires (ready since tick 97).
 - U6. Manual reload: rook fires 3 shots, a `reload` frame starts a reload (ammo 22 → 25 after 66 ticks); `reload` with a full magazine does nothing; no shot while reloading even with `fire` held.
 - U7. Death ends the duel: queen (attacker) vs pawn at close range, fire held → `Outcome { attacker, eliminated, 100, 0 }` on the tick health reaches 0 (6 hits of 18 → tick 21).
 - U8. Spread is seeded: two duels with the same seed and inputs produce identical shot directions; different seeds differ; every random direction is within `spread` of the aim.
 - U8b. Pistol cone fits the hitbox at the spawns: 1000 seeded pistol shots from (0,0,−20) at the chest of (0,0,20) all hit (so match tests may rely on it).
 - U8c. Shotgun pattern: 8 unit directions; the first equals the aim; the other 7 are each exactly `spread` (± 1e-5 rad) from the aim; the second points up (positive dot with `up`).
 - U9. Shot events: `tick()` returns the tick's shots (`shooter` role, origin = eye, unit dir, `hit`, damage; damage 0 on a miss).
+- U10b. Same-tick order (D14): a reload request and a held trigger on a tick with ammo 3 → the reload starts and that tick fires nothing; a reload due on tick n with the trigger held → tick n fires.
 - U10. Reload requests: a `reload` frame followed by frames without it → exactly one reload; a `reload` on the first of 3 frames applied in one tick → reload starts that tick; a request while reloading or with a full magazine → ignored (no second reload, nothing queued); a `reload` frame with a NaN value → nothing.
 
 Match (`#[tokio::test(start_paused = true)]`):
@@ -94,10 +97,10 @@ Match (`#[tokio::test(start_paused = true)]`):
 - G2. Shots in snapshots: white fires at black's chest from the spawns (pitch = −atan(0.7 / 40)) → a snapshot has a `shots` entry with `shooter` = white's net id, `hit` = black's, `damage` = pistol damage after falloff at 40 m (round(15 × 0.5) = 8 → black health 92).
 - G3. Server enforces the rate: white sends `fire` on every frame, 10 frames per tick for 12 ticks → exactly 1 shot fired (pistol interval 12).
 - G4. Server enforces magazine/reload: pistol fires 8 shots, then no shot appears for 45 ticks while `fire` is held, `reloading` true in snapshots, then ammo 8 again.
-- G5. The client cannot report hits: there is no client message carrying damage or hits (protocol test: `ClientMessage` variants unchanged except `InputFrame.reload`).
+- G5. The client cannot report hits: a protocol test matches `ClientMessage` exhaustively (no wildcard) and lists every variant, so adding one (e.g. a hit report) fails to compile until reviewed; `InputFrame` has only `seq, move_x, move_z, yaw, pitch, fire, reload`.
 - #7 match tests that relied on the placeholder gun (20 damage, 8-tick cooldown, 5 hits) are updated to the pawn pistol at 40 m aimed at the chest (8 damage after falloff, interval 12, 13 hits with a reload after 8) or to FEN positions with stronger pieces, keeping their intent. Their `trigger` helper aims at the chest (pitch −atan(0.7 / 40)).
 
-Client (Vitest, pure `client/src/game/gun.ts`, `client/src/ui/text.ts`):
+Client (Vitest, pure `client/src/game/weapon.ts`, `client/src/input/latch.ts`, `client/src/ui/text.ts`):
 
 - T0. Pure `Latch` in `client/src/input/latch.ts`: `press()` (keydown) then `take()` on 5 sampled frames → true, false, false, false, false; `controls.ts` uses it for R.
 - T1. `WeaponModel` from a `WeaponView`: `trigger(fire, reload)` per tick returns whether it fired; fires on ticks 1, 1+interval, …; stops at an empty magazine and reloads for `reload_ticks`; `sync(ammo, reloading)` from a snapshot overrides local state.
@@ -113,6 +116,10 @@ Client (Vitest, pure `client/src/game/gun.ts`, `client/src/ui/text.ts`):
 - A shotgun pull at point blank where the shooter's eye is inside the target's cylinder: every pellet hits.
 - Snapshots dropped for a stalled client lose their shot events (cosmetic only); the next snapshot still carries ammo, reloading and health.
 - Timeout and abandoned duels: `DuelEnded` health fields unchanged in meaning.
+- The killing tick sends no snapshot (CD-D5), so the killing shot has no tracer or hit marker; `DuelEnded` follows at once. Known cosmetic gap.
+- The client `WeaponModel` is approximate (the server may apply 0..N frames per tick; the trigger persists across ticks); `sync` corrects ammo and reloading, not the interval timer.
+- A `reload` frame can be lost (dropped non-finite frame, or the pending queue full at 32); the player presses R again.
+- The shotgun pattern at 3 m sits about 0.315 m off the aim, inside the 0.4 m radius only with chest aim; U4 relies on that.
 
 ## Affected files
 
@@ -126,10 +133,9 @@ Client (Vitest, pure `client/src/game/gun.ts`, `client/src/ui/text.ts`):
 Each slice: tests first, `cargo test --workspace`, clippy, fmt, `npm test`, `npm run build`, commit.
 
 1. **Weapon table**: `shared/src/weapons.rs`: W1–W5.
-2. **Protocol**: `reload`, `ammo`/`reloading`, `shots`, `WeaponView`: P1–P3, G5. Placeholders until later slices: `shots` empty, `ammo` 0, `reloading` false, both `WeaponView`s from the pistol's stats.
-3. **Duel weapons**: `Duel::new(attacker, defender)` / `with_seed`, `Tick`, per-weapon interval and damage with falloff, seeded spread, shotgun pattern; `Match` builds the duel from the capture's pieces; every #7 duel and match test updated in this same slice (pistol-vs-pistol at 40 m for the e4xd5 line, chest aim): U1–U4, U7–U9, U8b, U8c.
-4. **Magazine and reload**: `reload` edge through `apply_inputs` / `aim`: U5, U6, U10.
-5. **Match wiring of views and events**: weapon views in the duel phase, `DuelistView` and shots in snapshots: G1–G4.
-6. **Client weapon model and HUD**: `weapon.ts`, `latch.ts` + R key, HUD text: T0, T1, T2.
-7. **Client effects**: muzzle flash, tracers, hit marker (C1).
-8. **Docs**: design doc tier table, architecture, CLAUDE.md.
+2. **Protocol**: `reload`, `ammo`/`reloading`, `shots`, `WeaponView`: P1–P3. Placeholders until later slices: `shots` empty, `ammo` 0, `reloading` false, both `WeaponView`s from the pistol's stats.
+3. **Duel weapons** (one slice, because changing the gun changes every #7 expectation at once): `Duel::new(attacker, defender)` / `with_seed`, `DuelStep`, `hits(from, dir, target)` + `aim_dir`, per-weapon interval and damage with falloff, seeded spread, shotgun pattern, magazine, automatic and requested reload (`aim(role, frame, reload)`), D14 order; `Match` builds the duel from the capture's pieces (reload request `false` until slice 4); every #7 duel and match test updated (pistol-vs-pistol at 40 m for the e4xd5 line, chest aim, 13 hits with a reload): U1–U10, U8b, U8c, U10b.
+4. **Match wiring**: `reload` edge through `apply_inputs`, weapon views in the duel phase, `DuelistView` and shots in snapshots: G1–G5.
+5. **Client weapon model and HUD**: `weapon.ts`, `latch.ts` + R key, HUD text: T0, T1, T2.
+6. **Client effects**: muzzle flash, tracers, hit marker (C1).
+7. **Docs**: design doc tier table, architecture, CLAUDE.md.
