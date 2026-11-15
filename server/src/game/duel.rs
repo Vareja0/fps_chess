@@ -137,7 +137,6 @@ impl Duel {
     }
 
     /// `role` never came back: the other wins.
-    #[allow(dead_code)] // used by grace expiry (slice 5b)
     pub fn abandoned(&self, role: DuelRole) -> Outcome {
         let winner = match role {
             DuelRole::Attacker => DuelRole::Defender,

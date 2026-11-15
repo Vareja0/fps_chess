@@ -350,6 +350,7 @@ impl Match {
                 }
             };
             let flag = self.clocks.deadline();
+            let grace = self.grace_deadline();
             flow = tokio::select! {
                 biased;
                 cmd = rx.recv() => match cmd {
@@ -359,6 +360,7 @@ impl Match {
                 _ = tick_opt(ticker.as_mut().map(|(_, t)| t)) => self.on_tick(Instant::now()),
                 _ = sleep_until_opt(duel_end) => self.before(Instant::now()),
                 _ = sleep_until_opt(flag) => self.before(Instant::now()),
+                _ = sleep_until_opt(grace) => self.before(Instant::now()),
             };
         }
         if let Flow::End(Some(result)) = flow {
@@ -512,6 +514,39 @@ impl Match {
         true
     }
 
+    /// When the first away duelist's grace runs out.
+    fn grace_deadline(&self) -> Option<Instant> {
+        self.clients
+            .values()
+            .filter_map(|c| c.away_since.map(|since| since + c.grace_left))
+            .min()
+    }
+
+    /// `side`'s grace ran out: it loses the duel, then, still absent in the
+    /// chess phase, the match (D16). Nobody left to play: stop quietly.
+    fn abandon(&mut self, side: Color, now: Instant) -> Flow {
+        let other_away = self
+            .clients
+            .get(&side.opposite())
+            .is_some_and(|c| c.away_since.is_some());
+        if other_away {
+            return Flow::End(None);
+        }
+        let MatchPhase::Duel { attacker, duel, .. } = &self.phase else {
+            return Flow::Continue;
+        };
+        let role = if side == attacker.color {
+            DuelRole::Attacker
+        } else {
+            DuelRole::Defender
+        };
+        let outcome = duel.abandoned(role);
+        match self.end_duel(outcome, now) {
+            Flow::Continue => self.remove(vec![side]),
+            flow => flow,
+        }
+    }
+
     fn paused(&self) -> bool {
         self.clients.values().any(|c| c.away_since.is_some())
     }
@@ -553,11 +588,18 @@ impl Match {
         }
     }
 
-    /// Due timers first, on every wake: flag (D18), then the duel's time
-    /// limit while it runs (D6).
+    /// Due timers first, on every wake: flag (D18), grace (D16), then the
+    /// duel's time limit while it runs (D6).
     fn before(&mut self, now: Instant) -> Flow {
         if let Flow::End(result) = self.check_flag(now) {
             return Flow::End(result);
+        }
+        let expired = self.clients.values().find_map(|c| {
+            let since = c.away_since?;
+            (now >= since + c.grace_left).then_some(c.side)
+        });
+        if let Some(side) = expired {
+            return self.abandon(side, now);
         }
         match &self.phase {
             MatchPhase::Duel {

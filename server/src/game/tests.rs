@@ -1007,6 +1007,119 @@ async fn the_present_duelist_can_resign_during_a_pause() {
     );
 }
 
+/// Skips snapshots and states; the next other event, waiting up to `d`.
+async fn next_message_within(rx: &mut Rx, d: Duration) -> ServerMessage {
+    loop {
+        match next_event_within(rx, d).await {
+            SessionEvent::ToClient(ServerMessage::Snapshot { .. }) => continue,
+            SessionEvent::ToClient(msg) => return msg,
+            SessionEvent::Assigned(..) => panic!("unexpected Assigned"),
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_duelist_who_does_not_return_in_time_loses_the_duel_then_the_match() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    h.send(leave("w")).await.unwrap();
+    next_state_skipping_snapshots(&mut rb).await;
+    let left_at = Instant::now();
+    let ended = next_message_within(&mut rb, Duration::from_secs(16)).await;
+    assert_eq!(Instant::now() - left_at, Duration::from_secs(15));
+    assert_eq!(
+        ended,
+        ServerMessage::DuelEnded {
+            winner: DuelRole::Defender,
+            reason: DuelEndReason::Abandoned,
+            attacker_health: 100,
+            defender_health: 100,
+        }
+    );
+    let after = next_state(&mut rb).await;
+    assert_eq!(after.phase, PhaseView::Chess);
+    assert_eq!(after.board.get(sq("e4")), None);
+    assert_eq!(after.board.get(sq("d5")), Some(pawn(Color::Black)));
+    assert_eq!(
+        expect_ended(&mut rb).await,
+        GameResult {
+            winner: Some(Color::Black),
+            reason: ResultReason::OpponentLeft
+        }
+    );
+    expect_stopped(&h).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_defender_who_does_not_return_loses_the_square() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    h.send(leave("b")).await.unwrap();
+    next_state_skipping_snapshots(&mut rw).await;
+    let ended = next_message_within(&mut rw, Duration::from_secs(16)).await;
+    assert!(matches!(
+        ended,
+        ServerMessage::DuelEnded {
+            winner: DuelRole::Attacker,
+            reason: DuelEndReason::Abandoned,
+            ..
+        }
+    ));
+    let after = next_state(&mut rw).await;
+    assert_eq!(after.board.get(sq("d5")), Some(pawn(Color::White)));
+    assert_eq!(
+        expect_ended(&mut rw).await,
+        GameResult {
+            winner: Some(Color::White),
+            reason: ResultReason::OpponentLeft
+        }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_attacking_king_that_does_not_return_loses_the_game_by_the_board() {
+    let (h, mut rw, mut rb) = start_from("k7/8/8/8/8/8/3p4/4K3 w - - 0 1").await;
+    white_captures(&h, &mut rw, &mut rb, "e1d2").await;
+    h.send(leave("w")).await.unwrap();
+    next_state_skipping_snapshots(&mut rb).await;
+    let ended = next_message_within(&mut rb, Duration::from_secs(16)).await;
+    assert!(matches!(ended, ServerMessage::DuelEnded { .. }));
+    assert_eq!(
+        expect_ended(&mut rb).await,
+        GameResult {
+            winner: Some(Color::Black),
+            reason: ResultReason::KingLostDuel
+        }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn when_both_duelists_are_away_the_match_stops_at_the_first_deadline() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    h.send(leave("w")).await.unwrap();
+    next_state_skipping_snapshots(&mut rb).await;
+    advance(Duration::from_secs(10)).await;
+    h.send(leave("b")).await.unwrap();
+    advance(Duration::from_millis(4_900)).await;
+    tokio::task::yield_now().await;
+    assert!(!h.is_closed(), "still waiting before white's deadline");
+    advance(Duration::from_millis(200)).await;
+    tokio::task::yield_now().await;
+    assert!(h.is_closed(), "stopped at white's deadline");
+    for rx in [&mut rw, &mut rb] {
+        while let Ok(event) = rx.try_recv() {
+            assert!(
+                matches!(
+                    event,
+                    SessionEvent::ToClient(ServerMessage::Snapshot { .. })
+                ),
+                "nothing but old snapshots may be queued"
+            );
+        }
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_slow_player_still_gets_the_state_after_the_duel() {
     let (h, mut rw, mut rb) = start_both().await;
