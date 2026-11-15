@@ -143,19 +143,19 @@ hud.setCrosshair(false);
 
 // ---- menu (plan interface D3, D8) ----
 /** localStorage/sessionStorage access that survives blocked or missing storage. */
-function keyStorage(store: Storage, key: string) {
+function keyStorage(store: () => Storage, key: string) {
   return {
     get: (): string | null => {
       try {
-        return store.getItem(key);
+        return store().getItem(key);
       } catch {
         return null;
       }
     },
     set: (value: string | null): void => {
       try {
-        if (value === null) store.removeItem(key);
-        else store.setItem(key, value);
+        if (value === null) store().removeItem(key);
+        else store().setItem(key, value);
       } catch {
         // Storage unavailable: the value lasts for this visit only.
       }
@@ -164,7 +164,7 @@ function keyStorage(store: Storage, key: string) {
 }
 
 const NAME_KEY = "fps-chess-name";
-const nameStorage = keyStorage(localStorage, NAME_KEY);
+const nameStorage = keyStorage(() => localStorage, NAME_KEY);
 const suggestedName = () => `player-${Math.floor(Math.random() * 1000)}`;
 // A stored name is used only if it still validates; anything else gets a
 // fresh suggestion (plan interface edge case).
@@ -173,7 +173,7 @@ const storedCheck = storedRaw === null ? null : validateName(storedRaw);
 let storedName = storedCheck?.ok ? storedCheck.name : suggestedName();
 
 // ---- settings (plan interface D5): stored locally, applied live ----
-const settingsStorage = keyStorage(localStorage, SETTINGS_KEY);
+const settingsStorage = keyStorage(() => localStorage, SETTINGS_KEY);
 let settings: Settings = loadSettings(settingsStorage.get());
 
 /** Settings take effect immediately (a control change mid-duel applies next mouse move / frame). */
@@ -278,7 +278,7 @@ function goMenu(): void {
 
 // ---- rejoin (plan D23) ----
 const TOKEN_KEY = "fps-chess-rejoin-token";
-const storage = keyStorage(sessionStorage, TOKEN_KEY);
+const storage = keyStorage(() => sessionStorage, TOKEN_KEY);
 let rejoinToken = storage.get();
 /** Set while trying to rejoin after the socket dropped in a duel. */
 let droppedAt: number | null = null;
