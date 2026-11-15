@@ -124,6 +124,17 @@ export class Hud {
     this.outcome.classList.add("hidden");
   }
 
+  private damage = byId("damage");
+
+  /** Red edges at `strength` (0..1), fading out over 300 ms (plan D4). */
+  flashDamage(strength: number): void {
+    this.damage.style.transition = "none";
+    this.damage.style.opacity = String(strength);
+    void this.damage.offsetWidth; // apply before starting the fade
+    this.damage.style.transition = "opacity 300ms linear";
+    this.damage.style.opacity = "0";
+  }
+
   /** The click overlay's text. */
   setOverlayText(text: string): void {
     this.overlay.textContent = text;

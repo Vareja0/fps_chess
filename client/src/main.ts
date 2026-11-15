@@ -17,6 +17,7 @@ import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
 import { WeaponModel } from "./game/weapon";
 import { OutcomeQueue } from "./game/outcome";
+import { damageFlash } from "./game/damage";
 import { aimDir, gunSpot } from "./game/aim";
 import { advance } from "./game/fixedStep";
 import { diffMoves } from "./game/boardDiff";
@@ -62,6 +63,8 @@ let opponent = "";
 let shown: { phase: PhaseView; toMove: Color; clocks: Clocks; at: number } | undefined;
 /** Board of the previous `MatchState`, for animating the next one. */
 let lastBoard: Board | null = null;
+/** My health in the previous snapshot of this duel, for the damage flash. */
+let lastOwnHealth: number | null = null;
 /** A finished duel waiting for the state that shows it (plan D6). */
 const outcomes = new OutcomeQueue();
 /** Own weapon in the current duel (local timing for effects, plan D10). */
@@ -309,6 +312,7 @@ conn.onMessage((msg) => {
         myId = msg.phase.entity_id;
         healths = { me: DUEL_HEALTH, enemy: DUEL_HEALTH };
         weapon = new WeaponModel(msg.phase.weapon);
+        lastOwnHealth = null;
         outcomes.clear();
         hud.hideOutcome();
         const me = myRole(msg.phase) === "attacker" ? msg.phase.attacker : msg.phase.defender;
@@ -393,6 +397,9 @@ conn.onMessage((msg) => {
       if (iHit) hud.showHit();
       for (const e of msg.entities) {
         if (e.id === myId) {
+          const flash = damageFlash(lastOwnHealth, e.kind.health);
+          if (flash > 0) hud.flashDamage(flash);
+          lastOwnHealth = e.kind.health;
           healths.me = e.kind.health;
           weapon?.sync(e.kind.ammo, e.kind.reloading);
         } else healths.enemy = e.kind.health;
