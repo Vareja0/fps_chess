@@ -1,25 +1,48 @@
 import type { ClientMessage, ServerMessage } from "./protocol";
 
-/** Thin typed wrapper over a WebSocket to the game server. */
+/** Thin typed wrapper over a WebSocket to the game server; can reopen it. */
 export class Connection {
-  private ws: WebSocket;
-  private handlers: ((msg: ServerMessage) => void)[] = [];
+  private ws!: WebSocket;
+  private messageHandlers: ((msg: ServerMessage) => void)[] = [];
+  private openHandlers: (() => void)[] = [];
+  private closeHandlers: (() => void)[] = [];
 
-  constructor(url = defaultUrl()) {
-    this.ws = new WebSocket(url);
-    this.ws.addEventListener("message", (ev) => {
+  constructor(private url = defaultUrl()) {
+    this.connect();
+  }
+
+  /** Open a fresh socket (the old one is closed). Handlers carry over. */
+  reconnect(): void {
+    this.ws.close();
+    this.connect();
+  }
+
+  private connect(): void {
+    const ws = new WebSocket(this.url);
+    this.ws = ws;
+    ws.addEventListener("message", (ev) => {
       const msg = JSON.parse(ev.data as string) as ServerMessage;
-      for (const h of this.handlers) h(msg);
+      for (const h of this.messageHandlers) h(msg);
+    });
+    ws.addEventListener("open", () => this.openHandlers.forEach((h) => h()));
+    ws.addEventListener("close", () => {
+      // Only the current socket's close counts.
+      if (ws === this.ws) this.closeHandlers.forEach((h) => h());
     });
   }
 
   onMessage(handler: (msg: ServerMessage) => void): void {
-    this.handlers.push(handler);
+    this.messageHandlers.push(handler);
   }
 
+  /** Runs on every socket open, including reconnects. */
   onOpen(handler: () => void): void {
+    this.openHandlers.push(handler);
     if (this.ws.readyState === WebSocket.OPEN) handler();
-    else this.ws.addEventListener("open", handler, { once: true });
+  }
+
+  onClose(handler: () => void): void {
+    this.closeHandlers.push(handler);
   }
 
   get open(): boolean {

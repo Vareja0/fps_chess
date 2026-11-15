@@ -30,7 +30,8 @@ import {
 } from "./game/selection";
 import { GameScene } from "./render/scene";
 import { Hud } from "./ui/hud";
-import { clockText, drawButtons, duelEndedText, duelStatus, rejectText, resultText } from "./ui/text";
+import { clockText, drawButtons, duelEndedText, duelStatus, rejectText, rejoinFailedText, resultText } from "./ui/text";
+import { nextRejoinAttempt } from "./net/rejoin";
 
 const container = document.getElementById("app")!;
 const scene = new GameScene(container);
@@ -40,6 +41,8 @@ const predictor = new Predictor();
 const interp = new Interpolator();
 const conn = new Connection();
 
+/** The duel waits for a disconnected duelist: no inputs, no movement. */
+let paused = false;
 /** Own player entity; set only during a duel (first person). */
 let myId: NetId | undefined;
 let mySide: Color | undefined;
@@ -177,10 +180,74 @@ function playAgain(): void {
   conn.send({ type: "join", name: myName });
 }
 
-conn.onOpen(() => {
-  conn.send({ type: "join", name: myName });
-  setInterval(() => conn.send({ type: "ping", t: performance.now() }), 1000);
+// ---- rejoin (plan D23) ----
+const TOKEN_KEY = "fps-chess-rejoin-token";
+const storage = {
+  get: (): string | null => {
+    try {
+      return sessionStorage.getItem(TOKEN_KEY);
+    } catch {
+      return null;
+    }
+  },
+  set: (token: string | null): void => {
+    try {
+      if (token === null) sessionStorage.removeItem(TOKEN_KEY);
+      else sessionStorage.setItem(TOKEN_KEY, token);
+    } catch {
+      // Storage unavailable: rejoin only works within this page.
+    }
+  },
+};
+let rejoinToken = storage.get();
+/** Set while trying to rejoin after the socket dropped in a duel. */
+let droppedAt: number | null = null;
+let retryTimer: number | undefined;
+
+function setToken(token: string | null): void {
+  rejoinToken = token;
+  storage.set(token);
+}
+
+/** Rejoin failed: the match is lost to us. */
+function rejoinFailed(): void {
+  droppedAt = null;
+  clearTimeout(retryTimer);
+  setToken(null);
+  leaveFirstPerson();
+  resetBoardInput();
+  current = null;
+  shown = undefined;
+  hud.setButtons("hidden");
+  hud.setStatus(rejoinFailedText());
+  hud.showGameOver(rejoinFailedText(), playAgain);
+}
+
+function scheduleRejoin(): void {
+  if (droppedAt === null) return;
+  const at = nextRejoinAttempt(droppedAt, Date.now());
+  if (at === null) return rejoinFailed();
+  retryTimer = window.setTimeout(() => {
+    if (droppedAt === null) return;
+    conn.reconnect();
+    scheduleRejoin();
+  }, at - Date.now());
+}
+
+conn.onClose(() => {
+  if (shown?.phase.type !== "duel" || !rejoinToken || droppedAt !== null) return;
+  // Stop sending inputs; the rejoin state restarts the duel view.
+  myId = undefined;
+  droppedAt = Date.now();
+  hud.setStatus("Connection lost, rejoining…");
+  scheduleRejoin();
 });
+
+conn.onOpen(() => {
+  if (rejoinToken) conn.send({ type: "rejoin", token: rejoinToken });
+  else conn.send({ type: "join", name: myName });
+});
+setInterval(() => conn.send({ type: "ping", t: performance.now() }), 1000);
 
 conn.onMessage((msg) => {
   switch (msg.type) {
@@ -188,6 +255,9 @@ conn.onMessage((msg) => {
       hud.setStatus("Waiting for opponent…");
       break;
     case "match_started":
+      droppedAt = null;
+      clearTimeout(retryTimer);
+      setToken(msg.rejoin_token);
       mySide = msg.side;
       opponent = msg.opponent_name;
       scene.startBoardView(msg.side);
@@ -226,7 +296,11 @@ conn.onMessage((msg) => {
         updateOverlay();
       } else if (msg.phase.type === "chess" && myId !== undefined) {
         leaveFirstPerson();
+      } else if (msg.phase.type === "duel" && msg.phase.waiting_for === null && paused) {
+        // Resumed: inputs sent before the pause were dropped by the server.
+        predictor.reset(predictor.pos);
       }
+      paused = msg.phase.type === "duel" && msg.phase.waiting_for !== null;
       break;
     case "duel_ended":
       if (shown?.phase.type === "duel") hud.showToast(duelEndedText(msg, myRole(shown.phase)));
@@ -239,7 +313,12 @@ conn.onMessage((msg) => {
         clearSelection();
       }
       break;
+    case "rejoin_rejected":
+      // Unknown token, or the duel is over: nothing left to rejoin.
+      rejoinFailed();
+      break;
     case "match_ended":
+      setToken(null);
       leaveFirstPerson();
       // Keep the final last-move / check highlights on the game-over screen.
       resetBoardInput();
@@ -321,7 +400,7 @@ function frame(now: number): void {
   last = now;
   while (acc >= TICK_DT) {
     acc -= TICK_DT;
-    if (myId !== undefined && conn.open) {
+    if (myId !== undefined && conn.open && !paused) {
       const input = controls.sample();
       predictor.apply(input);
       conn.send({ type: "input", ...input });

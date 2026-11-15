@@ -73,3 +73,7 @@ const DUEL_REASON_TEXT: Record<DuelEndReason, string> = {
 export function duelEndedText(ended: { winner: DuelRole; reason: DuelEndReason }, myRole: DuelRole): string {
   return `Duel ${ended.winner === myRole ? "won" : "lost"} — ${DUEL_REASON_TEXT[ended.reason]}`;
 }
+
+export function rejoinFailedText(): string {
+  return "Could not rejoin the match";
+}

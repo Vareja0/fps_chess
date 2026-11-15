@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DuelEndReason, DuelRole, GameResult, ResultReason } from "../net/protocol";
-import { drawButtons, duelEndedText, duelStatus, rejectText, resultText } from "./text";
+import { drawButtons, duelEndedText, duelStatus, rejectText, rejoinFailedText, resultText } from "./text";
 
 const r = (winner: GameResult["winner"], reason: ResultReason): GameResult => ({ winner, reason });
 
@@ -72,5 +72,11 @@ describe("duelEndedText", () => {
   test("reasons", () => {
     expect(duelEndedText(ended("defender", "timeout"), "defender")).toBe("Duel won — time up");
     expect(duelEndedText(ended("defender", "abandoned"), "defender")).toBe("Duel won — opponent didn't return");
+  });
+});
+
+describe("rejoinFailedText", () => {
+  test("wording", () => {
+    expect(rejoinFailedText()).toBe("Could not rejoin the match");
   });
 });
