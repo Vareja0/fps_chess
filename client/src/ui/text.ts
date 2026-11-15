@@ -64,17 +64,27 @@ export function clockText(ms: number): string {
 
 const sideWord = (c: Color) => (c === "white" ? "White" : "Black");
 
+export interface DuelHudView {
+  banner: string;
+  timer: string;
+  /** null = not known yet (shown as a dash). */
+  myHealth: number | null;
+  enemyHealth: number | null;
+  weapon: string;
+}
+
 /** What the duel HUD shows (plan: docs/plans/duel-view.md, D2). */
 export function duelHud(input: {
   attacker: Piece;
   defender: Piece;
-  myHealth: number;
-  enemyHealth: number;
+  /** null until the duel's first snapshot. */
+  myHealth: number | null;
+  enemyHealth: number | null;
   timeLeftMs: number;
   waitingGraceMs: number | null;
-  weapon: { kind: WeaponKind; ammo: number; magazine: number; reloading: boolean };
-}): { banner: string; timer: string; myHealth: number; enemyHealth: number; weapon: string } {
-  const health = (h: number) => Math.max(0, Math.min(100, h));
+  weapon: { kind: WeaponKind; ammo: number | null; magazine: number; reloading: boolean };
+}): DuelHudView {
+  const health = (h: number | null) => (h === null ? null : Math.max(0, Math.min(100, h)));
   const { attacker: a, defender: d } = input;
   return {
     banner: `${sideWord(a.color)} ${a.kind} vs ${sideWord(d.color)} ${d.kind}`,
@@ -111,9 +121,9 @@ const WEAPON_NAME: Record<WeaponKind, string> = {
   heavy: "LMG",
 };
 
-/** "Pistol 8/8" / "Pistol Reloading…". */
-export function weaponHud(w: { kind: WeaponKind; ammo: number; magazine: number; reloading: boolean }): string {
-  return `${WEAPON_NAME[w.kind]} ${w.reloading ? "Reloading…" : `${w.ammo}/${w.magazine}`}`;
+/** "Pistol 8/8" / "Pistol Reloading…" / "Pistol –/8" (ammo not known yet). */
+export function weaponHud(w: { kind: WeaponKind; ammo: number | null; magazine: number; reloading: boolean }): string {
+  return `${WEAPON_NAME[w.kind]} ${w.reloading ? "Reloading…" : `${w.ammo ?? "–"}/${w.magazine}`}`;
 }
 
 /** The click overlay at duel start (plan D7). */

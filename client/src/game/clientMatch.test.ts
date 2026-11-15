@@ -1,0 +1,227 @@
+import { describe, expect, test } from "vitest";
+import type { Board, ChessMove, Clocks, EntityState, PhaseView, ServerMessage, ShotEvent } from "../net/protocol";
+import { ClientMatch, type Effect } from "./clientMatch";
+
+const empty: Board = Array.from({ length: 8 }, () => Array(8).fill(null));
+const pistol = { kind: "pistol", interval_ticks: 12, magazine: 8, reload_ticks: 45 } as const;
+const clocks = (running: Clocks["running"]): Clocks => ({ white_ms: 600_000, black_ms: 600_000, running });
+const d5capture: ChessMove = { from: { file: 4, rank: 3 }, to: { file: 3, rank: 4 }, promotion: null };
+
+function duelPhase(over: Partial<Extract<PhaseView, { type: "duel" }>> = {}): PhaseView {
+  return {
+    type: "duel",
+    attacker: { color: "white", kind: "bishop" },
+    defender: { color: "black", kind: "pawn" },
+    arena: "placeholder",
+    entity_id: 1,
+    spawn_pos: [0, 0, -20],
+    spawn_yaw: Math.PI,
+    time_left_ms: 60_000,
+    waiting_for: null,
+    grace_ms: null,
+    weapon: pistol,
+    enemy_weapon: pistol,
+    ...over,
+  };
+}
+
+function state(phase: PhaseView, running: Clocks["running"] = null, lastMove: ChessMove | null = null): ServerMessage {
+  return {
+    type: "match_state",
+    phase,
+    board: empty,
+    side_to_move: "black",
+    clocks: clocks(running),
+    legal_moves: [],
+    draw_offer: null,
+    check: null,
+    last_move: lastMove,
+  };
+}
+
+function player(id: number, health: number, ammo = 8): EntityState {
+  return { id, kind: { type: "player", name: `p${id}`, health, ammo, reloading: false }, pos: [0, 0, id], yaw: 0 };
+}
+
+function snapshot(entities: EntityState[], shots: ShotEvent[] = []): ServerMessage {
+  return { type: "snapshot", tick: 1, ack_input_seq: 0, entities, shots };
+}
+
+const types = (effects: Effect[]) => effects.map((e) => e.type);
+
+/** White, paired with bob, now in a bishop-takes-pawn duel. */
+function inDuel(): ClientMatch {
+  const m = new ClientMatch();
+  m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+  m.receive(state({ type: "chess" }, "white"), 0);
+  m.receive(state(duelPhase()), 0);
+  return m;
+}
+
+describe("ClientMatch", () => {
+  test("match start sets the side and the board view", () => {
+    const m = new ClientMatch();
+    const fx = m.receive({ type: "match_started", match_id: "m", side: "black", opponent_name: "al", rejoin_token: "tok" }, 0);
+    expect(fx).toContainEqual({ type: "matchStarted", side: "black", rejoinToken: "tok" });
+    expect(m.view(0).status).toBeNull();
+    m.receive(state({ type: "chess" }, "white"), 0);
+    expect(m.view(2_000).status).toBe("You are Black vs al · Black to move · W 9:58 | B 10:00");
+  });
+
+  test("a duel start enters first person with everything it needs", () => {
+    const m = new ClientMatch();
+    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+    const fx = m.receive(state(duelPhase()), 0);
+    expect(fx).toContainEqual({
+      type: "enterDuel",
+      entityId: 1,
+      spawnPos: [0, 0, -20],
+      spawnYaw: Math.PI,
+      weapon: "pistol",
+      opponent: { color: "black", kind: "pawn" },
+      prompt: "Click to fight — your bishop vs their pawn",
+    });
+    expect(m.myId).toBe(1);
+    expect(m.view(0).status).toBe("");
+    expect(m.view(0).duelHud?.banner).toBe("White bishop vs Black pawn");
+  });
+
+  test("health and ammo show a dash until the duel's first snapshot", () => {
+    const m = inDuel();
+    expect(m.view(0).duelHud).toMatchObject({ myHealth: null, enemyHealth: null, weapon: "Pistol –/8" });
+    m.receive(snapshot([player(1, 92, 7), player(2, 60)]), 0);
+    expect(m.view(0).duelHud).toMatchObject({ myHealth: 92, enemyHealth: 60, weapon: "Pistol 7/8" });
+  });
+
+  test("a rejoin restarts the duel view without flashing full health", () => {
+    const m = inDuel();
+    m.receive(snapshot([player(1, 40, 3), player(2, 60)]), 0);
+    expect(m.socketClosed()).toBe(true);
+    expect(m.myId).toBeUndefined();
+    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+    const fx = m.receive(state(duelPhase()), 0);
+    expect(types(fx)).toContain("enterDuel");
+    expect(m.view(0).duelHud).toMatchObject({ myHealth: null, weapon: "Pistol –/8" });
+  });
+
+  test("while rejoining, the status line says so until the match is back", () => {
+    const m = inDuel();
+    m.socketClosed();
+    expect(m.view(0).status).toBe("Connection lost, rejoining…");
+    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+    m.receive(state(duelPhase()), 0);
+    expect(m.view(0).status).toBe("");
+  });
+
+  test("only a socket closed during a duel is worth rejoining", () => {
+    const m = new ClientMatch();
+    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+    m.receive(state({ type: "chess" }, "white"), 0);
+    expect(m.socketClosed()).toBe(false);
+  });
+
+  test("losing health flashes, but not on the duel's first snapshot", () => {
+    const m = inDuel();
+    expect(types(m.receive(snapshot([player(1, 100), player(2, 100)]), 0))).not.toContain("damage");
+    expect(m.receive(snapshot([player(1, 82), player(2, 100)]), 0)).toContainEqual({ type: "damage", strength: 0.45 });
+  });
+
+  test("my hits flash the hit marker once; enemy shots draw tracers", () => {
+    const m = inDuel();
+    const mine: ShotEvent = { shooter: 1, origin: [0, 1.7, -20], dir: [0, 0, 1], hit: 2, damage: 8 };
+    const theirs: ShotEvent = { shooter: 2, origin: [0, 1.7, 20], dir: [0, 0, -1], hit: null, damage: 0 };
+    const fx = m.receive(snapshot([player(1, 100), player(2, 92)], [mine, mine, theirs]), 0);
+    expect(fx.filter((e) => e.type === "hitMarker")).toHaveLength(1);
+    expect(fx).toContainEqual({ type: "enemyShot", origin: [0, 1.7, 20], dir: [0, 0, -1], target: null });
+  });
+
+  test("an enemy hit on me ends at me; on the other body, at its position", () => {
+    const m = inDuel();
+    const atMe: ShotEvent = { shooter: 2, origin: [0, 1.7, 20], dir: [0, 0, -1], hit: 1, damage: 8 };
+    expect(m.receive(snapshot([player(1, 92), player(2, 100)], [atMe]), 0)).toContainEqual({
+      type: "enemyShot",
+      origin: [0, 1.7, 20],
+      dir: [0, 0, -1],
+      target: "me",
+    });
+  });
+
+  test("a pause and a resume", () => {
+    const m = inDuel();
+    m.receive(state(duelPhase({ waiting_for: "black", grace_ms: 15_000 })), 0);
+    expect(m.paused).toBe(true);
+    expect(m.view(3_000).duelHud?.timer).toBe("Waiting for opponent 0:12");
+    const fx = m.receive(state(duelPhase()), 5_000);
+    expect(m.paused).toBe(false);
+    expect(types(fx)).toContain("resumed");
+  });
+
+  test("the duel timer counts down locally", () => {
+    const m = inDuel();
+    expect(m.view(18_000).duelHud?.timer).toBe("0:42");
+  });
+
+  test("duel end: back to the board, then the outcome panel", () => {
+    const m = inDuel();
+    m.receive({ type: "duel_ended", winner: "attacker", reason: "eliminated", attacker_health: 100, defender_health: 0 }, 0);
+    const fx = m.receive(state({ type: "chess" }, "black", d5capture), 0);
+    expect(types(fx)).toContain("leaveDuel");
+    expect(fx).toContainEqual({
+      type: "outcome",
+      lines: { headline: "Duel won — eliminated", board: "Your bishop took the pawn on d5." },
+    });
+    expect(m.myId).toBeUndefined();
+  });
+
+  test("a capture that ends the game shows game over, never the outcome panel", () => {
+    const m = inDuel();
+    m.receive({ type: "duel_ended", winner: "defender", reason: "eliminated", attacker_health: 0, defender_health: 100 }, 0);
+    expect(types(m.receive(state({ type: "chess" }, null, d5capture), 0))).not.toContain("outcome");
+    const fx = m.receive({ type: "match_ended", result: { winner: "black", reason: "king_lost_duel" } }, 0);
+    expect(fx).toContainEqual({ type: "gameOver", text: "You lose — king lost its duel" });
+    expect(types(fx)).toContain("hideOutcome");
+  });
+
+  test("match end during a duel leaves first person", () => {
+    const m = inDuel();
+    const fx = m.receive({ type: "match_ended", result: { winner: "white", reason: "opponent_left" } }, 0);
+    expect(types(fx)).toEqual(expect.arrayContaining(["leaveDuel", "gameOver"]));
+    expect(m.myId).toBeUndefined();
+    expect(m.view(0).duelHud).toBeNull();
+  });
+
+  test("a new duel closes an open outcome panel", () => {
+    const m = inDuel();
+    m.receive({ type: "duel_ended", winner: "attacker", reason: "timeout", attacker_health: 90, defender_health: 80 }, 0);
+    m.receive(state({ type: "chess" }, "black", d5capture), 0);
+    expect(types(m.receive(state(duelPhase()), 0))).toContain("hideOutcome");
+  });
+
+  test("own trigger pulls follow the local weapon model", () => {
+    const m = inDuel();
+    expect(m.pull(true, false)).toBe(true);
+    expect(m.pull(true, false)).toBe(false); // interval
+    expect(new ClientMatch().pull(true, false)).toBe(false); // no duel
+  });
+
+  test("draw buttons follow the state; hidden in a duel", () => {
+    const m = new ClientMatch();
+    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+    m.receive(state({ type: "chess" }, "white"), 0);
+    expect(m.view(0).buttons).toBe("offer");
+    m.receive(state(duelPhase()), 0);
+    expect(m.view(0).buttons).toBe("hidden");
+  });
+
+  test("a move rejection is a toast", () => {
+    const m = new ClientMatch();
+    expect(m.receive({ type: "move_rejected", reason: "not_your_turn" }, 0)).toContainEqual({ type: "toast", text: "Not your turn" });
+  });
+
+  test("reset forgets the match", () => {
+    const m = inDuel();
+    m.reset();
+    expect(m.myId).toBeUndefined();
+    expect(m.view(0)).toEqual({ status: null, duelHud: null, buttons: "hidden" });
+  });
+});

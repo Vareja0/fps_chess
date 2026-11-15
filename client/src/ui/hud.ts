@@ -1,7 +1,7 @@
 // Debug HUD, match status line, toast, promotion panel and click-to-play
 // overlay. Text is always set with textContent (names are user-supplied).
 import type { PieceKind } from "../net/protocol";
-import type { DrawButtons } from "./text";
+import type { DrawButtons, DuelHudView } from "./text";
 
 const TOAST_MS = 2000;
 /** How long "Confirm resign?" waits for the second click (plan D10). */
@@ -153,9 +153,7 @@ export class Hud {
   private weaponText = byId("duel-weapon");
 
   /** The duel HUD (plan D2), or hide it with null. */
-  setDuelHud(
-    view: { banner: string; timer: string; myHealth: number; enemyHealth: number; weapon: string } | null,
-  ): void {
+  setDuelHud(view: DuelHudView | null): void {
     this.duel.classList.toggle("hidden", view === null);
     if (!view) return;
     this.duelBanner.textContent = view.banner;
@@ -226,8 +224,8 @@ export class Hud {
   }
 }
 
-/** A health bar element: `.fill` width and `.value` text from 0..100. */
-function setBar(bar: HTMLElement, health: number): void {
-  (bar.querySelector(".fill") as HTMLElement).style.width = `${health}%`;
-  (bar.querySelector(".value") as HTMLElement).textContent = String(health);
+/** A health bar element: `.fill` width and `.value` text from 0..100; a dash while unknown. */
+function setBar(bar: HTMLElement, health: number | null): void {
+  (bar.querySelector(".fill") as HTMLElement).style.width = `${health ?? 0}%`;
+  (bar.querySelector(".value") as HTMLElement).textContent = health === null ? "–" : String(health);
 }

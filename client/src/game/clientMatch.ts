@@ -1,0 +1,270 @@
+// The client's view of its match, without DOM or Three.js: server messages
+// in, effects and a per-frame view out. It owns the duel's start, pause,
+// resume, rejoin and end, the outcome panel's timing, healths, the local
+// weapon model and the damage flash. `main.ts` is its adapter: it applies
+// the effects to the scene and HUD and draws the view each frame.
+import type {
+  Board,
+  Clocks,
+  Color,
+  NetId,
+  Piece,
+  PhaseView,
+  ServerMessage,
+  Vec3,
+  WeaponKind,
+} from "../net/protocol";
+import { OutcomeQueue, type OutcomeLines } from "../ui/outcome";
+import {
+  clockText,
+  drawButtons,
+  duelHud,
+  fightPrompt,
+  rejectText,
+  resultText,
+  type DrawButtons,
+  type DuelHudView,
+} from "../ui/text";
+import { damageFlash } from "./damage";
+import { WeaponModel } from "./weapon";
+
+type DuelPhase = Extract<PhaseView, { type: "duel" }>;
+
+/** One-shot things the adapter must do. */
+export type Effect =
+  | { type: "matchStarted"; side: Color; rejoinToken: string }
+  /** A new board to show (`previous` for animating the change). */
+  | { type: "board"; board: Board; previous: Board | null }
+  | {
+      type: "enterDuel";
+      entityId: NetId;
+      spawnPos: Vec3;
+      spawnYaw: number;
+      weapon: WeaponKind;
+      opponent: Piece;
+      prompt: string;
+    }
+  /** A paused duel runs again: inputs sent before the pause were dropped. */
+  | { type: "resumed" }
+  | { type: "leaveDuel" }
+  | { type: "outcome"; lines: OutcomeLines }
+  | { type: "hideOutcome" }
+  | { type: "damage"; strength: number }
+  | { type: "hitMarker" }
+  /** An enemy shot's tracer; `target` is where a hit ends ("me": my drawn position). */
+  | { type: "enemyShot"; origin: Vec3; dir: Vec3; target: Vec3 | "me" | null }
+  | { type: "toast"; text: string }
+  | { type: "gameOver"; text: string };
+
+export interface MatchView {
+  /** The board-view status line; "" in a duel; null = no match state, leave it alone. */
+  status: string | null;
+  /** The duel HUD, or null outside a duel. */
+  duelHud: DuelHudView | null;
+  buttons: DrawButtons;
+}
+
+const sideName = (c: Color) => (c === "white" ? "White" : "Black");
+
+export class ClientMatch {
+  /** Own duel body; set only while in first person. */
+  myId: NetId | undefined;
+  /** The duel waits for a disconnected duelist. */
+  paused = false;
+  /** Our socket dropped in a duel and we are trying to rejoin. */
+  private rejoining = false;
+  private mySide: Color | undefined;
+  private opponentName = "";
+  private shown: { phase: PhaseView; toMove: Color; clocks: Clocks; drawOffer: Color | null; at: number } | undefined;
+  private lastBoard: Board | null = null;
+  private outcomes = new OutcomeQueue();
+  private weapon: WeaponModel | null = null;
+  /** From the latest snapshot; null until the duel's first one. */
+  private healths: { me: number | null; enemy: number | null } = { me: null, enemy: null };
+  private ammo: number | null = null;
+
+  receive(msg: ServerMessage, now: number): Effect[] {
+    switch (msg.type) {
+      case "match_started":
+        this.rejoining = false;
+        this.mySide = msg.side;
+        this.opponentName = msg.opponent_name;
+        return [{ type: "matchStarted", side: msg.side, rejoinToken: msg.rejoin_token }];
+      case "match_state":
+        return this.onState(msg, now);
+      case "duel_ended": {
+        const p = this.duelPhase();
+        if (p) {
+          this.outcomes.duelEnded({
+            winner: msg.winner,
+            reason: msg.reason,
+            attacker: p.attacker.kind,
+            defender: p.defender.kind,
+            myRole: this.myRole(p),
+          });
+        }
+        return [];
+      }
+      case "snapshot":
+        return this.onSnapshot(msg);
+      case "move_rejected":
+        return [{ type: "toast", text: rejectText(msg.reason) }];
+      case "match_ended": {
+        const fx: Effect[] = [{ type: "hideOutcome" }];
+        this.outcomes.clear();
+        if (this.myId !== undefined) fx.push(...this.leaveDuel());
+        this.shown = undefined;
+        fx.push({ type: "gameOver", text: resultText(msg.result, this.mySide) });
+        return fx;
+      }
+      default:
+        return [];
+    }
+  }
+
+  /**
+   * The socket closed. True if the client should try to rejoin (only a
+   * duel is worth it); inputs stop until the rejoin's duel state arrives.
+   */
+  socketClosed(): boolean {
+    if (this.duelPhase() === null) return false;
+    this.myId = undefined;
+    this.rejoining = true;
+    return true;
+  }
+
+  /** One sampled own input: true if the local weapon fires (effects only; the server decides). */
+  pull(fire: boolean, reload: boolean): boolean {
+    return this.weapon?.step(fire, reload) ?? false;
+  }
+
+  /** Forget the match (Play again, failed rejoin). */
+  reset(): void {
+    this.myId = undefined;
+    this.paused = false;
+    this.rejoining = false;
+    this.mySide = undefined;
+    this.opponentName = "";
+    this.shown = undefined;
+    this.lastBoard = null;
+    this.outcomes.clear();
+    this.weapon = null;
+  }
+
+  /** What to show at `now` (clocks and timers count down locally). */
+  view(now: number): MatchView {
+    const s = this.shown;
+    if (this.rejoining) return { status: "Connection lost, rejoining…", duelHud: null, buttons: "hidden" };
+    if (!s || !this.mySide) return { status: null, duelHud: null, buttons: "hidden" };
+    const elapsed = now - s.at;
+    const buttons = drawButtons({ inMatch: true, phase: s.phase.type, drawOffer: s.drawOffer, mySide: this.mySide });
+    if (s.phase.type === "duel") return { status: "", duelHud: this.hud(s.phase, elapsed), buttons };
+    const left = (c: Color) => {
+      const base = c === "white" ? s.clocks.white_ms : s.clocks.black_ms;
+      return s.clocks.running === c ? base - elapsed : base;
+    };
+    return {
+      status: `You are ${sideName(this.mySide)} vs ${this.opponentName} · ${sideName(s.toMove)} to move · W ${clockText(left("white"))} | B ${clockText(left("black"))}`,
+      duelHud: null,
+      buttons,
+    };
+  }
+
+  private onState(msg: Extract<ServerMessage, { type: "match_state" }>, now: number): Effect[] {
+    const fx: Effect[] = [{ type: "board", board: msg.board, previous: this.lastBoard }];
+    this.lastBoard = msg.board;
+    this.shown = { phase: msg.phase, toMove: msg.side_to_move, clocks: msg.clocks, drawOffer: msg.draw_offer, at: now };
+    // Before any duel-start reset: the post-duel state shows the stored outcome.
+    const outcome = this.outcomes.state(msg.phase.type, msg.clocks.running, msg.last_move);
+    const p = msg.phase;
+    if (p.type === "duel" && this.myId === undefined) {
+      fx.push({ type: "hideOutcome" }, this.enterDuel(p));
+    } else if (p.type === "chess" && this.myId !== undefined) {
+      fx.push(...this.leaveDuel());
+    } else if (p.type === "duel" && p.waiting_for === null && this.paused) {
+      fx.push({ type: "resumed" });
+    }
+    if (outcome) fx.push({ type: "outcome", lines: outcome });
+    this.paused = p.type === "duel" && p.waiting_for !== null;
+    return fx;
+  }
+
+  private enterDuel(p: DuelPhase): Effect {
+    this.myId = p.entity_id;
+    this.healths = { me: null, enemy: null };
+    this.ammo = null;
+    this.weapon = new WeaponModel(p.weapon);
+    this.outcomes.clear();
+    const me = this.myRole(p) === "attacker" ? p.attacker : p.defender;
+    const them = me === p.attacker ? p.defender : p.attacker;
+    return {
+      type: "enterDuel",
+      entityId: p.entity_id,
+      spawnPos: p.spawn_pos,
+      spawnYaw: p.spawn_yaw,
+      weapon: p.weapon.kind,
+      opponent: them,
+      prompt: fightPrompt(me.kind, them.kind),
+    };
+  }
+
+  private leaveDuel(): Effect[] {
+    this.myId = undefined;
+    this.weapon = null;
+    this.paused = false;
+    return [{ type: "leaveDuel" }];
+  }
+
+  private onSnapshot(msg: Extract<ServerMessage, { type: "snapshot" }>): Effect[] {
+    const fx: Effect[] = [];
+    let iHit = false;
+    for (const s of msg.shots) {
+      if (s.shooter === this.myId) {
+        iHit ||= s.hit !== null; // own tracers were drawn when fired
+        continue;
+      }
+      const target =
+        s.hit === null ? null : s.hit === this.myId ? "me" : (msg.entities.find((e) => e.id === s.hit)?.pos ?? null);
+      fx.push({ type: "enemyShot", origin: s.origin, dir: s.dir, target });
+    }
+    if (iHit) fx.push({ type: "hitMarker" });
+    for (const e of msg.entities) {
+      if (e.id === this.myId) {
+        const strength = damageFlash(this.healths.me, e.kind.health);
+        if (strength > 0) fx.push({ type: "damage", strength });
+        this.healths.me = e.kind.health;
+        this.ammo = e.kind.ammo;
+        this.weapon?.sync(e.kind.ammo, e.kind.reloading);
+      } else {
+        this.healths.enemy = e.kind.health;
+      }
+    }
+    return fx;
+  }
+
+  private hud(p: DuelPhase, elapsed: number): DuelHudView | null {
+    if (!this.weapon) return null;
+    return duelHud({
+      attacker: p.attacker,
+      defender: p.defender,
+      myHealth: this.healths.me,
+      enemyHealth: this.healths.enemy,
+      timeLeftMs: p.waiting_for === null ? p.time_left_ms - elapsed : p.time_left_ms,
+      waitingGraceMs: p.grace_ms === null ? null : p.grace_ms - elapsed,
+      weapon: {
+        kind: p.weapon.kind,
+        ammo: this.ammo === null ? null : this.weapon.ammo,
+        magazine: p.weapon.magazine,
+        reloading: this.weapon.reloading,
+      },
+    });
+  }
+
+  private duelPhase(): DuelPhase | null {
+    return this.shown?.phase.type === "duel" ? this.shown.phase : null;
+  }
+
+  private myRole(p: DuelPhase) {
+    return p.attacker.color === this.mySide ? ("attacker" as const) : ("defender" as const);
+  }
+}

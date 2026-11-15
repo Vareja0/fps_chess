@@ -1,23 +1,12 @@
-// Entry point: wires network, input, prediction, interpolation and render.
+// Entry point: the adapter between the browser and `ClientMatch`. It wires
+// network, input, prediction, interpolation, scene and HUD, applies the
+// match's effects and draws its view each frame.
 import { Connection } from "./net/connection";
-import {
-  type Clocks,
-  type Color,
-  type Board,
-  type ChessMove,
-  type EntityState,
-  type Square,
-  type NetId,
-  type PhaseView,
-  type DuelRole,
-  DUEL_HEALTH,
-} from "./net/protocol";
+import { type Color, type ChessMove, type Square } from "./net/protocol";
 import { Controls } from "./input/controls";
 import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
-import { WeaponModel } from "./game/weapon";
-import { OutcomeQueue } from "./ui/outcome";
-import { damageFlash } from "./game/damage";
+import { ClientMatch, type Effect } from "./game/clientMatch";
 import { aimDir, gunSpot } from "./game/aim";
 import { advance } from "./game/fixedStep";
 import { diffMoves } from "./game/boardDiff";
@@ -34,15 +23,7 @@ import {
 } from "./game/selection";
 import { GameScene } from "./render/scene";
 import { Hud } from "./ui/hud";
-import {
-  clockText,
-  drawButtons,
-  duelHud,
-  fightPrompt,
-  rejectText,
-  rejoinFailedText,
-  resultText,
-} from "./ui/text";
+import { rejoinFailedText, type DrawButtons } from "./ui/text";
 import { nextRejoinAttempt } from "./net/rejoin";
 
 const container = document.getElementById("app")!;
@@ -53,24 +34,10 @@ const predictor = new Predictor();
 const interp = new Interpolator();
 const conn = new Connection();
 
-/** The duel waits for a disconnected duelist: no inputs, no movement. */
-let paused = false;
-/** Own player entity; set only during a duel (first person). */
-let myId: NetId | undefined;
+/** The match as this client sees it (pure; tested in clientMatch.test.ts). */
+const match = new ClientMatch();
+/** My side, for board input (from the match-start effect). */
 let mySide: Color | undefined;
-let opponent = "";
-/** Latest match state for the status line; clocks count down locally. */
-let shown: { phase: PhaseView; toMove: Color; clocks: Clocks; at: number } | undefined;
-/** Board of the previous `MatchState`, for animating the next one. */
-let lastBoard: Board | null = null;
-/** My health in the previous snapshot of this duel, for the damage flash. */
-let lastOwnHealth: number | null = null;
-/** A finished duel waiting for the state that shows it (plan D6). */
-const outcomes = new OutcomeQueue();
-/** Own weapon in the current duel (local timing for effects, plan D10). */
-let weapon: WeaponModel | null = null;
-/** Duelists' health from the latest snapshot (own, enemy). */
-let healths = { me: DUEL_HEALTH, enemy: DUEL_HEALTH };
 
 // ---- board-view input (plan D3, D14, D15) ----
 /** Latest chess-relevant state; null outside a match. */
@@ -114,7 +81,7 @@ function propose(move: ChessMove): void {
 }
 
 function onBoardClick(square: Square | null): void {
-  if (!current || !mySide || myId !== undefined || promo) return;
+  if (!current || !mySide || match.myId !== undefined || promo) return;
   const result = click(sel, square, {
     mySide,
     myTurn: current.phase.type === "chess" && current.side_to_move === mySide,
@@ -152,7 +119,7 @@ scene.renderer.domElement.addEventListener("pointerup", (e) => {
   if (moved < 4) onBoardClick(scene.pick(e.clientX, e.clientY));
 });
 addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || myId !== undefined) return;
+  if (e.key !== "Escape" || match.myId !== undefined) return;
   if (promo) closePromotion(); // cancel the panel, keep the selection
   else sel = escape(sel);
   refreshHighlights();
@@ -162,7 +129,7 @@ let rttMs = 0;
 
 hud.onOverlayClick(() => controls.lock());
 /** The click-to-play overlay is only for first person (duels). */
-const updateOverlay = () => hud.setLocked(controls.locked || myId === undefined);
+const updateOverlay = () => hud.setLocked(controls.locked || match.myId === undefined);
 document.addEventListener("pointerlockchange", updateOverlay);
 updateOverlay();
 hud.setCrosshair(false);
@@ -185,17 +152,14 @@ function resetBoardInput(): void {
 
 /** Play again (plan D13): clean client, back into the queue. */
 function playAgain(): void {
-  outcomes.clear();
+  match.reset();
   hud.hideOutcome();
   resetBoardInput();
   hud.reset();
   scene.clearBoard();
-  lastBoard = null;
   current = null;
   refreshHighlights();
-  shown = undefined;
   mySide = undefined;
-  opponent = "";
   hud.setStatus("Waiting for opponent…");
   conn.send({ type: "join", name: myName });
 }
@@ -231,7 +195,7 @@ function setToken(token: string | null): void {
 
 /** Rejoin failed: the match is lost to us. */
 function rejoinFailed(): void {
-  outcomes.clear();
+  match.reset();
   hud.hideOutcome();
   droppedAt = null;
   clearTimeout(retryTimer);
@@ -239,8 +203,6 @@ function rejoinFailed(): void {
   leaveFirstPerson();
   resetBoardInput();
   current = null;
-  shown = undefined;
-  hud.setButtons("hidden");
   hud.setStatus(rejoinFailedText());
   hud.showGameOver(rejoinFailedText(), playAgain);
 }
@@ -257,11 +219,10 @@ function scheduleRejoin(): void {
 }
 
 conn.onClose(() => {
-  if (shown?.phase.type !== "duel" || !rejoinToken || droppedAt !== null) return;
-  // Stop sending inputs; the rejoin state restarts the duel view.
-  myId = undefined;
+  if (!rejoinToken || droppedAt !== null) return;
+  // Only a duel is worth rejoining; inputs stop until the rejoin's state restarts the duel view.
+  if (!match.socketClosed()) return;
   droppedAt = Date.now();
-  hud.setStatus("Connection lost, rejoining…");
   scheduleRejoin();
 });
 
@@ -272,21 +233,13 @@ conn.onOpen(() => {
 setInterval(() => conn.send({ type: "ping", t: performance.now() }), 1000);
 
 conn.onMessage((msg) => {
+  // Board input (selection, promotion) follows the raw state; everything
+  // else comes from the match's effects.
   switch (msg.type) {
     case "welcome":
       hud.setStatus("Waiting for opponent…");
       break;
-    case "match_started":
-      droppedAt = null;
-      clearTimeout(retryTimer);
-      setToken(msg.rejoin_token);
-      mySide = msg.side;
-      opponent = msg.opponent_name;
-      scene.startBoardView(msg.side);
-      break;
     case "match_state":
-      scene.setBoard(msg.board, diffMoves(lastBoard, msg.board));
-      lastBoard = msg.board;
       if (stateChanged(current, msg)) {
         sel = null;
         closePromotion();
@@ -301,55 +254,8 @@ conn.onMessage((msg) => {
         check: msg.check,
       };
       refreshHighlights();
-      hud.setButtons(
-        drawButtons({ inMatch: true, phase: msg.phase.type, drawOffer: msg.draw_offer, mySide: mySide ?? "white" }),
-      );
-      shown = { phase: msg.phase, toMove: msg.side_to_move, clocks: msg.clocks, at: performance.now() };
-      // Before the duel-start reset below: the post-duel state consumes the stored outcome (plan D6).
-      const outcome = outcomes.state(msg.phase.type, msg.clocks.running, msg.last_move);
-      if (outcome) hud.showOutcome(outcome);
-      if (msg.phase.type === "duel" && myId === undefined) {
-        // Duel starts: first person at our spawn.
-        myId = msg.phase.entity_id;
-        healths = { me: DUEL_HEALTH, enemy: DUEL_HEALTH };
-        weapon = new WeaponModel(msg.phase.weapon);
-        lastOwnHealth = null;
-        outcomes.clear();
-        hud.hideOutcome();
-        const me = myRole(msg.phase) === "attacker" ? msg.phase.attacker : msg.phase.defender;
-        const them = me === msg.phase.attacker ? msg.phase.defender : msg.phase.attacker;
-        hud.setOverlayText(fightPrompt(me.kind, them.kind));
-        scene.setDuelOpponent(them);
-        scene.setWeapon(msg.phase.weapon.kind);
-        scene.enterFirstPerson();
-        hud.setCrosshair(true);
-        predictor.reset(msg.phase.spawn_pos);
-        interp.clear();
-        controls.yaw = msg.phase.spawn_yaw;
-        controls.pitch = 0;
-        updateOverlay();
-      } else if (msg.phase.type === "chess" && myId !== undefined) {
-        leaveFirstPerson();
-      } else if (msg.phase.type === "duel" && msg.phase.waiting_for === null && paused) {
-        // Resumed: inputs sent before the pause were dropped by the server.
-        predictor.reset(predictor.pos);
-      }
-      paused = msg.phase.type === "duel" && msg.phase.waiting_for !== null;
-      break;
-    case "duel_ended":
-      if (shown?.phase.type === "duel") {
-        const p = shown.phase;
-        outcomes.duelEnded({
-          winner: msg.winner,
-          reason: msg.reason,
-          attacker: p.attacker.kind,
-          defender: p.defender.kind,
-          myRole: myRole(p),
-        });
-      }
       break;
     case "move_rejected":
-      hud.showToast(rejectText(msg.reason));
       // Only clear for a rejection of our own pending move, not a stale one.
       if (pending) {
         pending = false;
@@ -359,110 +265,103 @@ conn.onMessage((msg) => {
     case "rejoin_rejected":
       // Unknown token, or the duel is over: nothing left to rejoin.
       rejoinFailed();
-      break;
-    case "match_ended":
-      outcomes.clear();
-      hud.hideOutcome();
-      droppedAt = null;
-      clearTimeout(retryTimer);
-      setToken(null);
-      leaveFirstPerson();
-      // Keep the final last-move / check highlights on the game-over screen.
-      resetBoardInput();
-      refreshHighlights();
-      current = null;
-      shown = undefined;
-      hud.setButtons("hidden");
-      hud.clearToast();
-      hud.setStatus(resultText(msg.result, mySide));
-      hud.showGameOver(resultText(msg.result, mySide), playAgain);
-      break;
+      return;
     case "snapshot": {
       serverTick = msg.tick;
       interp.push(msg.entities);
-      const me = msg.entities.find((e: EntityState) => e.id === myId);
+      const me = msg.entities.find((e) => e.id === match.myId);
       if (me) predictor.reconcile(me.pos, msg.ack_input_seq);
-      let iHit = false;
-      for (const s of msg.shots) {
-        if (s.shooter === myId) {
-          iHit ||= s.hit !== null; // own tracers were drawn when fired
-          continue;
-        }
-        const target =
-          s.hit === null
-            ? undefined
-            : s.hit === myId
-              ? predictor.drawn(lastAlpha)
-              : msg.entities.find((e) => e.id === s.hit)?.pos;
-        const length = target ? Math.hypot(target[0] - s.origin[0], target[1] + CHEST_HEIGHT - s.origin[1], target[2] - s.origin[2]) : MISS_TRACER;
-        scene.tracer(s.origin, s.dir, length);
-      }
-      if (iHit) hud.showHit();
-      for (const e of msg.entities) {
-        if (e.id === myId) {
-          const flash = damageFlash(lastOwnHealth, e.kind.health);
-          if (flash > 0) hud.flashDamage(flash);
-          lastOwnHealth = e.kind.health;
-          healths.me = e.kind.health;
-          weapon?.sync(e.kind.ammo, e.kind.reloading);
-        } else healths.enemy = e.kind.health;
-      }
       break;
     }
     case "pong":
       rttMs = performance.now() - msg.t;
-      break;
+      return;
     case "error":
       console.warn("server:", msg.message);
-      break;
+      return;
   }
+  for (const effect of match.receive(msg, performance.now())) apply(effect);
 });
 
-const sideName = (c: Color) => (c === "white" ? "White" : "Black");
+/** Do what the match asks for. */
+function apply(effect: Effect): void {
+  switch (effect.type) {
+    case "matchStarted":
+      droppedAt = null;
+      clearTimeout(retryTimer);
+      setToken(effect.rejoinToken);
+      mySide = effect.side;
+      scene.startBoardView(effect.side);
+      break;
+    case "board":
+      scene.setBoard(effect.board, diffMoves(effect.previous, effect.board));
+      break;
+    case "enterDuel":
+      // First person at our spawn, as the opponent's piece faces us.
+      hud.setOverlayText(effect.prompt);
+      scene.setDuelOpponent(effect.opponent);
+      scene.setWeapon(effect.weapon);
+      scene.enterFirstPerson();
+      hud.setCrosshair(true);
+      predictor.reset(effect.spawnPos);
+      interp.clear();
+      controls.yaw = effect.spawnYaw;
+      controls.pitch = 0;
+      updateOverlay();
+      break;
+    case "resumed":
+      // Inputs sent before the pause were dropped by the server.
+      predictor.reset(predictor.pos);
+      break;
+    case "leaveDuel":
+      leaveFirstPerson();
+      break;
+    case "outcome":
+      hud.showOutcome(effect.lines);
+      break;
+    case "hideOutcome":
+      hud.hideOutcome();
+      break;
+    case "damage":
+      hud.flashDamage(effect.strength);
+      break;
+    case "hitMarker":
+      hud.showHit();
+      break;
+    case "enemyShot": {
+      const target = effect.target === "me" ? predictor.drawn(lastAlpha) : effect.target;
+      const o = effect.origin;
+      const length = target
+        ? Math.hypot(target[0] - o[0], target[1] + CHEST_HEIGHT - o[1], target[2] - o[2])
+        : MISS_TRACER;
+      scene.tracer(o, effect.dir, length);
+      break;
+    }
+    case "toast":
+      hud.showToast(effect.text);
+      break;
+    case "gameOver":
+      droppedAt = null;
+      clearTimeout(retryTimer);
+      setToken(null);
+      // Keep the final last-move / check highlights on the game-over screen.
+      resetBoardInput();
+      refreshHighlights();
+      current = null;
+      hud.clearToast();
+      hud.setStatus(effect.text);
+      hud.showGameOver(effect.text, playAgain);
+      break;
+  }
+}
 
 /** How far a missed shot's tracer reaches (plan D10). */
 const MISS_TRACER = 60;
 /** Tracers of hits end at the target's chest, this high above its feet. */
 const CHEST_HEIGHT = 1;
 
-/** My role in a duel. */
-function myRole(phase: Extract<PhaseView, { type: "duel" }>): DuelRole {
-  return phase.attacker.color === mySide ? "attacker" : "defender";
-}
-
-/** "You are White vs bob · White to move · W 9:58 | B 10:00", live clocks. */
-function statusLine(now: number): string | undefined {
-  if (!shown || !mySide) return undefined;
-  const elapsed = now - shown.at;
-  const left = (c: Color) => {
-    const base = c === "white" ? shown!.clocks.white_ms : shown!.clocks.black_ms;
-    return shown!.clocks.running === c ? base - elapsed : base;
-  };
-  if (shown.phase.type === "duel") return ""; // the duel HUD takes over (plan D2)
-  const turn = `${sideName(shown.toMove)} to move`;
-  return `You are ${sideName(mySide)} vs ${opponent} · ${turn} · W ${clockText(left("white"))} | B ${clockText(left("black"))}`;
-}
-
-/** The duel HUD's values now, or null outside a duel. */
-function duelHudNow(now: number) {
-  if (!shown || shown.phase.type !== "duel" || !weapon) return null;
-  const p = shown.phase;
-  const elapsed = now - shown.at;
-  return duelHud({
-    attacker: p.attacker,
-    defender: p.defender,
-    myHealth: healths.me,
-    enemyHealth: healths.enemy,
-    timeLeftMs: p.waiting_for === null ? p.time_left_ms - elapsed : p.time_left_ms,
-    waitingGraceMs: p.grace_ms === null ? null : p.grace_ms - elapsed,
-    weapon: { kind: p.weapon.kind, ammo: weapon.ammo, magazine: p.weapon.magazine, reloading: weapon.reloading },
-  });
-}
-
 /** Back to the board view: stop inputs, drop duel bodies, free the mouse. */
 function leaveFirstPerson(): void {
-  myId = undefined;
-  weapon = null;
   predictor.reset(predictor.pos);
   interp.clear();
   scene.sync([]);
@@ -476,6 +375,8 @@ function leaveFirstPerson(): void {
 // player is drawn between ticks (smoothing, plan: smooth-own-movement.md).
 let acc = 0;
 let last = performance.now();
+/** Draw buttons last shown (re-applied only on change). */
+let shownButtons: DrawButtons | null = null;
 /** Blend factor of the last drawn frame, for events between frames. */
 let lastAlpha = 0;
 /** Own shots fired in this frame's ticks, drawn after the tick loop. */
@@ -486,14 +387,14 @@ function frame(now: number): void {
   acc = frameStep.acc;
   last = now;
   for (let t = 0; t < frameStep.ticks; t++) {
-    const canPlay = myId !== undefined && conn.open && !paused && controls.locked;
+    const canPlay = match.myId !== undefined && conn.open && !match.paused && controls.locked;
     if (!canPlay) controls.dropReload(); // R pressed while frozen or unlocked is forgotten
     if (!canPlay) {
       predictor.hold();
     } else {
       const input = controls.sample();
       predictor.apply(input);
-      if (weapon?.step(input.fire, input.reload)) fired.push({ yaw: input.yaw, pitch: input.pitch });
+      if (match.pull(input.fire, input.reload)) fired.push({ yaw: input.yaw, pitch: input.pitch });
       conn.send({ type: "input", ...input });
     }
   }
@@ -508,12 +409,13 @@ function frame(now: number): void {
     fired.length = 0;
   }
 
-  scene.sync(interp.sample(now), myId);
-  if (myId !== undefined) scene.setView(predictor.drawn(frameStep.alpha), controls.yaw, controls.pitch);
+  scene.sync(interp.sample(now), match.myId);
+  if (match.myId !== undefined) scene.setView(predictor.drawn(frameStep.alpha), controls.yaw, controls.pitch);
   scene.render(now);
-  const status = statusLine(now);
-  if (status !== undefined) hud.setStatus(status);
-  hud.setDuelHud(duelHudNow(now));
+  const view = match.view(now);
+  if (view.status !== null) hud.setStatus(view.status);
+  hud.setDuelHud(view.duelHud);
+  if (view.buttons !== shownButtons) hud.setButtons((shownButtons = view.buttons));
   hud.setStats({ tick: serverTick, rtt: `${rttMs.toFixed(0)}ms`, connected: conn.open ? "yes" : "no" });
   requestAnimationFrame(frame);
 }
