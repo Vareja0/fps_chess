@@ -4,7 +4,7 @@
 use super::*;
 use shared::{
     chess::{Board, ChessMove, PieceKind, Square},
-    protocol::{Clocks, DuelEndReason, DuelRole, PhaseView, RejectReason, WeaponView},
+    protocol::{Clocks, DuelEndReason, DuelRole, PhaseView, RejectReason, ShotEvent, WeaponView},
     weapons::WeaponKind,
 };
 use tokio::time::{advance, timeout};
@@ -926,6 +926,161 @@ async fn en_passant_is_a_duel_against_the_pawn_taken() {
     let after = until_chess_state(&mut rw).await;
     assert_eq!(after.board.get(sq("d6")), Some(pawn(Color::White)));
     assert_eq!(after.board.get(sq("d5")), None);
+}
+
+// ---- weapons --------------------------------------------------------------
+
+/// The next snapshot's ack, entities and shots.
+async fn next_snapshot_with_shots(rx: &mut Rx) -> (u32, Vec<EntityState>, Vec<ShotEvent>) {
+    match next_event(rx).await {
+        SessionEvent::ToClient(ServerMessage::Snapshot {
+            ack_input_seq,
+            entities,
+            shots,
+            ..
+        }) => (ack_input_seq, entities, shots),
+        _ => panic!("expected Snapshot"),
+    }
+}
+
+/// `(ammo, reloading)` of `name`'s player in a snapshot.
+fn magazine(entities: &[EntityState], name: &str) -> (u32, bool) {
+    entities
+        .iter()
+        .find_map(|e| match &e.kind {
+            EntityKind::Player {
+                name: n,
+                ammo,
+                reloading,
+                ..
+            } if n == name => Some((*ammo, *reloading)),
+            _ => None,
+        })
+        .expect("player in snapshot")
+}
+
+fn weapons_of(state: &State) -> (WeaponKind, WeaponKind) {
+    match &state.phase {
+        PhaseView::Duel {
+            weapon,
+            enemy_weapon,
+            ..
+        } => (weapon.kind, enemy_weapon.kind),
+        PhaseView::Chess => panic!("expected the duel phase"),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_duelist_gets_its_pieces_weapon() {
+    let (h, mut rw, mut rb) = start_from("4k3/8/8/3n4/8/8/8/3QK3 w - - 0 1").await;
+    let white = white_captures(&h, &mut rw, &mut rb, "d1d5").await;
+    assert_eq!(weapons_of(&white), (WeaponKind::Heavy, WeaponKind::Shotgun));
+    let (_, entities) = next_snapshot(&mut rw).await;
+    assert_eq!(magazine(&entities, "alice"), (60, false));
+    assert_eq!(magazine(&entities, "bob"), (5, false));
+}
+
+#[tokio::test(start_paused = true)]
+async fn snapshots_report_each_shot_and_its_hit() {
+    let (h, mut rw, mut rb) = start_both().await;
+    let (white, black) = to_duel(&h, &mut rw, &mut rb).await;
+    h.send(trigger("w", 1, true)).await.unwrap();
+    let (entities, shots) = loop {
+        let (ack, entities, shots) = next_snapshot_with_shots(&mut rw).await;
+        if ack == 1 {
+            break (entities, shots);
+        }
+    };
+    assert_eq!(shots.len(), 1);
+    assert_eq!(shots[0].shooter, duel_entity(&white));
+    assert_eq!(shots[0].hit, Some(duel_entity(&black)));
+    assert_eq!(shots[0].damage, 8);
+    assert_eq!(health(&entities, "bob"), 92);
+    assert_eq!(magazine(&entities, "alice"), (7, false));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_server_holds_each_weapon_to_its_fire_rate() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    let mut seq = 0;
+    let mut fired = 0;
+    for _ in 0..12 {
+        for _ in 0..10 {
+            seq += 1;
+            h.send(trigger("w", seq, true)).await.unwrap();
+        }
+        loop {
+            let (ack, _, shots) = next_snapshot_with_shots(&mut rw).await;
+            fired += shots.len();
+            if ack == seq {
+                break;
+            }
+        }
+    }
+    assert_eq!(fired, 1, "pistol: one pull per 12 ticks");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_server_empties_the_magazine_then_reloads() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    h.send(trigger("w", 1, true)).await.unwrap();
+    // (shots fired, ammo, reloading) per snapshot from the first pull on.
+    let mut seen = Vec::new();
+    while seen.len() < 130 {
+        let (ack, entities, shots) = next_snapshot_with_shots(&mut rw).await;
+        if ack == 0 && seen.is_empty() {
+            continue;
+        }
+        let (ammo, reloading) = magazine(&entities, "alice");
+        seen.push((shots.len(), ammo, reloading));
+    }
+    let pulls: Vec<usize> = (0..seen.len()).filter(|&i| seen[i].0 > 0).collect();
+    assert_eq!(&pulls[..9], &[0, 12, 24, 36, 48, 60, 72, 84, 129]);
+    assert_eq!(
+        seen[84],
+        (1, 0, true),
+        "the 8th pull empties it and starts the reload"
+    );
+    assert!(seen[85..129].iter().all(|&(n, _, r)| n == 0 && r));
+    assert_eq!(seen[129], (1, 7, false));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_reload_key_refills_and_a_broken_frame_cannot_trigger_it() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    let frame = |seq: u32, yaw: f32, fire: bool, reload: bool| MatchCommand::Input {
+        session_id: "w".into(),
+        frame: InputFrame {
+            seq,
+            move_x: 0.0,
+            move_z: 0.0,
+            yaw,
+            pitch: 0.0,
+            fire,
+            reload,
+        },
+    };
+    async fn until_ack(rx: &mut Rx, seq: u32) -> (u32, bool) {
+        loop {
+            let (ack, entities, _) = next_snapshot_with_shots(rx).await;
+            if ack == seq {
+                return magazine(&entities, "alice");
+            }
+        }
+    }
+    h.send(frame(1, PI, true, false)).await.unwrap();
+    assert_eq!(until_ack(&mut rw, 1).await, (7, false));
+    h.send(frame(2, f32::NAN, false, true)).await.unwrap();
+    assert_eq!(
+        until_ack(&mut rw, 2).await,
+        (7, false),
+        "a NaN frame is dropped, reload too"
+    );
+    h.send(frame(3, PI, false, true)).await.unwrap();
+    assert_eq!(until_ack(&mut rw, 3).await, (7, true));
 }
 
 #[tokio::test(start_paused = true)]

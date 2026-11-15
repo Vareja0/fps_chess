@@ -42,7 +42,6 @@ pub struct Shot {
 /// What one duel tick did.
 #[derive(Debug, Clone, Default)]
 pub struct DuelStep {
-    #[allow(dead_code)] // sent in snapshots from slice 4 (plan: weapons.md)
     pub shots: Vec<Shot>,
     /// Set when someone reached 0 health.
     pub outcome: Option<Outcome>,
@@ -57,7 +56,6 @@ struct Trigger {
 }
 
 /// What a client may know about a duelist.
-#[allow(dead_code)] // sent in snapshots from slice 4 (plan: weapons.md)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DuelistView {
     pub health: u32,
@@ -158,7 +156,6 @@ impl Duel {
         self.duelists[idx(role)].weapon
     }
 
-    #[allow(dead_code)] // sent in snapshots from slice 4
     pub fn view(&self, role: DuelRole) -> DuelistView {
         let d = &self.duelists[idx(role)];
         DuelistView {

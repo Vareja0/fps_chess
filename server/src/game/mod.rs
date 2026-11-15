@@ -12,7 +12,9 @@ use std::{
 
 use shared::{
     chess::{ChessMove, Color, GameResult, Piece, ResultReason},
-    protocol::{self, DuelRole, InputFrame, PhaseView, RejectReason, ServerMessage, WeaponView},
+    protocol::{
+        self, DuelRole, InputFrame, PhaseView, RejectReason, ServerMessage, ShotEvent, WeaponView,
+    },
     TICK_DT, TICK_RATE_HZ,
 };
 use tokio::{
@@ -946,20 +948,21 @@ impl Match {
         self.tick += 1;
         let mut attacker_pos = [0.0; 3];
         let mut defender_pos = [0.0; 3];
+        let mut net_ids = [0; 2];
         for client in self.clients.values_mut() {
-            let Some((entity, _)) = client.body else {
+            let Some((entity, net_id)) = client.body else {
                 continue;
             };
             let role = role_of(client.side, attacker);
-            let latest = systems::apply_inputs(
+            let applied = systems::apply_inputs(
                 &mut self.world,
                 entity,
                 &mut client.pending,
                 &mut client.ack_input_seq,
                 TICK_DT,
             );
-            if let Some(frame) = latest {
-                duel.aim(role, &frame, false);
+            if let Some(frame) = applied.last {
+                duel.aim(role, &frame, applied.reload);
             }
             if let Ok(t) = self.world.get::<&Transform>(entity) {
                 match role {
@@ -967,12 +970,25 @@ impl Match {
                     DuelRole::Defender => defender_pos = t.pos,
                 }
             }
+            net_ids[role_index(role)] = net_id;
         }
         let step = duel.tick(attacker_pos, defender_pos);
         if let Some(outcome) = step.outcome {
             return self.end_duel(outcome, now);
         }
-        let entities = systems::snapshot(&self.world, |role| duel.health(role));
+        let entities = systems::snapshot(&self.world, |role| duel.view(role));
+        let net_id = |role| net_ids[role_index(role)];
+        let shots: Vec<ShotEvent> = step
+            .shots
+            .iter()
+            .map(|s| ShotEvent {
+                shooter: net_id(s.shooter),
+                origin: s.origin,
+                dir: s.dir,
+                hit: s.hit.then(|| net_id(other_role(s.shooter))),
+                damage: s.damage,
+            })
+            .collect();
         let mut failed = Vec::new();
         for (side, client) in &self.clients {
             if client.away_since.is_some() {
@@ -990,7 +1006,7 @@ impl Match {
                         tick: self.tick,
                         ack_input_seq: client.ack_input_seq,
                         entities: entities.clone(),
-                        shots: Vec::new(),
+                        shots: shots.clone(),
                     }));
             }
         }
@@ -1006,6 +1022,20 @@ impl Match {
             Ok(()) => Flow::Continue,
             Err(e) => self.seats_failed(vec![(side, Failure::from(&e))], now),
         }
+    }
+}
+
+fn role_index(role: DuelRole) -> usize {
+    match role {
+        DuelRole::Attacker => 0,
+        DuelRole::Defender => 1,
+    }
+}
+
+fn other_role(role: DuelRole) -> DuelRole {
+    match role {
+        DuelRole::Attacker => DuelRole::Defender,
+        DuelRole::Defender => DuelRole::Attacker,
     }
 }
 
