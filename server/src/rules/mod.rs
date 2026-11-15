@@ -10,6 +10,17 @@ use shared::chess::{Board, ChessMove, Color, GameResult, Piece, PieceKind, Squar
 pub enum MoveKind {
     /// No capture (includes castling and non-capturing promotion).
     Quiet,
+    /// Takes an enemy piece (includes en passant). Needs a duel first.
+    /// `attacker` is the piece as it stands before moving: a pawn making a
+    /// promoting capture is a pawn, and promotes only if it wins.
+    Capture { attacker: Piece, defender: Piece },
+}
+
+/// Who won the duel that decides a capture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DuelWinner {
+    Attacker,
+    Defender,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,66 +29,91 @@ pub enum MoveError {
     GameOver,
     /// Not one of `legal_moves()`.
     Illegal,
+    /// A capture was played without the duel's winner.
+    DuelResultMissing,
+    /// A duel winner was given for a move that needs no duel.
+    UnexpectedDuelResult,
+}
+
+enum Position {
+    Normal(cc::Board),
+    /// No king on one side, so no engine board: the game is over.
+    Finished {
+        pieces: Board,
+        side_to_move: Color,
+    },
 }
 
 /// One chess game, from the standard start to its result.
 pub struct ChessGame {
-    board: cc::Board,
+    position: Position,
 }
 
 impl ChessGame {
     /// Standard starting position, white to move.
     pub fn new() -> Self {
-        Self {
-            board: cc::Board::default(),
-        }
+        Self::from_board(cc::Board::default())
     }
 
     /// Game from a FEN string (tests only). Panics on invalid FEN.
     #[cfg(test)]
     pub fn from_fen(fen: &str) -> Self {
+        Self::from_board(cc::Board::from_fen(fen, false).expect("valid FEN"))
+    }
+
+    fn from_board(board: cc::Board) -> Self {
         Self {
-            board: cc::Board::from_fen(fen, false).expect("valid FEN"),
+            position: Position::Normal(board),
         }
     }
 
     pub fn side_to_move(&self) -> Color {
-        color_from(self.board.side_to_move())
+        match &self.position {
+            Position::Normal(b) => color_from(b.side_to_move()),
+            Position::Finished { side_to_move, .. } => *side_to_move,
+        }
     }
 
     /// Current piece placement.
     pub fn board(&self) -> Board {
-        let mut out = Board::empty();
-        for sq in self.board.occupied() {
-            let (Some(kind), Some(color)) = (self.board.piece_on(sq), self.board.color_on(sq))
-            else {
-                continue;
-            };
-            out.set(
-                square_from(sq),
-                Some(Piece {
-                    color: color_from(color),
-                    kind: kind_from(kind),
-                }),
-            );
+        match &self.position {
+            Position::Normal(b) => pieces_of(&cc::BoardBuilder::from_board(b)),
+            Position::Finished { pieces, .. } => pieces.clone(),
         }
-        out
     }
 
-    /// Every legal move for the side to move.
+    /// Every legal move for the side to move; empty once the game is over.
     pub fn legal_moves(&self) -> Vec<ChessMove> {
         self.legal().into_iter().map(|(m, _)| m).collect()
     }
 
     /// Classify a move without playing it.
     pub fn check_move(&self, mv: &ChessMove) -> Result<MoveKind, MoveError> {
-        self.find(mv).map(|_| MoveKind::Quiet)
+        let Position::Normal(board) = &self.position else {
+            return Err(MoveError::GameOver);
+        };
+        let engine_move = self.find(mv)?;
+        Ok(classify(board, engine_move))
     }
 
-    /// Play a move. On error nothing changes.
-    pub fn play(&mut self, mv: &ChessMove, _duel: Option<()>) -> Result<(), MoveError> {
+    /// Play a move; captures need the duel's winner. On error nothing changes.
+    pub fn play(&mut self, mv: &ChessMove, duel: Option<DuelWinner>) -> Result<(), MoveError> {
+        let kind = self.check_move(mv)?;
         let engine_move = self.find(mv)?;
-        self.board.play(engine_move);
+        let Position::Normal(board) = &mut self.position else {
+            return Err(MoveError::GameOver);
+        };
+        match (kind, duel) {
+            (MoveKind::Quiet, None) | (MoveKind::Capture { .. }, Some(DuelWinner::Attacker)) => {
+                board.play(engine_move);
+            }
+            (MoveKind::Capture { .. }, Some(DuelWinner::Defender)) => {
+                let board = board.clone();
+                self.position = failed_capture(&board, engine_move);
+            }
+            (MoveKind::Capture { .. }, None) => return Err(MoveError::DuelResultMissing),
+            (MoveKind::Quiet, Some(_)) => return Err(MoveError::UnexpectedDuelResult),
+        }
         Ok(())
     }
 
@@ -93,29 +129,109 @@ impl ChessGame {
             .ok_or(MoveError::Illegal)
     }
 
-    /// A legal engine move as players write it.
-    fn external(&self, m: cc::Move) -> ChessMove {
-        let side = self.board.side_to_move();
-        let castles = self.board.piece_on(m.from) == Some(cc::Piece::King)
-            && self.board.color_on(m.to) == Some(side);
-        let mut out = move_from(m);
-        if castles {
-            out.to = square_from(castling_destination(m));
-        }
-        out
-    }
-
     /// Legal moves paired with their engine form.
     fn legal(&self) -> Vec<(ChessMove, cc::Move)> {
+        let Position::Normal(board) = &self.position else {
+            return Vec::new();
+        };
         let mut out = Vec::new();
-        self.board.generate_moves(|moves| {
+        board.generate_moves(|moves| {
             for m in moves {
-                out.push((self.external(m), m));
+                out.push((external(board, m), m));
             }
             false
         });
         out
     }
+}
+
+/// Is this legal engine move a capture, and of what?
+fn classify(board: &cc::Board, m: cc::Move) -> MoveKind {
+    let side = board.side_to_move();
+    let attacker = piece_at(board, m.from).expect("a legal move starts on a piece");
+    if let Some(defender) = board
+        .color_on(m.to)
+        .filter(|c| *c != side)
+        .and_then(|_| piece_at(board, m.to))
+    {
+        return MoveKind::Capture { attacker, defender };
+    }
+    // En passant: a pawn moving diagonally onto an empty square.
+    if attacker.kind == PieceKind::Pawn && m.from.file() != m.to.file() {
+        let passed = cc::Square::new(m.to.file(), m.from.rank());
+        let defender = piece_at(board, passed).expect("en passant takes a pawn");
+        return MoveKind::Capture { attacker, defender };
+    }
+    MoveKind::Quiet
+}
+
+/// The board after the attacker of `m` lost its duel: the attacking piece is
+/// removed, the defender stays, and the turn passes.
+fn failed_capture(board: &cc::Board, m: cc::Move) -> Position {
+    let attacker_side = board.side_to_move();
+    let attacker = board.piece_on(m.from);
+    let mut b = cc::BoardBuilder::from_board(board);
+    *b.square_mut(m.from) = None;
+    b.side_to_move = !attacker_side;
+    if attacker == Some(cc::Piece::King) {
+        return Position::Finished {
+            pieces: pieces_of(&b),
+            side_to_move: color_from(!attacker_side),
+        };
+    }
+    b.en_passant = None;
+    b.halfmove_clock = 0;
+    if attacker_side == cc::Color::Black {
+        b.fullmove_number += 1;
+    }
+    let back_rank = match attacker_side {
+        cc::Color::White => cc::Rank::First,
+        cc::Color::Black => cc::Rank::Eighth,
+    };
+    if attacker == Some(cc::Piece::Rook) && m.from.rank() == back_rank {
+        let rights = b.castle_rights_mut(attacker_side);
+        if rights.short == Some(m.from.file()) {
+            rights.short = None;
+        }
+        if rights.long == Some(m.from.file()) {
+            rights.long = None;
+        }
+    }
+    Position::Normal(b.build().expect("a failed capture leaves a valid board"))
+}
+
+/// A legal engine move as players write it.
+fn external(board: &cc::Board, m: cc::Move) -> ChessMove {
+    let castles = board.piece_on(m.from) == Some(cc::Piece::King)
+        && board.color_on(m.to) == Some(board.side_to_move());
+    let mut out = move_from(m);
+    if castles {
+        out.to = square_from(castling_destination(m));
+    }
+    out
+}
+
+fn piece_at(board: &cc::Board, sq: cc::Square) -> Option<Piece> {
+    Some(Piece {
+        color: color_from(board.color_on(sq)?),
+        kind: kind_from(board.piece_on(sq)?),
+    })
+}
+
+fn pieces_of(b: &cc::BoardBuilder) -> Board {
+    let mut out = Board::empty();
+    for sq in cc::Square::ALL {
+        if let Some((kind, color)) = b.square(sq) {
+            out.set(
+                square_from(sq),
+                Some(Piece {
+                    color: color_from(color),
+                    kind: kind_from(kind),
+                }),
+            );
+        }
+    }
+    out
 }
 
 fn color_from(c: cc::Color) -> Color {
