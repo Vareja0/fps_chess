@@ -99,7 +99,7 @@ Match (`#[tokio::test(start_paused = true)]`):
 
 Client (Vitest, pure `client/src/game/gun.ts`, `client/src/ui/text.ts`):
 
-- T0. `Controls`-independent pure helper `reloadEdge`: pressed on frames 1–5 → `reload` true only on frame 1. (Or tested inside T1's driver.)
+- T0. Pure `Latch` in `client/src/input/latch.ts`: `press()` (keydown) then `take()` on 5 sampled frames → true, false, false, false, false; `controls.ts` uses it for R.
 - T1. `WeaponModel` from a `WeaponView`: `trigger(fire, reload)` per tick returns whether it fired; fires on ticks 1, 1+interval, …; stops at an empty magazine and reloads for `reload_ticks`; `sync(ammo, reloading)` from a snapshot overrides local state.
 - T2. `weaponHud({ kind, ammo, magazine, reloading })` → `Pistol 8/8`, reloading → `Pistol Reloading…`; names: Pistol, Shotgun, SMG, Assault rifle, LMG.
 - Manual C1: two tabs: muzzle flash and tracer on click, enemy tracers, hit marker on a hit, ammo counts down, R reloads, a queen kills a pawn much faster than the reverse.
@@ -118,7 +118,7 @@ Client (Vitest, pure `client/src/game/gun.ts`, `client/src/ui/text.ts`):
 
 - `shared/src/weapons.rs` (new), `shared/src/lib.rs`, `shared/src/protocol.rs`; `client/src/net/protocol.ts`.
 - `server/src/game/duel.rs` (weapons, magazine, reload, RNG, shot events), `server/src/game/mod.rs` (duel built from pieces, weapon views, snapshot shots), `server/src/game/systems.rs` (player ammo/reloading in snapshots), `server/src/game/tests.rs`.
-- `client/src/game/weapon.ts` (new) + test, `client/src/input/controls.ts` (R), `client/src/ui/text.ts`, `client/src/ui/hud.ts`, `client/src/render/scene.ts` (muzzle flash, tracers, hit marker), `client/src/main.ts`.
+- `client/src/game/weapon.ts` (new) + test, `client/src/input/latch.ts` (new) + test, `client/src/input/controls.ts` (R), `client/src/ui/text.ts`, `client/src/ui/hud.ts`, `client/src/render/scene.ts` (muzzle flash, tracers, hit marker), `client/src/main.ts`.
 - Docs: `docs/game-design.md` (D11), `docs/architecture/README.md`, `CLAUDE.md` current-code line.
 
 ## Implementation order (vertical slices)
@@ -130,6 +130,6 @@ Each slice: tests first, `cargo test --workspace`, clippy, fmt, `npm test`, `npm
 3. **Duel weapons**: `Duel::new(attacker, defender)` / `with_seed`, `Tick`, per-weapon interval and damage with falloff, seeded spread, shotgun pattern; `Match` builds the duel from the capture's pieces; every #7 duel and match test updated in this same slice (pistol-vs-pistol at 40 m for the e4xd5 line, chest aim): U1–U4, U7–U9, U8b, U8c.
 4. **Magazine and reload**: `reload` edge through `apply_inputs` / `aim`: U5, U6, U10.
 5. **Match wiring of views and events**: weapon views in the duel phase, `DuelistView` and shots in snapshots: G1–G4.
-6. **Client weapon model and HUD**: `weapon.ts`, R key, HUD text: T1, T2.
+6. **Client weapon model and HUD**: `weapon.ts`, `latch.ts` + R key, HUD text: T0, T1, T2.
 7. **Client effects**: muzzle flash, tracers, hit marker (C1).
 8. **Docs**: design doc tier table, architecture, CLAUDE.md.
