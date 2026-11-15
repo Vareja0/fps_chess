@@ -5,7 +5,8 @@ import * as THREE from "three";
 import type { Color, PieceKind, Square } from "../net/protocol";
 import { SQUARE_SIZE } from "../net/protocol";
 import { HIGHLIGHT, PALETTE, TARGET_OPACITY, TILE_OPACITY } from "./palette";
-import { toonMaterial } from "./toon";
+import { toonify, toonMaterial } from "./toon";
+import { HITBOX_HEIGHT } from "../game/aim";
 
 /** Tile tops sit this far above the model board's surface (y = 0). */
 export const TILE_TOP = 0.01;
@@ -50,7 +51,6 @@ export function buildBoard(): THREE.Object3D {
 
 // Shared geometries: bodies and placeholders are created and dropped often.
 const placeholderGeometry = new Map<PieceKind, THREE.BufferGeometry>();
-const BODY_GEOMETRY = new THREE.CapsuleGeometry(0.4, 1.0, 4, 8).translate(0, 0.9, 0);
 
 /** Shown while the chess set loads, or if it fails to. */
 export function placeholderPiece(kind: PieceKind, color: Color): THREE.Object3D {
@@ -63,9 +63,28 @@ export function placeholderPiece(kind: PieceKind, color: Color): THREE.Object3D 
   return new THREE.Mesh(geo, toonMaterial(pieceColor(color)));
 }
 
-/** A duelist's body, in its side's colour (D4). Feet at the origin. */
-export function playerMesh(side: Color): THREE.Object3D {
-  return new THREE.Mesh(BODY_GEOMETRY, toonMaterial(pieceColor(side)));
+/**
+ * `obj` scaled uniformly to `height` with its lowest point on y = 0, in a
+ * holder (the model's own transform is kept, see `assets/loader.ts`).
+ */
+export function scaleToHeight(obj: THREE.Object3D, height: number): THREE.Object3D {
+  const holder = new THREE.Group().add(obj);
+  holder.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(holder);
+  const s = height / Math.max(1e-6, box.max.y - box.min.y);
+  holder.scale.setScalar(s);
+  holder.position.y = -box.min.y * s;
+  return new THREE.Group().add(holder);
+}
+
+/**
+ * The opponent's body in a duel: its piece model (or the placeholder shape
+ * before the chess set loads) in its side's toon colour, as tall as the
+ * hitbox (plan: duel-view.md, D1).
+ */
+export function duelBody(template: THREE.Object3D | null, kind: PieceKind, color: Color): THREE.Object3D {
+  const model = template ? toonify(template.clone(), pieceColor(color)) : placeholderPiece(kind, color);
+  return scaleToHeight(model, HITBOX_HEIGHT);
 }
 
 const tints = new Map<number, THREE.MeshBasicMaterial>();

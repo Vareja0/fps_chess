@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { OutlineEffect } from "three/examples/jsm/effects/OutlineEffect.js";
-import type { Board, Color, EntityState, NetId, PieceKind, Square } from "../net/protocol";
+import type { Board, Color, EntityState, NetId, Piece, PieceKind, Square } from "../net/protocol";
 import type { PieceMove } from "../game/boardDiff";
 import { squareKey } from "../game/board";
 import { SQUARE_SIZE } from "../net/protocol";
@@ -15,7 +15,7 @@ import {
   highlightMaterial,
   pieceColor,
   placeholderPiece,
-  playerMesh,
+  duelBody,
   squareCenter,
   TARGET_DISC_MATERIAL,
 } from "./meshes";
@@ -95,8 +95,8 @@ export class GameScene {
    */
   private flash = new THREE.PointLight(0xffd27a, 0, 8);
   private flashUntil = 0;
-  /** Side of the duel body we draw (the opponent's), D4. */
-  private opponentSide: Color = "white";
+  /** The piece the opponent duels as; its body is drawn as that piece. */
+  private opponent: Piece = { color: "white", kind: "pawn" };
 
   constructor(container: HTMLElement) {
     this.loadChessSet();
@@ -141,15 +141,8 @@ export class GameScene {
     this.camera.rotation.set(pitch, yaw, 0);
   }
 
-  /**
-   * Board view from behind `side` (every match start, rejoin included).
-   * The only body ever drawn is the opponent's, so duel bodies take the
-   * other side's colour; bodies of an earlier match are rebuilt (D4).
-   */
+  /** Board view from behind `side` (every match start, rejoin included). */
   startBoardView(side: Color): void {
-    this.opponentSide = side === "white" ? "black" : "white";
-    for (const mesh of this.meshes.values()) this.scene.remove(mesh);
-    this.meshes.clear();
     this.camera.position.set(0, 25, side === "white" ? -30 : 30);
     this.orbit.update();
   }
@@ -367,6 +360,7 @@ export class GameScene {
         templates.set(key, toonify(pieceTemplate(node), pieceColor(m[2] as Color)));
       });
       this.pieceTemplates = templates;
+      this.dropBodies(); // a duel body built from the placeholder is redrawn from the set
       // Swap placeholders of pieces that spawned before the model loaded.
       for (const obj of this.pieces.children) {
         const key = obj.userData.pieceKey as PieceKey | undefined;
@@ -378,8 +372,23 @@ export class GameScene {
     }
   }
 
+  /**
+   * A duel starts (or is rejoined): the only body drawn is the opponent's,
+   * as its piece (plan: duel-view.md, D1). Bodies of an earlier duel go.
+   */
+  setDuelOpponent(piece: Piece): void {
+    this.opponent = piece;
+    this.dropBodies();
+  }
+
+  private dropBodies(): void {
+    for (const mesh of this.meshes.values()) this.scene.remove(mesh);
+    this.meshes.clear();
+  }
+
   private meshFor(_e: EntityState): THREE.Object3D {
-    return playerMesh(this.opponentSide);
+    const { kind, color } = this.opponent;
+    return duelBody(this.pieceTemplates?.get(`${kind}_${color}`) ?? null, kind, color);
   }
 }
 

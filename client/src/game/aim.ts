@@ -1,9 +1,12 @@
-// Mirror of the server's aim maths (`server/src/game/duel.rs`: `aim_dir`,
-// `EYE_HEIGHT`). Change both together. Pure.
+// Mirror of the server's aim maths and hitbox (`server/src/game/duel.rs`:
+// `aim_dir`, `EYE_HEIGHT`, `HITBOX_HEIGHT`). Change both together. Pure.
 import type { Vec3 } from "../net/protocol";
 
 /** Eye above the feet; shots start here. */
 export const EYE_HEIGHT = 1.7;
+
+/** Every duelist's hitbox height; duel bodies are drawn this tall. */
+export const HITBOX_HEIGHT = 1.8;
 
 /** Unit look direction: yaw 0 looks down -z, positive pitch looks up. */
 export function aimDir(yaw: number, pitch: number): Vec3 {

@@ -318,6 +318,7 @@ conn.onMessage((msg) => {
         const me = myRole(msg.phase) === "attacker" ? msg.phase.attacker : msg.phase.defender;
         const them = me === msg.phase.attacker ? msg.phase.defender : msg.phase.attacker;
         hud.setOverlayText(fightPrompt(me.kind, them.kind));
+        scene.setDuelOpponent(them);
         scene.enterFirstPerson();
         hud.setCrosshair(true);
         predictor.reset(msg.phase.spawn_pos);

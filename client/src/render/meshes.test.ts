@@ -1,6 +1,15 @@
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
-import { buildBoard, highlightMaterial, placeholderPiece, playerMesh, squareCenter, TARGET_DISC_MATERIAL } from "./meshes";
+import {
+  buildBoard,
+  duelBody,
+  highlightMaterial,
+  placeholderPiece,
+  scaleToHeight,
+  squareCenter,
+  TARGET_DISC_MATERIAL,
+} from "./meshes";
+import { HITBOX_HEIGHT } from "../game/aim";
 import { HIGHLIGHT, PALETTE } from "./palette";
 import { toonMaterial } from "./toon";
 
@@ -64,9 +73,32 @@ describe("highlight materials", () => {
   });
 });
 
-describe("playerMesh", () => {
-  test("toon body in its side's colour", () => {
-    expect((playerMesh("white") as THREE.Mesh).material).toBe(toonMaterial(PALETTE.whitePiece));
-    expect((playerMesh("black") as THREE.Mesh).material).toBe(toonMaterial(PALETTE.blackPiece));
+describe("duel bodies", () => {
+  const height = (o: THREE.Object3D) => {
+    o.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(o);
+    return { h: box.max.y - box.min.y, min: box.min.y };
+  };
+  const tall = (h: number) => new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(1, h, 1)));
+
+  test("scaleToHeight fits any model to the hitbox height, feet on the ground", () => {
+    for (const h of [3.3, 1.5]) {
+      const r = height(scaleToHeight(tall(h), HITBOX_HEIGHT));
+      expect(r.h).toBeCloseTo(1.8, 5);
+      expect(r.min).toBeCloseTo(0, 5);
+    }
+  });
+
+  test("a body from the chess-set template, in its side's colour", () => {
+    const body = duelBody(tall(3.3), "king", "black");
+    expect(height(body).h).toBeCloseTo(1.8, 5);
+    const meshes: THREE.Mesh[] = [];
+    body.traverse((n) => n instanceof THREE.Mesh && meshes.push(n));
+    expect(meshes.every((m) => m.material === toonMaterial(PALETTE.blackPiece))).toBe(true);
+  });
+
+  test("without the chess set, the placeholder shape stands in", () => {
+    const body = duelBody(null, "pawn", "white");
+    expect(height(body).h).toBeCloseTo(1.8, 5);
   });
 });
