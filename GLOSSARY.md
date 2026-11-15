@@ -66,3 +66,6 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Interpolation**: client drawing remote entities slightly in the past, between two snapshots.
 - **Motion state**: a duelist's position, velocity and whether it stands on the ground; advanced one tick at a time by the shared movement step, identically on server and client. _Avoid:_ move state (a **Move** is a chess move).
 - **Smoothing**: client drawing its own predicted player between its last two ticks, so movement is as smooth as the display's frame rate. _Avoid:_ interpolation (that is for remote entities).
+- **Lag compensation**: the server checking a shot against the duelists' rewound positions, so hits match what the shooter saw. _Avoid:_ lag comp, rollback netcode.
+- **View tick**: the server tick a client's interpolated view was showing when it fired; sent with the input frame.
+- **Rewind**: how far back before the processing tick a shot is checked, from the reported view tick, capped at 200 ms; requests beyond the cap clamp to it. _Avoid:_ backtracking.
