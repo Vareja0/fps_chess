@@ -185,6 +185,8 @@ impl Match {
                 .find(|c| c.side != client.side)
                 .map(|c| c.name.clone())
                 .unwrap_or_default();
+            // Each Join gets a fresh, empty channel, so these two cannot hit
+            // `Full`; only `Closed` (session gone) is possible here.
             let assigned = client.tx.try_send(SessionEvent::Assigned(handle.clone()));
             let started = client
                 .tx

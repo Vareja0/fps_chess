@@ -197,6 +197,8 @@ mod tests {
         send(&mut a, json!({"type": "join", "name": "alice"})).await;
         next_of(&mut a, "welcome").await;
         drop(a);
+        // Let the server notice the closed socket before others queue.
+        tokio::time::sleep(Duration::from_millis(100)).await;
 
         let mut b = connect(&url).await;
         send(&mut b, json!({"type": "join", "name": "bob"})).await;
@@ -207,5 +209,23 @@ mod tests {
 
         let started_b = next_of(&mut b, "match_started").await;
         assert_eq!(started_b["opponent_name"], "carol");
+    }
+
+    #[tokio::test]
+    async fn inputs_before_a_match_get_no_reply() {
+        let url = serve().await;
+        let mut a = connect(&url).await;
+        let input = json!({"type": "input", "seq": 1, "move_x": 0, "move_z": 1,
+                           "yaw": 0, "pitch": 0, "fire": false});
+        send(&mut a, input.clone()).await;
+        send(&mut a, json!({"type": "join", "name": "alice"})).await;
+        next_of(&mut a, "welcome").await;
+        send(&mut a, input).await;
+
+        let reply = timeout(Duration::from_millis(300), a.next()).await;
+        assert!(
+            reply.is_err(),
+            "unexpected reply to an input while queued: {reply:?}"
+        );
     }
 }

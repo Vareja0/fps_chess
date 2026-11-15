@@ -79,13 +79,13 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                 };
                 let reply = match (msg, &session) {
                     (ClientMessage::Join { name }, State::Idle) => {
-                        let (tx, events) = mpsc::channel(EVENT_BUFFER);
-                        session = State::Queued { events };
                         let welcome = ServerMessage::Welcome {
                             session_id: session_id.clone(),
                             tick_rate: TICK_RATE_HZ,
                         };
                         if !send(&mut sink, &welcome).await { break; }
+                        let (tx, events) = mpsc::channel(EVENT_BUFFER);
+                        session = State::Queued { events };
                         let name = auth::guest(&name).display_name;
                         state.matchmaker.join(session_id.clone(), name, tx);
                         None
