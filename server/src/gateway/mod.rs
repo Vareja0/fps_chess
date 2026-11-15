@@ -146,4 +146,66 @@ mod tests {
             "unexpected message after match_ended: {later:?}"
         );
     }
+
+    #[tokio::test]
+    async fn after_a_match_ends_the_client_can_join_again() {
+        let url = serve().await;
+        let (a, mut b) = paired_pair(&url).await;
+
+        drop(a);
+        next_of(&mut b, "match_ended").await;
+        send(&mut b, json!({"type": "join", "name": "bob"})).await;
+        next_of(&mut b, "welcome").await;
+    }
+
+    #[tokio::test]
+    async fn joining_twice_is_rejected() {
+        let url = serve().await;
+        let mut a = connect(&url).await;
+        send(&mut a, json!({"type": "join", "name": "alice"})).await;
+        next_of(&mut a, "welcome").await;
+
+        send(&mut a, json!({"type": "join", "name": "alice"})).await;
+        let error = next_of(&mut a, "error").await;
+        assert_eq!(error["message"], "already joined");
+    }
+
+    #[tokio::test]
+    async fn a_rejoined_client_gets_a_new_match_and_nothing_from_the_old_one() {
+        let url = serve().await;
+        let (a, mut b) = paired_pair(&url).await;
+        drop(a);
+        let old = next_of(&mut b, "match_ended").await;
+        assert_eq!(old["reason"], "opponent_left");
+
+        send(&mut b, json!({"type": "join", "name": "bob"})).await;
+        next_of(&mut b, "welcome").await;
+        let mut c = connect(&url).await;
+        send(&mut c, json!({"type": "join", "name": "carol"})).await;
+        next_of(&mut c, "welcome").await;
+
+        let started_b = next_of(&mut b, "match_started").await;
+        let started_c = next_of(&mut c, "match_started").await;
+        assert_eq!(started_b["match_id"], started_c["match_id"]);
+        assert_eq!(started_b["opponent_name"], "carol");
+    }
+
+    #[tokio::test]
+    async fn a_client_that_disconnects_while_queued_is_not_paired() {
+        let url = serve().await;
+        let mut a = connect(&url).await;
+        send(&mut a, json!({"type": "join", "name": "alice"})).await;
+        next_of(&mut a, "welcome").await;
+        drop(a);
+
+        let mut b = connect(&url).await;
+        send(&mut b, json!({"type": "join", "name": "bob"})).await;
+        next_of(&mut b, "welcome").await;
+        let mut c = connect(&url).await;
+        send(&mut c, json!({"type": "join", "name": "carol"})).await;
+        next_of(&mut c, "welcome").await;
+
+        let started_b = next_of(&mut b, "match_started").await;
+        assert_eq!(started_b["opponent_name"], "carol");
+    }
 }

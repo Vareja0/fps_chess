@@ -11,7 +11,7 @@ use std::sync::Arc;
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{stream::SplitSink, SinkExt, StreamExt};
 use shared::{
-    protocol::{ClientMessage, ServerMessage},
+    protocol::{ClientMessage, MatchEndReason, ServerMessage},
     TICK_RATE_HZ,
 };
 use tokio::sync::mpsc;
@@ -95,8 +95,13 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                     }),
                     (ClientMessage::Input(frame), State::InMatch { handle, .. }) => {
                         let cmd = MatchCommand::Input { session_id: session_id.clone(), frame };
-                        let _ = handle.send(cmd).await;
-                        None
+                        if handle.send(cmd).await.is_err() {
+                            // Match is gone without having told us.
+                            session = State::Idle;
+                            Some(match_vanished())
+                        } else {
+                            None
+                        }
                     }
                     (ClientMessage::Input(_), _) => None,
                     (ClientMessage::Ping { t }, _) => Some(ServerMessage::Pong { t }),
@@ -112,19 +117,40 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                     }
                 }
                 Some(SessionEvent::ToClient(msg)) => {
+                    let ended = matches!(msg, ServerMessage::MatchEnded { .. });
                     if !send(&mut sink, &msg).await { break; }
+                    if ended {
+                        // Drop the receiver: nothing from this match after MatchEnded.
+                        session = State::Idle;
+                    }
                 }
-                None => session = State::Idle,
+                None => {
+                    // All senders dropped without a MatchEnded reaching us.
+                    let was_in_match = matches!(session, State::InMatch { .. });
+                    session = State::Idle;
+                    if was_in_match && !send(&mut sink, &match_vanished()).await { break; }
+                }
             },
         }
     }
 
-    if let State::InMatch { handle, .. } = session {
-        let _ = handle
-            .send(MatchCommand::Leave {
-                session_id: session_id.clone(),
-            })
-            .await;
+    match session {
+        State::Queued { .. } => state.matchmaker.leave(&session_id),
+        State::InMatch { handle, .. } => {
+            let _ = handle
+                .send(MatchCommand::Leave {
+                    session_id: session_id.clone(),
+                })
+                .await;
+        }
+        State::Idle => {}
     }
     tracing::debug!(%session_id, "session closed");
+}
+
+/// What the client is told when its match disappears without a `MatchEnded`.
+fn match_vanished() -> ServerMessage {
+    ServerMessage::MatchEnded {
+        reason: MatchEndReason::OpponentLeft,
+    }
 }
