@@ -10,6 +10,7 @@ import { ClientMatch, type Effect } from "./game/clientMatch";
 import { aimDir, gunSpot } from "./game/aim";
 import { advance } from "./game/fixedStep";
 import { frameFor } from "./game/movement";
+import { CameraFeel } from "./game/cameraFeel";
 import { diffMoves } from "./game/boardDiff";
 import { kingSquare } from "./game/board";
 import {
@@ -35,6 +36,8 @@ const predictor = new Predictor();
 const interp = new Interpolator();
 const conn = new Connection();
 
+/** First-person bob, landing dip, strafe roll and FOV kick (cosmetic). */
+const cameraFeel = new CameraFeel();
 /** The match as this client sees it (pure; tested in clientMatch.test.ts). */
 const match = new ClientMatch();
 
@@ -303,6 +306,7 @@ function apply(effect: Effect): void {
       scene.enterFirstPerson();
       hud.setCrosshair(true);
       predictor.reset(effect.spawnPos);
+      cameraFeel.reset();
       interp.clear();
       controls.yaw = effect.spawnYaw;
       controls.pitch = 0;
@@ -362,6 +366,7 @@ const CHEST_HEIGHT = 1;
 /** Back to the board view: stop inputs, drop duel bodies, free the mouse. */
 function leaveFirstPerson(): void {
   predictor.dropPending();
+  cameraFeel.reset();
   interp.clear();
   scene.sync([]);
   scene.leaveFirstPerson();
@@ -382,6 +387,7 @@ let lastAlpha = 0;
 const fired: { yaw: number; pitch: number }[] = [];
 
 function frame(now: number): void {
+  const frameStart = last;
   const frameStep = advance(acc, now - last);
   acc = frameStep.acc;
   last = now;
@@ -415,7 +421,10 @@ function frame(now: number): void {
   }
 
   scene.sync(interp.sample(now), match.myId);
-  if (match.myId !== undefined) scene.setView(predictor.drawn(frameStep.alpha), controls.yaw, controls.pitch);
+  if (match.myId !== undefined) {
+    const feel = cameraFeel.update(predictor.state, controls.yaw, now - frameStart);
+    scene.setView(predictor.drawn(frameStep.alpha), controls.yaw, controls.pitch, feel);
+  }
   scene.render(now);
   const view = match.view(now);
   if (view.status !== null) hud.setStatus(view.status);

@@ -27,6 +27,8 @@ import { HIGHLIGHT, PALETTE } from "./palette";
 import { toonify } from "./toon";
 
 const EYE_HEIGHT = 1.7;
+/** Camera field of view, degrees. */
+const BASE_FOV = 75;
 
 /** Square size in the chess-set model (metres), used to scale board and pieces to the arena. */
 const MODEL_SQUARE_SIZE = 0.0578880906;
@@ -76,7 +78,7 @@ export class GameScene {
     defaultColor: new THREE.Color(PALETTE.outline).toArray(),
     defaultAlpha: 1,
   });
-  readonly camera = new THREE.PerspectiveCamera(75, 1, 0.1, 500);
+  readonly camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 500);
   private scene = new THREE.Scene();
   private meshes = new Map<NetId, THREE.Object3D>();
   /** Piece meshes, one per occupied square, kept across states. */
@@ -150,9 +152,23 @@ export class GameScene {
   }
 
   /** First-person camera at the local player's predicted position. */
-  setView(pos: [number, number, number], yaw: number, pitch: number): void {
-    this.camera.position.set(pos[0], pos[1] + EYE_HEIGHT, pos[2]);
-    this.camera.rotation.set(pitch, yaw, 0);
+  /** First-person camera; `feel` is the cosmetic bob / dip / roll / FOV kick (movement-feel D8). */
+  setView(
+    pos: [number, number, number],
+    yaw: number,
+    pitch: number,
+    feel: { offsetY: number; roll: number; fovDelta: number } = { offsetY: 0, roll: 0, fovDelta: 0 },
+  ): void {
+    this.camera.position.set(pos[0], pos[1] + EYE_HEIGHT + feel.offsetY, pos[2]);
+    this.camera.rotation.set(pitch, yaw, feel.roll);
+    this.setFov(BASE_FOV + feel.fovDelta);
+  }
+
+  /** Field of view in degrees; the projection is rebuilt only when it changes. */
+  setFov(fov: number): void {
+    if (this.camera.fov === fov) return;
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
   }
 
   /** Board view from behind `side` (every match start, rejoin included). */
@@ -175,6 +191,8 @@ export class GameScene {
   /** Duel over: back to the orbit view the player had before. */
   leaveFirstPerson(): void {
     this.weapon.visible = false;
+    this.camera.rotation.z = 0;
+    this.setFov(BASE_FOV);
     if (!this.savedOrbit) return;
     this.camera.position.copy(this.savedOrbit);
     this.savedOrbit = null;
