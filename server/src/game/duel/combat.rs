@@ -17,6 +17,11 @@ pub const EYE_HEIGHT: f32 = 1.7;
 /// Hitbox: vertical cylinder from the feet up.
 pub const HITBOX_RADIUS: f32 = BODY_HALF;
 pub const HITBOX_HEIGHT: f32 = BODY_HEIGHT;
+/// How far back a shot may be rewound (plan lag-compensation D2, ADR-0008):
+/// 200 ms at 30 Hz.
+pub const MAX_REWIND_TICKS: u64 = 6;
+/// Per-duelist position history kept for rewinds (1 s at 30 Hz).
+const HISTORY_TICKS: usize = 30;
 
 /// How a duel ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +62,9 @@ struct Trigger {
     yaw: f32,
     pitch: f32,
     fire: bool,
+    /// The server tick the client's view showed when sampled (lag
+    /// compensation); the shot rewinds to it, capped (plan lag-compensation).
+    view_tick: u64,
 }
 
 /// What a client may know about a duelist.
@@ -67,7 +75,7 @@ pub struct DuelistView {
     pub reloading: bool,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Duelist {
     weapon: WeaponKind,
     health: u32,
@@ -80,6 +88,9 @@ struct Duelist {
     /// First duel tick this duelist may pull the trigger at.
     ready_at: u64,
     trigger: Option<Trigger>,
+    /// Lag compensation: feet positions by the match tick the snapshots
+    /// carry, oldest first (plan lag-compensation D5).
+    history: std::collections::VecDeque<(u64, [f32; 3])>,
 }
 
 impl Duelist {
@@ -93,6 +104,7 @@ impl Duelist {
             reload_requested: false,
             ready_at: 1,
             trigger: None,
+            history: std::collections::VecDeque::new(),
         }
     }
 
@@ -170,6 +182,7 @@ impl Combat {
             yaw: frame.yaw,
             pitch: frame.pitch,
             fire: frame.fire,
+            view_tick: frame.view_tick,
         });
         d.reload_requested |= reload;
     }
@@ -183,18 +196,33 @@ impl Combat {
     }
 
     /// One duel tick, after movement: trigger pulls at the given positions
-    /// (feet), all damage applied together.
-    /// One duel tick, after movement: trigger pulls at the given positions
     /// (feet), stopped by `boxes` (cover) and the floor; all damage applied
-    /// together.
+    /// together. `match_tick` is the tick the snapshots carry; each pull is
+    /// checked against both duelists rewound to the shooter's reported view
+    /// tick, capped (plan lag-compensation D1, D2).
     pub fn tick(
         &mut self,
+        match_tick: u64,
         attacker_pos: [f32; 3],
         defender_pos: [f32; 3],
         boxes: &[Aabb],
     ) -> DuelStep {
         self.duel_tick += 1;
         let pos = [attacker_pos, defender_pos];
+        // Push this tick's positions before any pull resolves, so a view tick
+        // of `match_tick` finds the just-pushed present position (D5).
+        for (i, d) in self.duelists.iter_mut().enumerate() {
+            d.history.push_back((match_tick, pos[i]));
+            if d.history.len() > HISTORY_TICKS {
+                d.history.pop_front();
+            }
+        }
+        // Each shooter's rewound view, computed up front (the pull loop
+        // borrows the duelists mutably).
+        let views = [
+            self.rewound(0, match_tick, pos),
+            self.rewound(1, match_tick, pos),
+        ];
         let mut damage = [0; 2];
         let mut shots = Vec::new();
         for (shooter, d) in self.duelists.iter_mut().enumerate() {
@@ -210,13 +238,14 @@ impl Combat {
                 d.start_reload(self.duel_tick);
             }
             let target = 1 - shooter;
-            let origin = eye(pos[shooter]);
-            let distance = dist(origin, eye(pos[target]));
+            let (from, at) = views[shooter];
+            let origin = eye(from);
+            let distance = dist(origin, eye(at));
             let dirs = spread(t.yaw, t.pitch, w, &mut self.rng);
             for dir in dirs {
                 // What the shot meets first: cover, the floor, or the target.
                 let blocked = obstacle_distance(origin, dir, boxes);
-                let to_target = hit_distance(pos[shooter], dir, pos[target]);
+                let to_target = hit_distance(from, dir, at);
                 let hit = to_target.is_some_and(|t| blocked.is_none_or(|b| t < b));
                 let length = match (hit, to_target, blocked) {
                     (true, Some(t), _) => t,
@@ -251,6 +280,34 @@ impl Combat {
             shots,
             outcome: winner.map(|w| self.outcome(w, DuelEndReason::Eliminated)),
         }
+    }
+
+    /// Both duelists' feet positions as shooter `shooter` saw them: rewound
+    /// from their reported view tick, clamped to the cap; a view tick older
+    /// than the history uses its oldest entry (plan lag-compensation D3).
+    fn rewound(
+        &self,
+        shooter: usize,
+        match_tick: u64,
+        present: [[f32; 3]; 2],
+    ) -> ([f32; 3], [f32; 3]) {
+        let view_tick = self.duelists[shooter]
+            .trigger
+            .map(|t| t.view_tick)
+            .unwrap_or(match_tick);
+        let rewind = match_tick.saturating_sub(view_tick).min(MAX_REWIND_TICKS);
+        let view = match_tick - rewind;
+        let at = |i: usize| {
+            let history = &self.duelists[i].history;
+            history
+                .iter()
+                .rev()
+                .find(|(tick, _)| *tick <= view)
+                .or_else(|| history.front())
+                .map(|&(_, pos)| pos)
+                .unwrap_or(present[i])
+        };
+        (at(shooter), at(1 - shooter))
     }
 
     /// The time limit ran out: more health wins, a tie goes to the defender.
@@ -443,9 +500,98 @@ mod tests {
         -((EYE_HEIGHT - 1.0) / d).atan()
     }
 
+    /// A frame that reports the interpolated view it was sampled at (plan
+    /// lag-compensation D3); the plain `frame` helper reports none (0).
+    fn frame_at(yaw: f32, pitch: f32, fire: bool, view_tick: u64) -> InputFrame {
+        InputFrame {
+            view_tick,
+            ..frame(yaw, pitch, fire)
+        }
+    }
+
     /// Attacker at the origin facing -z, defender `d` metres in front of it.
     fn close(d: f32) -> ([f32; 3], [f32; 3]) {
         ([0.0; 3], [0.0, 0.0, -d])
+    }
+
+    /// Runs ticks 1..=`until` with the target at `pos(t)` and no triggers.
+    fn run_until(d: &mut Combat, until: u64, pos: &dyn Fn(u64) -> [f32; 3]) {
+        for t in 1..until {
+            d.tick(t, WHITE, pos(t), &[]);
+        }
+    }
+
+    /// Fires at `match_tick` reporting `view_tick`; returns the shot.
+    /// Fires at `match_tick` reporting `view_tick`, aimed at the chest; returns the shot.
+    fn fire_at(d: &mut Combat, match_tick: u64, view_tick: u64, pos: [f32; 3]) -> Shot {
+        d.aim(
+            DuelRole::Attacker,
+            &frame_at(PI, chest(40.0), true, view_tick),
+            false,
+        );
+        d.tick(match_tick, WHITE, pos, &[]).shots[0]
+    }
+
+    #[test]
+    fn a_shot_rewinds_to_the_shooters_view_tick() {
+        // The target strafes off the aim line from tick 8 on.
+        let pos = |t: u64| if t >= 8 { [3.0, 0.0, 20.0] } else { BLACK };
+        let mut d = Combat::with_seed(Pawn, Pawn, 7);
+        run_until(&mut d, 10, &pos);
+        assert!(
+            fire_at(&mut d, 10, 7, pos(10)).hit,
+            "view tick 7: on the line"
+        );
+        // The same pull checked against the present (view tick 10) misses.
+        let mut d = Combat::with_seed(Pawn, Pawn, 7);
+        run_until(&mut d, 10, &pos);
+        assert!(!fire_at(&mut d, 10, 10, pos(10)).hit);
+    }
+
+    #[test]
+    fn rewind_is_capped_at_six_ticks() {
+        // On the aim line at tick 34 only; off at every other tick (in
+        // particular at 11, the oldest entry at tick 40, and 35..=40).
+        let pos = |t: u64| if t == 34 { BLACK } else { [3.0, 0.0, 20.0] };
+        let mut capped = Combat::with_seed(Pawn, Pawn, 7);
+        run_until(&mut capped, 40, &pos);
+        assert!(
+            fire_at(&mut capped, 40, 0, pos(40)).hit,
+            "view tick 0 clamps to exactly 6 back: tick 34"
+        );
+        // Present (off at 40) and one tick less rewind (off at 35) miss.
+        let mut present = Combat::with_seed(Pawn, Pawn, 7);
+        run_until(&mut present, 40, &pos);
+        assert!(!fire_at(&mut present, 40, 40, pos(40)).hit);
+        let mut shorter = Combat::with_seed(Pawn, Pawn, 7);
+        run_until(&mut shorter, 40, &pos);
+        assert!(!fire_at(&mut shorter, 40, 35, pos(40)).hit);
+    }
+
+    #[test]
+    fn a_future_view_tick_uses_the_present_without_panicking() {
+        let pos = |t: u64| if t == 5 { BLACK } else { [3.0, 0.0, 20.0] };
+        let mut d = Combat::with_seed(Pawn, Pawn, 7);
+        run_until(&mut d, 5, &pos);
+        assert!(fire_at(&mut d, 5, 10, pos(5)).hit);
+    }
+
+    #[test]
+    fn a_view_tick_older_than_the_history_uses_the_oldest_position() {
+        // On the line at tick 1 only; the view tick 0 request is older than
+        // every entry, so the oldest stored position (tick 1) is used.
+        let pos = |t: u64| if t == 1 { BLACK } else { [3.0, 0.0, 20.0] };
+        let mut d = Combat::with_seed(Pawn, Pawn, 7);
+        run_until(&mut d, 3, &pos);
+        assert!(fire_at(&mut d, 3, 0, pos(3)).hit);
+    }
+
+    #[test]
+    fn a_view_tick_of_the_processing_tick_is_todays_behavior() {
+        let mut d = Combat::with_seed(Pawn, Pawn, 7);
+        let shot = fire_at(&mut d, 1, 1, BLACK);
+        assert!(shot.hit);
+        assert_eq!(shot.origin, [0.0, EYE_HEIGHT, -20.0]);
     }
 
     fn duel(attacker: PieceKind, defender: PieceKind) -> Combat {
@@ -519,7 +665,7 @@ mod tests {
     fn pistol_shot(boxes: &[Aabb], pitch: f32) -> Shot {
         let mut c = duel(Pawn, Pawn);
         c.aim(DuelRole::Attacker, &frame(PI, pitch, true), false);
-        c.tick(WHITE, BLACK, boxes).shots[0]
+        c.tick(1, WHITE, BLACK, boxes).shots[0]
     }
 
     #[test]
@@ -573,7 +719,7 @@ mod tests {
         d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true), false);
         let mut pulls = Vec::new();
         for t in 1..=25 {
-            if !d.tick(a, b, &[]).shots.is_empty() {
+            if !d.tick(1, a, b, &[]).shots.is_empty() {
                 pulls.push(t);
             }
         }
@@ -586,7 +732,7 @@ mod tests {
         let (a, b) = close(5.0);
         let mut d = duel(Rook, Pawn);
         d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true), false);
-        let step = d.tick(a, b, &[]);
+        let step = d.tick(1, a, b, &[]);
         assert_eq!(d.health(DuelRole::Defender), 86);
         assert_eq!(step.shots.len(), 1);
         let shot = step.shots[0];
@@ -600,7 +746,7 @@ mod tests {
         // From the spawns, 40 m: a pistol shot is worth 8.
         let mut d = duel(Pawn, Pawn);
         d.aim(DuelRole::Attacker, &frame(PI, chest(40.0), true), false);
-        d.tick(WHITE, BLACK, &[]);
+        d.tick(1, WHITE, BLACK, &[]);
         assert_eq!(d.health(DuelRole::Defender), 92);
     }
 
@@ -608,7 +754,7 @@ mod tests {
     fn a_miss_is_reported_with_no_damage() {
         let mut d = duel(Pawn, Pawn);
         d.aim(DuelRole::Attacker, &frame(0.0, 0.0, true), false); // facing away
-        let shot = d.tick(WHITE, BLACK, &[]).shots[0];
+        let shot = d.tick(1, WHITE, BLACK, &[]).shots[0];
         assert!(!shot.hit);
         assert_eq!(shot.damage, 0);
         assert_eq!(d.health(DuelRole::Defender), 100);
@@ -619,7 +765,7 @@ mod tests {
         let (a, b) = close(3.0);
         let mut d = duel(Knight, Pawn);
         d.aim(DuelRole::Attacker, &frame(0.0, chest(3.0), true), false);
-        assert_eq!(d.tick(a, b, &[]).shots.len(), 8);
+        assert_eq!(d.tick(1, a, b, &[]).shots.len(), 8);
     }
 
     fn angle(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -630,7 +776,7 @@ mod tests {
     fn shotgun_dirs(yaw: f32, pitch: f32) -> Vec<[f32; 3]> {
         let mut d = duel(Knight, Pawn);
         d.aim(DuelRole::Attacker, &frame(yaw, pitch, true), false);
-        d.tick(WHITE, BLACK, &[])
+        d.tick(1, WHITE, BLACK, &[])
             .shots
             .iter()
             .map(|s| s.dir)
@@ -642,7 +788,7 @@ mod tests {
         let (a, b) = close(3.0);
         let mut d = duel(Knight, Pawn);
         d.aim(DuelRole::Attacker, &frame(0.0, chest(3.0), true), false);
-        let step = d.tick(a, b, &[]);
+        let step = d.tick(1, a, b, &[]);
         assert!(step.shots.iter().all(|s| s.hit));
         assert_eq!(d.health(DuelRole::Defender), 100 - 64);
     }
@@ -652,7 +798,7 @@ mod tests {
         let mut d = duel(Knight, Pawn);
         d.aim(DuelRole::Attacker, &frame(PI, chest(40.0), true), false);
         let hits: Vec<u32> = d
-            .tick(WHITE, BLACK, &[])
+            .tick(1, WHITE, BLACK, &[])
             .shots
             .iter()
             .filter(|s| s.hit)
@@ -689,7 +835,7 @@ mod tests {
         let mut d = Combat::with_seed(Pawn, Pawn, seed);
         d.aim(DuelRole::Attacker, &frame(PI, chest(40.0), true), false);
         (0..pulls * 12)
-            .flat_map(|_| d.tick(WHITE, BLACK, &[]).shots)
+            .flat_map(|_| d.tick(1, WHITE, BLACK, &[]).shots)
             .map(|s| s.dir)
             .collect()
     }
@@ -711,7 +857,10 @@ mod tests {
         for seed in 0..1000 {
             let mut d = Combat::with_seed(Pawn, Pawn, seed);
             d.aim(DuelRole::Attacker, &frame(PI, chest(40.0), true), false);
-            assert!(d.tick(WHITE, BLACK, &[]).shots[0].hit, "seed {seed} missed");
+            assert!(
+                d.tick(1, WHITE, BLACK, &[]).shots[0].hit,
+                "seed {seed} missed"
+            );
         }
     }
 
@@ -725,7 +874,7 @@ mod tests {
     }
 
     fn fired(d: &mut Combat, a: [f32; 3], b: [f32; 3]) -> bool {
-        !d.tick(a, b, &[]).shots.is_empty()
+        !d.tick(1, a, b, &[]).shots.is_empty()
     }
 
     #[test]
@@ -792,7 +941,7 @@ mod tests {
         fired(&mut d, a, b);
         d.aim(DuelRole::Attacker, &frame(PI, 0.0, false), true);
         d.release(DuelRole::Attacker);
-        d.tick(a, b, &[]);
+        d.tick(1, a, b, &[]);
         assert!(!d.view(DuelRole::Attacker).reloading);
         assert_eq!(d.view(DuelRole::Attacker).ammo, 24);
     }
@@ -801,7 +950,7 @@ mod tests {
     fn a_reload_request_with_a_full_magazine_is_ignored() {
         let (mut d, a, b) = firing_away(Pawn, true);
         d.aim(DuelRole::Attacker, &frame(PI, 0.0, false), true);
-        d.tick(a, b, &[]);
+        d.tick(1, a, b, &[]);
         assert!(!d.view(DuelRole::Attacker).reloading);
         assert_eq!(d.view(DuelRole::Attacker).ammo, 8);
     }
@@ -811,7 +960,7 @@ mod tests {
         let (a, b) = close(5.0);
         let mut d = duel(Queen, Pawn);
         d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true), false);
-        let ended = (1..=40).find_map(|t| d.tick(a, b, &[]).outcome.map(|o| (t, o)));
+        let ended = (1..=40).find_map(|t| d.tick(1, a, b, &[]).outcome.map(|o| (t, o)));
         assert_eq!(
             ended,
             Some((
@@ -830,14 +979,14 @@ mod tests {
     fn nobody_fires_before_their_first_frame_and_a_held_trigger_keeps_firing() {
         let (a, b) = close(5.0);
         let mut d = duel(Rook, Pawn);
-        assert!(d.tick(a, b, &[]).shots.is_empty());
+        assert!(d.tick(1, a, b, &[]).shots.is_empty());
         d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true), false);
         let fired = (0..8)
-            .filter(|_| !d.tick(a, b, &[]).shots.is_empty())
+            .filter(|_| !d.tick(1, a, b, &[]).shots.is_empty())
             .count();
         assert_eq!(fired, 2);
         d.release(DuelRole::Attacker);
-        assert!((0..20).all(|_| d.tick(a, b, &[]).shots.is_empty()));
+        assert!((0..20).all(|_| d.tick(1, a, b, &[]).shots.is_empty()));
     }
 
     #[test]
@@ -846,7 +995,7 @@ mod tests {
         let mut d = duel(Queen, Queen);
         d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true), false);
         d.aim(DuelRole::Defender, &frame(PI, chest(5.0), true), false);
-        let outcome = (0..40).find_map(|_| d.tick(a, b, &[]).outcome);
+        let outcome = (0..40).find_map(|_| d.tick(1, a, b, &[]).outcome);
         assert_eq!(
             outcome.map(|o| (o.winner, o.attacker_health, o.defender_health)),
             Some((DuelRole::Defender, 0, 0))
@@ -865,7 +1014,7 @@ mod tests {
             if defender_shoots {
                 d.aim(DuelRole::Defender, &frame(PI, chest(5.0), true), false);
             }
-            d.tick(a, b, &[]);
+            d.tick(1, a, b, &[]);
             d.timeout()
         };
         let o = after(true, false);

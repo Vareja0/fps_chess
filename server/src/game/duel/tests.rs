@@ -201,7 +201,7 @@ fn at_most_32_inputs_wait_for_a_tick() {
     for seq in 1..=40 {
         duel.input(Color::White, frame(seq, 0.0, PI, false));
     }
-    snapshot(duel.tick());
+    snapshot(duel.tick(1));
     assert_eq!(duel.ack(Color::White), 32, "later inputs were dropped");
 }
 
@@ -210,7 +210,7 @@ fn inputs_move_their_duelist_and_are_acknowledged() {
     let t0 = Instant::now();
     let mut duel = start(t0);
     duel.input(Color::White, frame(1, 1.0, PI, false));
-    let (entities, _) = snapshot(duel.tick());
+    let (entities, _) = snapshot(duel.tick(1));
     assert!(pos_of(&entities, 1)[2] > -20.0, "white moved towards +z");
     assert_eq!(pos_of(&entities, 2), [0.0, 0.0, 20.0]);
     assert_eq!(duel.ack(Color::White), 1);
@@ -221,12 +221,12 @@ fn stale_inputs_and_inputs_while_paused_are_dropped() {
     let t0 = Instant::now();
     let mut duel = start_with(t0, PieceKind::Pawn, [5, 0]);
     duel.input(Color::White, frame(3, 1.0, PI, false)); // already acked
-    let (entities, _) = snapshot(duel.tick());
+    let (entities, _) = snapshot(duel.tick(1));
     assert_eq!(pos_of(&entities, 1), [0.0, 0.0, -20.0]);
     duel.away(Color::Black, t0);
     duel.input(Color::White, frame(6, 1.0, PI, false)); // paused
     duel.back(Color::Black, t0 + secs(1));
-    let (entities, _) = snapshot(duel.tick());
+    let (entities, _) = snapshot(duel.tick(2));
     assert_eq!(pos_of(&entities, 1), [0.0, 0.0, -20.0]);
     assert_eq!(duel.ack(Color::White), 5);
 }
@@ -239,7 +239,7 @@ fn a_rejoined_seat_counts_inputs_from_one_again() {
     duel.back(Color::White, t0 + secs(1));
     assert_eq!(duel.ack(Color::White), 0);
     duel.input(Color::White, frame(1, 1.0, PI, false));
-    snapshot(duel.tick());
+    snapshot(duel.tick(1));
     assert_eq!(duel.ack(Color::White), 1);
 }
 
@@ -250,16 +250,17 @@ fn shots_are_reported_by_net_id_and_a_kill_ends_the_duel() {
     // The queen walks up to about 5 m, then fires at the chest.
     for seq in 1..=130 {
         duel.input(Color::White, frame(seq, 1.0, PI, false));
-        snapshot(duel.tick());
+        snapshot(duel.tick(u64::from(seq)));
     }
     let mut fire = frame(131, 0.0, PI, true);
     fire.pitch = -(0.7_f32 / 5.33).atan();
+    fire.view_tick = 131; // the processing tick: rewind 0, today's geometry (plan G2)
     duel.input(Color::White, fire);
-    let first = duel.tick();
+    let first = duel.tick(131);
     let (_, shots) = snapshot(first);
     assert_eq!(shots.len(), 1);
     assert_eq!((shots[0].shooter, shots[0].hit), (1, Some(2)));
-    let over = (0..40).find_map(|_| match duel.tick() {
+    let over = (0..40u64).find_map(|i| match duel.tick(132 + i) {
         Tick::Over(o) => Some(o),
         Tick::Snapshot { .. } => None,
     });
@@ -301,7 +302,7 @@ fn walking_builds_up_speed_instead_of_starting_at_full_speed() {
     let t0 = Instant::now();
     let mut duel = start(t0);
     duel.input(Color::White, frame(1, 1.0, PI, false));
-    let (entities, _) = snapshot(duel.tick());
+    let (entities, _) = snapshot(duel.tick(1));
     let white = body(&entities, 1);
     assert!(
         (white.pos[2] - (-20.0 + 2.0 / 30.0)).abs() < 1e-4,
@@ -317,7 +318,7 @@ fn a_jump_lifts_the_body_and_neutral_frames_bring_it_down_on_tick_19() {
     let t0 = Instant::now();
     let mut duel = start(t0);
     duel.input(Color::White, jump(1));
-    let (entities, _) = snapshot(duel.tick());
+    let (entities, _) = snapshot(duel.tick(1));
     let white = body(&entities, 1);
     assert!(
         (white.pos[1] - 6.5 / 30.0 + 20.0 / 900.0).abs() < 1e-4,
@@ -328,7 +329,7 @@ fn a_jump_lifts_the_body_and_neutral_frames_bring_it_down_on_tick_19() {
     let mut landed = None;
     for seq in 2..=40 {
         duel.input(Color::White, frame(seq, 0.0, PI, false)); // neutral
-        let (entities, _) = snapshot(duel.tick());
+        let (entities, _) = snapshot(duel.tick(u64::from(seq)));
         if body(&entities, 1).on_ground {
             landed = Some(seq);
             break;
@@ -342,11 +343,11 @@ fn a_frame_with_a_non_finite_value_still_lets_gravity_act() {
     let t0 = Instant::now();
     let mut duel = start(t0);
     duel.input(Color::White, jump(1));
-    snapshot(duel.tick());
+    snapshot(duel.tick(1));
     let mut broken = frame(2, 1.0, f32::NAN, false);
     broken.jump = true;
     duel.input(Color::White, broken);
-    let (entities, _) = snapshot(duel.tick());
+    let (entities, _) = snapshot(duel.tick(2));
     let white = body(&entities, 1);
     assert!(white.pos.iter().all(|v| v.is_finite()));
     assert!(

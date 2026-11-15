@@ -268,8 +268,9 @@ impl Duel {
     }
 
     /// One fixed tick (only while running): move both duelists by their
-    /// queued inputs, shoot, and report.
-    pub fn tick(&mut self) -> Tick {
+    /// queued inputs, shoot, and report. `match_tick` is the tick the
+    /// snapshots carry; hit detection rewinds to it (plan lag-compensation).
+    pub fn tick(&mut self, match_tick: u64) -> Tick {
         let mut pos = [[0.0; 3]; 2];
         for (i, seat) in self.seats.iter_mut().enumerate() {
             let applied = apply_inputs(
@@ -286,7 +287,9 @@ impl Duel {
                 pos[i] = t.motion.pos;
             }
         }
-        let step = self.combat.tick(pos[0], pos[1], &self.arena.boxes);
+        let step = self
+            .combat
+            .tick(match_tick, pos[0], pos[1], &self.arena.boxes);
         if let Some(outcome) = step.outcome {
             return Tick::Over(outcome);
         }

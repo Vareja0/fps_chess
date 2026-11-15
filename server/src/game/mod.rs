@@ -749,7 +749,7 @@ impl Match {
             return Flow::Continue;
         }
         self.tick += 1;
-        let (entities, shots) = match duel.tick() {
+        let (entities, shots) = match duel.tick(self.tick) {
             Tick::Over(outcome) => return self.end_duel(outcome, now),
             Tick::Snapshot { entities, shots } => (entities, shots),
         };
