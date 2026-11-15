@@ -30,6 +30,7 @@ conn.onOpen(() => {
 conn.onMessage((msg) => {
   switch (msg.type) {
     case "welcome":
+      hud.setStatus("Waiting for opponent…");
       break;
     case "match_started":
       myId = msg.entity_id;
@@ -37,8 +38,13 @@ conn.onMessage((msg) => {
       interp.clear();
       controls.yaw = msg.spawn_yaw;
       controls.pitch = 0;
+      hud.setStatus(`You are ${msg.side === "white" ? "White" : "Black"} vs ${msg.opponent_name}`);
       break;
     case "match_ended":
+      myId = undefined;
+      predictor.reset(predictor.pos);
+      interp.clear();
+      hud.setStatus("Opponent left — reload to play again");
       break;
     case "snapshot": {
       serverTick = msg.tick;

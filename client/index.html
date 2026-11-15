@@ -9,6 +9,8 @@
       #app { position: fixed; inset: 0; }
       #hud { position: fixed; top: 8px; left: 8px; font: 12px/1.4 monospace; pointer-events: none; white-space: pre; }
       #crosshair { position: fixed; top: 50%; left: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #fff; pointer-events: none; }
+      #status { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); font: 16px/1.4 system-ui, sans-serif; padding: 4px 12px; border-radius: 4px; background: rgba(0,0,0,.5); pointer-events: none; }
+      #status:empty { display: none; }
       #overlay { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.6); cursor: pointer; font-size: 20px; }
       #overlay.hidden { display: none; }
     </style>
@@ -16,6 +18,7 @@
   <body>
     <div id="app"></div>
     <div id="hud"></div>
+    <div id="status"></div>
     <div id="crosshair"></div>
     <div id="overlay">Click to play (WASD + mouse)</div>
     <script type="module" src="/src/main.ts"></script>
