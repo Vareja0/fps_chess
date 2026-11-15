@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "optimize:models": "node scripts/strip-textures.mjs assets-src/chess-set.glb assets-src/.chess-set-untextured.glb && gltf-transform optimize assets-src/.chess-set-untextured.glb public/models/chess-set.glb --compress meshopt --simplify false --join false --flatten false --instance false --palette false",
+    "optimize:models": "node scripts/optimize-models.mjs",
     "test": "vitest run"
   },
   "dependencies": {

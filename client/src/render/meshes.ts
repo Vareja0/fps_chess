@@ -153,6 +153,11 @@ export function weaponModelSize(kind: WeaponKind): [number, number, number] {
   return WEAPON_MODEL[kind].size;
 }
 
+/** The flat body colour of each weapon (placeholder box and gun model). */
+export function weaponModelColor(kind: WeaponKind): number {
+  return WEAPON_MODEL[kind].color;
+}
+
 const weaponGeometry = new Map<WeaponKind, THREE.BufferGeometry>();
 
 /** The weapon's box, pointing down -z (forward in camera space), outlined. Geometry shared per kind. */

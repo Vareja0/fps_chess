@@ -24,6 +24,7 @@ import {
   TARGET_DISC_MATERIAL,
 } from "./meshes";
 import { HIGHLIGHT, PALETTE } from "./palette";
+import { fitGun, GUN_MODEL, toonifyGun } from "./guns";
 import { toonify } from "./toon";
 
 const EYE_HEIGHT = 1.7;
@@ -106,6 +107,10 @@ export class GameScene {
   /** First-person weapon model, a child of the camera (plan: duel-view.md, D3). */
   private weapon = new THREE.Group();
   private lastKick = -Infinity;
+  /** The weapon currently shown, so a model that loads late only replaces its own box. */
+  private weaponKind: WeaponKind | null = null;
+  /** Fitted, toon-coloured gun models by weapon, loaded once. */
+  private guns = new Map<WeaponKind, Promise<THREE.Object3D | null>>();
   /** The piece the opponent duels as; its body is drawn as that piece. */
   private opponent: Piece = { color: "white", kind: "pawn" };
 
@@ -338,9 +343,29 @@ export class GameScene {
     this.effects.push({ obj: line, until: now + TRACER_MS });
   }
 
-  /** The weapon model for this duel. */
+  /**
+   * The weapon model for this duel: the placeholder box at once, replaced by
+   * the gun model when it has loaded (#25). The SMG has no model yet (#24),
+   * and a model that fails to load keeps the box.
+   */
   setWeapon(kind: WeaponKind): void {
+    this.weaponKind = kind;
     this.weapon.clear().add(weaponMesh(kind));
+    const path = GUN_MODEL[kind];
+    if (!path) return;
+    let model = this.guns.get(kind);
+    if (!model) {
+      model = loadModel(path)
+        .then((gltf) => fitGun(toonifyGun(gltf.scene, kind), kind))
+        .catch((err) => {
+          console.warn(`gun model ${path} failed to load, keeping the box`, err);
+          return null;
+        });
+      this.guns.set(kind, model);
+    }
+    void model.then((gun) => {
+      if (gun && this.weaponKind === kind) this.weapon.clear().add(gun);
+    });
   }
 
   /** The own weapon fired: kick it back. */
