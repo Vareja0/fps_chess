@@ -22,6 +22,8 @@ use tokio::{
 use crate::rules::{ChessGame, DuelWinner, MoveError, MoveKind};
 
 pub mod components;
+#[allow(dead_code)] // wired into the match in the next slice
+mod duel;
 mod systems;
 
 use components::{NetId, Player, Transform};
