@@ -30,6 +30,12 @@ const PIECE_SCALE = SQUARE_SIZE / MODEL_SQUARE_SIZE;
 
 type PieceKey = `${PieceKind}_${Color}`;
 
+/** How long shot effects stay (plan D10). */
+const TRACER_MS = 80;
+const FLASH_MS = 50;
+const TRACER_MATERIAL = new THREE.LineBasicMaterial({ color: 0xfff1a8 });
+TRACER_MATERIAL.userData.outlineParameters = { visible: false };
+
 /** How long a moved piece slides (plan D6). */
 const SLIDE_MS = 200;
 
@@ -80,6 +86,8 @@ export class GameScene {
   private orbit: OrbitControls;
   /** Orbit camera position saved when a duel starts. */
   private savedOrbit: THREE.Vector3 | null = null;
+  /** Shot effects that fade out: tracers and the muzzle flash. */
+  private effects: { obj: THREE.Object3D; until: number }[] = [];
   /** Side of the duel body we draw (the opponent's), D4. */
   private opponentSide: Color = "white";
 
@@ -290,8 +298,35 @@ export class GameScene {
     }
   }
 
+  /** A shot's line from `origin` along `dir` for `length` (plan D10). */
+  tracer(origin: [number, number, number], dir: [number, number, number], length: number, now = performance.now()): void {
+    const from = new THREE.Vector3(...origin);
+    const to = from.clone().addScaledVector(new THREE.Vector3(...dir), length);
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([from, to]), TRACER_MATERIAL);
+    this.scene.add(line);
+    this.effects.push({ obj: line, until: now + TRACER_MS });
+  }
+
+  /** A flash of light at the camera: the own weapon fired. */
+  muzzleFlash(now = performance.now()): void {
+    const light = new THREE.PointLight(0xffd27a, 6, 8);
+    light.position.copy(this.camera.position);
+    this.scene.add(light);
+    this.effects.push({ obj: light, until: now + FLASH_MS });
+  }
+
+  private updateEffects(now: number): void {
+    this.effects = this.effects.filter((e) => {
+      if (now < e.until) return true;
+      this.scene.remove(e.obj);
+      if (e.obj instanceof THREE.Line) e.obj.geometry.dispose();
+      return false;
+    });
+  }
+
   render(now = performance.now()): void {
     this.updateSlides(now);
+    this.updateEffects(now);
     this.outline.render(this.scene, this.camera);
   }
 

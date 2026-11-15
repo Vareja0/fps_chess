@@ -350,6 +350,17 @@ conn.onMessage((msg) => {
       interp.push(msg.entities);
       const me = msg.entities.find((e: EntityState) => e.id === myId);
       if (me) predictor.reconcile(me.pos, msg.ack_input_seq);
+      let iHit = false;
+      for (const s of msg.shots) {
+        if (s.shooter === myId) {
+          iHit ||= s.hit !== null; // own tracers were drawn when fired
+          continue;
+        }
+        const target = s.hit === null ? undefined : s.hit === myId ? predictor.pos : msg.entities.find((e) => e.id === s.hit)?.pos;
+        const length = target ? Math.hypot(target[0] - s.origin[0], target[1] + 1 - s.origin[1], target[2] - s.origin[2]) : MISS_TRACER;
+        scene.tracer(s.origin, s.dir, length);
+      }
+      if (iHit) hud.showHit();
       for (const e of msg.entities) {
         if (e.id === myId) {
           healths.me = e.kind.health;
@@ -368,6 +379,15 @@ conn.onMessage((msg) => {
 });
 
 const sideName = (c: Color) => (c === "white" ? "White" : "Black");
+
+/** Eye height and how far a missed shot's tracer reaches (plan D10). */
+const EYE_HEIGHT = 1.7;
+const MISS_TRACER = 60;
+
+/** Unit look direction, as the server's (yaw 0 looks down -z, pitch up). */
+function aimDir(yaw: number, pitch: number): [number, number, number] {
+  return [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
+}
 
 /** My role in a duel. */
 function myRole(phase: Extract<PhaseView, { type: "duel" }>): DuelRole {
@@ -424,7 +444,18 @@ function frame(now: number): void {
     if (myId !== undefined && conn.open && !paused) {
       const input = controls.sample();
       predictor.apply(input);
-      weapon?.step(input.fire, input.reload);
+      if (weapon?.step(input.fire, input.reload)) {
+        scene.muzzleFlash();
+        // From a "gun" spot low and right of the eye, so the line is visible.
+        const p = predictor.pos;
+        const right = [Math.cos(input.yaw), 0, -Math.sin(input.yaw)];
+        const from: [number, number, number] = [
+          p[0] + right[0] * 0.3,
+          p[1] + EYE_HEIGHT - 0.25,
+          p[2] + right[2] * 0.3,
+        ];
+        scene.tracer(from, aimDir(input.yaw, input.pitch), MISS_TRACER);
+      }
       conn.send({ type: "input", ...input });
     }
   }

@@ -142,6 +142,15 @@ export class Hud {
     this.promotion.onclick = null;
   }
 
+  private hitTimer: number | undefined;
+
+  /** Brief hit marker on the crosshair (one of my shots hit). */
+  showHit(): void {
+    clearTimeout(this.hitTimer);
+    this.crosshair.classList.add("hit");
+    this.hitTimer = window.setTimeout(() => this.crosshair.classList.remove("hit"), 120);
+  }
+
   /** The crosshair belongs to the first-person view only (plan D18). */
   setCrosshair(visible: boolean): void {
     this.crosshair.classList.toggle("hidden", !visible);
