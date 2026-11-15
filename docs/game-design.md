@@ -117,6 +117,17 @@ cone half-angle; damage falls linearly from 100% at `near` to `min` at `far` met
 | Assault rifle (rook, king) | 14 | 1 | 4 ticks (7.5/s) | 1.5° | 25→60 m, 60% | 25 | 2.2 s |
 | LMG (queen) | 18 | 1 | 4 ticks (7.5/s) | 2° | 30→70 m, 70% | 60 | 3.5 s |
 
+## Movement
+
+Every duelist moves the same way (#19); numbers are _tuning_ (`shared/src/movement.rs`):
+
+- Momentum: top speed 8 m/s, reached in about 0.13 s (acceleration 60 m/s²); with no input a duelist slides to a
+  stop in about 0.16 s (friction 50 m/s²). Changing direction takes a moment.
+- Jump (Space): about 0.95 m high, about 0.6 s in the air (jump speed 6.5 m/s, gravity 20 m/s²); only from the
+  ground, one jump per press. Air control is reduced (15 m/s²) and there is no friction in the air.
+- The hitbox moves with the body: a jumping duelist can dodge a shot aimed at its chest.
+- No sprint, crouch or dodge in the base movement: those belong to the piece [traits](#movement-traits) (#14).
+
 ## Movement traits
 
 Each piece has one movement ability in duels that echoes how it moves on the board.
