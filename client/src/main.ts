@@ -30,6 +30,7 @@ import { Menu } from "./ui/menu";
 import { rejoinFailedText, sideName, type DrawButtons } from "./ui/text";
 import { nextRejoinAttempt } from "./net/rejoin";
 import { loadSettings, serializeSettings, SETTINGS_KEY, type Settings } from "./game/settings";
+import { validateName } from "./game/name";
 
 const container = document.getElementById("app")!;
 const scene = new GameScene(container);
@@ -141,42 +142,38 @@ updateOverlay();
 hud.setCrosshair(false);
 
 // ---- menu (plan interface D3, D8) ----
+/** localStorage/sessionStorage access that survives blocked or missing storage. */
+function keyStorage(store: Storage, key: string) {
+  return {
+    get: (): string | null => {
+      try {
+        return store.getItem(key);
+      } catch {
+        return null;
+      }
+    },
+    set: (value: string | null): void => {
+      try {
+        if (value === null) store.removeItem(key);
+        else store.setItem(key, value);
+      } catch {
+        // Storage unavailable: the value lasts for this visit only.
+      }
+    },
+  };
+}
+
 const NAME_KEY = "fps-chess-name";
-const nameStorage = {
-  get: (): string | null => {
-    try {
-      return localStorage.getItem(NAME_KEY);
-    } catch {
-      return null;
-    }
-  },
-  set: (name: string): void => {
-    try {
-      localStorage.setItem(NAME_KEY, name);
-    } catch {
-      // Storage unavailable: the name lasts for this visit only.
-    }
-  },
-};
-let storedName = nameStorage.get() ?? `player-${Math.floor(Math.random() * 1000)}`;
+const nameStorage = keyStorage(localStorage, NAME_KEY);
+const suggestedName = () => `player-${Math.floor(Math.random() * 1000)}`;
+// A stored name is used only if it still validates; anything else gets a
+// fresh suggestion (plan interface edge case).
+const storedRaw = nameStorage.get();
+const storedCheck = storedRaw === null ? null : validateName(storedRaw);
+let storedName = storedCheck?.ok ? storedCheck.name : suggestedName();
 
 // ---- settings (plan interface D5): stored locally, applied live ----
-const settingsStorage = {
-  get: (): string | null => {
-    try {
-      return localStorage.getItem(SETTINGS_KEY);
-    } catch {
-      return null;
-    }
-  },
-  set: (raw: string): void => {
-    try {
-      localStorage.setItem(SETTINGS_KEY, raw);
-    } catch {
-      // Storage unavailable: settings last for this visit only.
-    }
-  },
-};
+const settingsStorage = keyStorage(localStorage, SETTINGS_KEY);
 let settings: Settings = loadSettings(settingsStorage.get());
 
 /** Settings take effect immediately (a control change mid-duel applies next mouse move / frame). */
@@ -281,23 +278,7 @@ function goMenu(): void {
 
 // ---- rejoin (plan D23) ----
 const TOKEN_KEY = "fps-chess-rejoin-token";
-const storage = {
-  get: (): string | null => {
-    try {
-      return sessionStorage.getItem(TOKEN_KEY);
-    } catch {
-      return null;
-    }
-  },
-  set: (token: string | null): void => {
-    try {
-      if (token === null) sessionStorage.removeItem(TOKEN_KEY);
-      else sessionStorage.setItem(TOKEN_KEY, token);
-    } catch {
-      // Storage unavailable: rejoin only works within this page.
-    }
-  },
-};
+const storage = keyStorage(sessionStorage, TOKEN_KEY);
 let rejoinToken = storage.get();
 /** Set while trying to rejoin after the socket dropped in a duel. */
 let droppedAt: number | null = null;

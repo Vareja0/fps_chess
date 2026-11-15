@@ -103,6 +103,7 @@ export class Menu {
   private showOnly(screen: HTMLElement | null): void {
     for (const s of this.screens) s.classList.toggle("hidden", s !== screen);
     this.status.style.visibility = screen === null ? "" : "hidden";
+    if (screen !== this.matchmaking) this.queuedAt = null;
   }
 
   /** The main menu; `prefill` sets the name field, `note` sits under the buttons. */
@@ -130,7 +131,6 @@ export class Menu {
   }
 
   hideScreens(): void {
-    this.queuedAt = null;
     this.showOnly(null);
   }
 
