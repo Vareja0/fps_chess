@@ -7,6 +7,7 @@
 pub mod chess;
 pub mod movement;
 pub mod protocol;
+pub mod weapons;
 
 /// Server simulation rate. Client sends one input frame per tick.
 pub const TICK_RATE_HZ: u32 = 30;
