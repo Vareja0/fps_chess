@@ -516,6 +516,7 @@ fn forward(seq: u32) -> MatchCommand {
             pitch: 0.0,
             fire: false,
             reload: false,
+            jump: false,
         },
     }
 }
@@ -672,6 +673,7 @@ fn trigger(session: &str, seq: u32, fire: bool) -> MatchCommand {
             pitch: chest_pitch(),
             fire,
             reload: false,
+            jump: false,
         },
     }
 }
@@ -1061,6 +1063,7 @@ async fn the_reload_key_refills_and_a_broken_frame_cannot_trigger_it() {
             pitch: 0.0,
             fire,
             reload,
+            jump: false,
         },
     };
     async fn until_ack(rx: &mut Rx, seq: u32) -> (u32, bool) {
@@ -1108,6 +1111,7 @@ async fn shots_name_the_defender_as_shooter_and_report_misses() {
             pitch: 0.0,
             fire: true,
             reload: false,
+            jump: false,
         },
     })
     .await
@@ -1137,6 +1141,7 @@ async fn a_reload_survives_a_pause_and_a_rejoin_and_only_its_remaining_ticks_run
             pitch: 0.0,
             fire: false,
             reload: true,
+            jump: false,
         },
     })
     .await
@@ -1202,6 +1207,7 @@ async fn a_defenders_miss_is_reported_with_no_hit() {
             pitch: 0.0,
             fire: true,
             reload: false,
+            jump: false,
         },
     })
     .await
@@ -1500,6 +1506,7 @@ async fn a_duelist_who_rejoins_in_time_resumes_the_duel_as_it_was() {
             pitch: 0.0,
             fire: false,
             reload: false,
+            jump: false,
         },
     })
     .await
@@ -1602,6 +1609,7 @@ async fn a_rejoined_seat_takes_inputs_from_its_new_session_from_seq_one() {
             pitch: 0.0,
             fire: false,
             reload: false,
+            jump: false,
         },
     })
     .await
@@ -1672,6 +1680,7 @@ async fn a_frame_with_a_non_finite_value_is_ignored() {
             pitch: 0.0,
             fire: true,
             reload: false,
+            jump: false,
         },
     })
     .await

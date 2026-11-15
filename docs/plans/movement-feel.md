@@ -39,7 +39,7 @@ Shared step (`shared/src/movement.rs`, Rust; the same cases mirrored in `client/
 - M1. Acceleration: from rest, forward held → horizontal speed 2, 4, 6, 8 after ticks 1–4, then stays 8.
 - M2. Friction: from 8 m/s forward on the ground, no input → speed 6.333, 4.667, 3, 1.333, 0 after ticks 1–5; never negative.
 - M3. Turning carries momentum: at 8 m/s forward (yaw 0, vel (0,0,−8)), input strafe right only → after 1 tick forward speed ≈ 6.586 and rightward ≈ 1.414 (step of 2 m/s along the difference).
-- M4. Jump arc: from rest on the ground, one jump frame then nothing → leaves the ground on tick 1; apex height within [0.90, 1.10] m (≈ 0.933 with semi-implicit Euler: the nine rising ticks sum to 28/30 m); lands (on_ground, y = 0, vel.y = 0) on tick 19.
+- M4. Jump arc: from rest on the ground, one jump frame then nothing → leaves the ground on tick 1; apex height within [0.90, 1.10] m (≈ 0.95 with semi-implicit Euler: the nine rising ticks sum to 28.5/30 m); lands (on_ground, y = 0, vel.y = 0) on tick 19.
 - M5. Jump only from the ground: a jump frame in the air does not change vel.y beyond gravity; a jump frame on the landing tick (tick 19 of M4) does not jump (on_ground was false at the tick's start); the next tick's jump frame does.
 - M6. Air control: in the air from rest, forward held for 6 ticks → horizontal speed 3 (15 × 0.2), lower than on the ground.
 - M7. No air friction: in the air at 8 m/s, no input → horizontal speed still 8 one tick later.

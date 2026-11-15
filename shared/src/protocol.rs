@@ -28,6 +28,9 @@ pub struct InputFrame {
     /// Asks for a reload; sent on one frame per key press.
     #[serde(default)]
     pub reload: bool,
+    /// Asks for a jump; sent on one frame per key press.
+    #[serde(default)]
+    pub jump: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -303,6 +306,26 @@ mod tests {
     }
 
     #[test]
+    fn jump_defaults_to_false() {
+        let without: ClientMessage = serde_json::from_str(
+            r#"{"type":"input","seq":1,"move_x":0,"move_z":0,"yaw":0,"pitch":0,"fire":false}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            without,
+            ClientMessage::Input(InputFrame { jump: false, .. })
+        ));
+        let with: ClientMessage = serde_json::from_str(
+            r#"{"type":"input","seq":1,"move_x":0,"move_z":0,"yaw":0,"pitch":0,"fire":false,"jump":true}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            with,
+            ClientMessage::Input(InputFrame { jump: true, .. })
+        ));
+    }
+
+    #[test]
     fn snapshot_carries_shots_and_ammo() {
         let msg = ServerMessage::Snapshot {
             tick: 3,
@@ -354,6 +377,7 @@ mod tests {
                     pitch: _,
                     fire: _,
                     reload: _,
+                    jump: _,
                 }) => "input",
                 ClientMessage::Ping { .. } => "ping",
                 ClientMessage::ProposeMove { .. } => "propose_move",

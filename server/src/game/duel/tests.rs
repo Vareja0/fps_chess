@@ -45,6 +45,7 @@ fn frame(seq: u32, move_z: f32, yaw: f32, fire: bool) -> InputFrame {
         pitch: -(0.7_f32 / 40.0).atan(), // at the other spawn's chest
         fire,
         reload: false,
+        jump: false,
     }
 }
 

@@ -1,39 +1,144 @@
-//! Deterministic player movement. Server runs it authoritatively; client
-//! runs the same step for prediction (mirror in `client/src/game/movement.ts`).
+//! Deterministic duelist movement with momentum and a jump (ADR-0007). The
+//! server runs it authoritatively; the client runs the same step for
+//! prediction (mirror in `client/src/game/movement.ts`). All movement
+//! constants live here. Plan: docs/plans/movement-feel.md.
+
+use serde::{Deserialize, Serialize};
 
 use crate::protocol::InputFrame;
 
-/// Player ground speed, world units per second.
-pub const PLAYER_SPEED: f32 = 8.0;
-
+/// Top ground speed, m/s.
+pub const MAX_SPEED: f32 = 8.0;
+/// How fast ground speed builds up towards the input's direction, m/s².
+pub const GROUND_ACCEL: f32 = 60.0;
+/// How fast ground speed dies with no input, m/s².
+pub const GROUND_FRICTION: f32 = 50.0;
+/// Reduced control in the air, m/s².
+pub const AIR_ACCEL: f32 = 15.0;
+/// Upward speed of a jump, m/s.
+pub const JUMP_SPEED: f32 = 6.5;
+/// m/s².
+pub const GRAVITY: f32 = 20.0;
 /// Placeholder arena bound: players stay within ±this on x and z.
 pub const ARENA_HALF_SIZE: f32 = 30.0;
 
-/// Advance `pos` by one input frame over `dt` seconds.
+/// A duelist's motion state (glossary: **Motion state**).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct MotionState {
+    /// Feet position.
+    pub pos: [f32; 3],
+    pub vel: [f32; 3],
+    pub on_ground: bool,
+}
+
+impl MotionState {
+    /// Standing still on the ground at `pos`.
+    pub fn at_rest(pos: [f32; 3]) -> Self {
+        Self {
+            pos,
+            vel: [0.0; 3],
+            on_ground: true,
+        }
+    }
+}
+
+/// Advance `state` by one input frame over `dt` seconds (plan D2).
 ///
 /// Yaw 0 looks down -Z (Three.js camera convention). `move_z` +1 is
 /// forward, `move_x` +1 is strafe right. Diagonal input is normalised.
-pub fn step(pos: [f32; 3], input: &InputFrame, dt: f32) -> [f32; 3] {
-    let (sin, cos) = input.yaw.sin_cos();
-    let fwd = [-sin, -cos];
-    let right = [cos, -sin];
+pub fn step(state: MotionState, input: &InputFrame, dt: f32) -> MotionState {
+    let [mut vx, mut vy, mut vz] = state.vel;
+    let mut on_ground = state.on_ground;
 
+    // (1) Wish direction, length <= 1.
+    let (sin, cos) = input.yaw.sin_cos();
     let mx = input.move_x.clamp(-1.0, 1.0);
     let mz = input.move_z.clamp(-1.0, 1.0);
-    let mut dx = right[0] * mx + fwd[0] * mz;
-    let mut dz = right[1] * mx + fwd[1] * mz;
+    let mut wx = cos * mx - sin * mz;
+    let mut wz = -sin * mx - cos * mz;
+    let len = (wx * wx + wz * wz).sqrt();
+    if len > 1.0 {
+        wx /= len;
+        wz /= len;
+    }
+    let wishing = len >= 1e-6;
 
+    // (2) Horizontal velocity.
+    if on_ground && !wishing {
+        let speed = (vx * vx + vz * vz).sqrt();
+        let slowed = (speed - GROUND_FRICTION * dt).max(0.0);
+        if speed > 0.0 {
+            vx *= slowed / speed;
+            vz *= slowed / speed;
+        }
+    } else if wishing {
+        let accel = if on_ground { GROUND_ACCEL } else { AIR_ACCEL };
+        let (dx, dz) = (wx * MAX_SPEED - vx, wz * MAX_SPEED - vz);
+        let gap = (dx * dx + dz * dz).sqrt();
+        let max_step = accel * dt;
+        if gap <= max_step {
+            vx += dx;
+            vz += dz;
+        } else {
+            vx += dx / gap * max_step;
+            vz += dz / gap * max_step;
+        }
+    }
+
+    // (3) Jump, decided by the ground state at the start of the tick.
+    if input.jump && on_ground {
+        vy = JUMP_SPEED;
+        on_ground = false;
+    }
+    // (4) Gravity.
+    if !on_ground {
+        vy -= GRAVITY * dt;
+    }
+    // (5) Move.
+    let mut pos = [
+        state.pos[0] + vx * dt,
+        state.pos[1] + vy * dt,
+        state.pos[2] + vz * dt,
+    ];
+    // (6) Ground at y = 0.
+    if pos[1] <= 0.0 && vy <= 0.0 {
+        pos[1] = 0.0;
+        vy = 0.0;
+        on_ground = true;
+    }
+    // (7) Walls stop the velocity into them.
+    let [px, _, pz] = &mut pos;
+    for (p, v) in [(px, &mut vx), (pz, &mut vz)] {
+        if p.abs() > ARENA_HALF_SIZE {
+            *p = p.clamp(-ARENA_HALF_SIZE, ARENA_HALF_SIZE);
+            *v = 0.0;
+        }
+    }
+    MotionState {
+        pos,
+        vel: [vx, vy, vz],
+        on_ground,
+    }
+}
+
+/// Today's instant-velocity step on position only, kept while callers move
+/// to `step` (removed in slice 3 of the plan).
+pub fn step_position(pos: [f32; 3], input: &InputFrame, dt: f32) -> [f32; 3] {
+    let (sin, cos) = input.yaw.sin_cos();
+    let mx = input.move_x.clamp(-1.0, 1.0);
+    let mz = input.move_z.clamp(-1.0, 1.0);
+    let mut dx = cos * mx - sin * mz;
+    let mut dz = -sin * mx - cos * mz;
     let len = (dx * dx + dz * dz).sqrt();
     if len > 1.0 {
         dx /= len;
         dz /= len;
     }
-
     let bound = |v: f32| v.clamp(-ARENA_HALF_SIZE, ARENA_HALF_SIZE);
     [
-        bound(pos[0] + dx * PLAYER_SPEED * dt),
+        bound(pos[0] + dx * MAX_SPEED * dt),
         pos[1],
-        bound(pos[2] + dz * PLAYER_SPEED * dt),
+        bound(pos[2] + dz * MAX_SPEED * dt),
     ]
 }
 
@@ -41,43 +146,148 @@ pub fn step(pos: [f32; 3], input: &InputFrame, dt: f32) -> [f32; 3] {
 mod tests {
     use super::*;
 
-    fn input(move_x: f32, move_z: f32, yaw: f32) -> InputFrame {
+    const DT: f32 = 1.0 / 30.0;
+
+    fn input(move_x: f32, move_z: f32, jump: bool) -> InputFrame {
         InputFrame {
             seq: 0,
             move_x,
             move_z,
-            yaw,
+            yaw: 0.0,
             pitch: 0.0,
             fire: false,
             reload: false,
+            jump,
+        }
+    }
+
+    fn hspeed(s: &MotionState) -> f32 {
+        (s.vel[0] * s.vel[0] + s.vel[2] * s.vel[2]).sqrt()
+    }
+
+    fn close(a: f32, b: f32) {
+        assert!((a - b).abs() < 1e-3, "{a} vs {b}");
+    }
+
+    #[test]
+    fn speed_builds_up_to_the_top_over_four_ticks() {
+        let mut s = MotionState::at_rest([0.0; 3]);
+        for expected in [2.0, 4.0, 6.0, 8.0, 8.0, 8.0] {
+            s = step(s, &input(0.0, 1.0, false), DT);
+            close(hspeed(&s), expected);
+        }
+        assert!(s.vel[2] < 0.0, "forward at yaw 0 is -z");
+    }
+
+    #[test]
+    fn friction_stops_a_runner_in_five_ticks() {
+        let mut s = MotionState {
+            vel: [0.0, 0.0, -8.0],
+            ..MotionState::at_rest([0.0; 3])
+        };
+        for expected in [6.333, 4.667, 3.0, 1.333, 0.0, 0.0] {
+            s = step(s, &input(0.0, 0.0, false), DT);
+            close(hspeed(&s), expected);
         }
     }
 
     #[test]
-    fn forward_at_zero_yaw_moves_negative_z() {
-        let p = step([0.0; 3], &input(0.0, 1.0, 0.0), 1.0);
-        assert!(p[0].abs() < 1e-5);
-        assert!((p[2] + PLAYER_SPEED).abs() < 1e-5);
+    fn turning_carries_momentum() {
+        let s = MotionState {
+            vel: [0.0, 0.0, -8.0],
+            ..MotionState::at_rest([0.0; 3])
+        };
+        let s = step(s, &input(1.0, 0.0, false), DT);
+        close(-s.vel[2], 6.586);
+        close(s.vel[0], 1.414);
     }
 
     #[test]
-    fn diagonal_is_not_faster() {
-        let p = step([0.0; 3], &input(1.0, 1.0, 0.0), 1.0);
-        let dist = (p[0] * p[0] + p[2] * p[2]).sqrt();
-        assert!((dist - PLAYER_SPEED).abs() < 1e-4);
+    fn a_jump_rises_about_95_cm_and_lands_on_tick_19() {
+        let mut s = step(MotionState::at_rest([0.0; 3]), &input(0.0, 0.0, true), DT);
+        assert!(!s.on_ground);
+        let mut apex = s.pos[1];
+        let mut landed = None;
+        for tick in 2..=40 {
+            s = step(s, &input(0.0, 0.0, false), DT);
+            apex = apex.max(s.pos[1]);
+            if s.on_ground {
+                landed = Some(tick);
+                break;
+            }
+        }
+        assert_eq!(landed, Some(19));
+        close(apex, 0.95);
+        assert!((0.9..=1.1).contains(&apex));
+        assert_eq!((s.pos[1], s.vel[1]), (0.0, 0.0));
     }
 
     #[test]
-    fn players_cannot_leave_the_arena() {
-        let p = step([29.9, 0.0, 0.0], &input(1.0, 0.0, 0.0), 1.0);
-        assert_eq!(p[0], ARENA_HALF_SIZE);
-        let p = step([0.0, 0.0, -29.9], &input(0.0, 1.0, 0.0), 1.0);
-        assert_eq!(p[2], -ARENA_HALF_SIZE);
+    fn jumping_needs_the_ground_at_the_start_of_the_tick() {
+        let mut s = step(MotionState::at_rest([0.0; 3]), &input(0.0, 0.0, true), DT);
+        let vy = s.vel[1];
+        s = step(s, &input(0.0, 0.0, true), DT); // in the air
+        close(s.vel[1], vy - GRAVITY * DT);
+        // Up to the landing tick (19): a jump frame on it does not jump.
+        for _ in 3..=18 {
+            s = step(s, &input(0.0, 0.0, false), DT);
+        }
+        s = step(s, &input(0.0, 0.0, true), DT);
+        assert!(s.on_ground, "landed on tick 19 despite the jump frame");
+        s = step(s, &input(0.0, 0.0, true), DT);
+        assert!(!s.on_ground, "the next tick's jump frame does jump");
+    }
+
+    #[test]
+    fn control_in_the_air_is_reduced() {
+        let mut s = MotionState {
+            on_ground: false,
+            pos: [0.0, 5.0, 0.0],
+            ..MotionState::at_rest([0.0; 3])
+        };
+        for _ in 0..6 {
+            s = step(s, &input(0.0, 1.0, false), DT);
+        }
+        close(hspeed(&s), 3.0);
+    }
+
+    #[test]
+    fn there_is_no_friction_in_the_air() {
+        let s = MotionState {
+            on_ground: false,
+            pos: [0.0, 5.0, 0.0],
+            vel: [0.0, 0.0, -8.0],
+        };
+        close(hspeed(&step(s, &input(0.0, 0.0, false), DT)), 8.0);
+    }
+
+    #[test]
+    fn walls_stop_the_velocity_into_them() {
+        let s = MotionState {
+            pos: [29.9, 0.0, 0.0],
+            vel: [8.0, 0.0, 0.0],
+            on_ground: true,
+        };
+        let s = step(s, &input(1.0, 0.0, false), DT);
+        assert_eq!(s.pos[0], ARENA_HALF_SIZE);
+        assert_eq!(s.vel[0], 0.0);
+    }
+
+    #[test]
+    fn diagonal_input_is_not_faster() {
+        let mut s = MotionState::at_rest([0.0; 3]);
+        for _ in 0..10 {
+            s = step(s, &input(1.0, 1.0, false), DT);
+        }
+        assert!((hspeed(&s) - MAX_SPEED).abs() < 1e-4);
     }
 
     #[test]
     fn oversized_input_is_clamped() {
-        let p = step([0.0; 3], &input(0.0, 50.0, 0.0), 1.0);
-        assert!((p[2] + PLAYER_SPEED).abs() < 1e-5);
+        let mut s = MotionState::at_rest([0.0; 3]);
+        for _ in 0..10 {
+            s = step(s, &input(0.0, 50.0, false), DT);
+        }
+        close(hspeed(&s), MAX_SPEED);
     }
 }

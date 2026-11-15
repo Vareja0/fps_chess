@@ -393,7 +393,7 @@ fn apply_inputs(
         if !values.iter().all(|v| v.is_finite()) {
             continue;
         }
-        t.pos = movement::step(t.pos, &input, TICK_DT);
+        t.pos = movement::step_position(t.pos, &input, TICK_DT);
         t.yaw = input.yaw;
         applied.reload |= input.reload;
         applied.last = Some(input);

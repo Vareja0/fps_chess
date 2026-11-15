@@ -375,6 +375,7 @@ mod tests {
             pitch,
             fire,
             reload: false,
+            jump: false,
         }
     }
 
