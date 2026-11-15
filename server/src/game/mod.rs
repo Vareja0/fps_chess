@@ -13,7 +13,6 @@ use std::{
 use shared::{
     chess::{ChessMove, Color, GameResult, Piece, ResultReason},
     protocol::{self, DuelRole, InputFrame, PhaseView, RejectReason, ServerMessage, WeaponView},
-    weapons::WeaponKind,
     TICK_DT, TICK_RATE_HZ,
 };
 use tokio::{
@@ -462,9 +461,12 @@ impl Match {
                 defender,
                 ends_at,
                 time_left,
+                duel,
                 ..
             } => {
                 let (spawn_pos, spawn_yaw) = client.spawn_point();
+                let me = role_of(client.side, attacker);
+                let enemy = role_of(client.side.opposite(), attacker);
                 let time_left = match ends_at {
                     Some(at) => at.saturating_duration_since(now),
                     None => *time_left,
@@ -480,8 +482,8 @@ impl Match {
                     time_left_ms: time_left.as_millis() as u64,
                     waiting_for: waiting.map(|(side, _)| side),
                     grace_ms: waiting.map(|(_, grace)| grace.as_millis() as u64),
-                    weapon: WeaponView::of(WeaponKind::Pistol),
-                    enemy_weapon: WeaponView::of(WeaponKind::Pistol),
+                    weapon: WeaponView::of(duel.weapon(me)),
+                    enemy_weapon: WeaponView::of(duel.weapon(enemy)),
                 }
             }
         };
@@ -865,7 +867,7 @@ impl Match {
             defender,
             ends_at: Some(now + DUEL_TIME_LIMIT),
             time_left: DUEL_TIME_LIMIT,
-            duel: Duel::new(),
+            duel: Duel::new(attacker.kind, defender.kind),
         };
         for client in self.clients.values_mut() {
             let net_id = self.next_net_id;
@@ -964,7 +966,8 @@ impl Match {
                 }
             }
         }
-        if let Some(outcome) = duel.tick(attacker_pos, defender_pos) {
+        let step = duel.tick(attacker_pos, defender_pos);
+        if let Some(outcome) = step.outcome {
             return self.end_duel(outcome, now);
         }
         let entities = systems::snapshot(&self.world, |role| duel.health(role));

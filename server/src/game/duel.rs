@@ -1,9 +1,12 @@
-//! The duel's rules, without time or networking: placeholder hitscan gun,
-//! health, fire cooldown, and who wins. `Match` drives it once per tick.
-//! Plan: docs/plans/capture-duel.md (D1-D7, D30).
+//! The duel's rules, without time or networking: each duelist's weapon
+//! (by the piece it plays), hitscan shots, health, and who wins. `Match`
+//! drives it once per tick. Plans: docs/plans/capture-duel.md (D1-D7, D30),
+//! docs/plans/weapons.md.
 
 use shared::{
+    chess::PieceKind,
     protocol::{DuelEndReason, DuelRole, InputFrame},
+    weapons::{self, WeaponKind, WeaponStats},
     DUEL_HEALTH,
 };
 
@@ -12,10 +15,6 @@ pub const EYE_HEIGHT: f32 = 1.7;
 /// Hitbox: vertical cylinder from the feet up.
 pub const HITBOX_RADIUS: f32 = 0.4;
 pub const HITBOX_HEIGHT: f32 = 1.8;
-/// Placeholder gun until #8.
-pub const SHOT_DAMAGE: u32 = 20;
-/// Duel ticks between two shots of one duelist.
-pub const FIRE_COOLDOWN_TICKS: u64 = 8;
 
 /// How a duel ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +23,28 @@ pub struct Outcome {
     pub reason: DuelEndReason,
     pub attacker_health: u32,
     pub defender_health: u32,
+}
+
+/// One shot fired this tick.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shot {
+    pub shooter: DuelRole,
+    /// The shooter's eye.
+    pub origin: [f32; 3],
+    /// Unit direction.
+    pub dir: [f32; 3],
+    pub hit: bool,
+    /// Damage dealt; 0 on a miss.
+    pub damage: u32,
+}
+
+/// What one duel tick did.
+#[derive(Debug, Clone, Default)]
+pub struct DuelStep {
+    #[allow(dead_code)] // sent in snapshots from slice 4 (plan: weapons.md)
+    pub shots: Vec<Shot>,
+    /// Set when someone reached 0 health.
+    pub outcome: Option<Outcome>,
 }
 
 /// What a duelist last asked for (their latest applied input frame).
@@ -36,10 +57,26 @@ struct Trigger {
 
 #[derive(Debug, Clone, Copy)]
 struct Duelist {
+    weapon: WeaponKind,
     health: u32,
-    /// First duel tick this duelist may shoot at.
+    /// First duel tick this duelist may pull the trigger at.
     ready_at: u64,
     trigger: Option<Trigger>,
+}
+
+impl Duelist {
+    fn new(piece: PieceKind) -> Self {
+        Self {
+            weapon: weapons::weapon_for(piece),
+            health: DUEL_HEALTH,
+            ready_at: 1,
+            trigger: None,
+        }
+    }
+
+    fn stats(&self) -> &'static WeaponStats {
+        weapons::stats(self.weapon)
+    }
 }
 
 /// One duel's state. Index 0 = attacker, 1 = defender.
@@ -57,28 +94,23 @@ fn idx(role: DuelRole) -> usize {
     }
 }
 
-impl Default for Duel {
-    fn default() -> Self {
-        Self::new()
-    }
-}
+const ROLES: [DuelRole; 2] = [DuelRole::Attacker, DuelRole::Defender];
 
 impl Duel {
-    /// Both at full health, guns ready, nobody firing.
-    pub fn new() -> Self {
-        let fresh = Duelist {
-            health: DUEL_HEALTH,
-            ready_at: 1,
-            trigger: None,
-        };
+    /// Both at full health with their pieces' weapons, nobody firing.
+    pub fn new(attacker: PieceKind, defender: PieceKind) -> Self {
         Self {
-            duelists: [fresh; 2],
+            duelists: [Duelist::new(attacker), Duelist::new(defender)],
             duel_tick: 0,
         }
     }
 
     pub fn health(&self, role: DuelRole) -> u32 {
         self.duelists[idx(role)].health
+    }
+
+    pub fn weapon(&self, role: DuelRole) -> WeaponKind {
+        self.duelists[idx(role)].weapon
     }
 
     /// `role`'s latest applied input frame; it stays in force (trigger held)
@@ -96,33 +128,53 @@ impl Duel {
         self.duelists[idx(role)].trigger = None;
     }
 
-    /// One duel tick, after movement: shots at the given positions (feet),
-    /// all applied together. `Some` when someone reached 0 health.
-    pub fn tick(&mut self, attacker_pos: [f32; 3], defender_pos: [f32; 3]) -> Option<Outcome> {
+    /// One duel tick, after movement: trigger pulls at the given positions
+    /// (feet), all damage applied together.
+    pub fn tick(&mut self, attacker_pos: [f32; 3], defender_pos: [f32; 3]) -> DuelStep {
         self.duel_tick += 1;
         let pos = [attacker_pos, defender_pos];
         let mut damage = [0; 2];
+        let mut shots = Vec::new();
         for (shooter, d) in self.duelists.iter_mut().enumerate() {
             let Some(t) = d.trigger else { continue };
             if !t.fire || self.duel_tick < d.ready_at {
                 continue;
             }
-            d.ready_at = self.duel_tick + FIRE_COOLDOWN_TICKS;
+            let w = d.stats();
+            d.ready_at = self.duel_tick + u64::from(w.interval_ticks);
             let target = 1 - shooter;
-            if hits(pos[shooter], t.yaw, t.pitch, pos[target]) {
-                damage[target] += SHOT_DAMAGE;
+            let origin = eye(pos[shooter]);
+            let distance = dist(origin, eye(pos[target]));
+            let dir = aim_dir(t.yaw, t.pitch);
+            for _ in 0..w.pellets {
+                let hit = hits(pos[shooter], dir, pos[target]);
+                let dealt = if hit {
+                    weapons::shot_damage(w, distance)
+                } else {
+                    0
+                };
+                damage[target] += dealt;
+                shots.push(Shot {
+                    shooter: ROLES[shooter],
+                    origin,
+                    dir,
+                    hit,
+                    damage: dealt,
+                });
             }
         }
         for (d, dmg) in self.duelists.iter_mut().zip(damage) {
             d.health = d.health.saturating_sub(dmg);
         }
-        let [a, d] = [self.duelists[0].health, self.duelists[1].health];
-        let winner = match (a, d) {
-            (0, _) => DuelRole::Defender,
-            (_, 0) => DuelRole::Attacker,
-            _ => return None,
+        let winner = match (self.duelists[0].health, self.duelists[1].health) {
+            (0, _) => Some(DuelRole::Defender),
+            (_, 0) => Some(DuelRole::Attacker),
+            _ => None,
         };
-        Some(self.outcome(winner, DuelEndReason::Eliminated))
+        DuelStep {
+            shots,
+            outcome: winner.map(|w| self.outcome(w, DuelEndReason::Eliminated)),
+        }
     }
 
     /// The time limit ran out: more health wins, a tie goes to the defender.
@@ -154,12 +206,27 @@ impl Duel {
     }
 }
 
-/// Does a shot from a duelist standing at `from` (feet), looking along
-/// `yaw`/`pitch`, hit the hitbox of one standing at `target` (feet)?
-/// Yaw 0 looks down -Z; positive pitch looks up. Infinite range, no walls.
-pub fn hits(from: [f32; 3], yaw: f32, pitch: f32, target: [f32; 3]) -> bool {
+fn eye(feet: [f32; 3]) -> [f32; 3] {
+    [feet[0], feet[1] + EYE_HEIGHT, feet[2]]
+}
+
+fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+/// Unit look direction: yaw 0 looks down -Z, positive pitch looks up.
+pub fn aim_dir(yaw: f32, pitch: f32) -> [f32; 3] {
+    let (sy, cy) = yaw.sin_cos();
+    let (sp, cp) = pitch.sin_cos();
+    [-sy * cp, sp, -cy * cp]
+}
+
+/// Does a shot from a duelist standing at `from` (feet), fired from its eye
+/// along `d`, hit the hitbox of one standing at `target` (feet)? Infinite
+/// range, no walls.
+pub fn hits(from: [f32; 3], d: [f32; 3], target: [f32; 3]) -> bool {
     let finite = |v: &[f32]| v.iter().all(|x| x.is_finite());
-    if !finite(&[yaw, pitch]) || !finite(&from) || !finite(&target) {
+    if !finite(&d) || !finite(&from) || !finite(&target) {
         return false;
     }
     let o = [
@@ -167,9 +234,6 @@ pub fn hits(from: [f32; 3], yaw: f32, pitch: f32, target: [f32; 3]) -> bool {
         from[1] + EYE_HEIGHT - target[1],
         from[2] - target[2],
     ];
-    let (sy, cy) = yaw.sin_cos();
-    let (sp, cp) = pitch.sin_cos();
-    let d = [-sy * cp, sp, -cy * cp];
 
     // Ray parameter range [lo, hi] inside the hitbox; start at the eye.
     let (mut lo, mut hi) = (0.0_f32, f32::INFINITY);
@@ -209,6 +273,7 @@ pub fn hits(from: [f32; 3], yaw: f32, pitch: f32, target: [f32; 3]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shared::chess::PieceKind::{self, *};
     use std::f32::consts::PI;
 
     const WHITE: [f32; 3] = [0.0, 0.0, -20.0];
@@ -226,163 +291,194 @@ mod tests {
         }
     }
 
+    /// Pitch that aims from an eye at the chest (1.0 m) of a target `d` away.
+    fn chest(d: f32) -> f32 {
+        -((EYE_HEIGHT - 1.0) / d).atan()
+    }
+
+    /// Attacker at the origin facing -z, defender `d` metres in front of it.
+    fn close(d: f32) -> ([f32; 3], [f32; 3]) {
+        ([0.0; 3], [0.0, 0.0, -d])
+    }
+
+    fn duel(attacker: PieceKind, defender: PieceKind) -> Duel {
+        Duel::new(attacker, defender)
+    }
+
     #[test]
-    fn a_shot_straight_at_the_opponent_hits() {
-        assert!(hits(WHITE, PI, 0.0, BLACK));
-        assert!(hits(BLACK, 0.0, 0.0, WHITE));
+    fn a_shot_along_the_aim_at_the_opponent_hits() {
+        assert!(hits(WHITE, aim_dir(PI, 0.0), BLACK));
+        assert!(hits(BLACK, aim_dir(0.0, 0.0), WHITE));
     }
 
     #[test]
     fn shots_beside_over_or_away_from_the_opponent_miss() {
-        assert!(!hits(WHITE, PI, 0.0, [0.5, 0.0, 20.0]), "beside");
-        assert!(!hits(WHITE, 0.0, 0.0, BLACK), "facing away");
-        assert!(!hits(WHITE, PI, 0.5, BLACK), "over the head");
-        assert!(!hits(WHITE, PI, 0.0, [0.0, 0.0, -30.0]), "target behind");
+        assert!(!hits(WHITE, aim_dir(PI, 0.0), [0.5, 0.0, 20.0]), "beside");
+        assert!(!hits(WHITE, aim_dir(0.0, 0.0), BLACK), "facing away");
+        assert!(!hits(WHITE, aim_dir(PI, 0.5), BLACK), "over the head");
+        assert!(
+            !hits(WHITE, aim_dir(PI, 0.0), [0.0, 0.0, -30.0]),
+            "target behind"
+        );
     }
 
     #[test]
     fn shots_through_the_top_or_bottom_or_from_inside_hit() {
-        // Standing next to a target and aiming steeply down at its head.
-        assert!(hits([0.0, 0.0, -1.0], PI, -1.2, [0.0, 0.0, 0.0]), "top");
-        // Target raised above the shooter's eye; aim straight up.
+        assert!(hits([0.0, 0.0, -1.0], aim_dir(PI, -1.2), [0.0; 3]), "top");
         assert!(
-            hits([0.0, 0.0, 0.0], 0.0, PI / 2.0, [0.1, 3.0, 0.0]),
+            hits([0.0; 3], aim_dir(0.0, PI / 2.0), [0.1, 3.0, 0.0]),
             "bottom"
         );
-        // Shooter's eye inside the target's cylinder.
-        assert!(hits([0.0, 0.0, 0.0], 0.0, 0.0, [0.1, 0.0, 0.1]), "inside");
+        assert!(hits([0.0; 3], aim_dir(0.0, 0.0), [0.1, 0.0, 0.1]), "inside");
     }
 
     #[test]
-    fn non_finite_aim_misses() {
-        assert!(!hits(WHITE, f32::NAN, 0.0, BLACK));
-        assert!(!hits(WHITE, PI, f32::INFINITY, BLACK));
+    fn non_finite_directions_or_positions_never_hit() {
+        assert!(!hits(WHITE, aim_dir(f32::NAN, 0.0), BLACK));
+        assert!(!hits(WHITE, [0.0, 0.0, f32::INFINITY], BLACK));
+        assert!(!hits([f32::NAN, 0.0, f32::NAN], aim_dir(PI, 0.0), BLACK));
+        assert!(!hits(WHITE, aim_dir(PI, 0.0), [f32::NAN, 0.0, 20.0]));
     }
 
     #[test]
-    fn non_finite_positions_never_hit() {
-        assert!(!hits([f32::NAN, 0.0, f32::NAN], PI, 0.0, BLACK));
-        assert!(!hits(WHITE, PI, 0.0, [f32::NAN, 0.0, 20.0]));
+    fn each_duelist_gets_its_pieces_weapon() {
+        let d = duel(Pawn, Queen);
+        assert_eq!(d.weapon(DuelRole::Attacker), WeaponKind::Pistol);
+        assert_eq!(d.weapon(DuelRole::Defender), WeaponKind::Heavy);
+        assert_eq!(
+            duel(King, Knight).weapon(DuelRole::Attacker),
+            WeaponKind::AssaultRifle
+        );
     }
 
     #[test]
-    fn holding_fire_shoots_every_eight_duel_ticks() {
-        let mut duel = Duel::new();
-        duel.aim(DuelRole::Attacker, &frame(PI, 0.0, true));
-        let mut shot_at = Vec::new();
-        let mut last = DUEL_HEALTH;
-        for t in 1..=40 {
-            let outcome = duel.tick(WHITE, BLACK);
-            let h = duel.health(DuelRole::Defender);
-            if h != last {
-                shot_at.push((t, h));
-                last = h;
-            }
-            if outcome.is_some() {
-                break;
+    fn a_held_trigger_fires_at_the_weapons_rate() {
+        let (a, b) = close(5.0);
+        let mut d = duel(Rook, Pawn);
+        d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true));
+        let mut pulls = Vec::new();
+        for t in 1..=25 {
+            if !d.tick(a, b).shots.is_empty() {
+                pulls.push(t);
             }
         }
-        assert_eq!(shot_at, vec![(1, 80), (9, 60), (17, 40), (25, 20), (33, 0)]);
+        assert_eq!(pulls, vec![1, 5, 9, 13, 17, 21, 25]);
+        assert_eq!(d.health(DuelRole::Defender), 100 - 7 * 14);
+    }
+
+    #[test]
+    fn a_hit_deals_the_weapons_damage_after_falloff() {
+        let (a, b) = close(5.0);
+        let mut d = duel(Rook, Pawn);
+        d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true));
+        let step = d.tick(a, b);
+        assert_eq!(d.health(DuelRole::Defender), 86);
+        assert_eq!(step.shots.len(), 1);
+        let shot = step.shots[0];
+        assert_eq!(shot.shooter, DuelRole::Attacker);
+        assert!(shot.hit);
+        assert_eq!(shot.damage, 14);
+        assert_eq!(shot.origin, [0.0, EYE_HEIGHT, 0.0]);
+        let len = shot.dir.iter().map(|v| v * v).sum::<f32>().sqrt();
+        assert!((len - 1.0).abs() < 1e-5);
+
+        // From the spawns, 40 m: a pistol shot is worth 8.
+        let mut d = duel(Pawn, Pawn);
+        d.aim(DuelRole::Attacker, &frame(PI, chest(40.0), true));
+        d.tick(WHITE, BLACK);
+        assert_eq!(d.health(DuelRole::Defender), 92);
+    }
+
+    #[test]
+    fn a_miss_is_reported_with_no_damage() {
+        let mut d = duel(Pawn, Pawn);
+        d.aim(DuelRole::Attacker, &frame(0.0, 0.0, true)); // facing away
+        let shot = d.tick(WHITE, BLACK).shots[0];
+        assert!(!shot.hit);
+        assert_eq!(shot.damage, 0);
+        assert_eq!(d.health(DuelRole::Defender), 100);
+    }
+
+    #[test]
+    fn a_shotgun_pull_releases_eight_shots() {
+        let (a, b) = close(3.0);
+        let mut d = duel(Knight, Pawn);
+        d.aim(DuelRole::Attacker, &frame(0.0, chest(3.0), true));
+        assert_eq!(d.tick(a, b).shots.len(), 8);
+    }
+
+    #[test]
+    fn reaching_zero_health_ends_the_duel() {
+        let (a, b) = close(5.0);
+        let mut d = duel(Queen, Pawn);
+        d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true));
+        let ended = (1..=40).find_map(|t| d.tick(a, b).outcome.map(|o| (t, o)));
+        assert_eq!(
+            ended,
+            Some((
+                21,
+                Outcome {
+                    winner: DuelRole::Attacker,
+                    reason: DuelEndReason::Eliminated,
+                    attacker_health: 100,
+                    defender_health: 0,
+                }
+            ))
+        );
     }
 
     #[test]
     fn nobody_fires_before_their_first_frame_and_a_held_trigger_keeps_firing() {
-        let mut duel = Duel::new();
-        duel.tick(WHITE, BLACK);
-        assert_eq!(duel.health(DuelRole::Defender), DUEL_HEALTH);
-        duel.aim(DuelRole::Attacker, &frame(PI, 0.0, true));
-        for _ in 0..9 {
-            duel.tick(WHITE, BLACK);
-        }
-        assert_eq!(
-            duel.health(DuelRole::Defender),
-            DUEL_HEALTH - 2 * SHOT_DAMAGE
-        );
-        duel.release(DuelRole::Attacker);
-        for _ in 0..20 {
-            duel.tick(WHITE, BLACK);
-        }
-        assert_eq!(
-            duel.health(DuelRole::Defender),
-            DUEL_HEALTH - 2 * SHOT_DAMAGE
-        );
-    }
-
-    #[test]
-    fn eliminating_the_defender_wins_for_the_attacker() {
-        let mut duel = Duel::new();
-        duel.aim(DuelRole::Attacker, &frame(PI, 0.0, true));
-        let outcome = (0..40).find_map(|_| duel.tick(WHITE, BLACK));
-        assert_eq!(
-            outcome,
-            Some(Outcome {
-                winner: DuelRole::Attacker,
-                reason: DuelEndReason::Eliminated,
-                attacker_health: 100,
-                defender_health: 0,
-            })
-        );
+        let (a, b) = close(5.0);
+        let mut d = duel(Rook, Pawn);
+        assert!(d.tick(a, b).shots.is_empty());
+        d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true));
+        let fired = (0..8).filter(|_| !d.tick(a, b).shots.is_empty()).count();
+        assert_eq!(fired, 2);
+        d.release(DuelRole::Attacker);
+        assert!((0..20).all(|_| d.tick(a, b).shots.is_empty()));
     }
 
     #[test]
     fn eliminating_each_other_on_the_same_tick_goes_to_the_defender() {
-        let mut duel = Duel::new();
-        duel.aim(DuelRole::Attacker, &frame(PI, 0.0, true));
-        duel.aim(DuelRole::Defender, &frame(0.0, 0.0, true));
-        let outcome = (0..40).find_map(|_| duel.tick(WHITE, BLACK));
+        let (a, b) = close(5.0);
+        let mut d = duel(Queen, Queen);
+        d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true));
+        d.aim(DuelRole::Defender, &frame(PI, chest(5.0), true));
+        let outcome = (0..40).find_map(|_| d.tick(a, b).outcome);
         assert_eq!(
-            outcome,
-            Some(Outcome {
-                winner: DuelRole::Defender,
-                reason: DuelEndReason::Eliminated,
-                attacker_health: 0,
-                defender_health: 0,
-            })
+            outcome.map(|o| (o.winner, o.attacker_health, o.defender_health)),
+            Some((DuelRole::Defender, 0, 0))
         );
-    }
-
-    /// A duel where the attacker and defender took these many shots.
-    fn after_shots(on_attacker: u32, on_defender: u32) -> Duel {
-        let mut duel = Duel::new();
-        for (role, n) in [
-            (DuelRole::Defender, on_attacker),
-            (DuelRole::Attacker, on_defender),
-        ] {
-            let yaw = if role == DuelRole::Attacker { PI } else { 0.0 };
-            for _ in 0..n {
-                duel.aim(role, &frame(yaw, 0.0, true));
-                duel.tick(WHITE, BLACK);
-                duel.release(role);
-                for _ in 0..FIRE_COOLDOWN_TICKS {
-                    duel.tick(WHITE, BLACK);
-                }
-            }
-        }
-        duel
     }
 
     #[test]
     fn on_timeout_more_health_wins_and_a_tie_goes_to_the_defender() {
-        let o = after_shots(0, 1).timeout();
+        let (a, b) = close(5.0);
+        // One rook shot each way or not, then time runs out.
+        let after = |attacker_shoots: bool, defender_shoots: bool| {
+            let mut d = duel(Rook, Rook);
+            if attacker_shoots {
+                d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true));
+            }
+            if defender_shoots {
+                d.aim(DuelRole::Defender, &frame(PI, chest(5.0), true));
+            }
+            d.tick(a, b);
+            d.timeout()
+        };
+        let o = after(true, false);
         assert_eq!(
             (o.winner, o.reason, o.attacker_health, o.defender_health),
-            (DuelRole::Attacker, DuelEndReason::Timeout, 100, 80)
+            (DuelRole::Attacker, DuelEndReason::Timeout, 100, 86)
         );
-        let o = after_shots(2, 0).timeout();
-        assert_eq!(
-            (o.winner, o.attacker_health, o.defender_health),
-            (DuelRole::Defender, 60, 100)
-        );
-        let o = after_shots(1, 1).timeout();
-        assert_eq!(
-            (o.winner, o.attacker_health, o.defender_health),
-            (DuelRole::Defender, 80, 80)
-        );
+        assert_eq!(after(false, true).winner, DuelRole::Defender);
+        assert_eq!(after(true, true).winner, DuelRole::Defender);
     }
 
     #[test]
     fn an_abandoned_duel_goes_to_the_other_duelist() {
-        let o = Duel::new().abandoned(DuelRole::Attacker);
+        let o = duel(Pawn, Pawn).abandoned(DuelRole::Attacker);
         assert_eq!(
             (o.winner, o.reason),
             (DuelRole::Defender, DuelEndReason::Abandoned)

@@ -653,8 +653,14 @@ async fn inputs_sent_in_the_chess_phase_are_not_applied_later() {
     }
 }
 
-/// `session` aims at the opponent's spawn (white yaw PI, black yaw 0) and
-/// holds or releases the trigger with input `seq`.
+/// Pitch from a spawn's eye to the other spawn's chest (1.0 m), 40 m away,
+/// so the pistol's spread always stays on the body.
+fn chest_pitch() -> f32 {
+    -(0.7_f32 / 40.0).atan()
+}
+
+/// `session` aims at the opponent's chest from its spawn (white yaw PI,
+/// black yaw 0) and holds or releases the trigger with input `seq`.
 fn trigger(session: &str, seq: u32, fire: bool) -> MatchCommand {
     MatchCommand::Input {
         session_id: session.into(),
@@ -663,7 +669,7 @@ fn trigger(session: &str, seq: u32, fire: bool) -> MatchCommand {
             move_x: 0.0,
             move_z: 0.0,
             yaw: if session == "w" { PI } else { 0.0 },
-            pitch: 0.0,
+            pitch: chest_pitch(),
             fire,
             reload: false,
         },
@@ -715,7 +721,7 @@ async fn a_shot_at_the_opponent_takes_health() {
             break entities;
         }
     };
-    assert_eq!(health(&entities, "bob"), 80);
+    assert_eq!(health(&entities, "bob"), 92);
     assert_eq!(health(&entities, "alice"), 100);
 }
 
@@ -799,7 +805,7 @@ async fn on_timeout_the_duelist_with_more_health_wins() {
     h.send(trigger("w", 2, false)).await.unwrap();
     assert_eq!(
         expect_duel_ended(&mut rw).await,
-        (DuelRole::Attacker, DuelEndReason::Timeout, 100, 80)
+        (DuelRole::Attacker, DuelEndReason::Timeout, 100, 92)
     );
     assert_eq!(Instant::now() - started_at, Duration::from_secs(60));
     let after = next_state(&mut rw).await;
@@ -847,7 +853,7 @@ async fn every_duel_starts_at_full_health() {
     win_duel(&h, "w", 1).await;
     assert_eq!(
         expect_duel_ended(&mut rw).await,
-        (DuelRole::Attacker, DuelEndReason::Eliminated, 80, 0)
+        (DuelRole::Attacker, DuelEndReason::Eliminated, 92, 0)
     );
     next_state(&mut rw).await;
     until_chess_state(&mut rb).await;
@@ -1216,7 +1222,7 @@ async fn a_duelist_who_rejoins_in_time_resumes_the_duel_as_it_was() {
     assert_eq!(pause_of(&next_state(&mut rb).await).0, None);
     let (_, after) = next_snapshot(&mut rw2).await;
     assert_eq!(health(&after, "bob"), health(&before, "bob"));
-    assert_eq!(health(&after, "bob"), 80);
+    assert_eq!(health(&after, "bob"), 92);
     for e in &before {
         assert_eq!(find(&after, e.id).pos, e.pos);
     }
