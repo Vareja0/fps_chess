@@ -796,6 +796,122 @@ async fn on_timeout_the_duelist_with_more_health_wins() {
     assert_eq!(after.board.get(sq("d5")), Some(pawn(Color::White)));
 }
 
+/// Match "m1" from a FEN position, start messages read.
+async fn start_from(fen: &str) -> (MatchHandle, Rx, Rx) {
+    let (white, mut rw) = seat("w", "alice");
+    let (black, mut rb) = seat("b", "bob");
+    let h = Match::with_game("m1".into(), white, black, ChessGame::from_fen(fen)).spawn();
+    started(&mut rw, Color::White, "bob").await;
+    started(&mut rb, Color::Black, "alice").await;
+    (h, rw, rb)
+}
+
+/// White proposes `uci` (a capture); both read the duel-start state.
+async fn white_captures(h: &MatchHandle, rw: &mut Rx, rb: &mut Rx, uci: &str) -> State {
+    propose(h, "w", uci).await;
+    next_state(rb).await;
+    next_state(rw).await
+}
+
+#[tokio::test(start_paused = true)]
+async fn clocks_stay_paused_for_the_whole_duel() {
+    let (h, mut rw, mut rb) = start_both().await;
+    let (duel_start, _) = to_duel(&h, &mut rw, &mut rb).await;
+    let after = until_chess_state(&mut rw).await; // 60 s timeout
+    assert_eq!(after.clocks.white_ms, duel_start.clocks.white_ms);
+    assert_eq!(after.clocks.black_ms, duel_start.clocks.black_ms);
+}
+
+#[tokio::test(start_paused = true)]
+async fn every_duel_starts_at_full_health() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    // Black lands one shot, then white eliminates black.
+    h.send(trigger("b", 1, true)).await.unwrap();
+    loop {
+        if next_snapshot(&mut rb).await.0 == 1 {
+            break;
+        }
+    }
+    h.send(trigger("b", 2, false)).await.unwrap();
+    win_duel(&h, "w", 1).await;
+    assert_eq!(
+        expect_duel_ended(&mut rw).await,
+        (DuelRole::Attacker, DuelEndReason::Eliminated, 80, 0)
+    );
+    next_state(&mut rw).await;
+    until_chess_state(&mut rb).await;
+    // Black's queen takes back on d5: a second duel.
+    propose(&h, "b", "d8d5").await;
+    next_state(&mut rw).await;
+    let (_, entities) = next_snapshot(&mut rw).await;
+    assert_eq!(health(&entities, "alice"), 100);
+    assert_eq!(health(&entities, "bob"), 100);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_attacking_king_that_loses_its_duel_loses_the_game() {
+    let (h, mut rw, mut rb) = start_from("k7/8/8/8/8/8/3p4/4K3 w - - 0 1").await;
+    white_captures(&h, &mut rw, &mut rb, "e1d2").await;
+    win_duel(&h, "b", 1).await;
+    assert_eq!(expect_duel_ended(&mut rw).await.0, DuelRole::Defender);
+    let last = next_state(&mut rw).await;
+    assert_eq!(last.board.get(sq("e1")), None);
+    assert!(last.legal_moves.is_empty());
+    assert_eq!(
+        expect_ended(&mut rw).await,
+        GameResult {
+            winner: Some(Color::Black),
+            reason: ResultReason::KingLostDuel
+        }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_king_exposed_by_a_failed_capture_is_taken_without_a_duel() {
+    // White is in check from the rook and captures it with the knight.
+    let (h, mut rw, mut rb) = start_from("k7/8/8/4r3/2N5/8/8/4K3 w - - 0 1").await;
+    white_captures(&h, &mut rw, &mut rb, "c4e5").await;
+    win_duel(&h, "b", 1).await;
+    expect_duel_ended(&mut rb).await;
+    let exposed = next_state(&mut rb).await;
+    assert_eq!(exposed.legal_moves, vec![mv("e5e1")]);
+    until_chess_state(&mut rw).await;
+    propose(&h, "b", "e5e1").await;
+    let last = next_state(&mut rb).await;
+    assert_eq!(last.phase, PhaseView::Chess, "no duel for a king capture");
+    assert_eq!(
+        expect_ended(&mut rb).await,
+        GameResult {
+            winner: Some(Color::Black),
+            reason: ResultReason::KingCapture
+        }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn en_passant_is_a_duel_against_the_pawn_taken() {
+    let (h, mut rw, mut rb) = start_both().await;
+    play_line(&h, &mut rw, &mut rb, &["e2e4", "a7a6", "e4e5", "d7d5"]).await;
+    next_state(&mut rw).await;
+    next_state(&mut rb).await;
+    let duel = white_captures(&h, &mut rw, &mut rb, "e5d6").await;
+    let PhaseView::Duel {
+        attacker, defender, ..
+    } = duel.phase
+    else {
+        panic!("expected a duel");
+    };
+    assert_eq!(
+        (attacker, defender),
+        (pawn(Color::White), pawn(Color::Black))
+    );
+    win_duel(&h, "w", 1).await;
+    let after = until_chess_state(&mut rw).await;
+    assert_eq!(after.board.get(sq("d6")), Some(pawn(Color::White)));
+    assert_eq!(after.board.get(sq("d5")), None);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_promoting_capture_promotes_when_the_attacker_wins() {
     let (white, mut rw) = seat("w", "alice");
