@@ -222,6 +222,7 @@ mod tests {
             yaw,
             pitch,
             fire,
+            reload: false,
         }
     }
 

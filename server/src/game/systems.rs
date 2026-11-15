@@ -46,6 +46,8 @@ pub fn snapshot(world: &hecs::World, health: impl Fn(DuelRole) -> u32) -> Vec<En
             kind: EntityKind::Player {
                 name: player.name.clone(),
                 health: health(player.role),
+                ammo: 0,
+                reloading: false,
             },
             pos: t.pos,
             yaw: t.yaw,

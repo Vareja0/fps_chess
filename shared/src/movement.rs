@@ -49,6 +49,7 @@ mod tests {
             yaw,
             pitch: 0.0,
             fire: false,
+            reload: false,
         }
     }
 

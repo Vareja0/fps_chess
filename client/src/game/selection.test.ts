@@ -1,3 +1,4 @@
+import type { WeaponView } from "../net/protocol";
 import { describe, expect, test } from "vitest";
 import type { Board, ChessMove, Piece, PieceKind, Square } from "../net/protocol";
 import { choosePromotion, click, escape, stateChanged, targets, type Ctx } from "./selection";
@@ -25,6 +26,8 @@ const black = (kind: PieceKind): Piece => ({ color: "black", kind });
 const board = place(place(place(place(emptyBoard(), "e2", white("pawn")), "g1", white("knight")), "a1", white("rook")), "e7", black("pawn"));
 const legal = [mv("e2e3"), mv("e2e4"), mv("g1f3"), mv("g1h3")];
 const ctx: Ctx = { mySide: "white", myTurn: true, pending: false, board, legalMoves: legal };
+
+const pistol: WeaponView = { kind: "pistol", interval_ticks: 12, magazine: 8, reload_ticks: 45 };
 
 describe("click", () => {
   test("nothing can be selected when it is not my turn or a move is pending", () => {
@@ -125,6 +128,8 @@ describe("stateChanged", () => {
       time_left_ms: 60_000,
       waiting_for: null,
       grace_ms: null,
+      weapon: pistol,
+      enemy_weapon: pistol,
     };
     expect(stateChanged(state, { ...state, phase: duel })).toBe(true);
   });
@@ -140,6 +145,8 @@ describe("stateChanged", () => {
       time_left_ms: 60_000,
       waiting_for: null,
       grace_ms: null,
+      weapon: pistol,
+      enemy_weapon: pistol,
     };
     expect(stateChanged({ ...state, phase: duel }, state)).toBe(true);
   });

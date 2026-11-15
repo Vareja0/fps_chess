@@ -18,6 +18,7 @@ export interface InputFrame {
   yaw: number;
   pitch: number;
   fire: boolean;
+  reload: boolean;
 }
 
 export interface Square {
@@ -68,7 +69,24 @@ export type ClientMessage =
   | { type: "resign" }
   | { type: "rejoin"; token: string };
 
-export type EntityKind = { type: "player"; name: string; health: number };
+export type EntityKind = { type: "player"; name: string; health: number; ammo: number; reloading: boolean };
+
+export type WeaponKind = "pistol" | "shotgun" | "smg" | "assault_rifle" | "heavy";
+
+export interface WeaponView {
+  kind: WeaponKind;
+  interval_ticks: number;
+  magazine: number;
+  reload_ticks: number;
+}
+
+export interface ShotEvent {
+  shooter: NetId;
+  origin: Vec3;
+  dir: Vec3;
+  hit: NetId | null;
+  damage: number;
+}
 
 export interface EntityState {
   id: NetId;
@@ -90,6 +108,8 @@ export type PhaseView =
       time_left_ms: number;
       waiting_for: Color | null;
       grace_ms: number | null;
+      weapon: WeaponView;
+      enemy_weapon: WeaponView;
     };
 
 export type DuelRole = "attacker" | "defender";
@@ -105,7 +125,7 @@ export type RejectReason = "illegal" | "not_your_turn" | "wrong_phase";
 
 export type ServerMessage =
   | { type: "welcome"; session_id: string; tick_rate: number }
-  | { type: "snapshot"; tick: number; ack_input_seq: number; entities: EntityState[] }
+  | { type: "snapshot"; tick: number; ack_input_seq: number; entities: EntityState[]; shots: ShotEvent[] }
   | { type: "match_started"; match_id: string; side: Color; opponent_name: string; rejoin_token: string }
   | {
       type: "match_state";

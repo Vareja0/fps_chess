@@ -42,6 +42,7 @@ export class Controls {
       yaw: this.yaw,
       pitch: this.pitch,
       fire: this.firing,
+      reload: false,
     };
   }
 }

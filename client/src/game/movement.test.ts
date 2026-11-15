@@ -9,6 +9,7 @@ const input = (move_x: number, move_z: number, yaw: number): InputFrame => ({
   yaw,
   pitch: 0,
   fire: false,
+  reload: false,
 });
 
 describe("step", () => {

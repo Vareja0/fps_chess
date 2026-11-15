@@ -4,7 +4,8 @@
 use super::*;
 use shared::{
     chess::{Board, ChessMove, PieceKind, Square},
-    protocol::{Clocks, DuelEndReason, DuelRole, PhaseView, RejectReason},
+    protocol::{Clocks, DuelEndReason, DuelRole, PhaseView, RejectReason, WeaponView},
+    weapons::WeaponKind,
 };
 use tokio::time::{advance, timeout};
 
@@ -514,6 +515,7 @@ fn forward(seq: u32) -> MatchCommand {
             yaw: PI,
             pitch: 0.0,
             fire: false,
+            reload: false,
         },
     }
 }
@@ -551,6 +553,8 @@ async fn a_capture_starts_a_duel_instead_of_capturing() {
             time_left_ms: 60_000,
             waiting_for: None,
             grace_ms: None,
+            weapon: WeaponView::of(WeaponKind::Pistol),
+            enemy_weapon: WeaponView::of(WeaponKind::Pistol),
         }
     );
     assert_eq!(
@@ -565,6 +569,8 @@ async fn a_capture_starts_a_duel_instead_of_capturing() {
             time_left_ms: 60_000,
             waiting_for: None,
             grace_ms: None,
+            weapon: WeaponView::of(WeaponKind::Pistol),
+            enemy_weapon: WeaponView::of(WeaponKind::Pistol),
         }
     );
     assert_ne!(duel_entity(&white), duel_entity(&black));
@@ -659,6 +665,7 @@ fn trigger(session: &str, seq: u32, fire: bool) -> MatchCommand {
             yaw: if session == "w" { PI } else { 0.0 },
             pitch: 0.0,
             fire,
+            reload: false,
         },
     }
 }
@@ -673,7 +680,9 @@ fn health(entities: &[EntityState], name: &str) -> u32 {
     entities
         .iter()
         .find_map(|e| match &e.kind {
-            EntityKind::Player { name: n, health } if n == name => Some(*health),
+            EntityKind::Player {
+                name: n, health, ..
+            } if n == name => Some(*health),
             _ => None,
         })
         .expect("player in snapshot")
@@ -1194,6 +1203,7 @@ async fn a_duelist_who_rejoins_in_time_resumes_the_duel_as_it_was() {
             yaw: 0.0,
             pitch: 0.0,
             fire: false,
+            reload: false,
         },
     })
     .await
@@ -1295,6 +1305,7 @@ async fn a_rejoined_seat_takes_inputs_from_its_new_session_from_seq_one() {
             yaw: PI,
             pitch: 0.0,
             fire: false,
+            reload: false,
         },
     })
     .await
@@ -1364,6 +1375,7 @@ async fn a_frame_with_a_non_finite_value_is_ignored() {
             yaw: f32::INFINITY,
             pitch: 0.0,
             fire: true,
+            reload: false,
         },
     })
     .await

@@ -3,7 +3,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::chess::{Board, ChessMove, Color, GameResult, Piece};
+use crate::{
+    chess::{Board, ChessMove, Color, GameResult, Piece},
+    weapons::{stats, WeaponKind},
+};
 
 /// Stable id for a networked entity, unique within a match.
 pub type NetId = u64;
@@ -22,6 +25,9 @@ pub struct InputFrame {
     /// Radians around X.
     pub pitch: f32,
     pub fire: bool,
+    /// Asks for a reload; sent on one frame per key press.
+    #[serde(default)]
+    pub reload: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -54,7 +60,12 @@ pub enum ClientMessage {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EntityKind {
-    Player { name: String, health: u32 },
+    Player {
+        name: String,
+        health: u32,
+        ammo: u32,
+        reloading: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,6 +76,9 @@ pub struct EntityState {
     pub yaw: f32,
 }
 
+// Messages are built, serialised once and dropped; boxing the big
+// `MatchState` would only add allocations.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerMessage {
@@ -80,6 +94,8 @@ pub enum ServerMessage {
         tick: u64,
         ack_input_seq: u32,
         entities: Vec<EntityState>,
+        /// Every shot fired this tick.
+        shots: Vec<ShotEvent>,
     },
     /// Paired with an opponent: which side you play.
     MatchStarted {
@@ -148,7 +164,46 @@ pub enum PhaseView {
         waiting_for: Option<Color>,
         /// That side's grace left, whole ms (floored), when this was sent.
         grace_ms: Option<u64>,
+        /// Your weapon and your opponent's.
+        weapon: WeaponView,
+        enemy_weapon: WeaponView,
     },
+}
+
+/// What a client needs to know about a weapon (the stats table stays on
+/// the server).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WeaponView {
+    pub kind: WeaponKind,
+    pub interval_ticks: u32,
+    pub magazine: u32,
+    pub reload_ticks: u32,
+}
+
+impl WeaponView {
+    pub fn of(kind: WeaponKind) -> Self {
+        let w = stats(kind);
+        Self {
+            kind,
+            interval_ticks: w.interval_ticks,
+            magazine: w.magazine,
+            reload_ticks: w.reload_ticks,
+        }
+    }
+}
+
+/// One shot (bullet or pellet) fired in a tick, decided by the server.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ShotEvent {
+    pub shooter: NetId,
+    /// The shooter's eye.
+    pub origin: [f32; 3],
+    /// Unit direction.
+    pub dir: [f32; 3],
+    /// The entity it hit, if any.
+    pub hit: Option<NetId>,
+    /// Damage dealt; 0 on a miss.
+    pub damage: u32,
 }
 
 /// A duelist's role.
@@ -192,6 +247,7 @@ pub enum RejectReason {
 mod tests {
     use super::*;
     use crate::chess::{PieceKind, ResultReason, Square};
+    use crate::weapons::WeaponKind;
 
     #[test]
     fn client_input_json_shape() {
@@ -206,6 +262,91 @@ mod tests {
 
     fn json(s: &str) -> serde_json::Value {
         serde_json::from_str(s).unwrap()
+    }
+
+    #[test]
+    fn reload_defaults_to_false() {
+        let without: ClientMessage = serde_json::from_str(
+            r#"{"type":"input","seq":1,"move_x":0,"move_z":0,"yaw":0,"pitch":0,"fire":false}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            without,
+            ClientMessage::Input(InputFrame { reload: false, .. })
+        ));
+        let with: ClientMessage = serde_json::from_str(
+            r#"{"type":"input","seq":1,"move_x":0,"move_z":0,"yaw":0,"pitch":0,"fire":false,"reload":true}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            with,
+            ClientMessage::Input(InputFrame { reload: true, .. })
+        ));
+    }
+
+    #[test]
+    fn snapshot_carries_shots_and_ammo() {
+        let msg = ServerMessage::Snapshot {
+            tick: 3,
+            ack_input_seq: 1,
+            entities: vec![EntityState {
+                id: 1,
+                kind: EntityKind::Player {
+                    name: "w".into(),
+                    health: 92,
+                    ammo: 7,
+                    reloading: false,
+                },
+                pos: [0.0; 3],
+                yaw: 0.0,
+            }],
+            shots: vec![ShotEvent {
+                shooter: 1,
+                origin: [0.0, 1.5, 0.0],
+                dir: [0.0, 0.0, 1.0],
+                hit: Some(2),
+                damage: 8,
+            }],
+        };
+        let v = serde_json::to_value(&msg).unwrap();
+        assert_eq!(
+            v["entities"][0]["kind"],
+            json(r#"{"type":"player","name":"w","health":92,"ammo":7,"reloading":false}"#)
+        );
+        assert_eq!(
+            v["shots"],
+            json(
+                r#"[{"shooter":1,"origin":[0.0,1.5,0.0],"dir":[0.0,0.0,1.0],"hit":2,"damage":8}]"#
+            )
+        );
+    }
+
+    /// Clients send inputs only, never hits or damage (G5): adding a client
+    /// message fails to compile here until it is reviewed.
+    #[test]
+    fn clients_cannot_report_hits() {
+        fn variant(m: &ClientMessage) -> &'static str {
+            match m {
+                ClientMessage::Join { .. } => "join",
+                ClientMessage::Input(InputFrame {
+                    seq: _,
+                    move_x: _,
+                    move_z: _,
+                    yaw: _,
+                    pitch: _,
+                    fire: _,
+                    reload: _,
+                }) => "input",
+                ClientMessage::Ping { .. } => "ping",
+                ClientMessage::ProposeMove { .. } => "propose_move",
+                ClientMessage::OfferDraw => "offer_draw",
+                ClientMessage::AcceptDraw => "accept_draw",
+                ClientMessage::DeclineDraw => "decline_draw",
+                ClientMessage::Resign => "resign",
+                ClientMessage::Rejoin { .. } => "rejoin",
+            }
+        }
+        assert_eq!(variant(&ClientMessage::Resign), "resign");
     }
 
     #[test]
@@ -292,6 +433,8 @@ mod tests {
             time_left_ms: 60_000,
             waiting_for,
             grace_ms,
+            weapon: WeaponView::of(WeaponKind::Pistol),
+            enemy_weapon: WeaponView::of(WeaponKind::Heavy),
         }
     }
 
@@ -303,7 +446,9 @@ mod tests {
                 r#"{"type":"duel","attacker":{"color":"white","kind":"pawn"},
                     "defender":{"color":"black","kind":"pawn"},"arena":"placeholder",
                     "entity_id":7,"spawn_pos":[0.0,0.0,-20.0],"spawn_yaw":0.5,
-                    "time_left_ms":60000,"waiting_for":null,"grace_ms":null}"#
+                    "time_left_ms":60000,"waiting_for":null,"grace_ms":null,
+                    "weapon":{"kind":"pistol","interval_ticks":12,"magazine":8,"reload_ticks":45},
+                    "enemy_weapon":{"kind":"heavy","interval_ticks":4,"magazine":60,"reload_ticks":105}}"#
             )
         );
     }
@@ -361,10 +506,12 @@ mod tests {
         let kind = EntityKind::Player {
             name: "w".into(),
             health: 100,
+            ammo: 8,
+            reloading: true,
         };
         assert_eq!(
             serde_json::to_value(kind).unwrap(),
-            json(r#"{"type":"player","name":"w","health":100}"#)
+            json(r#"{"type":"player","name":"w","health":100,"ammo":8,"reloading":true}"#)
         );
     }
 

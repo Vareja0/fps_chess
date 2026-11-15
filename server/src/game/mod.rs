@@ -12,7 +12,8 @@ use std::{
 
 use shared::{
     chess::{ChessMove, Color, GameResult, Piece, ResultReason},
-    protocol::{self, DuelRole, InputFrame, PhaseView, RejectReason, ServerMessage},
+    protocol::{self, DuelRole, InputFrame, PhaseView, RejectReason, ServerMessage, WeaponView},
+    weapons::WeaponKind,
     TICK_DT, TICK_RATE_HZ,
 };
 use tokio::{
@@ -479,6 +480,8 @@ impl Match {
                     time_left_ms: time_left.as_millis() as u64,
                     waiting_for: waiting.map(|(side, _)| side),
                     grace_ms: waiting.map(|(_, grace)| grace.as_millis() as u64),
+                    weapon: WeaponView::of(WeaponKind::Pistol),
+                    enemy_weapon: WeaponView::of(WeaponKind::Pistol),
                 }
             }
         };
@@ -982,6 +985,7 @@ impl Match {
                         tick: self.tick,
                         ack_input_seq: client.ack_input_seq,
                         entities: entities.clone(),
+                        shots: Vec::new(),
                     }));
             }
         }
