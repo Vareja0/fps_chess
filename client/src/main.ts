@@ -15,10 +15,19 @@ import { Controls } from "./input/controls";
 import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
 import { diffMoves } from "./game/boardDiff";
-import { click, escape, stateChanged, targets, type PromotionChoice, type Selection, type StateKey } from "./game/selection";
+import {
+  choosePromotion,
+  click,
+  escape,
+  stateChanged,
+  targets,
+  type PromotionChoice,
+  type Selection,
+  type StateKey,
+} from "./game/selection";
 import { GameScene } from "./render/scene";
 import { Hud } from "./ui/hud";
-import { resultText } from "./ui/text";
+import { rejectText, resultText } from "./ui/text";
 
 const container = document.getElementById("app")!;
 const scene = new GameScene(container);
@@ -43,7 +52,7 @@ let current: (StateKey & { legalMoves: ChessMove[]; check: Color | null }) | nul
 let sel: Selection = null;
 /** A proposed move awaits the server's answer (D14). */
 let pending = false;
-/** Open promotion choice (slice 9a shows the panel). */
+/** Open promotion choice, shown in the promotion panel. */
 let promo: PromotionChoice | null = null;
 
 function kingSquare(board: Board, color: Color): Square | null {
@@ -71,7 +80,19 @@ function refreshHighlights(): void {
 
 function clearSelection(): void {
   sel = null;
+  closePromotion();
+  refreshHighlights();
+}
+
+function closePromotion(): void {
   promo = null;
+  hud.hidePromotion();
+}
+
+function propose(move: ChessMove): void {
+  conn.send({ type: "propose_move", move });
+  pending = true;
+  sel = null;
   refreshHighlights();
 }
 
@@ -85,11 +106,19 @@ function onBoardClick(square: Square | null): void {
     legalMoves: current.legalMoves,
   });
   sel = result.sel;
-  if (result.propose) {
-    conn.send({ type: "propose_move", move: result.propose });
-    pending = true;
+  if (result.propose) propose(result.propose);
+  if (result.promotion) {
+    const choice = result.promotion;
+    promo = choice;
+    hud.showPromotion(
+      choice.options,
+      (kind) => {
+        promo = null;
+        propose(choosePromotion(choice, kind));
+      },
+      () => (promo = null), // keep the pawn selected
+    );
   }
-  if (result.promotion) promo = result.promotion;
   refreshHighlights();
 }
 
@@ -106,11 +135,10 @@ scene.renderer.domElement.addEventListener("pointerup", (e) => {
   if (moved < 4) onBoardClick(scene.pick(e.clientX, e.clientY));
 });
 addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && myId === undefined) {
-    sel = escape(sel);
-    promo = null;
-    refreshHighlights();
-  }
+  if (e.key !== "Escape" || myId !== undefined) return;
+  if (promo) closePromotion(); // cancel the panel, keep the selection
+  else sel = escape(sel);
+  refreshHighlights();
 });
 let serverTick = 0;
 let rttMs = 0;
@@ -120,6 +148,7 @@ hud.onOverlayClick(() => controls.lock());
 const updateOverlay = () => hud.setLocked(controls.locked || myId === undefined);
 document.addEventListener("pointerlockchange", updateOverlay);
 updateOverlay();
+hud.setCrosshair(false);
 
 conn.onOpen(() => {
   conn.send({ type: "join", name: `player-${Math.floor(Math.random() * 1000)}` });
@@ -141,7 +170,7 @@ conn.onMessage((msg) => {
       lastBoard = msg.board;
       if (stateChanged(current, msg)) {
         sel = null;
-        promo = null;
+        closePromotion();
         pending = false;
       }
       current = {
@@ -158,6 +187,7 @@ conn.onMessage((msg) => {
         // Duel starts: first person at our spawn.
         myId = msg.phase.entity_id;
         scene.enterFirstPerson();
+        hud.setCrosshair(true);
         predictor.reset(msg.phase.spawn_pos);
         interp.clear();
         controls.yaw = msg.phase.spawn_yaw;
@@ -168,7 +198,7 @@ conn.onMessage((msg) => {
       }
       break;
     case "move_rejected":
-      console.warn("move rejected:", msg.reason);
+      hud.showToast(rejectText(msg.reason));
       pending = false;
       clearSelection();
       break;
@@ -225,6 +255,7 @@ function leaveFirstPerson(): void {
   interp.clear();
   scene.sync([]);
   scene.leaveFirstPerson();
+  hud.setCrosshair(false);
   if (document.pointerLockElement) document.exitPointerLock();
   updateOverlay();
 }
