@@ -959,7 +959,7 @@ impl Match {
                 TICK_DT,
             );
             if let Some(frame) = latest {
-                duel.aim(role, &frame);
+                duel.aim(role, &frame, false);
             }
             if let Ok(t) = self.world.get::<&Transform>(entity) {
                 match role {
