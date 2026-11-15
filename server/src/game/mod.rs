@@ -593,4 +593,62 @@ mod tests {
         assert_eq!(expect_ended(&mut rb).await, MatchEndReason::OpponentLeft);
         expect_stopped(&handle).await;
     }
+
+    #[tokio::test]
+    async fn a_player_whose_session_vanishes_mid_match_has_left() {
+        let (handle, mut rw, mut rb) = start();
+        expect_started(&mut rw).await;
+        expect_started(&mut rb).await;
+        next_snapshot(&mut rb).await;
+
+        drop(rw);
+        assert_eq!(expect_ended(&mut rb).await, MatchEndReason::OpponentLeft);
+        expect_stopped(&handle).await;
+    }
+
+    #[tokio::test]
+    async fn a_match_whose_players_are_both_gone_stops_quietly() {
+        let (white, rw) = seat("w", "alice");
+        let (black, rb) = seat("b", "bob");
+        drop((rw, rb));
+        let handle = Match::new("m1".into(), white, black).spawn();
+        expect_stopped(&handle).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_player_with_a_full_queue_has_not_left() {
+        let (handle, mut rw, mut rb) = start();
+        expect_started(&mut rw).await;
+        expect_started(&mut rb).await;
+
+        // Black never reads: wait until its queue is full, then a few more ticks.
+        while rb.len() < 64 {
+            next_snapshot(&mut rw).await;
+        }
+        for _ in 0..5 {
+            next_snapshot(&mut rw).await;
+        }
+        assert!(!handle.is_closed());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn match_ended_reaches_a_slow_player_once_it_catches_up() {
+        let (handle, mut rw, mut rb) = start();
+        expect_started(&mut rw).await;
+        expect_started(&mut rb).await;
+        while rb.len() < 64 {
+            next_snapshot(&mut rw).await;
+        }
+
+        handle
+            .send(MatchCommand::Leave {
+                session_id: "w".into(),
+            })
+            .await
+            .unwrap();
+        // White's channel closes once the match has processed the Leave;
+        // only then let black catch up, so MatchEnded met a full queue.
+        while rw.recv().await.is_some() {}
+        assert_eq!(expect_ended(&mut rb).await, MatchEndReason::OpponentLeft);
+    }
 }
