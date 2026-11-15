@@ -53,6 +53,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Settings**: the player's local preferences, stored in the browser: mouse sensitivity, invert Y, field of view, volume.
 - **Outcome panel**: the screen after a duel saying who won it and what happened to the board. _Avoid:_ result screen (a **Result** is how the match ended).
 - **Game over screen**: the screen after the match ends: the result, the duel tally, and Play again / Main menu. _Avoid:_ end screen, result screen.
+- **Muzzle**: the point at the barrel end of the first-person weapon where the client's own shot effects (tracer, muzzle flash) start. _Avoid:_ barrel tip.
 
 ## Networking
 
