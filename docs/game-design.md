@@ -34,8 +34,11 @@ The more valuable the piece, the better its gun, and each piece moves in the due
 
 ## Chess phase
 
-- Standard chess rules: legal moves, check, checkmate, stalemate, castling, en passant, promotion, draw rules,
+- Standard chess rules: legal moves, check, checkmate, stalemate, castling, en passant, promotion,
   with one addition: [king capture](#king-capture).
+- Draws are automatic (no claims): stalemate, threefold repetition, the 50-move rule (100 half-moves without
+  a capture, pawn move or duel), and insufficient material **only** when just the two kings remain. Positions
+  like king and bishop against king are not drawn, because a duel can still decide them.
 - Server validates every move; clients only propose moves.
 - Played on the 3D board (`chess-set.glb`). Camera is a free/orbit view over the board, not first person.
 - **Chess clock**: 10 minutes per side, no increment. The clock runs only in the chess phase and is
@@ -50,7 +53,8 @@ The only exception is [king capture](#king-capture).
 - **Attacker**: the player whose piece made the capturing move, playing as that piece.
 - **Defender**: the owner of the piece being taken, playing as that piece.
 - En passant is a capture: the defender is the pawn being taken.
-- A promoted pawn duels as the piece it promoted to.
+- A pawn promoted on an earlier move duels as the piece it promoted to. A pawn making a promoting capture
+  duels as a pawn, and promotes only if it wins.
 - Both players move into the [arena](#arena) in first person, with the [weapon](#weapon-tiers) and
   [trait](#movement-traits) of the piece they are playing.
 - Both start with **full, equal health** in every duel. Health does not carry over between duels.
@@ -78,9 +82,9 @@ Losing a duel can leave the attacker's side in a position normal chess forbids: 
 (they captured to escape check and lost), or with their king newly exposed (the piece that died was pinned).
 
 - In that case the post-duel board is accepted as-is, and the other side moves next.
-- If the king of the side that just lost the duel is attacked, the side to move may **capture the king**.
+- If the king of the side that just lost the duel is attacked (an **exposed king**), the side to move's
+  only legal moves are the captures of that king.
 - **Capturing a king wins the game immediately, with no duel.**
-- If they don't (or can't), play continues; the exposed side must deal with check on its next turn as normal.
 
 This is the only time a king can be captured. In normal play a king is never left in check, so checkmate
 still ends most games.
