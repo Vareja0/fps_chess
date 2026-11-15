@@ -22,8 +22,8 @@ whole 30 Hz ticks, but draws the own player between its last two predicted posit
 | D1 | Smoothing as a blend between ticks (Q1a): the own player is drawn at `lerp(prev, pos, alpha)`, `alpha = min(acc / TICK_DT, 1)` (so in [0, 1]), where `acc` is the fixed-step accumulator (seconds) left after this frame's ticks. Adds at most one tick (≤ 33 ms) of movement delay; mouse look stays per-frame and immediate. |
 | D2 | `Predictor` keeps `prev` (position at the start of the latest tick) next to `pos`. `apply(input)`: `prev = pos`, then step. `hold()`: `prev = pos` (a tick with no input). `reset(p)`: `prev = pos = p`. `reconcile(...)`: computes the corrected `pos` as today and shifts `prev` by the same correction (`prev += newPos − oldPos`), so the blend follows the corrected path and the correction itself snaps (Q2a). `drawn(alpha)` returns the blend as a fresh `Vec3` (alpha clamped to [0, 1]); `reset` copies its argument (no aliasing). |
 | D3 | Every fixed tick of the client loop either applies an input (running duel, socket open) or calls `hold()` (every other tick: paused duel, closed socket, chess phase — harmless there), so a pause never freezes the view mid-blend (Q3). |
-| D4 | The accumulator maths moves to a pure helper `client/src/game/fixedStep.ts`: `advance(acc: seconds, elapsedMs: ms) -> { ticks: count, acc: seconds, alpha }`: adds `min(0.25, elapsedMs / 1000)`, takes whole `TICK_DT`s off as `ticks`, `alpha = min(acc / TICK_DT, 1)`. `main.ts` stores the returned `acc` back, runs `ticks` ticks and draws with `alpha`. |
-| D5 | Effects use the drawn position (Q4): a tick where the own weapon fires pushes `{ yaw, pitch }` (that input's) onto a local `fired` list; after the tick loop, if the list is not empty, one muzzle flash is shown and each entry draws a tracer from the gun spot of `predictor.drawn(alpha)` with its own yaw/pitch (several ticks in one frame share the drawn position); the list is then emptied. `frame` stores `lastDrawn = predictor.drawn(alpha)` in a module variable (initially and after every `reset`, the predictor's position); the snapshot handler ends a tracer of a remote shot that hit me at `lastDrawn`. |
+| D4 | The accumulator maths moves to a pure helper `client/src/game/fixedStep.ts`: `advance(acc: seconds, elapsedMs: ms) -> { ticks: count, acc: seconds, alpha }`: adds `elapsedMs / 1000` clamped to [0, 0.25], takes whole `TICK_DT`s off as `ticks`, `alpha = min(acc / TICK_DT, 1)`. `main.ts` stores the returned `acc` back, runs `ticks` ticks and draws with `alpha`. |
+| D5 | Effects use the drawn position (Q4): a tick where the own weapon fires pushes `{ yaw, pitch }` (that input's) onto a local `fired` list; after the tick loop, if the list is not empty, one muzzle flash is shown and each entry draws a tracer from the gun spot of `predictor.drawn(alpha)` with its own yaw/pitch (several ticks in one frame share the drawn position); the list is then emptied. `frame` stores the frame's `alpha` in a module variable `lastAlpha` (initially 0); the snapshot handler, which runs between frames, ends a tracer of a remote shot that hit me at `predictor.drawn(lastAlpha)` (after a `reset` that is the new position, so no per-reset bookkeeping). |
 | D6 | Camera: `scene.setView(predictor.drawn(alpha), yaw, pitch)` every frame in first person. |
 
 ## Expected behaviours (Vitest, pure modules)
@@ -45,6 +45,7 @@ whole 30 Hz ticks, but draws the own player between its last two predicted posit
 - F2. `advance(0, 10)` → 0 ticks, `alpha` = 0.3.
 - F3. `advance(0, 1000)` → elapsed capped at 250 ms → 7 ticks, `alpha` ≈ 0.5.
 - F4. `alpha` is always in [0, 1]; `acc` returned is always < `TICK_DT`.
+- F5. `advance(0.01, −5)` (clock went back) → 0 ticks, `acc` 0.01.
 
 Manual:
 
@@ -70,4 +71,5 @@ Manual:
 
 1. **Predictor smoothing**: `prev`, `hold`, `drawn`, reconcile shift: S1–S8.
 2. **Fixed-step helper**: `fixedStep.ts`: F1–F4.
-3. **Wiring**: `main.ts` uses `advance`, `hold`, `drawn` for the camera and effects (C1–C3); architecture doc.
+3a. **Loop and camera**: `main.ts` uses `advance`, `hold` (same loop as `dropReload`), camera at `drawn(alpha)` (C1, C2).
+3b. **Effects**: fired queue and `lastAlpha` for tracers (C3); architecture doc.
