@@ -56,6 +56,12 @@ impl Matchmaker {
             Match::new(match_id, white, black).spawn();
         }
     }
+
+    /// Take a session out of the queue. No-op if it is not queued.
+    pub fn leave(&self, session_id: &str) {
+        let mut queue = self.queue.lock().expect("matchmaker queue poisoned");
+        queue.retain(|seat| seat.session_id != session_id);
+    }
 }
 
 #[cfg(test)]
@@ -154,5 +160,18 @@ mod tests {
         assert_ne!(match_c, first);
         assert_eq!(opp_c, "dave");
         assert_eq!(opp_d, "carol");
+    }
+
+    #[tokio::test]
+    async fn a_player_who_leaves_the_queue_is_never_paired() {
+        let mm = Matchmaker::with_coin(|| true);
+        let _a = join(&mm, "a", "alice");
+        mm.leave("a");
+        let mut b = join(&mm, "b", "bob");
+        assert_still_waiting(&mut b).await;
+
+        let mut c = join(&mm, "c", "carol");
+        assert_eq!(paired(&mut b).await.2, "carol");
+        assert_eq!(paired(&mut c).await.2, "bob");
     }
 }
