@@ -57,3 +57,4 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **NetId**: stable network id of an entity within a match.
 - **Prediction**: client applying its own inputs immediately, then **reconciling** against snapshots.
 - **Interpolation**: client drawing remote entities slightly in the past, between two snapshots.
+- **Smoothing**: client drawing its own predicted player between its last two ticks, so movement is as smooth as the display's frame rate. _Avoid:_ interpolation (that is for remote entities).
