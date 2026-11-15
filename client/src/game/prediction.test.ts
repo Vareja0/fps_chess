@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { InputFrame, Vec3 } from "../net/protocol";
+import type { Aabb, InputFrame, Vec3 } from "../net/protocol";
 import { frameFor, neutralFrame, type MotionState } from "./movement";
 import { Predictor } from "./prediction";
 
@@ -99,6 +99,40 @@ describe("Predictor on the motion state", () => {
     expect(p.state.pos[0]).toBe(0);
     p.drawn(1)[0] = 9;
     expect(p.drawn(1)[0]).toBe(0);
+  });
+});
+
+describe("collision with the arena (plan arena V1)", () => {
+  // The placeholder arena's north wall, as in the C1 movement case.
+  const northWall: Aabb = { min: [-21, 0, 28], max: [21, 4, 29] };
+  const north = (seq: number): InputFrame => ({ ...forward(seq), yaw: Math.PI });
+
+  test("setArena makes prediction stop at a wall like the server (C1)", () => {
+    const p = new Predictor();
+    p.reset([0, 0, 27]);
+    p.setArena([northWall]);
+    let hit: number | null = null;
+    for (let seq = 1; seq <= 10; seq++) {
+      p.apply(north(seq));
+      expect(p.state.pos[2]).toBeLessThanOrEqual(27.6 + 1e-4);
+      if (hit === null && p.state.vel[2] === 0) hit = seq;
+    }
+    expect(hit).toBe(4);
+    expect(p.state.pos[2]).toBeCloseTo(27.6, 4);
+  });
+
+  test("setArena is idempotent and replays respect the boxes (resume, rejoin)", () => {
+    const p = new Predictor();
+    p.reset([0, 0, 27]);
+    p.setArena([northWall]);
+    for (let seq = 1; seq <= 4; seq++) p.apply(north(seq));
+    const at = p.state;
+    p.setArena([northWall]); // the same arena again: no rebuild, no reset
+    expect(p.state).toEqual(at);
+    // An unacked push into the wall, replayed after a reconcile, still stops at it.
+    p.apply(north(5));
+    p.reconcile(server([0, 0, 27.5], [0, 0, 2]), 4);
+    expect(p.state.pos[2]).toBeCloseTo(27.6, 4);
   });
 });
 

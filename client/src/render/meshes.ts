@@ -2,7 +2,7 @@
 // player bodies and highlight materials, in the cartoon look
 // (plan: docs/plans/cartoon-look.md, D1, D4, D5, D11).
 import * as THREE from "three";
-import type { Color, PieceKind, Square, WeaponKind } from "../net/protocol";
+import type { Arena, Color, PieceKind, Square, WeaponKind } from "../net/protocol";
 import { SQUARE_SIZE } from "../net/protocol";
 import { HIGHLIGHT, PALETTE, TARGET_OPACITY, TILE_OPACITY } from "./palette";
 import { toonify, toonMaterial } from "./toon";
@@ -137,6 +137,29 @@ export function highlightMaterial(color: number): THREE.Material {
 export const TARGET_DISC_MATERIAL = noOutline(
   new THREE.MeshBasicMaterial({ color: HIGHLIGHT.target, transparent: true, opacity: TARGET_OPACITY, depthWrite: false }),
 );
+
+// ---- duel arena (plan: docs/plans/arena.md, D1, D7) ----
+
+/**
+ * The duel's floor and boxes in the cartoon look: a 40 × 56 floor at y = 0,
+ * perimeter walls in the frame colour, inner cover in light wood; toon
+ * materials, outlined like everything else.
+ */
+export function buildArena(arena: Arena): THREE.Object3D {
+  const group = new THREE.Group();
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 56), toonMaterial(PALETTE.arenaFloor));
+  floor.rotation.x = -Math.PI / 2;
+  group.add(floor);
+  for (const b of arena.boxes) {
+    const size: [number, number, number] = [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
+    // The perimeter walls span the room; everything else is cover (D1).
+    const wall = size[0] > 40 || size[2] > 50;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), toonMaterial(wall ? PALETTE.frame : PALETTE.arenaCover));
+    mesh.position.set((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
+    group.add(mesh);
+  }
+  return group;
+}
 
 // ---- first-person weapon model (plan: duel-view.md, D3) ----
 

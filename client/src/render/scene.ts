@@ -5,12 +5,13 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { OutlineEffect } from "three/examples/jsm/effects/OutlineEffect.js";
-import type { Board, Color, EntityState, NetId, Piece, PieceKind, Square, WeaponKind } from "../net/protocol";
+import type { Arena, Board, Color, EntityState, NetId, Piece, PieceKind, Square, WeaponKind } from "../net/protocol";
 import type { PieceMove } from "../game/boardDiff";
 import { squareKey } from "../game/board";
 import { SQUARE_SIZE } from "../net/protocol";
 import { loadModel } from "../assets/loader";
 import {
+  buildArena,
   buildBoard,
   highlightMaterial,
   pieceColor,
@@ -90,8 +91,14 @@ export class GameScene {
   private raycaster = new THREE.Raycaster();
   private boardPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private pieceTemplates: Map<PieceKey, THREE.Object3D> | null = null;
-  /** The squares: flat toon tiles, always shown (D1). */
+  /** The squares: flat toon tiles; hidden while in first person (arena D6). */
   private tiles: THREE.Object3D = buildBoard();
+  /** The model board's slab and frame; hidden while in first person. */
+  private frame: THREE.Object3D | null = null;
+  /** The duel's arena, built by `setArena`; shown only in first person. */
+  private arenaGroup = new THREE.Group();
+  /** The arena layout currently built, by name (`setArena` is idempotent). */
+  private arenaName: string | null = null;
   /** Board-view camera (plan D2); disabled in first person. */
   private orbit: OrbitControls;
   /** Orbit camera position saved when a duel starts. */
@@ -131,6 +138,8 @@ export class GameScene {
     this.scene.add(this.pieces);
     this.scene.add(this.highlights);
     this.scene.add(this.flash);
+    this.arenaGroup.visible = false;
+    this.scene.add(this.arenaGroup);
     // The camera joins the scene so the weapon model (its child) renders.
     this.weapon.position.set(WEAPON_POS.x, WEAPON_POS.y, WEAPON_POS.z);
     this.weapon.visible = false;
@@ -182,19 +191,43 @@ export class GameScene {
   }
 
   /**
+   * The duel's arena, built from the phase's boxes and cached by name
+   * (plan arena D6): re-sent duel states (pause, resume, rejoin) rebuild
+   * nothing. Visibility is `enterFirstPerson`'s job.
+   */
+  setArena(arena: Arena): void {
+    if (arena.name === this.arenaName) return;
+    this.arenaName = arena.name;
+    for (const old of this.arenaGroup.children) old.traverse((n) => n instanceof THREE.Mesh && n.geometry.dispose());
+    this.arenaGroup.clear();
+    this.arenaGroup.add(buildArena(arena));
+  }
+
+  /**
    * Duel starts: freeze the orbit camera and remember where it was. The
    * position is enough: the orbit target is always the board centre.
+   * The board (tiles, frame, pieces, highlights) gives way to the arena.
    */
   enterFirstPerson(): void {
     this.weapon.visible = true;
+    this.tiles.visible = false;
+    if (this.frame) this.frame.visible = false;
+    this.pieces.visible = false;
+    this.highlights.visible = false;
+    this.arenaGroup.visible = true;
     if (this.savedOrbit) return;
     this.savedOrbit = this.camera.position.clone();
     this.orbit.enabled = false;
   }
 
-  /** Duel over: back to the orbit view the player had before. */
+  /** Duel over: back to the orbit view and the board. */
   leaveFirstPerson(): void {
     this.weapon.visible = false;
+    this.tiles.visible = true;
+    if (this.frame) this.frame.visible = true;
+    this.pieces.visible = true;
+    this.highlights.visible = true;
+    this.arenaGroup.visible = false;
     this.camera.rotation.z = 0;
     this.setFov(BASE_FOV);
     if (!this.savedOrbit) return;
@@ -415,6 +448,7 @@ export class GameScene {
         board.position.y = -new THREE.Box3().setFromObject(board).max.y;
         // The model board is the frame under the tiles (D1).
         this.scene.add(board);
+        this.frame = board;
       }
 
       const templates = new Map<PieceKey, THREE.Object3D>();

@@ -80,6 +80,7 @@ describe("ClientMatch", () => {
       weapon: "pistol",
       opponent: { color: "black", kind: "pawn" },
       prompt: "Click to fight — your bishop vs their pawn",
+      arena: { name: "placeholder", boxes: [] },
     });
     expect(m.myId).toBe(1);
     expect(m.view(0).status).toBe("");
@@ -132,17 +133,17 @@ describe("ClientMatch", () => {
     const theirs: ShotEvent = { shooter: 2, origin: [0, 1.7, 20], dir: [0, 0, -1], hit: null, damage: 0, length: 100 };
     const fx = m.receive(snapshot([player(1, 100), player(2, 92)], [mine, mine, theirs]), 0);
     expect(fx.filter((e) => e.type === "hitMarker")).toHaveLength(1);
-    expect(fx).toContainEqual({ type: "enemyShot", origin: [0, 1.7, 20], dir: [0, 0, -1], target: null });
+    expect(fx).toContainEqual({ type: "enemyShot", origin: [0, 1.7, 20], dir: [0, 0, -1], length: 100 });
   });
 
-  test("an enemy hit on me ends at me; on the other body, at its position", () => {
+  test("an enemy shot's tracer uses the server's length, hits included", () => {
     const m = inDuel();
     const atMe: ShotEvent = { shooter: 2, origin: [0, 1.7, 20], dir: [0, 0, -1], hit: 1, damage: 8, length: 39.6 };
     expect(m.receive(snapshot([player(1, 92), player(2, 100)], [atMe]), 0)).toContainEqual({
       type: "enemyShot",
       origin: [0, 1.7, 20],
       dir: [0, 0, -1],
-      target: "me",
+      length: 39.6,
     });
   });
 

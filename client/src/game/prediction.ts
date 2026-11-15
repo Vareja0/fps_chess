@@ -12,7 +12,7 @@ export class Predictor {
   /** Position at the start of the latest tick. */
   private prev: Vec3 = [0, 0, 0];
   private pending: InputFrame[] = [];
-  /** The duel's walls and cover (set from the duel phase; none until then). */
+  /** The duel's walls and cover (`setArena`; none until the first duel). */
   private boxes: readonly Aabb[] = [];
 
   /** The latest tick's motion state (a copy). */
@@ -31,6 +31,15 @@ export class Predictor {
   dropPending(): void {
     this.pending = [];
     this.prev = [...this.current.pos];
+  }
+
+  /**
+   * The duel's walls and cover, from the duel phase (plan arena D6, D8).
+   * Idempotent; set before the duel's first step or reconcile, re-sent duel
+   * states (pause, resume, rejoin) call it again with the same boxes.
+   */
+  setArena(boxes: readonly Aabb[]): void {
+    this.boxes = boxes;
   }
 
   /** Apply a locally generated input and remember it for replay. */

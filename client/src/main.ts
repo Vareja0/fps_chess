@@ -2,11 +2,12 @@
 // network, input, prediction, interpolation, scene and HUD, applies the
 // match's effects and draws its view each frame.
 import { Connection } from "./net/connection";
-import { type Color, type ChessMove, type Square } from "./net/protocol";
+import { type Aabb, type Color, type ChessMove, type Square } from "./net/protocol";
 import { Controls } from "./input/controls";
 import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
 import { ClientMatch, type Effect } from "./game/clientMatch";
+import { ownTracerLength } from "./game/arena";
 import { aimDir, gunSpot } from "./game/aim";
 import { advance } from "./game/fixedStep";
 import { frameFor } from "./game/movement";
@@ -303,6 +304,9 @@ function apply(effect: Effect): void {
       hud.setOverlayText(effect.prompt);
       scene.setDuelOpponent(effect.opponent);
       scene.setWeapon(effect.weapon);
+      scene.setArena(effect.arena);
+      predictor.setArena(effect.arena.boxes);
+      duelBoxes = effect.arena.boxes;
       scene.enterFirstPerson();
       hud.setCrosshair(true);
       predictor.reset(effect.spawnPos);
@@ -331,15 +335,10 @@ function apply(effect: Effect): void {
     case "hitMarker":
       hud.showHit();
       break;
-    case "enemyShot": {
-      const target = effect.target === "me" ? predictor.drawn(lastAlpha) : effect.target;
-      const o = effect.origin;
-      const length = target
-        ? Math.hypot(target[0] - o[0], target[1] + CHEST_HEIGHT - o[1], target[2] - o[2])
-        : MISS_TRACER;
-      scene.tracer(o, effect.dir, length);
+    case "enemyShot":
+      // The server measured the shot: tracers end where it ended (arena D5).
+      scene.tracer(effect.origin, effect.dir, effect.length);
       break;
-    }
     case "toast":
       hud.showToast(effect.text);
       break;
@@ -358,16 +357,12 @@ function apply(effect: Effect): void {
   }
 }
 
-/** How far a missed shot's tracer reaches (plan D10). */
-const MISS_TRACER = 60;
-/** Tracers of hits end at the target's chest, this high above its feet. */
-const CHEST_HEIGHT = 1;
-
 /** Back to the board view: stop inputs, drop duel bodies, free the mouse. */
 function leaveFirstPerson(): void {
   predictor.dropPending();
   cameraFeel.reset();
   interp.clear();
+  duelBoxes = [];
   scene.sync([]);
   scene.leaveFirstPerson();
   hud.setCrosshair(false);
@@ -381,8 +376,8 @@ let acc = 0;
 let last = performance.now();
 /** Draw buttons last shown (re-applied only on change). */
 let shownButtons: DrawButtons | null = null;
-/** Blend factor of the last drawn frame, for events between frames. */
-let lastAlpha = 0;
+/** The duel arena's walls and cover: own tracers end at the first of them (arena D5). */
+let duelBoxes: readonly Aabb[] = [];
 /** Own shots fired in this frame's ticks, drawn after the tick loop. */
 const fired: { yaw: number; pitch: number }[] = [];
 
@@ -410,13 +405,17 @@ function frame(now: number): void {
     }
   }
 
-  lastAlpha = frameStep.alpha;
   if (fired.length > 0) {
-    // Effects start where the player is drawn this frame (plan D5).
+    // Effects start where the player is drawn this frame (plan D5); a tracer
+    // ends at the first wall, cover or the floor it meets (plan arena D5).
     const p = predictor.drawn(frameStep.alpha);
     scene.muzzleFlash();
     scene.kick();
-    for (const { yaw, pitch } of fired) scene.tracer(gunSpot(p, yaw), aimDir(yaw, pitch), MISS_TRACER);
+    for (const { yaw, pitch } of fired) {
+      const spot = gunSpot(p, yaw);
+      const dir = aimDir(yaw, pitch);
+      scene.tracer(spot, dir, ownTracerLength(spot, dir, duelBoxes));
+    }
     fired.length = 0;
   }
 

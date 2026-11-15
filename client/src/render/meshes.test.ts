@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import * as THREE from "three";
 import {
   boardFrameMaterial,
+  buildArena,
   buildBoard,
   duelBody,
   kickOffset,
@@ -16,6 +17,7 @@ import {
   TILE_TOP,
 } from "./meshes";
 import { HITBOX_HEIGHT } from "../game/aim";
+import type { Arena } from "../net/protocol";
 import { HIGHLIGHT, PALETTE } from "./palette";
 import { toonMaterial } from "./toon";
 
@@ -110,6 +112,47 @@ describe("duel bodies", () => {
   test("without the chess set, the placeholder shape stands in", () => {
     const body = duelBody(null, "pawn", "white");
     expect(height(body).h).toBeCloseTo(1.8, 5);
+  });
+});
+
+describe("buildArena (plan arena D7)", () => {
+  // A north wall and one cover block, as the placeholder arena has them.
+  const arena: Arena = {
+    name: "test",
+    boxes: [
+      { min: [-21, 0, 28], max: [21, 4, 29] },
+      { min: [11, 0, 15], max: [13, 1.2, 17] },
+    ],
+  };
+  const built = buildArena(arena);
+  built.updateMatrixWorld(true);
+  const meshes: THREE.Mesh[] = [];
+  built.traverse((n) => n instanceof THREE.Mesh && meshes.push(n));
+  // Geometry vertices are f32: 1.2 stores as 1.2000000476…, so not exact.
+  const withSize = (x: number, y: number, z: number) =>
+    meshes.find((m) => {
+      m.geometry.computeBoundingBox();
+      const s = m.geometry.boundingBox!.getSize(new THREE.Vector3());
+      return Math.abs(s.x - x) < 1e-6 && Math.abs(s.y - y) < 1e-6 && Math.abs(s.z - z) < 1e-6;
+    })!;
+
+  test("a 40 × 56 toon floor at y = 0, lying flat", () => {
+    expect(meshes).toHaveLength(3);
+    const floor = withSize(40, 56, 0)!;
+    expect(floor.material).toBe(toonMaterial(PALETTE.arenaFloor));
+    expect(floor.position.y).toBe(0);
+    expect(floor.rotation.x).toBeCloseTo(-Math.PI / 2, 6);
+  });
+
+  test("walls in the frame colour, inner cover in light wood, outlined toon boxes", () => {
+    const wall = withSize(42, 4, 1)!;
+    expect(wall.material).toBe(toonMaterial(PALETTE.frame));
+    expect(wall.position.z).toBeCloseTo(28.5, 6);
+    const cover = withSize(2, 1.2, 2)!;
+    expect(cover.material).toBe(toonMaterial(PALETTE.arenaCover));
+    expect(cover.position.x).toBeCloseTo(12, 6);
+    // Outlined = the shared toon material, no opt-out flag (as the weapon box).
+    for (const m of meshes) expect((m.material as THREE.Material).userData.outlineParameters).toBeUndefined();
   });
 });
 

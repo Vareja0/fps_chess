@@ -10,6 +10,9 @@ export const PALETTE = {
   frame: 0x5b3a29,
   background: 0x8fd3f0,
   outline: 0x1a1a1a,
+  /** Duel arena (plan arena D7): floor darker than the dark squares, inner cover light wood. */
+  arenaFloor: 0x5e8a45,
+  arenaCover: 0xc8a16b,
 } as const;
 
 /** Square highlight colours. */

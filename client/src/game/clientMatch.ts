@@ -4,6 +4,7 @@
 // weapon model and the damage flash. `main.ts` is its adapter: it applies
 // the effects to the scene and HUD and draws the view each frame.
 import type {
+  Arena,
   Board,
   Clocks,
   Color,
@@ -43,6 +44,8 @@ export type Effect =
       weapon: WeaponKind;
       opponent: Piece;
       prompt: string;
+      /** The duel's arena: the predictor collides with it, the scene draws it. */
+      arena: Arena;
     }
   /** A paused duel runs again: inputs sent before the pause were dropped. */
   | { type: "resumed" }
@@ -51,8 +54,8 @@ export type Effect =
   | { type: "hideOutcome" }
   | { type: "damage"; strength: number }
   | { type: "hitMarker" }
-  /** An enemy shot's tracer; `target` is where a hit ends ("me": my drawn position). */
-  | { type: "enemyShot"; origin: Vec3; dir: Vec3; target: Vec3 | "me" | null }
+  /** An enemy shot's tracer, as long as the server says it flew (plan arena D5). */
+  | { type: "enemyShot"; origin: Vec3; dir: Vec3; length: number }
   | { type: "toast"; text: string }
   | { type: "gameOver"; text: string };
 
@@ -215,6 +218,7 @@ export class ClientMatch {
       weapon: p.weapon.kind,
       opponent: them,
       prompt: fightPrompt(me.kind, them.kind),
+      arena: p.arena,
     };
   }
 
@@ -233,9 +237,7 @@ export class ClientMatch {
         iHit ||= s.hit !== null; // own tracers were drawn when fired
         continue;
       }
-      const target =
-        s.hit === null ? null : s.hit === this.myId ? "me" : (msg.entities.find((e) => e.id === s.hit)?.pos ?? null);
-      fx.push({ type: "enemyShot", origin: s.origin, dir: s.dir, target });
+      fx.push({ type: "enemyShot", origin: s.origin, dir: s.dir, length: s.length });
     }
     if (iHit) fx.push({ type: "hitMarker" });
     for (const e of msg.entities) {
