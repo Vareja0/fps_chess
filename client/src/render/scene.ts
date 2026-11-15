@@ -4,6 +4,7 @@
 // until it loads they show as flat tiles and cylinders. Players are capsules.
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { OutlineEffect } from "three/examples/jsm/effects/OutlineEffect.js";
 import type { Board, Color, EntityState, NetId, PieceKind, Square } from "../net/protocol";
 import type { PieceMove } from "../game/boardDiff";
 import { squareKey } from "../game/board";
@@ -57,6 +58,12 @@ interface Slide {
 
 export class GameScene {
   readonly renderer = new THREE.WebGLRenderer({ antialias: true });
+  /** Draws dark outlines around every mesh whose material allows it (D7). */
+  private outline = new OutlineEffect(this.renderer, {
+    defaultThickness: 0.004,
+    defaultColor: new THREE.Color(PALETTE.outline).toArray(),
+    defaultAlpha: 1,
+  });
   readonly camera = new THREE.PerspectiveCamera(75, 1, 0.1, 500);
   private scene = new THREE.Scene();
   private meshes = new Map<NetId, THREE.Object3D>();
@@ -286,7 +293,7 @@ export class GameScene {
 
   render(now = performance.now()): void {
     this.updateSlides(now);
-    this.renderer.render(this.scene, this.camera);
+    this.outline.render(this.scene, this.camera);
   }
 
   /** Use the chess set's board and one piece template per type/color. */
