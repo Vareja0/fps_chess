@@ -123,6 +123,12 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                         session = State::InMatch { events, handle, side };
                     }
                 }
+                Some(SessionEvent::Replaced) => {
+                    // Our seat was rejoined elsewhere (D20).
+                    session = State::Idle;
+                    let err = ServerMessage::Error { message: "rejoined elsewhere".into() };
+                    if !send(&mut sink, &err).await { break; }
+                }
                 Some(SessionEvent::ToClient(msg)) => {
                     let ended = matches!(msg, ServerMessage::MatchEnded { .. });
                     if !send(&mut sink, &msg).await { break; }

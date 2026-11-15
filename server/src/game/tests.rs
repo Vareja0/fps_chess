@@ -1014,7 +1014,7 @@ async fn next_message_within(rx: &mut Rx, d: Duration) -> ServerMessage {
         match next_event_within(rx, d).await {
             SessionEvent::ToClient(ServerMessage::Snapshot { .. }) => continue,
             SessionEvent::ToClient(msg) => return msg,
-            SessionEvent::Assigned(..) => panic!("unexpected Assigned"),
+            _ => panic!("expected a message for the client"),
         }
     }
 }
@@ -1304,6 +1304,37 @@ async fn a_rejoined_seat_takes_inputs_from_its_new_session_from_seq_one() {
             break;
         }
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_rejoin_takes_over_a_seat_whose_old_session_is_still_seated() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    let mut rw2 = rejoin(&h, "token-w", "w2").await;
+    rejoined(&mut rw2, Color::White, "bob", "token-w").await;
+    // The old session is told it was replaced.
+    loop {
+        match next_event(&mut rw).await {
+            SessionEvent::ToClient(ServerMessage::Snapshot { .. }) => continue,
+            SessionEvent::Replaced => break,
+            _ => panic!("expected Replaced"),
+        }
+    }
+    // Its late Leave is for a session no longer seated.
+    h.send(leave("w")).await.unwrap();
+    assert_eq!(
+        pause_of(&next_state_skipping_snapshots(&mut rb).await).0,
+        None
+    );
+    advance(Duration::from_secs(1)).await;
+    // No grace was used (and the late Leave paused nothing): a real
+    // disconnect now gets the full budget.
+    h.send(leave("w2")).await.unwrap();
+    let paused = next_state_skipping_snapshots(&mut rb).await;
+    assert_eq!(
+        pause_of(&paused),
+        (Some(Color::White), Some(15_000), pause_of(&paused).2)
+    );
 }
 
 #[tokio::test(start_paused = true)]

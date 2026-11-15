@@ -94,6 +94,8 @@ pub enum SessionEvent {
     ToClient(ServerMessage),
     /// You are in this match, playing this side; send commands to it.
     Assigned(MatchHandle, Color),
+    /// Another session rejoined your seat; you are no longer in the match.
+    Replaced,
 }
 
 /// A player taking one side of a match.
@@ -715,7 +717,7 @@ impl Match {
         }
     }
 
-    /// A new session takes back an away seat during a duel (D19).
+    /// A new session takes back a seat during a duel, away or not (D19).
     fn rejoin(
         &mut self,
         token: &str,
@@ -726,7 +728,7 @@ impl Match {
         let side = self
             .clients
             .values()
-            .find(|c| c.rejoin_token == token && c.away_since.is_some())
+            .find(|c| c.rejoin_token == token)
             .map(|c| c.side);
         let handle = self.me.as_ref().and_then(WeakMatchHandle::upgrade);
         let (Some(side), Some(handle), MatchPhase::Duel { attacker, duel, .. }) =
@@ -747,8 +749,12 @@ impl Match {
             .map(|c| c.name.clone())
             .unwrap_or_default();
         let client = self.clients.get_mut(&side).expect("found above");
-        if let Some(since) = client.away_since.take() {
-            client.grace_left = client.grace_left.saturating_sub(now - since);
+        match client.away_since.take() {
+            Some(since) => client.grace_left = client.grace_left.saturating_sub(now - since),
+            // Taking over a seated session (D19, D27).
+            None => {
+                let _ = client.tx.try_send(SessionEvent::Replaced);
+            }
         }
         client.session_id = session_id;
         client.tx = tx;
