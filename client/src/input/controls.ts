@@ -20,7 +20,10 @@ export class Controls {
       if (e.code === "KeyR" && !e.repeat && this.locked) this.reload.press();
     });
     addEventListener("keyup", (e) => this.keys.delete(e.code));
-    addEventListener("blur", () => this.keys.clear());
+    addEventListener("blur", () => {
+      this.keys.clear();
+      this.firing = false;
+    });
     addEventListener("mousedown", (e) => e.button === 0 && this.locked && (this.firing = true));
     addEventListener("mouseup", (e) => e.button === 0 && (this.firing = false));
     // Losing the pointer lock lets go of the trigger (plan D7).

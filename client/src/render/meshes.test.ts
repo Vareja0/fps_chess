@@ -92,8 +92,12 @@ describe("duel bodies", () => {
     }
   });
 
-  test("a body from the chess-set template, in its side's colour", () => {
-    const body = duelBody(tall(3.3), "king", "black");
+  test("a body from the chess-set template, in its side's colour; the template is untouched", () => {
+    const template = tall(3.3);
+    const original = (template.children[0] as THREE.Mesh).material;
+    const body = duelBody(template, "king", "black");
+    expect((template.children[0] as THREE.Mesh).material).toBe(original);
+    expect(height(template).h).toBeCloseTo(3.3, 5);
     expect(height(body).h).toBeCloseTo(1.8, 5);
     const meshes: THREE.Mesh[] = [];
     body.traverse((n) => n instanceof THREE.Mesh && meshes.push(n));

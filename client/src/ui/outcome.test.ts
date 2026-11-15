@@ -21,6 +21,8 @@ describe("outcomeText", () => {
     expect(head("attacker", "eliminated")).toBe("Duel won — eliminated");
     expect(head("defender", "timeout")).toBe("Duel lost — time up");
     expect(head("attacker", "abandoned")).toBe("Duel won — opponent didn't return");
+    const asDefender = outcomeText({ ...bishopTakesPawn, myRole: "defender", winner: "defender", reason: "timeout" });
+    expect(asDefender.headline).toBe("Duel won — time up");
   });
 
   test("no square, no board line", () => {

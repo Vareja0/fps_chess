@@ -16,7 +16,7 @@ import { Controls } from "./input/controls";
 import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
 import { WeaponModel } from "./game/weapon";
-import { OutcomeQueue } from "./game/outcome";
+import { OutcomeQueue } from "./ui/outcome";
 import { damageFlash } from "./game/damage";
 import { aimDir, gunSpot } from "./game/aim";
 import { advance } from "./game/fixedStep";
@@ -305,6 +305,7 @@ conn.onMessage((msg) => {
         drawButtons({ inMatch: true, phase: msg.phase.type, drawOffer: msg.draw_offer, mySide: mySide ?? "white" }),
       );
       shown = { phase: msg.phase, toMove: msg.side_to_move, clocks: msg.clocks, at: performance.now() };
+      // Before the duel-start reset below: the post-duel state consumes the stored outcome (plan D6).
       const outcome = outcomes.state(msg.phase.type, msg.clocks.running, msg.last_move);
       if (outcome) hud.showOutcome(outcome);
       if (msg.phase.type === "duel" && myId === undefined) {

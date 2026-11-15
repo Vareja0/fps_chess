@@ -4,10 +4,10 @@ import type {
   DuelEndReason,
   DuelRole,
   GameResult,
-  RejectReason,
-  ResultReason,
   Piece,
   PieceKind,
+  RejectReason,
+  ResultReason,
   WeaponKind,
 } from "../net/protocol";
 

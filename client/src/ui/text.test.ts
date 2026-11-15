@@ -83,6 +83,7 @@ describe("duelHud", () => {
       weapon: { ...base.weapon, reloading: true },
     });
     expect(hud.weapon).toBe("Pistol Reloading…");
+    expect(duelHud({ ...base, timeLeftMs: -250 }).timer).toBe("0:00");
     expect([hud.myHealth, hud.enemyHealth]).toEqual([0, 100]);
   });
 });

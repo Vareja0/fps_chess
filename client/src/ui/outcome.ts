@@ -1,7 +1,7 @@
 // The outcome panel after a duel (plan: docs/plans/duel-view.md, D5, D6). Pure.
 import type { ChessMove, DuelEndReason, DuelRole, PieceKind, Square } from "../net/protocol";
-import { duelEndedText } from "../ui/text";
-import { squareName } from "./board";
+import { squareName } from "../game/board";
+import { duelEndedText } from "./text";
 
 export interface DuelOutcome {
   winner: DuelRole;

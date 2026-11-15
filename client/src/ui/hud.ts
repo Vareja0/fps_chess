@@ -44,7 +44,7 @@ export class Hud {
 
   constructor() {
     this.outcome.addEventListener("click", (e) => {
-      e.stopPropagation(); // not a board click
+      e.stopPropagation();
       this.hideOutcome();
     });
   }

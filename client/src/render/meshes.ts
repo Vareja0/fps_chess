@@ -118,10 +118,16 @@ export function weaponModelSize(kind: WeaponKind): [number, number, number] {
   return WEAPON_MODEL[kind].size;
 }
 
-/** The weapon's box, pointing down -z (forward in camera space), outlined. */
+const weaponGeometry = new Map<WeaponKind, THREE.BufferGeometry>();
+
+/** The weapon's box, pointing down -z (forward in camera space), outlined. Geometry shared per kind. */
 export function weaponMesh(kind: WeaponKind): THREE.Object3D {
-  const [w, h, l] = WEAPON_MODEL[kind].size;
-  return new THREE.Mesh(new THREE.BoxGeometry(w, h, l), toonMaterial(WEAPON_MODEL[kind].color));
+  let geo = weaponGeometry.get(kind);
+  if (!geo) {
+    geo = new THREE.BoxGeometry(...WEAPON_MODEL[kind].size);
+    weaponGeometry.set(kind, geo);
+  }
+  return new THREE.Mesh(geo, toonMaterial(WEAPON_MODEL[kind].color));
 }
 
 const KICK_M = 0.05;
@@ -131,4 +137,3 @@ const KICK_MS = 60;
 export function kickOffset(ms: number): number {
   return ms >= 0 && ms < KICK_MS ? KICK_M * (1 - ms / KICK_MS) : 0;
 }
-

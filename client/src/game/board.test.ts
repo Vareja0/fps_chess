@@ -18,7 +18,6 @@ test("squares compare and key by value", () => {
   expect(squareKey({ file: 1, rank: 2 })).toBe(squareKey({ file: 1, rank: 2 }));
 });
 
-
 test("squares are written like d5", () => {
   expect(squareName({ file: 3, rank: 4 })).toBe("d5");
   expect(squareName({ file: 0, rank: 0 })).toBe("a1");
