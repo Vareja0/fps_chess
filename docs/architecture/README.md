@@ -4,9 +4,8 @@
 
 Three tiers: browser client, one Rust server process, and backing stores.
 
-> The code below is the skeleton: two-player free-roam FPS matches on the board. The target game
-> ([game-design.md](../game-design.md), ADR-0004) makes each match a two-player state machine:
-> turn-based chess, with captures resolved by a real-time duel that reuses the tick loop described here.
+> Each match is a two-player state machine ([game-design.md](../game-design.md), ADR-0004): turn-based chess
+> with clocks, and a capture switches to a real-time duel on the fixed tick. The duel is a 5 s stand-in until #7.
 
 ## Browser (client/)
 
@@ -29,8 +28,8 @@ Vite proxies `/ws` in dev so the client always uses a same-origin URL.
 | Box in diagram | Code | Role |
 | --- | --- | --- |
 | Gateway (axum + sessions) | `server/src/gateway/` | `/health`, `/ws` upgrade; one task per socket. A session is Idle, Queued (after `Join`, replies `Welcome`) or in a match (after the match sends it `Assigned`); each `Join` gets a fresh event channel |
-| Game loop (ECS, fixed tick) | `server/src/game/` | One tokio task per match with two seats (white, black), `TICK_RATE_HZ` = 30, hecs world, systems apply inputs then emit snapshots. Sends each seat `Assigned` then `MatchStarted` before any snapshot; a player leaving (or whose session is gone) ends it with `MatchEnded` |
-| Chess rules | `server/src/rules/` | `ChessGame`: legal moves, capture detection, applying quiet moves and duel-resolved captures (failed captures, exposed king, king capture), results. Wraps `cozy-chess` (ADR-0005). Not yet wired into matches (#5) |
+| Match (phases, clocks, FPS tick) | `server/src/game/` | One tokio task per match with two seats (white, black), owning a `ChessGame` (`server/src/rules/`). Chess phase is event-driven: `ProposeMove` → `MatchState` / `MoveRejected`, chess clocks with an exact flag timer, resign and draw offers. A capture starts a duel: player bodies spawn into a hecs world and the fixed `TICK_RATE_HZ` = 30 tick runs only then, sending snapshots (keeping 8 queue slots free for state messages). Start: `Assigned(side)`, `MatchStarted`, `MatchState`; end: `MatchEnded { result }` (leaving forfeits) |
+| Chess rules | `server/src/rules/` | `ChessGame`: legal moves, capture detection, applying quiet moves and duel-resolved captures (failed captures, exposed king, king capture), results. Wraps `cozy-chess` (ADR-0005). Used by the match (#5) |
 | Services (auth, matchmaking) | `server/src/services/` | Guest auth stub; in-memory FIFO queue that pairs players two at a time into a new match, side by coin flip |
 
 `server/src/storage/` connects to PostgreSQL and Redis when `DATABASE_URL` / `REDIS_URL` are set, otherwise runs without them.

@@ -43,7 +43,8 @@ The more valuable the piece, the better its gun, and each piece moves in the due
 - Played on the 3D board (`chess-set.glb`). Camera is a free/orbit view over the board, not first person.
 - **Chess clock**: 10 minutes per side, no increment. The clock runs only in the chess phase and is
   paused during duels. Running out of time loses the game (standard chess flag rules).
-- Resigning and offering a draw work as in normal chess, during the chess phase.
+- Offering a draw works as in normal chess, during the chess phase. Resigning is allowed at any time,
+  including during a duel.
 
 ## Capture → duel
 
@@ -131,6 +132,8 @@ Cooldowns, distances and speeds are _tuning_.
 
 ### Disconnects
 
+> Until reconnecting exists (#15), any disconnect is an immediate forfeit. The rules below are the target.
+
 - **During a duel**: the duel pauses for a **15 s grace period**. If the player reconnects, the duel resumes;
   if not, they lose the duel.
 - **Any disconnect** longer than **60 s** in total forfeits the game.
@@ -147,12 +150,11 @@ Decided to leave for later; not blocking current work.
 
 ## Implications for the code
 
-The current skeleton pairs queued players into two-player matches (white and black), but play is
-still free-roam: both walk the board in first person. Target shape:
+Built (#3, #4, #5): queue-paired two-player matches; the server rules engine; the match as a state machine
+(chess phase → duel on a capture → chess phase … → over) with chess clocks, resign and draw offers. The duel
+is a **stand-in** until #7: 5 s of free-roam first person, then the attacker wins.
 
-- **Server match = state machine**: `ChessTurn { side }` → `Duel { attacker, defender, move }` → back to `ChessTurn` or `GameOver`.
-- **Chess rules engine** on the server (move generation, check/mate), extended to allow king capture after a lost duel.
-- **Chess clocks** on the server, paused in duels.
+Still to build:
 - **Duel** reuses the existing fixed-tick FPS loop, prediction and interpolation, adding weapons, traits, hits and health.
   Traits must be part of the shared movement step so client prediction stays correct.
 - **Client modes**: board view (pick moves) and first-person duel view.

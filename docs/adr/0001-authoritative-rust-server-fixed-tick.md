@@ -12,6 +12,7 @@ Chess state also needs a single authority.
 - Server is authoritative. Clients send only inputs; server sends state.
 - Rust on tokio. axum for HTTP and WebSocket.
 - Each match runs in its own tokio task with a fixed tick (`TICK_RATE_HZ` = 30) and owns its world; sessions talk to it through an mpsc channel, so match state needs no locks.
+  (Since #5 the fixed tick drives only the duel phase; the chess phase is event-driven with clock timers.)
 - Simulation state lives in an ECS (hecs): small, no scheduler or engine attached, easy to swap.
 - Movement step lives in `shared` so client prediction uses the same math.
 

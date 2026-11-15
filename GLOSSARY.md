@@ -11,8 +11,8 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Side**: white or black; the player controlling those pieces. _Avoid:_ team.
 - **Chess phase**: turn-based part of a match where the side to move picks a move on the board.
 - **Move**: a chess move proposed by a player and validated by the server.
-- **Phase**: the stage a match is in: chess phase, duel, or over.
-- **Draw offer**: a player's proposal to end the game as a draw; open until the opponent accepts, declines or moves.
+- **Phase**: the stage a match is in: chess phase, duel, or over (the match has ended).
+- **Draw offer**: a player's proposal to end the game as a draw; open until the opponent accepts, declines or makes a move.
 - **Capture**: a move that would take an enemy piece. Does not resolve immediately; starts a duel.
 - **Duel**: real-time 1v1 first-person fight that decides a capture. _Avoid:_ fight, battle, round.
 - **Attacker**: in a duel, the player whose piece made the capturing move, and that piece.
@@ -27,7 +27,8 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Chess clock**: per-side thinking time (10 min); runs in the chess phase, paused during duels.
 - **Grace period**: time a duel waits for a disconnected duelist to return (15 s) before they lose it.
 - **Piece value**: standard chess value (pawn 1, knight/bishop 3, rook 5, queen 9) used to pick the weapon tier.
-- **Piece**: a chess piece on the board (`ChessPiece` component). Has a color and a kind.
+- **Piece**: a chess piece on the board. Has a color and a kind.
+- **Forfeit**: losing because you left the match (opponent wins, reason "opponent left").
 - **Board**: the 8x8 chess position (`shared::chess::Board`), and its 3D model.
 - **Square**: one board cell, `file` 0..8 (a..h) and `rank` 0..8 (1..8). `SQUARE_SIZE` world units wide.
 

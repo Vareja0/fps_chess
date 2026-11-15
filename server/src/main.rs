@@ -6,8 +6,6 @@ use tracing_subscriber::EnvFilter;
 mod config;
 mod game;
 mod gateway;
-// Not wired into matches until #5 (chess phase).
-#[allow(dead_code)]
 mod rules;
 mod services;
 mod storage;
