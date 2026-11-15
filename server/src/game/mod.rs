@@ -113,7 +113,6 @@ fn index(side: Color) -> usize {
     }
 }
 
-#[allow(dead_code)] // used by the flag (#5 slice 4)
 fn other(side: Color) -> Color {
     match side {
         Color::White => Color::Black,
@@ -148,6 +147,18 @@ impl Clocks {
     fn start(&mut self, side: Color, now: Instant) {
         self.stop(now);
         self.running = Some((side, now));
+    }
+
+    /// When the running clock reaches zero.
+    fn deadline(&self) -> Option<Instant> {
+        self.running
+            .map(|(side, since)| since + self.remaining[index(side)])
+    }
+
+    /// The side whose clock has run out, if any.
+    fn flagged(&self, now: Instant) -> Option<Color> {
+        let (side, _) = self.running?;
+        self.left(side, now).is_zero().then_some(side)
     }
 
     fn view(&self, now: Instant) -> protocol::Clocks {
@@ -218,9 +229,14 @@ impl Match {
         self.clocks.start(Color::White, Instant::now());
         let mut flow = self.announce(handle);
         while let Flow::Continue = flow {
-            flow = match rx.recv().await {
-                Some(cmd) => self.handle(cmd, Instant::now()),
-                None => Flow::End(None),
+            let flag = self.clocks.deadline();
+            flow = tokio::select! {
+                biased;
+                cmd = rx.recv() => match cmd {
+                    Some(cmd) => self.handle(cmd, Instant::now()),
+                    None => Flow::End(None),
+                },
+                _ = sleep_until_opt(flag) => self.check_flag(Instant::now()),
             };
         }
         if let Flow::End(Some(result)) = flow {
@@ -316,7 +332,22 @@ impl Match {
         }
     }
 
+    /// Running out of time loses (D7, D18).
+    fn check_flag(&mut self, now: Instant) -> Flow {
+        match self.clocks.flagged(now) {
+            Some(side) => Flow::End(Some(GameResult {
+                winner: Some(other(side)),
+                reason: ResultReason::Timeout,
+            })),
+            None => Flow::Continue,
+        }
+    }
+
     fn handle(&mut self, cmd: MatchCommand, now: Instant) -> Flow {
+        // The flag is checked before anything else is applied (D18).
+        if let Flow::End(result) = self.check_flag(now) {
+            return Flow::End(result);
+        }
         match cmd {
             // No FPS world outside duels: inputs are dropped (D9).
             MatchCommand::Input { .. } => Flow::Continue,
@@ -369,6 +400,14 @@ impl Match {
             return self.remove(vec![session_id.to_string()]);
         }
         Flow::Continue
+    }
+}
+
+/// Sleep until `at`, or forever when there is nothing to wait for.
+async fn sleep_until_opt(at: Option<Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
     }
 }
 

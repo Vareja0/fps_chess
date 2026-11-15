@@ -369,3 +369,74 @@ async fn a_seat_that_cannot_receive_its_state_forfeits() {
     );
     expect_stopped(&h).await;
 }
+
+// ---- clocks --------------------------------------------------------------
+
+async fn next_event_within(rx: &mut Rx, d: Duration) -> SessionEvent {
+    timeout(d, rx.recv())
+        .await
+        .expect("timed out waiting for an event")
+        .expect("event channel closed")
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_side_to_move_is_charged_for_its_thinking_time() {
+    let (h, mut rw, _rb) = start_both().await;
+    advance(Duration::from_secs(3)).await;
+    propose(&h, "w", "e2e4").await;
+    let state = next_state(&mut rw).await;
+    assert_eq!(
+        state.clocks,
+        Clocks {
+            white_ms: 597_000,
+            black_ms: 600_000,
+            running: Some(Color::Black),
+        }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn running_out_of_time_loses_at_exactly_ten_minutes() {
+    let (_h, mut rw, mut rb) = start_both().await;
+    advance(Duration::from_millis(599_999)).await;
+    tokio::task::yield_now().await;
+    assert!(matches!(
+        rw.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+    let ended = next_event_within(&mut rb, Duration::from_secs(1)).await;
+    let SessionEvent::ToClient(ServerMessage::MatchEnded { result }) = ended else {
+        panic!("expected MatchEnded");
+    };
+    assert_eq!(
+        result,
+        GameResult {
+            winner: Some(Color::Black),
+            reason: ResultReason::Timeout
+        }
+    );
+}
+
+#[test]
+fn a_move_after_the_flag_fell_is_never_applied() {
+    let (white, _rw) = seat("w", "alice");
+    let (black, _rb) = seat("b", "bob");
+    let mut m = Match::new("m1".into(), white, black);
+    let t0 = Instant::now();
+    m.clocks.start(Color::White, t0);
+    let flow = m.handle(
+        MatchCommand::ProposeMove {
+            session_id: "w".into(),
+            mv: mv("e2e4"),
+        },
+        t0 + Duration::from_secs(601),
+    );
+    assert!(matches!(
+        flow,
+        Flow::End(Some(GameResult {
+            winner: Some(Color::Black),
+            reason: ResultReason::Timeout
+        }))
+    ));
+    assert_eq!(m.game.board(), Board::standard());
+}
