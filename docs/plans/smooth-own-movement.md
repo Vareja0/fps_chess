@@ -19,11 +19,11 @@ whole 30 Hz ticks, but draws the own player between its last two predicted posit
 
 | # | Decision |
 | --- | --- |
-| D1 | Smoothing by interpolation (Q1a): the own player is drawn at `lerp(prev, pos, alpha)`, `alpha = acc / TICK_DT` clamped to [0, 1], where `acc` is the fixed-step accumulator left after this frame's ticks. Adds at most one tick (≤ 33 ms) of movement delay; mouse look stays per-frame and immediate. |
-| D2 | `Predictor` keeps `prev` (position at the start of the latest tick) next to `pos`. `apply(input)`: `prev = pos`, then step. `hold()`: `prev = pos` (a tick with no input). `reset(p)`: `prev = pos = p`. `reconcile(...)`: computes the corrected `pos` as today and shifts `prev` by the same correction (`prev += newPos − oldPos`), so the blend follows the corrected path and the correction itself snaps (Q2a). `drawn(alpha)` returns the blend. |
-| D3 | Every fixed tick of the client loop either applies an input (in a running duel) or calls `hold()` (paused duel, chess phase, socket closed), so a pause never freezes the view mid-blend (Q3). |
-| D4 | The accumulator maths moves to a pure helper `client/src/game/fixedStep.ts`: `advance(acc, elapsedMs) -> { ticks, acc, alpha }` with the existing 0.25 s cap on `elapsed`. `main.ts` runs `ticks` ticks and draws with `alpha`. |
-| D5 | Effects use the drawn position (Q4): own muzzle flash and tracer are queued in the tick loop and drawn after it from `predictor.drawn(alpha)`; a remote shot that hit me ends its tracer at my last drawn position. |
+| D1 | Smoothing as a blend between ticks (Q1a): the own player is drawn at `lerp(prev, pos, alpha)`, `alpha = min(acc / TICK_DT, 1)` (so in [0, 1]), where `acc` is the fixed-step accumulator (seconds) left after this frame's ticks. Adds at most one tick (≤ 33 ms) of movement delay; mouse look stays per-frame and immediate. |
+| D2 | `Predictor` keeps `prev` (position at the start of the latest tick) next to `pos`. `apply(input)`: `prev = pos`, then step. `hold()`: `prev = pos` (a tick with no input). `reset(p)`: `prev = pos = p`. `reconcile(...)`: computes the corrected `pos` as today and shifts `prev` by the same correction (`prev += newPos − oldPos`), so the blend follows the corrected path and the correction itself snaps (Q2a). `drawn(alpha)` returns the blend as a fresh `Vec3` (alpha clamped to [0, 1]); `reset` copies its argument (no aliasing). |
+| D3 | Every fixed tick of the client loop either applies an input (running duel, socket open) or calls `hold()` (every other tick: paused duel, closed socket, chess phase — harmless there), so a pause never freezes the view mid-blend (Q3). |
+| D4 | The accumulator maths moves to a pure helper `client/src/game/fixedStep.ts`: `advance(acc: seconds, elapsedMs: ms) -> { ticks: count, acc: seconds, alpha }`: adds `min(0.25, elapsedMs / 1000)`, takes whole `TICK_DT`s off as `ticks`, `alpha = min(acc / TICK_DT, 1)`. `main.ts` stores the returned `acc` back, runs `ticks` ticks and draws with `alpha`. |
+| D5 | Effects use the drawn position (Q4): a tick where the own weapon fires pushes `{ yaw, pitch }` (that input's) onto a local `fired` list; after the tick loop, if the list is not empty, one muzzle flash is shown and each entry draws a tracer from the gun spot of `predictor.drawn(alpha)` with its own yaw/pitch (several ticks in one frame share the drawn position); the list is then emptied. `frame` stores `lastDrawn = predictor.drawn(alpha)` in a module variable (initially and after every `reset`, the predictor's position); the snapshot handler ends a tracer of a remote shot that hit me at `lastDrawn`. |
 | D6 | Camera: `scene.setView(predictor.drawn(alpha), yaw, pitch)` every frame in first person. |
 
 ## Expected behaviours (Vitest, pure modules)
@@ -34,7 +34,9 @@ whole 30 Hz ticks, but draws the own player between its last two predicted posit
 - S2. `alpha` outside [0, 1] is clamped: `drawn(−1)` = `prev`, `drawn(2)` = `pos`.
 - S3. `hold()` after an `apply`: `drawn(0)` = `drawn(1)` = `pos`.
 - S4. `reset(p)` after movement: `drawn(0)` = `drawn(1)` = `p`.
-- S5. Reconcile with a correction: apply 2 forward inputs (seq 1, 2), then `reconcile(serverPos = pos after seq 1 + [1, 0, 0], ack 1)` → `pos` and `prev` both moved by +1 on x; `drawn(0.5)` is the midpoint of the shifted pair. Reconcile with no correction (server agrees) leaves `drawn` unchanged.
+- S5. Reconcile with a correction (start at the origin, well inside the arena bound): apply 2 forward inputs (seq 1, 2), then `reconcile(serverPos = pos after seq 1 + [1, 0, 0], ack 1)` → `pos` and `prev` both moved by +1 on x; `drawn(0.5)` is the midpoint of the shifted pair. Reconcile with no correction (server agrees) leaves `drawn` unchanged. With every input acked (`ack 2`, empty replay), `prev` shifts by `serverPos − oldPos`.
+- S7. `reconcile` right after `reset([0,0,0])`, no inputs: `serverPos [2,0,0]` → `drawn(0)` = `drawn(1)` = [2,0,0].
+- S8. `drawn` returns a new array each call (mutating it does not move the predictor), and `reset` does not keep the caller's array.
 - S6. Existing behaviour kept: replaying unacked inputs after reconcile gives the same `pos` as today.
 
 `client/src/game/fixedStep.ts`:
@@ -42,7 +44,7 @@ whole 30 Hz ticks, but draws the own player between its last two predicted posit
 - F1. `advance(0, 50)` at 30 Hz → 1 tick, `acc` ≈ 0.01667 s, `alpha` ≈ 0.5.
 - F2. `advance(0, 10)` → 0 ticks, `alpha` = 0.3.
 - F3. `advance(0, 1000)` → elapsed capped at 250 ms → 7 ticks, `alpha` ≈ 0.5.
-- F4. `alpha` is always in [0, 1).
+- F4. `alpha` is always in [0, 1]; `acc` returned is always < `TICK_DT`.
 
 Manual:
 
@@ -55,7 +57,8 @@ Manual:
 - Duel start / rejoin: `reset(spawn)` → no slide from the previous position.
 - Leaving first person: `reset(pos)` as today (`leaveFirstPerson`), so `prev = pos`.
 - A frame running several ticks (slow frame): `prev` is the start of the last tick only; the blend covers just that tick (correct).
-- `acc` near `TICK_DT` due to float error: `alpha` clamped below 1 by D4 (`acc < TICK_DT` after the loop).
+- `acc` near `TICK_DT` due to float error: `alpha` clamped to at most 1 (D4).
+- A snapshot reconciles right after `reset` (no `apply` yet): `prev` shifts with `pos` (S7).
 
 ## Affected files
 
@@ -65,6 +68,6 @@ Manual:
 
 ## Implementation order
 
-1. **Predictor smoothing**: `prev`, `hold`, `drawn`, reconcile shift: S1–S6.
+1. **Predictor smoothing**: `prev`, `hold`, `drawn`, reconcile shift: S1–S8.
 2. **Fixed-step helper**: `fixedStep.ts`: F1–F4.
 3. **Wiring**: `main.ts` uses `advance`, `hold`, `drawn` for the camera and effects (C1–C3); architecture doc.
