@@ -32,6 +32,11 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Board**: the 8x8 chess position (`shared::chess::Board`), and its 3D model.
 - **Square**: one board cell, `file` 0..8 (a..h) and `rank` 0..8 (1..8). `SQUARE_SIZE` world units wide.
 
+## Client
+
+- **Board view**: the client's chess-phase view: orbit camera over the board, click to select and move pieces.
+- **First-person view**: the client's duel view: you are the piece, WASD + mouse.
+
 ## Networking
 
 - **Session**: one WebSocket connection on the server, identified by a `session_id`. _Avoid:_ connection (client-side only).
