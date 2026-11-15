@@ -547,7 +547,7 @@ async fn a_capture_starts_a_duel_instead_of_capturing() {
         PhaseView::Duel {
             attacker: pawn(Color::White),
             defender: pawn(Color::Black),
-            arena: "placeholder".into(),
+            arena: shared::arena::placeholder(),
             entity_id: duel_entity(&white),
             spawn_pos: [0.0, 0.0, -20.0],
             spawn_yaw: PI,
@@ -563,7 +563,7 @@ async fn a_capture_starts_a_duel_instead_of_capturing() {
         PhaseView::Duel {
             attacker: pawn(Color::White),
             defender: pawn(Color::Black),
-            arena: "placeholder".into(),
+            arena: shared::arena::placeholder(),
             entity_id: duel_entity(&black),
             spawn_pos: [0.0, 0.0, 20.0],
             spawn_yaw: 0.0,
@@ -1223,6 +1223,40 @@ async fn a_defenders_miss_is_reported_with_no_hit() {
         (miss.shooter, miss.hit, miss.damage),
         (duel_entity(&black), None, 0)
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_arena_walls_stop_a_duelist() {
+    let (h, mut rw, mut rb) = start_both().await;
+    let (_, black) = to_duel(&h, &mut rw, &mut rb).await;
+    // Black (z = 20, facing -z) backs into the north wall (interior face z = 28).
+    let mut last_z = 0.0;
+    for seq in 1..=60 {
+        h.send(MatchCommand::Input {
+            session_id: "b".into(),
+            frame: InputFrame {
+                seq,
+                move_x: 0.0,
+                move_z: -1.0,
+                yaw: 0.0,
+                pitch: 0.0,
+                fire: false,
+                reload: false,
+                jump: false,
+            },
+        })
+        .await
+        .unwrap();
+        let (_, entities, _) = loop {
+            let snap = next_snapshot_with_shots(&mut rb).await;
+            if snap.0 == seq {
+                break snap;
+            }
+        };
+        last_z = find(&entities, duel_entity(&black)).pos[2];
+        assert!(last_z <= 27.6 + 1e-4, "through the wall: {last_z}");
+    }
+    assert!((last_z - 27.6).abs() < 1e-4, "{last_z}");
 }
 
 #[tokio::test(start_paused = true)]

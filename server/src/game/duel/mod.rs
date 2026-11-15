@@ -25,8 +25,6 @@ mod components;
 pub use combat::Outcome;
 use combat::{Combat, ROLES};
 
-/// The only arena until #9: open floor, bounded by `ARENA_HALF_SIZE`.
-pub const ARENA: &str = "placeholder";
 /// A duel's time limit (capture-duel D6).
 pub const DUEL_TIME_LIMIT: Duration = Duration::from_secs(60);
 /// Grace per duelist per duel (capture-duel D15).
@@ -72,6 +70,7 @@ pub enum Tick {
 /// The duel as one side sees it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DuelView {
+    pub arena: Arena,
     pub attacker: Piece,
     pub defender: Piece,
     pub entity_id: u64,
@@ -301,6 +300,7 @@ impl Duel {
                 dir: s.dir,
                 hit: s.hit.then(|| net_id(s.shooter.opposite())),
                 damage: s.damage,
+                length: s.length,
             })
             .collect();
         Tick::Snapshot {
@@ -319,6 +319,7 @@ impl Duel {
         let (spawn_pos, spawn_yaw) = spawn(side);
         let me = role_of(side, &self.attacker);
         DuelView {
+            arena: self.arena.clone(),
             attacker: self.attacker,
             defender: self.defender,
             entity_id: self.seat(side).net_id,

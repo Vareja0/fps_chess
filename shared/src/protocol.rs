@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    arena::Arena,
     chess::{Board, ChessMove, Color, GameResult, Piece},
     weapons::{stats, WeaponKind},
 };
@@ -178,8 +179,8 @@ pub enum PhaseView {
     Duel {
         attacker: Piece,
         defender: Piece,
-        /// Which map the duel is fought in.
-        arena: String,
+        /// The map the duel is fought in: its walls and cover.
+        arena: Arena,
         entity_id: NetId,
         spawn_pos: [f32; 3],
         spawn_yaw: f32,
@@ -229,6 +230,9 @@ pub struct ShotEvent {
     pub hit: Option<NetId>,
     /// Damage dealt; 0 on a miss.
     pub damage: u32,
+    /// How far it went: to the target, the cover or floor it met, or the
+    /// maximum range (tracers end there).
+    pub length: f32,
 }
 
 /// A duelist's role.
@@ -289,6 +293,7 @@ pub enum RejectReason {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::arena::{Aabb, Arena};
     use crate::chess::{PieceKind, ResultReason, Square};
     use crate::weapons::WeaponKind;
 
@@ -371,6 +376,7 @@ mod tests {
                 dir: [0.0, 0.0, 1.0],
                 hit: Some(2),
                 damage: 8,
+                length: 39.5,
             }],
         };
         let v = serde_json::to_value(&msg).unwrap();
@@ -381,7 +387,7 @@ mod tests {
         assert_eq!(
             v["shots"],
             json(
-                r#"[{"shooter":1,"origin":[0.0,1.5,0.0],"dir":[0.0,0.0,1.0],"hit":2,"damage":8}]"#
+                r#"[{"shooter":1,"origin":[0.0,1.5,0.0],"dir":[0.0,0.0,1.0],"hit":2,"damage":8,"length":39.5}]"#
             )
         );
     }
@@ -492,7 +498,13 @@ mod tests {
                 color: Color::Black,
                 kind: PieceKind::Pawn,
             },
-            arena: "placeholder".into(),
+            arena: Arena {
+                name: "placeholder".into(),
+                boxes: vec![Aabb {
+                    min: [0.0, 0.0, 0.0],
+                    max: [1.0, 2.0, 3.0],
+                }],
+            },
             entity_id: 7,
             spawn_pos: [0.0, 0.0, -20.0],
             spawn_yaw: 0.5,
@@ -510,7 +522,8 @@ mod tests {
             serde_json::to_value(duel_phase(None, None)).unwrap(),
             json(
                 r#"{"type":"duel","attacker":{"color":"white","kind":"pawn"},
-                    "defender":{"color":"black","kind":"pawn"},"arena":"placeholder",
+                    "defender":{"color":"black","kind":"pawn"},
+                    "arena":{"name":"placeholder","boxes":[{"min":[0.0,0.0,0.0],"max":[1.0,2.0,3.0]}]},
                     "entity_id":7,"spawn_pos":[0.0,0.0,-20.0],"spawn_yaw":0.5,
                     "time_left_ms":60000,"waiting_for":null,"grace_ms":null,
                     "weapon":{"kind":"pistol","interval_ticks":12,"magazine":8,"reload_ticks":45},

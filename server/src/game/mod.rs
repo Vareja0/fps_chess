@@ -22,7 +22,7 @@ use crate::rules::{ChessGame, DuelWinner, MoveError, MoveKind};
 
 mod duel;
 
-use duel::{Due, Duel, Entrant, Outcome, Tick, ARENA};
+use duel::{Due, Duel, Entrant, Outcome, Tick};
 
 /// Free event slots kept for state messages; snapshots are skipped when a
 /// seat's queue has this few or fewer (D17).
@@ -402,7 +402,7 @@ impl Match {
                 PhaseView::Duel {
                     attacker: v.attacker,
                     defender: v.defender,
-                    arena: ARENA.into(),
+                    arena: v.arena,
                     entity_id: v.entity_id,
                     spawn_pos: v.spawn_pos,
                     spawn_yaw: v.spawn_yaw,

@@ -17,6 +17,12 @@ export interface Aabb {
   max: Vec3;
 }
 
+/** A duel's map: walls and cover; the floor is the plane y = 0. */
+export interface Arena {
+  name: string;
+  boxes: Aabb[];
+}
+
 export interface InputFrame {
   seq: number;
   move_x: number;
@@ -93,6 +99,8 @@ export interface ShotEvent {
   dir: Vec3;
   hit: NetId | null;
   damage: number;
+  /** How far the shot went (tracers end there). */
+  length: number;
 }
 
 export interface EntityState {
@@ -111,7 +119,7 @@ export type PhaseView =
       type: "duel";
       attacker: Piece;
       defender: Piece;
-      arena: string;
+      arena: Arena;
       entity_id: NetId;
       spawn_pos: Vec3;
       spawn_yaw: number;
