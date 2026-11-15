@@ -1,0 +1,135 @@
+//! The duel arena (glossary: **Arena**, **Cover**): axis-aligned boxes for
+//! walls and cover, shared by the server (collision, hitscan) and sent to the
+//! client in the duel phase, so the layout is never mirrored by hand.
+//! Plan: docs/plans/arena.md.
+
+use serde::{Deserialize, Serialize};
+
+/// A duelist's collision body: half-width on x and z, and height from the
+/// feet. The hitbox cylinder uses the same radius and height.
+pub const BODY_HALF: f32 = 0.4;
+pub const BODY_HEIGHT: f32 = 1.8;
+
+/// An axis-aligned box.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Aabb {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+
+impl Aabb {
+    /// The box with this centre and size.
+    pub fn centred(centre: [f32; 3], size: [f32; 3]) -> Self {
+        Self {
+            min: [0, 1, 2].map(|i| centre[i] - size[i] / 2.0),
+            max: [0, 1, 2].map(|i| centre[i] + size[i] / 2.0),
+        }
+    }
+}
+
+/// A duel's map: walls and cover; the floor is the plane y = 0.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Arena {
+    pub name: String,
+    pub boxes: Vec<Aabb>,
+}
+
+/// The only arena for now (plan D1): a 40 × 56 m walled room with
+/// point-symmetric cover.
+pub fn placeholder() -> Arena {
+    let b = Aabb::centred;
+    let mut boxes = vec![
+        // Walls, 4 m high, around x in [-20, 20], z in [-28, 28].
+        b([0.0, 2.0, 28.5], [42.0, 4.0, 1.0]),
+        b([0.0, 2.0, -28.5], [42.0, 4.0, 1.0]),
+        b([20.5, 2.0, 0.0], [1.0, 4.0, 56.0]),
+        b([-20.5, 2.0, 0.0], [1.0, 4.0, 56.0]),
+        // Pillars (full cover).
+        b([-6.0, 2.0, 8.0], [2.0, 4.0, 2.0]),
+        b([6.0, 2.0, -8.0], [2.0, 4.0, 2.0]),
+        // Mid walls (tall cover).
+        b([4.0, 1.25, 3.0], [6.0, 2.5, 1.0]),
+        b([-4.0, 1.25, -3.0], [6.0, 2.5, 1.0]),
+    ];
+    // Low covers: hide a duelist up to the chest; too high to jump onto.
+    for (x, z) in [(12.0, 16.0), (-12.0, 16.0), (12.0, -16.0), (-12.0, -16.0)] {
+        boxes.push(b([x, 0.6, z], [2.0, 1.2, 2.0]));
+    }
+    Arena {
+        name: "placeholder".into(),
+        boxes,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Does the segment from `a` to `b` pass through `bx`?
+    fn segment_hits(a: [f32; 3], b: [f32; 3], bx: &Aabb) -> bool {
+        let (mut lo, mut hi) = (0.0_f32, 1.0_f32);
+        for i in 0..3 {
+            let d = b[i] - a[i];
+            if d.abs() < 1e-9 {
+                if a[i] < bx.min[i] || a[i] > bx.max[i] {
+                    return false;
+                }
+            } else {
+                let (t0, t1) = ((bx.min[i] - a[i]) / d, (bx.max[i] - a[i]) / d);
+                lo = lo.max(t0.min(t1));
+                hi = hi.min(t0.max(t1));
+            }
+        }
+        lo <= hi
+    }
+
+    #[test]
+    fn the_placeholder_has_four_walls_and_eight_cover_blocks_point_symmetric() {
+        let arena = placeholder();
+        assert_eq!(arena.name, "placeholder");
+        assert_eq!(arena.boxes.len(), 12);
+        for b in &arena.boxes {
+            let mirrored = Aabb {
+                min: [-b.max[0], b.min[1], -b.max[2]],
+                max: [-b.min[0], b.max[1], -b.min[2]],
+            };
+            assert!(arena.boxes.contains(&mirrored), "{b:?} has no mirror");
+        }
+    }
+
+    #[test]
+    fn the_walls_enclose_a_40_by_56_room() {
+        let boxes = placeholder().boxes;
+        let walls: Vec<_> = boxes
+            .iter()
+            .filter(|b| {
+                b.max[1] == 4.0 && (b.max[0] - b.min[0] > 40.0 || b.max[2] - b.min[2] > 50.0)
+            })
+            .collect();
+        assert_eq!(walls.len(), 4);
+        assert!(walls.iter().any(|b| b.min[2] == 28.0));
+        assert!(walls.iter().any(|b| b.max[2] == -28.0));
+        assert!(walls.iter().any(|b| b.min[0] == 20.0));
+        assert!(walls.iter().any(|b| b.max[0] == -20.0));
+    }
+
+    #[test]
+    fn spawns_are_clear_and_see_each_other() {
+        let boxes = placeholder().boxes;
+        let body = |z: f32| {
+            Aabb::centred(
+                [0.0, BODY_HEIGHT / 2.0, z],
+                [2.0 * BODY_HALF, BODY_HEIGHT, 2.0 * BODY_HALF],
+            )
+        };
+        for z in [-20.0, 20.0] {
+            let b = body(z);
+            assert!(boxes
+                .iter()
+                .all(|bx| (0..3).any(|i| b.max[i] <= bx.min[i] || b.min[i] >= bx.max[i])));
+        }
+        assert!(boxes
+            .iter()
+            .all(|bx| !segment_hits([0.0, 1.7, -20.0], [0.0, 1.7, 20.0], bx)));
+    }
+}

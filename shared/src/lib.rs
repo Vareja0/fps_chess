@@ -4,6 +4,7 @@
 //! The browser client mirrors these by hand in `client/src/net/protocol.ts`
 //! and `client/src/game/movement.ts`. Change both sides together.
 
+pub mod arena;
 pub mod chess;
 pub mod movement;
 pub mod protocol;
