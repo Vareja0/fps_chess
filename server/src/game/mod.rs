@@ -57,6 +57,18 @@ pub enum MatchCommand {
         session_id: String,
         mv: ChessMove,
     },
+    Resign {
+        session_id: String,
+    },
+    OfferDraw {
+        session_id: String,
+    },
+    AcceptDraw {
+        session_id: String,
+    },
+    DeclineDraw {
+        session_id: String,
+    },
 }
 
 /// What a match (or the matchmaker) sends to a session.
@@ -456,7 +468,55 @@ impl Match {
                 }
             }
             MatchCommand::ProposeMove { session_id, mv } => self.propose(&session_id, mv, now),
+            MatchCommand::Resign { session_id } => match self.side_of(&session_id) {
+                // Any phase, including a duel (D6).
+                Some(side) => Flow::End(Some(GameResult {
+                    winner: Some(other(side)),
+                    reason: ResultReason::Resignation,
+                })),
+                None => Flow::Continue,
+            },
+            MatchCommand::OfferDraw { session_id } => {
+                match (self.side_of(&session_id), &self.phase, self.draw_offer) {
+                    (Some(side), MatchPhase::Chess, None) => {
+                        self.draw_offer = Some(side);
+                        self.broadcast_state(now)
+                    }
+                    _ => Flow::Continue,
+                }
+            }
+            MatchCommand::AcceptDraw { session_id } => {
+                if self.answers_offer(&session_id) {
+                    Flow::End(Some(GameResult {
+                        winner: None,
+                        reason: ResultReason::DrawAgreement,
+                    }))
+                } else {
+                    Flow::Continue
+                }
+            }
+            MatchCommand::DeclineDraw { session_id } => {
+                if self.answers_offer(&session_id) {
+                    self.draw_offer = None;
+                    self.broadcast_state(now)
+                } else {
+                    Flow::Continue
+                }
+            }
         }
+    }
+
+    fn side_of(&self, session_id: &str) -> Option<Color> {
+        self.clients.get(session_id).map(|c| c.side)
+    }
+
+    /// `session_id` may answer the open draw offer: it is the receiver and
+    /// we are in the chess phase (D5, D20).
+    fn answers_offer(&self, session_id: &str) -> bool {
+        let Some(side) = self.side_of(session_id) else {
+            return false;
+        };
+        matches!(self.phase, MatchPhase::Chess) && self.draw_offer == Some(other(side))
     }
 
     fn propose(&mut self, session_id: &str, mv: ChessMove, now: Instant) -> Flow {
@@ -470,13 +530,18 @@ impl Match {
         if side != self.game.side_to_move() {
             return self.reject(session_id, RejectReason::NotYourTurn);
         }
-        match self.game.check_move(&mv) {
-            Ok(MoveKind::Quiet | MoveKind::KingCapture) => {}
-            Ok(MoveKind::Capture { attacker, defender }) => {
-                return self.start_duel(mv, attacker, defender, now)
-            }
+        let kind = match self.game.check_move(&mv) {
+            Ok(kind) => kind,
             Err(MoveError::Illegal) => return self.reject(session_id, RejectReason::Illegal),
             Err(e) => unreachable!("match never sees {e:?}"),
+        };
+        // The opponent's move (a capture too) declines an open offer; the
+        // offerer's own move keeps it (D5, D12).
+        if self.draw_offer == Some(other(side)) {
+            self.draw_offer = None;
+        }
+        if let MoveKind::Capture { attacker, defender } = kind {
+            return self.start_duel(mv, attacker, defender, now);
         }
         self.game
             .play(&mv, None)

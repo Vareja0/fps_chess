@@ -263,4 +263,21 @@ mod tests {
         let reply = timeout(Duration::from_millis(300), a.next()).await;
         assert!(reply.is_err(), "unexpected reply: {reply:?}");
     }
+
+    #[tokio::test]
+    async fn resigning_ends_the_match_and_the_client_can_join_again() {
+        let url = serve().await;
+        let (mut a, mut b) = paired_pair(&url).await;
+        send(&mut a, json!({"type": "resign"})).await;
+        assert_eq!(
+            next_of(&mut a, "match_ended").await["result"]["reason"],
+            "resignation"
+        );
+        assert_eq!(
+            next_of(&mut b, "match_ended").await["result"]["reason"],
+            "resignation"
+        );
+        send(&mut a, json!({"type": "join", "name": "alice"})).await;
+        next_of(&mut a, "welcome").await;
+    }
 }

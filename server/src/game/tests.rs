@@ -713,3 +713,159 @@ async fn match_ended_reaches_a_slow_player_once_it_catches_up() {
         ResultReason::OpponentLeft
     );
 }
+
+// ---- resign and draw offers ---------------------------------------------
+
+async fn send_cmd(h: &MatchHandle, cmd: fn(String) -> MatchCommand, session: &str) {
+    h.send(cmd(session.into())).await.unwrap();
+}
+
+fn resign(session_id: String) -> MatchCommand {
+    MatchCommand::Resign { session_id }
+}
+fn offer(session_id: String) -> MatchCommand {
+    MatchCommand::OfferDraw { session_id }
+}
+fn accept(session_id: String) -> MatchCommand {
+    MatchCommand::AcceptDraw { session_id }
+}
+fn decline(session_id: String) -> MatchCommand {
+    MatchCommand::DeclineDraw { session_id }
+}
+
+#[tokio::test(start_paused = true)]
+async fn resigning_loses_on_either_turn() {
+    for (who, winner) in [("w", Color::Black), ("b", Color::White)] {
+        let (h, mut rw, _rb) = start_both().await;
+        send_cmd(&h, resign, who).await;
+        assert_eq!(
+            expect_ended(&mut rw).await,
+            GameResult {
+                winner: Some(winner),
+                reason: ResultReason::Resignation
+            }
+        );
+        expect_stopped(&h).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn resigning_during_a_duel_loses() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    send_cmd(&h, resign, "b").await;
+    assert_eq!(
+        expect_ended(&mut rw).await,
+        GameResult {
+            winner: Some(Color::White),
+            reason: ResultReason::Resignation
+        }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_accepted_draw_offer_ends_the_match_in_a_draw() {
+    let (h, mut rw, mut rb) = start_both().await;
+    send_cmd(&h, offer, "w").await;
+    assert_eq!(next_state(&mut rw).await.draw_offer, Some(Color::White));
+    assert_eq!(next_state(&mut rb).await.draw_offer, Some(Color::White));
+    send_cmd(&h, accept, "b").await;
+    assert_eq!(
+        expect_ended(&mut rw).await,
+        GameResult {
+            winner: None,
+            reason: ResultReason::DrawAgreement
+        }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_declined_draw_offer_is_withdrawn() {
+    let (h, mut rw, mut rb) = start_both().await;
+    send_cmd(&h, offer, "w").await;
+    next_state(&mut rw).await;
+    next_state(&mut rb).await;
+    send_cmd(&h, decline, "b").await;
+    assert_eq!(next_state(&mut rw).await.draw_offer, None);
+    assert_eq!(next_state(&mut rb).await.draw_offer, None);
+    assert!(!h.is_closed());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_opponents_move_declines_an_offer_but_the_offerers_does_not() {
+    let (h, mut rw, mut rb) = start_both().await;
+    send_cmd(&h, offer, "w").await;
+    next_state(&mut rw).await;
+    next_state(&mut rb).await;
+    propose(&h, "w", "e2e4").await;
+    assert_eq!(next_state(&mut rw).await.draw_offer, Some(Color::White));
+    next_state(&mut rb).await;
+    propose(&h, "b", "e7e5").await;
+    assert_eq!(next_state(&mut rw).await.draw_offer, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_opponents_capture_declines_an_open_offer() {
+    let (h, mut rw, mut rb) = start_both().await;
+    play_line(&h, &mut rw, &mut rb, &["e2e4", "d7d5"]).await;
+    next_state(&mut rw).await;
+    next_state(&mut rb).await;
+    send_cmd(&h, offer, "b").await;
+    next_state(&mut rw).await;
+    next_state(&mut rb).await;
+    propose(&h, "w", "e4d5").await;
+    let duel = next_state(&mut rw).await;
+    assert!(matches!(duel.phase, PhaseView::Duel { .. }));
+    assert_eq!(duel.draw_offer, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_offer_survives_the_offerers_own_capture_and_its_duel() {
+    let (h, mut rw, mut rb) = start_both().await;
+    play_line(&h, &mut rw, &mut rb, &["e2e4", "d7d5"]).await;
+    next_state(&mut rw).await;
+    next_state(&mut rb).await;
+    send_cmd(&h, offer, "w").await;
+    next_state(&mut rw).await;
+    next_state(&mut rb).await;
+    propose(&h, "w", "e4d5").await;
+    assert_eq!(next_state(&mut rw).await.draw_offer, Some(Color::White));
+    next_state(&mut rb).await;
+    // Answers are ignored during the duel.
+    send_cmd(&h, accept, "b").await;
+    let after = until_chess_state(&mut rw).await;
+    assert_eq!(after.draw_offer, Some(Color::White));
+    until_chess_state(&mut rb).await;
+    send_cmd(&h, accept, "b").await;
+    assert_eq!(
+        expect_ended(&mut rw).await,
+        GameResult {
+            winner: None,
+            reason: ResultReason::DrawAgreement
+        }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn pointless_draw_messages_are_ignored() {
+    let (h, mut rw, mut rb) = start_both().await;
+    send_cmd(&h, accept, "b").await; // nothing to accept
+    send_cmd(&h, decline, "w").await; // nothing to decline
+    send_cmd(&h, offer, "w").await;
+    next_state(&mut rw).await;
+    next_state(&mut rb).await;
+    send_cmd(&h, accept, "w").await; // own offer
+    send_cmd(&h, offer, "w").await; // already open
+    send_cmd(&h, offer, "b").await; // another offer is open
+    assert_quiet(&mut rw, Duration::from_millis(100)).await;
+    assert_quiet(&mut rb, Duration::from_millis(0)).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_draw_offers_during_a_duel() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    send_cmd(&h, offer, "b").await;
+    let after = until_chess_state(&mut rw).await;
+    assert_eq!(after.draw_offer, None);
+}

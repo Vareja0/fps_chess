@@ -177,11 +177,10 @@ fn to_command(msg: ClientMessage, session_id: &str) -> Option<MatchCommand> {
     match msg {
         ClientMessage::Input(frame) => Some(MatchCommand::Input { session_id, frame }),
         ClientMessage::ProposeMove { mv } => Some(MatchCommand::ProposeMove { session_id, mv }),
-        ClientMessage::OfferDraw
-        | ClientMessage::AcceptDraw
-        | ClientMessage::DeclineDraw
-        | ClientMessage::Resign
-        | ClientMessage::Join { .. }
-        | ClientMessage::Ping { .. } => None,
+        ClientMessage::Resign => Some(MatchCommand::Resign { session_id }),
+        ClientMessage::OfferDraw => Some(MatchCommand::OfferDraw { session_id }),
+        ClientMessage::AcceptDraw => Some(MatchCommand::AcceptDraw { session_id }),
+        ClientMessage::DeclineDraw => Some(MatchCommand::DeclineDraw { session_id }),
+        ClientMessage::Join { .. } | ClientMessage::Ping { .. } => None,
     }
 }
