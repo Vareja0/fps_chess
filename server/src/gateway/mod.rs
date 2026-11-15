@@ -109,4 +109,41 @@ mod tests {
         assert_eq!(started_a["opponent_name"], "bob");
         assert_eq!(started_b["opponent_name"], "alice");
     }
+
+    /// Join both clients and wait until they are paired.
+    async fn paired_pair(url: &str) -> (Client, Client) {
+        let mut a = connect(url).await;
+        let mut b = connect(url).await;
+        send(&mut a, json!({"type": "join", "name": "alice"})).await;
+        next_of(&mut a, "welcome").await;
+        send(&mut b, json!({"type": "join", "name": "bob"})).await;
+        next_of(&mut b, "welcome").await;
+        next_of(&mut a, "match_started").await;
+        next_of(&mut b, "match_started").await;
+        (a, b)
+    }
+
+    #[tokio::test]
+    async fn when_one_client_disconnects_the_other_is_told_the_match_ended() {
+        let url = serve().await;
+        let (a, mut b) = paired_pair(&url).await;
+
+        drop(a);
+        let ended = next_of(&mut b, "match_ended").await;
+        assert_eq!(ended["reason"], "opponent_left");
+    }
+
+    #[tokio::test]
+    async fn nothing_from_the_match_arrives_after_match_ended() {
+        let url = serve().await;
+        let (a, mut b) = paired_pair(&url).await;
+
+        drop(a);
+        next_of(&mut b, "match_ended").await;
+        let later = timeout(Duration::from_millis(300), b.next()).await;
+        assert!(
+            later.is_err(),
+            "unexpected message after match_ended: {later:?}"
+        );
+    }
 }
