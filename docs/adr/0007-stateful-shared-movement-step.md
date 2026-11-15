@@ -4,7 +4,7 @@ Status: accepted (2026-11-15, #19)
 
 Movement in duels gets momentum and a jump (acceleration, friction, gravity), so a duelist's movement is no
 longer a pure function of position and input. We make it a deterministic state step,
-`step(state, input, dt) -> state` with `state = { pos, vel, on_ground }`, shared by the server (authority) and the
+`step(state, input, dt) -> state` with the motion state `{ pos, vel, on_ground }`, shared by the server (authority) and the
 client (prediction), and put `vel` and `on_ground` on the wire next to `pos` so the client reconciles from the
 server's full state and replays its unacknowledged inputs exactly.
 
