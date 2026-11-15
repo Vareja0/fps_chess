@@ -124,7 +124,7 @@ pub struct Combat {
     rng: StdRng,
 }
 
-const ROLES: [DuelRole; 2] = [DuelRole::Attacker, DuelRole::Defender];
+pub(super) const ROLES: [DuelRole; 2] = [DuelRole::Attacker, DuelRole::Defender];
 
 impl Combat {
     /// Both at full health with their pieces' weapons, nobody firing.

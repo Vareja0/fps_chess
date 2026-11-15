@@ -137,8 +137,9 @@ struct Client {
     side: Color,
     name: String,
     tx: mpsc::Sender<SessionEvent>,
-    /// Last input seq applied for this seat; the duel holds it while one
-    /// runs, so it keeps counting across duels.
+    /// Last input seq applied for this seat, so it keeps counting across
+    /// duels. Stale while a duel runs (the duel holds it); `end_duel` is the
+    /// only writer.
     ack_input_seq: u32,
 }
 

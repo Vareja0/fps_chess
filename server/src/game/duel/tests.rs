@@ -82,7 +82,7 @@ fn a_duel_starts_running_with_each_side_at_its_spawn() {
 #[test]
 fn nothing_is_due_before_the_time_limit_and_a_timeout_goes_to_the_defender() {
     let t0 = Instant::now();
-    let mut duel = start(t0);
+    let duel = start(t0);
     assert_eq!(duel.due(t0 + secs(59)), None);
     match duel.due(t0 + DUEL_TIME_LIMIT) {
         Some(Due::Over(o)) => {
@@ -173,6 +173,34 @@ fn when_both_are_away_the_first_expiry_deserts_the_duel() {
     duel.away(Color::Black, t0 + secs(10));
     assert_eq!(duel.deadline(), Some(t0 + GRACE_PERIOD));
     assert_eq!(duel.due(t0 + GRACE_PERIOD), Some(Due::Deserted));
+}
+
+#[test]
+fn while_a_duelist_is_away_only_its_grace_can_run_out() {
+    // The time limit is frozen during a pause, so it can never race a grace
+    // expiry: at the instant the old time limit would have ended, the
+    // absent duelist abandons.
+    let t0 = Instant::now();
+    let mut duel = start(t0);
+    duel.away(Color::White, t0);
+    duel.back(Color::White, t0); // no grace used, time limit untouched
+    duel.away(Color::White, t0 + secs(45)); // time left 15 s, grace 15 s
+    duel.back(Color::Black, t0 + secs(45)); // black takes over: still paused by white
+    match duel.due(t0 + secs(60)) {
+        Some(Due::Abandoned { side, .. }) => assert_eq!(side, Color::White),
+        other => panic!("expected white to abandon, got {other:?}"),
+    }
+}
+
+#[test]
+fn at_most_32_inputs_wait_for_a_tick() {
+    let t0 = Instant::now();
+    let mut duel = start(t0);
+    for seq in 1..=40 {
+        duel.input(Color::White, frame(seq, 0.0, PI, false));
+    }
+    snapshot(duel.tick());
+    assert_eq!(duel.ack(Color::White), 32, "later inputs were dropped");
 }
 
 #[test]

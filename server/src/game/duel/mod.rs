@@ -21,8 +21,8 @@ use components::{NetId, Player, Transform};
 mod combat;
 mod components;
 
-use combat::Combat;
 pub use combat::Outcome;
+use combat::{Combat, ROLES};
 
 /// The only arena until #9: open floor, bounded by `ARENA_HALF_SIZE`.
 pub const ARENA: &str = "placeholder";
@@ -243,7 +243,7 @@ impl Duel {
 
     /// What is due at `now`, if anything: a grace expiry first, then the
     /// time limit.
-    pub fn due(&mut self, now: Instant) -> Option<Due> {
+    pub fn due(&self, now: Instant) -> Option<Due> {
         let expired = self.seats.iter().find_map(|s| {
             let since = s.away_since?;
             (now >= since + s.grace_left).then_some(s.side)
@@ -349,8 +349,6 @@ impl Duel {
         out
     }
 }
-
-const ROLES: [DuelRole; 2] = [DuelRole::Attacker, DuelRole::Defender];
 
 /// `side`'s role in a duel whose attacking piece is `attacker`.
 fn role_of(side: Color, attacker: &Piece) -> DuelRole {
