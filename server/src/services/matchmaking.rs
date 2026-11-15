@@ -1,16 +1,22 @@
 //! Matchmaking: a first-come-first-served queue that pairs players two at a
 //! time into their own match. In memory, one server process.
 
-use std::{collections::VecDeque, sync::Mutex};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::Mutex,
+};
 
 use tokio::sync::mpsc;
 
-use crate::game::{Match, Seat, SessionEvent};
+use crate::game::{Match, MatchHandle, Seat, SessionEvent, WeakMatchHandle};
 
 type Coin = Box<dyn Fn() -> bool + Send + Sync>;
 
 pub struct Matchmaker {
     queue: Mutex<VecDeque<Seat>>,
+    /// Rejoin token -> its match (ADR-0006). Weak, so it never keeps a match
+    /// alive; routing data, not match state.
+    rejoin: Mutex<HashMap<String, WeakMatchHandle>>,
     /// `true` = the longer-waiting player of a pair plays white.
     coin: Coin,
 }
@@ -25,6 +31,7 @@ impl Matchmaker {
     pub fn with_coin(coin: impl Fn() -> bool + Send + Sync + 'static) -> Self {
         Self {
             queue: Mutex::new(VecDeque::new()),
+            rejoin: Mutex::new(HashMap::new()),
             coin: Box::new(coin),
         }
     }
@@ -38,6 +45,7 @@ impl Matchmaker {
                 session_id,
                 name,
                 tx,
+                rejoin_token: uuid::Uuid::new_v4().to_string(),
             });
             // Sessions whose socket died before they could `leave`.
             queue.retain(|seat| !seat.tx.is_closed());
@@ -55,8 +63,24 @@ impl Matchmaker {
             };
             let match_id = uuid::Uuid::new_v4().to_string();
             tracing::info!(%match_id, white = %white.name, black = %black.name, "match started");
-            Match::new(match_id, white, black).spawn();
+            let tokens = [white.rejoin_token.clone(), black.rejoin_token.clone()];
+            let handle = Match::new(match_id, white, black).spawn().downgrade();
+            let mut rejoin = self.rejoin.lock().expect("rejoin registry poisoned");
+            rejoin.retain(|_, h| h.upgrade().is_some());
+            for token in tokens {
+                rejoin.insert(token, handle.clone());
+            }
         }
+    }
+
+    /// The running match a rejoin token belongs to.
+    pub fn rejoin_handle(&self, token: &str) -> Option<MatchHandle> {
+        let mut rejoin = self.rejoin.lock().expect("rejoin registry poisoned");
+        let handle = rejoin.get(token).and_then(WeakMatchHandle::upgrade);
+        if handle.is_none() {
+            rejoin.remove(token);
+        }
+        handle
     }
 
     /// Take a session out of the queue. No-op if it is not queued.
@@ -69,7 +93,7 @@ impl Matchmaker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::SessionEvent;
+    use crate::game::{MatchCommand, MatchHandle, SessionEvent};
     use shared::{chess::Color, protocol::ServerMessage};
     use tokio::{
         sync::mpsc,
@@ -203,5 +227,72 @@ mod tests {
         let mut d = join(&mm, "d", "dave");
         assert_eq!(paired(&mut c).await.2, "dave");
         assert_eq!(paired(&mut d).await.2, "carol");
+    }
+
+    /// Reads `Assigned` and `MatchStarted`; returns the handle and token.
+    async fn paired_with_token(rx: &mut mpsc::Receiver<SessionEvent>) -> (MatchHandle, String) {
+        let SessionEvent::Assigned(handle, _) = next_event(rx).await else {
+            panic!("first event must be Assigned");
+        };
+        match next_event(rx).await {
+            SessionEvent::ToClient(ServerMessage::MatchStarted { rejoin_token, .. }) => {
+                (handle, rejoin_token)
+            }
+            _ => panic!("second event must be MatchStarted"),
+        }
+    }
+
+    #[tokio::test]
+    async fn each_player_gets_its_own_rejoin_token() {
+        let mm = Matchmaker::with_coin(|| true);
+        let mut a = join(&mm, "a", "alice");
+        let mut b = join(&mm, "b", "bob");
+        let (_, token_a) = paired_with_token(&mut a).await;
+        let (_, token_b) = paired_with_token(&mut b).await;
+        assert!(!token_a.is_empty());
+        assert!(!token_b.is_empty());
+        assert_ne!(token_a, token_b);
+    }
+
+    #[tokio::test]
+    async fn a_rejoin_token_finds_its_running_match_only() {
+        let mm = Matchmaker::with_coin(|| true);
+        let mut a = join(&mm, "a", "alice");
+        let mut b = join(&mm, "b", "bob");
+        let (handle, token) = paired_with_token(&mut a).await;
+        paired_with_token(&mut b).await;
+        assert!(mm.rejoin_handle(&token).is_some());
+        assert!(mm.rejoin_handle("nope").is_none());
+
+        handle
+            .send(MatchCommand::Resign {
+                session_id: "a".into(),
+            })
+            .await
+            .unwrap();
+        timeout(Duration::from_secs(1), async {
+            while !handle.is_closed() {
+                sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("match should stop");
+        assert!(mm.rejoin_handle(&token).is_none());
+    }
+
+    #[tokio::test]
+    async fn the_token_registry_does_not_keep_a_match_alive() {
+        let mm = Matchmaker::with_coin(|| true);
+        let mut a = join(&mm, "a", "alice");
+        let mut b = join(&mm, "b", "bob");
+        // Read and drop every handle the sessions were given.
+        drop(paired_with_token(&mut a).await);
+        drop(paired_with_token(&mut b).await);
+        // With no handle left the match stops and drops its seat senders.
+        timeout(Duration::from_secs(1), async {
+            while a.recv().await.is_some() {}
+        })
+        .await
+        .expect("match should stop once no handle is left");
     }
 }

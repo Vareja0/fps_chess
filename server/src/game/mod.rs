@@ -95,6 +95,8 @@ pub struct Seat {
     pub session_id: String,
     pub name: String,
     pub tx: mpsc::Sender<SessionEvent>,
+    /// Secret that lets a new session take this seat back (ADR-0006).
+    pub rejoin_token: String,
 }
 
 /// Cheap, cloneable handle to a running match.
@@ -115,6 +117,27 @@ impl MatchHandle {
     pub fn is_closed(&self) -> bool {
         self.tx.is_closed()
     }
+
+    /// A handle that does not keep the match's command channel open (D21).
+    pub fn downgrade(&self) -> WeakMatchHandle {
+        WeakMatchHandle {
+            tx: self.tx.downgrade(),
+        }
+    }
+}
+
+/// Weak reference to a running match (D21).
+#[derive(Clone)]
+pub struct WeakMatchHandle {
+    tx: mpsc::WeakSender<MatchCommand>,
+}
+
+impl WeakMatchHandle {
+    /// The match, if its task still runs.
+    pub fn upgrade(&self) -> Option<MatchHandle> {
+        let tx = self.tx.upgrade()?;
+        (!tx.is_closed()).then_some(MatchHandle { tx })
+    }
 }
 
 /// How long an ending match waits to deliver `MatchEnded` to a slow client.
@@ -124,6 +147,7 @@ const MATCH_ENDED_TIMEOUT: Duration = Duration::from_secs(1);
 struct Client {
     /// The session currently playing this seat.
     session_id: String,
+    rejoin_token: String,
     side: Color,
     name: String,
     tx: mpsc::Sender<SessionEvent>,
@@ -315,6 +339,7 @@ impl Match {
             side,
             Client {
                 session_id: seat.session_id,
+                rejoin_token: seat.rejoin_token,
                 side,
                 name: seat.name,
                 tx: seat.tx,
@@ -387,7 +412,7 @@ impl Match {
                     match_id: self.match_id.clone(),
                     side: *side,
                     opponent_name,
-                    rejoin_token: String::new(),
+                    rejoin_token: client.rejoin_token.clone(),
                 }));
             if is_gone(&assigned) || is_gone(&started) {
                 gone.push(*side);
