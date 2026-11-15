@@ -434,6 +434,7 @@ mod tests {
             fire,
             reload: false,
             jump: false,
+            view_tick: 0,
         }
     }
 

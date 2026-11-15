@@ -16,6 +16,7 @@ const input = (move_x: number, move_z: number, jump = false): InputFrame => ({
   fire: false,
   reload: false,
   jump,
+  view_tick: 0,
 });
 
 const hspeed = (s: MotionState) => Math.hypot(s.vel[0], s.vel[2]);

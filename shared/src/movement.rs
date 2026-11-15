@@ -157,6 +157,7 @@ mod tests {
             fire: false,
             reload: false,
             jump,
+            view_tick: 0,
         }
     }
 

@@ -15,6 +15,7 @@ const forward = (seq: number): InputFrame => ({
   fire: false,
   reload: false,
   jump: false,
+  view_tick: 0,
 });
 
 const near = (a: Vec3, b: Vec3) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i], 6));
@@ -147,6 +148,7 @@ describe("frames while in a duel", () => {
       fire: false,
       reload: false,
       jump: false,
+      view_tick: 0,
     });
   });
 

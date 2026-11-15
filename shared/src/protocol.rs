@@ -32,6 +32,11 @@ pub struct InputFrame {
     /// Asks for a jump; sent on one frame per key press.
     #[serde(default)]
     pub jump: bool,
+    /// The server tick the client's interpolated view showed when this frame
+    /// was sampled; the server rewinds hit detection to it, capped (plan
+    /// lag-compensation D3). 0 = no information (present).
+    #[serde(default)]
+    pub view_tick: u64,
 }
 
 impl InputFrame {
@@ -47,6 +52,7 @@ impl InputFrame {
             fire: false,
             reload: false,
             jump: false,
+            view_tick: 0,
         }
     }
 }
@@ -355,6 +361,31 @@ mod tests {
     }
 
     #[test]
+    fn view_tick_defaults_to_zero_and_parses() {
+        let without: ClientMessage = serde_json::from_str(
+            r#"{"type":"input","seq":1,"move_x":0,"move_z":0,"yaw":0,"pitch":0,"fire":false}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            without,
+            ClientMessage::Input(InputFrame { view_tick: 0, .. })
+        ));
+        let with: ClientMessage = serde_json::from_str(
+            r#"{"type":"input","seq":1,"move_x":0,"move_z":0,"yaw":0,"pitch":0,"fire":false,"view_tick":41}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            with,
+            ClientMessage::Input(InputFrame { view_tick: 41, .. })
+        ));
+    }
+
+    #[test]
+    fn neutral_frames_carry_no_view_tick() {
+        assert_eq!(InputFrame::neutral(3, 0.5, 0.1).view_tick, 0);
+    }
+
+    #[test]
     fn snapshot_carries_shots_and_ammo() {
         let msg = ServerMessage::Snapshot {
             tick: 3,
@@ -411,6 +442,7 @@ mod tests {
                     fire: _,
                     reload: _,
                     jump: _,
+                    view_tick: _,
                 }) => "input",
                 ClientMessage::Ping { .. } => "ping",
                 ClientMessage::ProposeMove { .. } => "propose_move",

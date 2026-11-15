@@ -124,7 +124,7 @@ export function step(state: MotionState, input: InputFrame, dt: number, boxes: r
 
 /** A frame that moves nothing and asks for nothing, sent while the pointer is unlocked (plan D11). */
 export function neutralFrame(seq: number, yaw: number, pitch: number): InputFrame {
-  return { seq, move_x: 0, move_z: 0, yaw, pitch, fire: false, reload: false, jump: false };
+  return { seq, move_x: 0, move_z: 0, yaw, pitch, fire: false, reload: false, jump: false, view_tick: 0 };
 }
 
 /**

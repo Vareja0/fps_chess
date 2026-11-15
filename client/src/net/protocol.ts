@@ -32,6 +32,8 @@ export interface InputFrame {
   fire: boolean;
   reload: boolean;
   jump: boolean;
+  /** The server tick the interpolated view showed when sampled; 0 = none (mirror of InputFrame). */
+  view_tick: number;
 }
 
 export interface Square {

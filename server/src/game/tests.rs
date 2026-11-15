@@ -517,6 +517,7 @@ fn forward(seq: u32) -> MatchCommand {
             fire: false,
             reload: false,
             jump: false,
+            view_tick: 0,
         },
     }
 }
@@ -675,6 +676,7 @@ fn trigger(session: &str, seq: u32, fire: bool) -> MatchCommand {
             fire,
             reload: false,
             jump: false,
+            view_tick: 0,
         },
     }
 }
@@ -1065,6 +1067,7 @@ async fn the_reload_key_refills_and_a_broken_frame_cannot_trigger_it() {
             fire,
             reload,
             jump: false,
+            view_tick: 0,
         },
     };
     async fn until_ack(rx: &mut Rx, seq: u32) -> (u32, bool) {
@@ -1113,6 +1116,7 @@ async fn shots_name_the_defender_as_shooter_and_report_misses() {
             fire: true,
             reload: false,
             jump: false,
+            view_tick: 0,
         },
     })
     .await
@@ -1143,6 +1147,7 @@ async fn a_reload_survives_a_pause_and_a_rejoin_and_only_its_remaining_ticks_run
             fire: false,
             reload: true,
             jump: false,
+            view_tick: 0,
         },
     })
     .await
@@ -1209,6 +1214,7 @@ async fn a_defenders_miss_is_reported_with_no_hit() {
             fire: true,
             reload: false,
             jump: false,
+            view_tick: 0,
         },
     })
     .await
@@ -1243,6 +1249,7 @@ async fn the_arena_walls_stop_a_duelist() {
                 fire: false,
                 reload: false,
                 jump: false,
+                view_tick: 0,
             },
         })
         .await
@@ -1542,6 +1549,7 @@ async fn a_duelist_who_rejoins_in_time_resumes_the_duel_as_it_was() {
             fire: false,
             reload: false,
             jump: false,
+            view_tick: 0,
         },
     })
     .await
@@ -1645,6 +1653,7 @@ async fn a_rejoined_seat_takes_inputs_from_its_new_session_from_seq_one() {
             fire: false,
             reload: false,
             jump: false,
+            view_tick: 0,
         },
     })
     .await
@@ -1716,6 +1725,7 @@ async fn a_frame_with_a_non_finite_value_is_ignored() {
             fire: true,
             reload: false,
             jump: false,
+            view_tick: 0,
         },
     })
     .await

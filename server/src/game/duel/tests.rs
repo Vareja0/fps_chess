@@ -46,6 +46,7 @@ fn frame(seq: u32, move_z: f32, yaw: f32, fire: bool) -> InputFrame {
         fire,
         reload: false,
         jump: false,
+        view_tick: 0,
     }
 }
 
