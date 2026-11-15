@@ -6,6 +6,8 @@ describe("blend", () => {
     expect(blend(0xff0000, 0x0000ff, 0.5)).toBe(0x800080);
     expect(blend(0xff0000, 0x0000ff, 1)).toBe(0xff0000);
     expect(blend(0xff0000, 0x0000ff, 0)).toBe(0x0000ff);
+    // Each channel on its own: 0.25*ff+0.75*10, 0.25*80+0.75*20, 0.25*40+0.75*30.
+    expect(blend(0xff8040, 0x102030, 0.25)).toBe(0x4c3834);
   });
 });
 

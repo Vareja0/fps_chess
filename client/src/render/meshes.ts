@@ -21,7 +21,7 @@ export function squareCenter(s: Square): THREE.Vector3 {
   return new THREE.Vector3(s.file * SQUARE_SIZE - half + SQUARE_SIZE / 2, 0, s.rank * SQUARE_SIZE - half + SQUARE_SIZE / 2);
 }
 
-/** A material `OutlineEffect` leaves alone. */
+/** A material `OutlineEffect` leaves alone. Only for materials this module owns. */
 function noOutline<M extends THREE.Material>(m: M): M {
   m.userData.outlineParameters = { visible: false };
   return m;
@@ -35,8 +35,9 @@ export function pieceColor(side: Color): number {
 export function buildBoard(): THREE.Object3D {
   const group = new THREE.Group();
   const geo = new THREE.BoxGeometry(SQUARE_SIZE, TILE_DEPTH, SQUARE_SIZE);
-  const light = noOutline(toonMaterial(PALETTE.lightSquare));
-  const dark = noOutline(toonMaterial(PALETTE.darkSquare));
+  // Own copies: the shared cached toon materials must keep their outlines.
+  const light = noOutline(toonMaterial(PALETTE.lightSquare).clone());
+  const dark = noOutline(toonMaterial(PALETTE.darkSquare).clone());
   for (let rank = 0; rank < 8; rank++) {
     for (let file = 0; file < 8; file++) {
       const tile = new THREE.Mesh(geo, (file + rank) % 2 === 0 ? dark : light);
@@ -47,19 +48,24 @@ export function buildBoard(): THREE.Object3D {
   return group;
 }
 
+// Shared geometries: bodies and placeholders are created and dropped often.
+const placeholderGeometry = new Map<PieceKind, THREE.BufferGeometry>();
+const BODY_GEOMETRY = new THREE.CapsuleGeometry(0.4, 1.0, 4, 8).translate(0, 0.9, 0);
+
 /** Shown while the chess set loads, or if it fails to. */
 export function placeholderPiece(kind: PieceKind, color: Color): THREE.Object3D {
-  const h = PIECE_HEIGHT[kind];
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.9, h, 16), toonMaterial(pieceColor(color)));
-  mesh.geometry.translate(0, h / 2, 0);
-  return mesh;
+  let geo = placeholderGeometry.get(kind);
+  if (!geo) {
+    const h = PIECE_HEIGHT[kind];
+    geo = new THREE.CylinderGeometry(0.6, 0.9, h, 16).translate(0, h / 2, 0);
+    placeholderGeometry.set(kind, geo);
+  }
+  return new THREE.Mesh(geo, toonMaterial(pieceColor(color)));
 }
 
 /** A duelist's body, in its side's colour (D4). Feet at the origin. */
 export function playerMesh(side: Color): THREE.Object3D {
-  const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.4, 1.0, 4, 8), toonMaterial(pieceColor(side)));
-  mesh.geometry.translate(0, 0.9, 0);
-  return mesh;
+  return new THREE.Mesh(BODY_GEOMETRY, toonMaterial(pieceColor(side)));
 }
 
 const tints = new Map<number, THREE.MeshBasicMaterial>();

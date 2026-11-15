@@ -13,11 +13,22 @@ describe("buildBoard", () => {
     return tiles.find((t) => t.position.x === c.x && t.position.z === c.z)!;
   };
 
+  const colorOf = (t: THREE.Mesh) => {
+    const m = t.material as THREE.MeshToonMaterial;
+    expect(m).toBeInstanceOf(THREE.MeshToonMaterial);
+    return m.color.getHex();
+  };
+
   test("64 toon tiles, a1 dark, its neighbours light", () => {
     expect(tiles).toHaveLength(64);
-    expect(at(0, 0).material).toBe(toonMaterial(PALETTE.darkSquare));
-    expect(at(1, 0).material).toBe(toonMaterial(PALETTE.lightSquare));
-    expect(at(0, 1).material).toBe(toonMaterial(PALETTE.lightSquare));
+    expect(colorOf(at(0, 0))).toBe(PALETTE.darkSquare);
+    expect(colorOf(at(1, 0))).toBe(PALETTE.lightSquare);
+    expect(colorOf(at(0, 1))).toBe(PALETTE.lightSquare);
+  });
+
+  test("tile materials are their own, so opting them out of outlines touches nothing else", () => {
+    expect(at(0, 0).material).not.toBe(toonMaterial(PALETTE.darkSquare));
+    expect(toonMaterial(PALETTE.darkSquare).userData.outlineParameters).toBeUndefined();
   });
 
   test("tiles sit just above the board surface and are not outlined", () => {
@@ -45,6 +56,7 @@ describe("highlight materials", () => {
     expect(tint.opacity).toBe(0.55);
     expect(tint.userData.outlineParameters.visible).toBe(false);
     expect(highlightMaterial(HIGHLIGHT.check)).toBe(tint);
+    expect(highlightMaterial(HIGHLIGHT.selected)).not.toBe(tint);
 
     expect(TARGET_DISC_MATERIAL).toBeInstanceOf(THREE.MeshBasicMaterial);
     expect(TARGET_DISC_MATERIAL.opacity).toBe(0.85);

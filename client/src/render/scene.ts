@@ -33,7 +33,6 @@ type PieceKey = `${PieceKind}_${Color}`;
 /** How long a moved piece slides (plan D6). */
 const SLIDE_MS = 200;
 
-
 /** Squares to mark on the board (plan D17). */
 export interface Highlights {
   check: Square | null;
