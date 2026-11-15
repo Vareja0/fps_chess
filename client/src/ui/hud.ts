@@ -102,6 +102,26 @@ export class Hud {
     this.status.textContent = text;
   }
 
+  private duel = byId("duel-hud");
+  private duelBanner = byId("duel-banner");
+  private duelTimer = byId("duel-timer");
+  private enemyBar = byId("enemy-health");
+  private myBar = byId("my-health");
+  private weaponText = byId("duel-weapon");
+
+  /** The duel HUD (plan D2), or hide it with null. */
+  setDuelHud(
+    view: { banner: string; timer: string; myHealth: number; enemyHealth: number; weapon: string } | null,
+  ): void {
+    this.duel.classList.toggle("hidden", view === null);
+    if (!view) return;
+    this.duelBanner.textContent = view.banner;
+    this.duelTimer.textContent = view.timer;
+    setBar(this.enemyBar, view.enemyHealth);
+    setBar(this.myBar, view.myHealth);
+    this.weaponText.textContent = view.weapon;
+  }
+
   /** Short message for 2 s (plan D9). */
   showToast(text: string): void {
     clearTimeout(this.toastTimer);
@@ -161,4 +181,10 @@ export class Hud {
       .map(([k, v]) => `${k}: ${v}`)
       .join("\n");
   }
+}
+
+/** A health bar element: `.fill` width and `.value` text from 0..100. */
+function setBar(bar: HTMLElement, health: number): void {
+  (bar.querySelector(".fill") as HTMLElement).style.width = `${health}%`;
+  (bar.querySelector(".value") as HTMLElement).textContent = String(health);
 }

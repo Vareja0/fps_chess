@@ -6,6 +6,7 @@ import type {
   GameResult,
   RejectReason,
   ResultReason,
+  Piece,
   WeaponKind,
 } from "../net/protocol";
 
@@ -60,15 +61,30 @@ export function clockText(ms: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/** Duel status line: healths and time left, or the grace countdown while paused. */
-export function duelStatus(input: {
+const sideWord = (c: Color) => (c === "white" ? "White" : "Black");
+
+/** What the duel HUD shows (plan: docs/plans/duel-view.md, D2). */
+export function duelHud(input: {
+  attacker: Piece;
+  defender: Piece;
   myHealth: number;
   enemyHealth: number;
   timeLeftMs: number;
   waitingGraceMs: number | null;
-}): string {
-  if (input.waitingGraceMs !== null) return `Waiting for opponent ${clockText(input.waitingGraceMs)}`;
-  return `You ${input.myHealth} · Enemy ${input.enemyHealth} · ${clockText(input.timeLeftMs)}`;
+  weapon: { kind: WeaponKind; ammo: number; magazine: number; reloading: boolean };
+}): { banner: string; timer: string; myHealth: number; enemyHealth: number; weapon: string } {
+  const health = (h: number) => Math.max(0, Math.min(100, h));
+  const { attacker: a, defender: d } = input;
+  return {
+    banner: `${sideWord(a.color)} ${a.kind} vs ${sideWord(d.color)} ${d.kind}`,
+    timer:
+      input.waitingGraceMs === null
+        ? clockText(input.timeLeftMs)
+        : `Waiting for opponent ${clockText(input.waitingGraceMs)}`,
+    myHealth: health(input.myHealth),
+    enemyHealth: health(input.enemyHealth),
+    weapon: weaponHud(input.weapon),
+  };
 }
 
 const DUEL_REASON_TEXT: Record<DuelEndReason, string> = {

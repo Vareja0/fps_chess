@@ -26,6 +26,17 @@
       button:disabled { opacity: .6; cursor: default; }
       #overlay { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.6); cursor: pointer; font-size: 20px; }
       #overlay.hidden { display: none; }
+      #duel-hud.hidden { display: none; }
+      #duel-top { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; text-shadow: 0 1px 2px #000; }
+      #duel-banner { font: 600 20px system-ui, sans-serif; }
+      #duel-timer { font: 16px system-ui, sans-serif; }
+      .bar { position: relative; width: 220px; height: 16px; background: rgba(0,0,0,.5); border-radius: 4px; overflow: hidden; }
+      .bar .fill { position: absolute; inset: 0 auto 0 0; background: #3fbf5f; transition: width .15s; }
+      #enemy-health .fill { background: #e05050; }
+      .bar .value { position: absolute; inset: 0; text-align: center; font: 600 12px/16px system-ui, sans-serif; }
+      #my-health { position: fixed; bottom: 16px; left: 16px; width: 280px; height: 22px; pointer-events: none; }
+      #my-health .value { line-height: 22px; font-size: 14px; }
+      #duel-weapon { position: fixed; bottom: 16px; right: 16px; font: 600 20px system-ui, sans-serif; pointer-events: none; text-shadow: 0 1px 2px #000; }
     </style>
   </head>
   <body>
@@ -42,6 +53,15 @@
     <div id="toast"></div>
     <div id="gameover" class="modal hidden"><div class="box"><div id="gameover-text"></div><button id="play-again">Play again</button></div></div>
     <div id="promotion" class="modal hidden"><div class="box">Promote to<div class="row" id="promotion-options"></div></div></div>
+    <div id="duel-hud" class="hidden">
+      <div id="duel-top">
+        <div id="duel-banner"></div>
+        <div id="duel-timer"></div>
+        <div id="enemy-health" class="bar"><div class="fill"></div><div class="value"></div></div>
+      </div>
+      <div id="my-health" class="bar"><div class="fill"></div><div class="value"></div></div>
+      <div id="duel-weapon"></div>
+    </div>
     <div id="crosshair"></div>
     <div id="overlay">Click to play (WASD + mouse)</div>
     <script type="module" src="/src/main.ts"></script>

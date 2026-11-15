@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DuelEndReason, DuelRole, GameResult, ResultReason } from "../net/protocol";
-import { drawButtons, duelEndedText, duelStatus, rejectText, rejoinFailedText, resultText, weaponHud } from "./text";
+import { drawButtons, duelEndedText, duelHud, rejectText, rejoinFailedText, resultText, weaponHud } from "./text";
 
 const r = (winner: GameResult["winner"], reason: ResultReason): GameResult => ({ winner, reason });
 
@@ -50,16 +50,40 @@ describe("drawButtons", () => {
   });
 });
 
-describe("duelStatus", () => {
-  test("shows both healths and the time left", () => {
-    expect(duelStatus({ myHealth: 80, enemyHealth: 60, timeLeftMs: 42_000, waitingGraceMs: null })).toBe(
-      "You 80 · Enemy 60 · 0:42",
-    );
+describe("duelHud", () => {
+  const base = {
+    attacker: { color: "white", kind: "bishop" },
+    defender: { color: "black", kind: "pawn" },
+    myHealth: 80,
+    enemyHealth: 60,
+    timeLeftMs: 42_000,
+    waitingGraceMs: null,
+    weapon: { kind: "pistol", ammo: 7, magazine: 8, reloading: false },
+  } as const;
+
+  test("matchup, time, healths and weapon", () => {
+    expect(duelHud(base)).toEqual({
+      banner: "White bishop vs Black pawn",
+      timer: "0:42",
+      myHealth: 80,
+      enemyHealth: 60,
+      weapon: "Pistol 7/8",
+    });
   });
-  test("shows the grace countdown while the duel waits", () => {
-    expect(duelStatus({ myHealth: 80, enemyHealth: 60, timeLeftMs: 42_000, waitingGraceMs: 12_000 })).toBe(
-      "Waiting for opponent 0:12",
-    );
+
+  test("a paused duel shows the grace countdown", () => {
+    expect(duelHud({ ...base, waitingGraceMs: 12_000 }).timer).toBe("Waiting for opponent 0:12");
+  });
+
+  test("reloading and out-of-range healths", () => {
+    const hud = duelHud({
+      ...base,
+      myHealth: -5,
+      enemyHealth: 140,
+      weapon: { ...base.weapon, reloading: true },
+    });
+    expect(hud.weapon).toBe("Pistol Reloading…");
+    expect([hud.myHealth, hud.enemyHealth]).toEqual([0, 100]);
   });
 });
 

@@ -36,11 +36,10 @@ import {
   clockText,
   drawButtons,
   duelEndedText,
-  duelStatus,
+  duelHud,
   rejectText,
   rejoinFailedText,
   resultText,
-  weaponHud,
 } from "./ui/text";
 import { nextRejoinAttempt } from "./net/rejoin";
 
@@ -404,21 +403,25 @@ function statusLine(now: number): string | undefined {
     const base = c === "white" ? shown!.clocks.white_ms : shown!.clocks.black_ms;
     return shown!.clocks.running === c ? base - elapsed : base;
   };
-  const p = shown.phase;
-  const turn =
-    p.type === "duel"
-      ? `Duel: ${sideName(p.attacker.color)} ${p.attacker.kind} vs ${sideName(p.defender.color)} ${p.defender.kind} · ` +
-        duelStatus({
-          myHealth: healths.me,
-          enemyHealth: healths.enemy,
-          timeLeftMs: p.waiting_for === null ? p.time_left_ms - elapsed : p.time_left_ms,
-          waitingGraceMs: p.grace_ms === null ? null : p.grace_ms - elapsed,
-        }) +
-        (weapon
-          ? ` · ${weaponHud({ kind: p.weapon.kind, ammo: weapon.ammo, magazine: p.weapon.magazine, reloading: weapon.reloading })}`
-          : "")
-      : `${sideName(shown.toMove)} to move`;
+  if (shown.phase.type === "duel") return ""; // the duel HUD takes over (plan D2)
+  const turn = `${sideName(shown.toMove)} to move`;
   return `You are ${sideName(mySide)} vs ${opponent} · ${turn} · W ${clockText(left("white"))} | B ${clockText(left("black"))}`;
+}
+
+/** The duel HUD's values now, or null outside a duel. */
+function duelHudNow(now: number) {
+  if (!shown || shown.phase.type !== "duel" || !weapon) return null;
+  const p = shown.phase;
+  const elapsed = now - shown.at;
+  return duelHud({
+    attacker: p.attacker,
+    defender: p.defender,
+    myHealth: healths.me,
+    enemyHealth: healths.enemy,
+    timeLeftMs: p.waiting_for === null ? p.time_left_ms - elapsed : p.time_left_ms,
+    waitingGraceMs: p.grace_ms === null ? null : p.grace_ms - elapsed,
+    weapon: { kind: p.weapon.kind, ammo: weapon.ammo, magazine: p.weapon.magazine, reloading: weapon.reloading },
+  });
 }
 
 /** Back to the board view: stop inputs, drop duel bodies, free the mouse. */
@@ -472,7 +475,8 @@ function frame(now: number): void {
   if (myId !== undefined) scene.setView(predictor.drawn(frameStep.alpha), controls.yaw, controls.pitch);
   scene.render(now);
   const status = statusLine(now);
-  if (status) hud.setStatus(status);
+  if (status !== undefined) hud.setStatus(status);
+  hud.setDuelHud(duelHudNow(now));
   hud.setStats({ tick: serverTick, rtt: `${rttMs.toFixed(0)}ms`, connected: conn.open ? "yes" : "no" });
   requestAnimationFrame(frame);
 }
