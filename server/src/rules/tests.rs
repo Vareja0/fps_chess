@@ -1,5 +1,5 @@
 use super::*;
-use shared::chess::{Board, Color, PieceKind, Square};
+use shared::chess::{Board, Color, GameResult, PieceKind, ResultReason, Square};
 
 /// "e2" → Square.
 fn sq(name: &str) -> Square {
@@ -250,4 +250,108 @@ fn duel_results_must_match_the_kind_of_move() {
     );
     assert_eq!(game.board(), before);
     assert_eq!(game.side_to_move(), Color::White);
+}
+
+fn play_all(game: &mut ChessGame, moves: &[&str]) {
+    for m in moves {
+        game.play(&mv(m), None)
+            .unwrap_or_else(|e| panic!("{m}: {e:?}"));
+    }
+}
+
+fn win(winner: Color, reason: ResultReason) -> Option<GameResult> {
+    Some(GameResult {
+        winner: Some(winner),
+        reason,
+    })
+}
+
+fn draw(reason: ResultReason) -> Option<GameResult> {
+    Some(GameResult {
+        winner: None,
+        reason,
+    })
+}
+
+#[test]
+fn checkmate_ends_the_game() {
+    let mut game = ChessGame::new();
+    play_all(&mut game, &["f2f3", "e7e5", "g2g4", "d8h4"]);
+    assert_eq!(game.result(), win(Color::Black, ResultReason::Checkmate));
+    assert!(game.legal_moves().is_empty());
+    assert_eq!(game.play(&mv("a2a3"), None), Err(MoveError::GameOver));
+    assert_eq!(game.check_move(&mv("a2a3")), Err(MoveError::GameOver));
+}
+
+#[test]
+fn stalemate_is_a_draw() {
+    let mut game = ChessGame::from_fen("7k/8/6K1/5Q2/8/8/8/8 w - - 0 1");
+    game.play(&mv("f5f7"), None).unwrap();
+    assert_eq!(game.result(), draw(ResultReason::Stalemate));
+}
+
+#[test]
+fn results_are_evaluated_on_load() {
+    let game = ChessGame::from_fen("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1");
+    assert_eq!(game.result(), draw(ResultReason::Stalemate));
+}
+
+#[test]
+fn the_third_repetition_is_a_draw() {
+    let mut game = ChessGame::new();
+    let shuffle = ["g1f3", "g8f6", "f3g1", "f6g8"];
+    play_all(&mut game, &shuffle);
+    play_all(&mut game, &shuffle[..3]);
+    assert_eq!(game.result(), None);
+    play_all(&mut game, &shuffle[3..]);
+    assert_eq!(game.result(), draw(ResultReason::ThreefoldRepetition));
+}
+
+#[test]
+fn fifty_moves_without_capture_or_pawn_move_is_a_draw() {
+    let mut game = ChessGame::from_fen("7k/8/8/8/8/8/8/R6K w - - 98 80");
+    game.play(&mv("a1a2"), None).unwrap();
+    assert_eq!(game.result(), None);
+    game.play(&mv("h8g8"), None).unwrap();
+    assert_eq!(game.result(), draw(ResultReason::FiftyMoveRule));
+}
+
+#[test]
+fn mate_on_the_hundredth_half_move_is_still_mate() {
+    let mut game = ChessGame::from_fen("7k/8/6K1/8/8/8/8/R7 w - - 99 80");
+    game.play(&mv("a1a8"), None).unwrap();
+    assert_eq!(game.result(), win(Color::White, ResultReason::Checkmate));
+}
+
+#[test]
+fn only_two_kings_left_is_a_draw() {
+    let mut game = ChessGame::from_fen("7k/8/8/8/8/8/6p1/7K w - - 0 1");
+    game.play(&mv("h1g2"), Some(DuelWinner::Attacker)).unwrap();
+    assert_eq!(game.result(), draw(ResultReason::BareKings));
+}
+
+#[test]
+fn a_failed_capture_resets_the_fifty_move_count() {
+    let mut game = ChessGame::from_fen("7k/8/8/8/8/R5p1/8/7K w - - 98 80");
+    game.play(&mv("a3g3"), Some(DuelWinner::Defender)).unwrap();
+    assert_eq!(game.board().get(sq("a3")), None);
+    play_all(&mut game, &["h8g8", "h1g1"]);
+    assert_eq!(game.result(), None);
+}
+
+#[test]
+fn positions_differing_only_by_an_unusable_en_passant_square_repeat() {
+    // After 1.e4 the e3 square is not capturable, so it does not make the
+    // position different: knights out and back twice = threefold.
+    let mut game = ChessGame::new();
+    play_all(&mut game, &["e2e4", "g8f6", "g1f3", "f6g8", "f3g1"]);
+    assert_eq!(game.result(), None); // position after 1.e4 seen twice
+    play_all(&mut game, &["g8f6", "g1f3", "f6g8", "f3g1"]);
+    assert_eq!(game.result(), draw(ResultReason::ThreefoldRepetition));
+}
+
+#[test]
+fn a_halfmove_clock_of_one_hundred_loads() {
+    let game = ChessGame::from_fen("7k/8/8/8/8/8/8/R6K w - - 100 80");
+    assert_eq!(game.result(), draw(ResultReason::FiftyMoveRule));
 }

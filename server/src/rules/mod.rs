@@ -3,7 +3,7 @@
 //! Rules: docs/game-design.md; plan: docs/plans/chess-rules.md.
 
 use cozy_chess as cc;
-use shared::chess::{Board, ChessMove, Color, GameResult, Piece, PieceKind, Square};
+use shared::chess::{Board, ChessMove, Color, GameResult, Piece, PieceKind, ResultReason, Square};
 
 /// What a legal move is, decided before it is played.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +47,10 @@ enum Position {
 /// One chess game, from the standard start to its result.
 pub struct ChessGame {
     position: Position,
+    /// Positions since the last capture, pawn move or duel; the current
+    /// position is the last entry. Used for threefold repetition.
+    history: Vec<cc::Board>,
+    result: Option<GameResult>,
 }
 
 impl ChessGame {
@@ -62,9 +66,13 @@ impl ChessGame {
     }
 
     fn from_board(board: cc::Board) -> Self {
-        Self {
+        let mut game = Self {
+            history: vec![board.clone()],
             position: Position::Normal(board),
-        }
+            result: None,
+        };
+        game.evaluate();
+        game
     }
 
     pub fn side_to_move(&self) -> Color {
@@ -92,6 +100,9 @@ impl ChessGame {
         let Position::Normal(board) = &self.position else {
             return Err(MoveError::GameOver);
         };
+        if self.result.is_some() {
+            return Err(MoveError::GameOver);
+        }
         let engine_move = self.find(mv)?;
         Ok(classify(board, engine_move))
     }
@@ -114,11 +125,60 @@ impl ChessGame {
             (MoveKind::Capture { .. }, None) => return Err(MoveError::DuelResultMissing),
             (MoveKind::Quiet, Some(_)) => return Err(MoveError::UnexpectedDuelResult),
         }
+        self.record();
+        self.evaluate();
         Ok(())
     }
 
     pub fn result(&self) -> Option<GameResult> {
-        None
+        self.result
+    }
+
+    /// Add the current position to the repetition history, restarting it
+    /// after anything irreversible (capture, pawn move, duel: clock is 0).
+    fn record(&mut self) {
+        if let Position::Normal(board) = &self.position {
+            if board.halfmove_clock() == 0 {
+                self.history.clear();
+            }
+            self.history.push(board.clone());
+        }
+    }
+
+    /// Decide the result, if any, in priority order (plan D12).
+    fn evaluate(&mut self) {
+        let Position::Normal(board) = &self.position else {
+            return;
+        };
+        let side = board.side_to_move();
+        let has_moves = board.generate_moves(|_| true);
+        let reason = if !has_moves && !board.checkers().is_empty() {
+            self.result = Some(GameResult {
+                winner: Some(color_from(!side)),
+                reason: ResultReason::Checkmate,
+            });
+            return;
+        } else if !has_moves {
+            ResultReason::Stalemate
+        } else if board.occupied().len() == 2 {
+            ResultReason::BareKings
+        } else if self
+            .history
+            .iter()
+            .filter(|b| b.same_position(board))
+            .count()
+            >= 3
+        {
+            ResultReason::ThreefoldRepetition
+        } else if board.halfmove_clock() >= 100 {
+            ResultReason::FiftyMoveRule
+        } else {
+            return;
+        };
+        self.result = Some(GameResult {
+            winner: None,
+            reason,
+        });
     }
 
     fn find(&self, mv: &ChessMove) -> Result<cc::Move, MoveError> {
@@ -134,6 +194,9 @@ impl ChessGame {
         let Position::Normal(board) = &self.position else {
             return Vec::new();
         };
+        if self.result.is_some() {
+            return Vec::new();
+        }
         let mut out = Vec::new();
         board.generate_moves(|moves| {
             for m in moves {
