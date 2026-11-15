@@ -4,7 +4,8 @@
 // until it loads they show as flat tiles and cylinders. Players are capsules.
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import type { Board, Color, EntityState, NetId, PieceKind } from "../net/protocol";
+import type { Board, Color, EntityState, NetId, PieceKind, Square } from "../net/protocol";
+import type { PieceMove } from "../game/boardDiff";
 import { SQUARE_SIZE } from "../net/protocol";
 import { loadModel } from "../assets/loader";
 
@@ -20,13 +21,33 @@ const PIECE_SCALE = SQUARE_SIZE / MODEL_SQUARE_SIZE;
 
 type PieceKey = `${PieceKind}_${Color}`;
 
+/** How long a moved piece slides (plan D6). */
+const SLIDE_MS = 200;
+
+const squareKey = (s: Square) => `${s.file},${s.rank}`;
+
+/** World position of a square's centre on the board surface. */
+function squareCenter(s: Square): THREE.Vector3 {
+  const half = 4 * SQUARE_SIZE;
+  return new THREE.Vector3(s.file * SQUARE_SIZE - half + SQUARE_SIZE / 2, 0, s.rank * SQUARE_SIZE - half + SQUARE_SIZE / 2);
+}
+
+interface Slide {
+  obj: THREE.Object3D;
+  from: THREE.Vector3;
+  to: THREE.Vector3;
+  start: number;
+}
+
 export class GameScene {
   readonly renderer = new THREE.WebGLRenderer({ antialias: true });
   readonly camera = new THREE.PerspectiveCamera(75, 1, 0.1, 500);
   private scene = new THREE.Scene();
   private meshes = new Map<NetId, THREE.Object3D>();
-  /** Pieces currently on the board, rebuilt from each `MatchState`. */
+  /** Piece meshes, one per occupied square, kept across states. */
   private pieces = new THREE.Group();
+  private pieceAt = new Map<string, THREE.Object3D>();
+  private slides: Slide[] = [];
   private pieceTemplates: Map<PieceKey, THREE.Object3D> | null = null;
   /** Flat tiles until the chess set's board replaces them. */
   private board: THREE.Object3D = buildBoard();
@@ -97,22 +118,65 @@ export class GameScene {
     this.orbit.update();
   }
 
-  /** Show exactly the pieces of `board`. */
-  setBoard(board: Board): void {
-    this.pieces.clear();
-    const half = 4 * SQUARE_SIZE;
+  /**
+   * Show exactly the pieces of `board`. `moves` (from `diffMoves`) slide;
+   * everything else snaps. A running slide jumps to its end first.
+   */
+  setBoard(board: Board, moves: PieceMove[] = []): void {
+    this.finishSlides();
+    const now = performance.now();
+    for (const m of moves) {
+      const obj = this.pieceAt.get(squareKey(m.from));
+      if (!obj) continue;
+      this.pieceAt.delete(squareKey(m.from));
+      const victim = this.pieceAt.get(squareKey(m.to));
+      if (victim) this.pieces.remove(victim);
+      this.pieceAt.set(squareKey(m.to), obj);
+      obj.userData.square = m.to;
+      this.slides.push({ obj, from: obj.position.clone(), to: squareCenter(m.to), start: now });
+    }
     board.forEach((rank, r) =>
       rank.forEach((piece, f) => {
-        if (!piece) return;
-        const key: PieceKey = `${piece.kind}_${piece.color}`;
+        const square = { file: f, rank: r };
+        const key = squareKey(square);
+        const have = this.pieceAt.get(key);
+        const want: PieceKey | null = piece ? `${piece.kind}_${piece.color}` : null;
+        if (have && have.userData.pieceKey === want) return;
+        if (have) {
+          this.pieces.remove(have);
+          this.pieceAt.delete(key);
+        }
+        if (!piece || !want) return;
         const holder = new THREE.Group();
-        holder.userData.pieceKey = key;
-        const tpl = this.pieceTemplates?.get(key);
+        holder.userData.pieceKey = want;
+        holder.userData.square = square;
+        const tpl = this.pieceTemplates?.get(want);
         holder.add(tpl ? tpl.clone() : placeholderPiece(piece.kind, piece.color));
-        holder.position.set(f * SQUARE_SIZE - half + SQUARE_SIZE / 2, 0, r * SQUARE_SIZE - half + SQUARE_SIZE / 2);
+        holder.position.copy(squareCenter(square));
         this.pieces.add(holder);
+        this.pieceAt.set(key, holder);
       }),
     );
+  }
+
+  /** Remove every piece (Play again). */
+  clearBoard(): void {
+    this.slides = [];
+    this.pieces.clear();
+    this.pieceAt.clear();
+  }
+
+  private finishSlides(): void {
+    for (const s of this.slides) s.obj.position.copy(s.to);
+    this.slides = [];
+  }
+
+  private updateSlides(now: number): void {
+    this.slides = this.slides.filter((s) => {
+      const t = Math.min(1, (now - s.start) / SLIDE_MS);
+      s.obj.position.lerpVectors(s.from, s.to, t);
+      return t < 1;
+    });
   }
 
   /** Sync meshes to entity states. `skip` hides the local player's body. */
@@ -138,7 +202,8 @@ export class GameScene {
     }
   }
 
-  render(): void {
+  render(now = performance.now()): void {
+    this.updateSlides(now);
     this.renderer.render(this.scene, this.camera);
   }
 

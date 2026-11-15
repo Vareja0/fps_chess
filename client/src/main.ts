@@ -4,6 +4,7 @@ import {
   TICK_DT,
   type Clocks,
   type Color,
+  type Board,
   type EntityState,
   type NetId,
   type PhaseView,
@@ -11,6 +12,7 @@ import {
 import { Controls } from "./input/controls";
 import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
+import { diffMoves } from "./game/boardDiff";
 import { GameScene } from "./render/scene";
 import { Hud } from "./ui/hud";
 import { resultText } from "./ui/text";
@@ -29,6 +31,8 @@ let mySide: Color | undefined;
 let opponent = "";
 /** Latest match state for the status line; clocks count down locally. */
 let shown: { phase: PhaseView; toMove: Color; clocks: Clocks; at: number } | undefined;
+/** Board of the previous `MatchState`, for animating the next one. */
+let lastBoard: Board | null = null;
 let serverTick = 0;
 let rttMs = 0;
 
@@ -54,7 +58,8 @@ conn.onMessage((msg) => {
       scene.startBoardView(msg.side);
       break;
     case "match_state":
-      scene.setBoard(msg.board);
+      scene.setBoard(msg.board, diffMoves(lastBoard, msg.board));
+      lastBoard = msg.board;
       shown = { phase: msg.phase, toMove: msg.side_to_move, clocks: msg.clocks, at: performance.now() };
       if (msg.phase.type === "duel" && myId === undefined) {
         // Duel starts: first person at our spawn.
@@ -144,7 +149,7 @@ function frame(now: number): void {
 
   scene.sync(interp.sample(now), myId);
   if (myId !== undefined) scene.setView(predictor.pos, controls.yaw, controls.pitch);
-  scene.render();
+  scene.render(now);
   const status = statusLine(now);
   if (status) hud.setStatus(status);
   hud.setStats({ tick: serverTick, rtt: `${rttMs.toFixed(0)}ms`, connected: conn.open ? "yes" : "no" });
