@@ -105,6 +105,18 @@ Better piece = better gun, tied to standard chess value. Weapon categories are g
 
 Design intent: a pawn taking a queen should be possible but hard; a queen taking a pawn should be likely but not guaranteed.
 
+Starting stats (#8, all _tuning_; the table lives in `shared/src/weapons.rs`). Ticks are 1/30 s; spread is the
+cone half-angle; damage falls linearly from 100% at `near` to `min` at `far` metres. Every weapon is automatic
+(hold to fire); R reloads, and an empty magazine reloads by itself. Health is 100 for every piece.
+
+| Weapon | Damage per shot | Shots per pull | Interval | Spread | Falloff | Magazine | Reload |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Pistol (pawn) | 15 | 1 | 12 ticks (2.5/s) | 0.5° | 15→40 m, 50% | 8 | 1.5 s |
+| Shotgun (knight) | 8 | 8 pellets | 27 ticks (0.9 s) | 6° (fixed ring) | 6→20 m, 20% | 5 | 2.5 s |
+| SMG (bishop) | 9 | 1 | 3 ticks (10/s) | 3° | 12→35 m, 50% | 30 | 2 s |
+| Assault rifle (rook, king) | 14 | 1 | 4 ticks (7.5/s) | 1.5° | 25→60 m, 60% | 25 | 2.2 s |
+| LMG (queen) | 18 | 1 | 4 ticks (7.5/s) | 2° | 30→70 m, 70% | 60 | 3.5 s |
+
 ## Movement traits
 
 Each piece has one movement ability in duels that echoes how it moves on the board.
@@ -159,10 +171,10 @@ Decided to leave for later; not blocking current work.
 Built (#3–#7): queue-paired two-player matches; the server rules engine; the match as a state machine
 (chess phase → duel on a capture → chess phase … → over) with chess clocks, resign and draw offers; real
 duels on the fixed-tick FPS loop with health, a 60 s time limit, the grace period and rejoin. Every piece
-uses one placeholder hitscan gun until weapon tiers (#8).
+uses its tier's weapon (#8): server-side hitscan with spread, falloff, magazines and reloads.
 
 Still to build:
-- **Weapons** (#8), **arena** (#9), **duel view** polish (#10), **traits** (#14). Traits must be part of the
+- **Arena** (#9), **duel view** polish (#10), **lag compensation** (#11), **traits** (#14). Traits must be part of the
   shared movement step so client prediction stays correct.
 
 See [ADR-0004](adr/0004-captures-resolved-by-fps-duel.md).

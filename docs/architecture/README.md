@@ -29,7 +29,7 @@ Vite proxies `/ws` in dev so the client always uses a same-origin URL.
 | Box in diagram | Code | Role |
 | --- | --- | --- |
 | Gateway (axum + sessions) | `server/src/gateway/` | `/health`, `/ws` upgrade; one task per socket. A session is Idle, Queued (after `Join`, replies `Welcome`), Rejoining (after `Rejoin`) or in a match (after the match sends it `Assigned`); each `Join` gets a fresh event channel |
-| Match (phases, clocks, FPS tick) | `server/src/game/` | One tokio task per match with two seats (white, black), owning a `ChessGame` (`server/src/rules/`). Chess phase is event-driven: `ProposeMove` → `MatchState` / `MoveRejected`, chess clocks with an exact flag timer, resign and draw offers. A capture starts a duel: player bodies spawn into a hecs world and the fixed `TICK_RATE_HZ` = 30 tick runs only then, sending snapshots (keeping 8 queue slots free for state messages). `duel.rs` holds the pure duel rules (hitscan, health, cooldown, outcome); the match ends a duel on 0 health or its 60 s limit, sends `DuelEnded` and applies the outcome. A duelist who disconnects pauses the duel for their grace budget; `Rejoin` with the seat's token takes the seat back (ADR-0006). Start: `Assigned(side)`, `MatchStarted { rejoin_token }`, `MatchState`; end: `MatchEnded { result }` (leaving in the chess phase forfeits) |
+| Match (phases, clocks, FPS tick) | `server/src/game/` | One tokio task per match with two seats (white, black), owning a `ChessGame` (`server/src/rules/`). Chess phase is event-driven: `ProposeMove` → `MatchState` / `MoveRejected`, chess clocks with an exact flag timer, resign and draw offers. A capture starts a duel: player bodies spawn into a hecs world and the fixed `TICK_RATE_HZ` = 30 tick runs only then, sending snapshots (keeping 8 queue slots free for state messages). `duel.rs` holds the pure duel rules (each piece's weapon from `shared/src/weapons.rs`, seeded spread, hitscan, magazine and reload, health, outcome; shots are reported in snapshots); the match ends a duel on 0 health or its 60 s limit, sends `DuelEnded` and applies the outcome. A duelist who disconnects pauses the duel for their grace budget; `Rejoin` with the seat's token takes the seat back (ADR-0006). Start: `Assigned(side)`, `MatchStarted { rejoin_token }`, `MatchState`; end: `MatchEnded { result }` (leaving in the chess phase forfeits) |
 | Chess rules | `server/src/rules/` | `ChessGame`: legal moves, capture detection, applying quiet moves and duel-resolved captures (failed captures, exposed king, king capture), results. Wraps `cozy-chess` (ADR-0005). Used by the match (#5) |
 | Services (auth, matchmaking) | `server/src/services/` | Guest auth stub; in-memory FIFO queue that pairs players two at a time into a new match, side by coin flip; issues each seat a rejoin token and keeps a weak token → match registry |
 
@@ -42,6 +42,7 @@ Rust crate used by the server and mirrored by hand in the client:
 - `chess.rs`: `Board`, `Piece`, `Square`, square-to-world mapping (`SQUARE_SIZE`)
 - `protocol.rs`: `ClientMessage`, `ServerMessage`, `InputFrame`, `EntityState`
 - `movement.rs`: deterministic `step()` used for both authority and prediction
+- `weapons.rs`: the weapon tier table (server-only data; clients get `WeaponView`s in the duel phase, so it is not mirrored)
 
 ## Network loop, one tick
 
