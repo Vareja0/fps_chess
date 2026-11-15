@@ -14,6 +14,11 @@ interface Timed {
 export class Interpolator {
   private buffer: Timed[] = [];
 
+  /** Forget all buffered snapshots (e.g. a new match starts). */
+  clear(): void {
+    this.buffer = [];
+  }
+
   push(entities: EntityState[], at = performance.now()): void {
     this.buffer.push({ at, entities: new Map(entities.map((e) => [e.id, e])) });
     if (this.buffer.length > MAX_BUFFER) this.buffer.shift();

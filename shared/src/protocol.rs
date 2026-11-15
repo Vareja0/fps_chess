@@ -55,10 +55,10 @@ pub struct EntityState {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerMessage {
-    /// Reply to `Join`: who you are and how fast the server ticks.
+    /// Reply to `Join`: you are queued for a match. Who you are and how
+    /// fast the server ticks.
     Welcome {
         session_id: String,
-        entity_id: NetId,
         tick_rate: u32,
     },
     /// Full world state after a tick. `ack_input_seq` is the last input
@@ -147,6 +147,18 @@ mod tests {
                 r#"{"type":"match_started","match_id":"m","side":"white","opponent_name":"bob",
                     "entity_id":3,"spawn_pos":[0.0,0.0,-20.0],"spawn_yaw":0.0}"#
             )
+        );
+    }
+
+    #[test]
+    fn welcome_json_shape() {
+        let msg = ServerMessage::Welcome {
+            session_id: "s".into(),
+            tick_rate: 30,
+        };
+        assert_eq!(
+            serde_json::to_value(&msg).unwrap(),
+            json(r#"{"type":"welcome","session_id":"s","tick_rate":30}"#)
         );
     }
 

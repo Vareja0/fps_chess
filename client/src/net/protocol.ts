@@ -38,7 +38,7 @@ export interface EntityState {
 export type MatchEndReason = "opponent_left";
 
 export type ServerMessage =
-  | { type: "welcome"; session_id: string; entity_id: NetId; tick_rate: number }
+  | { type: "welcome"; session_id: string; tick_rate: number }
   | { type: "snapshot"; tick: number; ack_input_seq: number; entities: EntityState[] }
   | {
       type: "match_started";

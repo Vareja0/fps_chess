@@ -12,6 +12,15 @@ pub struct Storage {
 }
 
 impl Storage {
+    /// No PostgreSQL, no Redis (tests).
+    #[cfg(test)]
+    pub fn none() -> Self {
+        Self {
+            db: None,
+            redis: None,
+        }
+    }
+
     pub async fn connect(config: &Config) -> anyhow::Result<Self> {
         let db = match &config.database_url {
             Some(url) => {

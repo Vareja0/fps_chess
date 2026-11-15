@@ -9,6 +9,12 @@ export class Predictor {
   pos: Vec3 = [0, 0, 0];
   private pending: InputFrame[] = [];
 
+  /** Start over at `pos` with no inputs awaiting acknowledgement. */
+  reset(pos: Vec3): void {
+    this.pos = pos;
+    this.pending = [];
+  }
+
   /** Apply a locally generated input and remember it for replay. */
   apply(input: InputFrame): void {
     this.pending.push(input);

@@ -30,7 +30,15 @@ conn.onOpen(() => {
 conn.onMessage((msg) => {
   switch (msg.type) {
     case "welcome":
+      break;
+    case "match_started":
       myId = msg.entity_id;
+      predictor.reset(msg.spawn_pos);
+      interp.clear();
+      controls.yaw = msg.spawn_yaw;
+      controls.pitch = 0;
+      break;
+    case "match_ended":
       break;
     case "snapshot": {
       serverTick = msg.tick;

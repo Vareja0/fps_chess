@@ -1,10 +1,17 @@
 //! Game loop: one tokio task per match, fixed tick, ECS world (hecs).
 //! Server is authoritative; clients only send inputs.
+//!
+//! A match has exactly two seats, white and black. On start it sends each
+//! seat `Assigned` (the handle to talk back) and then `MatchStarted`, both
+//! before the first snapshot.
 
-use std::collections::{HashMap, VecDeque};
+use std::{
+    collections::{HashMap, VecDeque},
+    f32::consts::PI,
+};
 
 use shared::{
-    chess::Board,
+    chess::{Board, Color},
     protocol::{InputFrame, ServerMessage},
     TICK_DT, TICK_RATE_HZ,
 };
@@ -18,13 +25,13 @@ mod systems;
 
 use components::{ChessPiece, NetId, Player, Transform};
 
+/// White starts behind rank 1 (-z) facing the board (+z, yaw PI).
+const WHITE_SPAWN: ([f32; 3], f32) = ([0.0, 0.0, -20.0], PI);
+/// Black starts behind rank 8 (+z) facing the board (-z, yaw 0).
+const BLACK_SPAWN: ([f32; 3], f32) = ([0.0, 0.0, 20.0], 0.0);
+
 /// Messages from sessions into a match task.
 pub enum MatchCommand {
-    Join {
-        session_id: String,
-        name: String,
-        tx: mpsc::Sender<ServerMessage>,
-    },
     Input {
         session_id: String,
         frame: InputFrame,
@@ -32,6 +39,21 @@ pub enum MatchCommand {
     Leave {
         session_id: String,
     },
+}
+
+/// What a match (or the matchmaker) sends to a session.
+pub enum SessionEvent {
+    /// Forward this message to the client.
+    ToClient(ServerMessage),
+    /// You are in this match; send inputs to it.
+    Assigned(MatchHandle),
+}
+
+/// A player taking one side of a match.
+pub struct Seat {
+    pub session_id: String,
+    pub name: String,
+    pub tx: mpsc::Sender<SessionEvent>,
 }
 
 /// Cheap, cloneable handle to a running match.
@@ -52,15 +74,20 @@ impl MatchHandle {
 /// Max queued inputs per player; older ones are dropped.
 const MAX_PENDING_INPUTS: usize = 32;
 
-/// Per-connected-player bookkeeping that is not simulation state.
+/// Per-seat bookkeeping that is not simulation state.
 struct Client {
+    side: Color,
+    name: String,
     entity: hecs::Entity,
-    tx: mpsc::Sender<ServerMessage>,
+    net_id: u64,
+    spawn: ([f32; 3], f32),
+    tx: mpsc::Sender<SessionEvent>,
     pending: VecDeque<InputFrame>,
     ack_input_seq: u32,
 }
 
 pub struct Match {
+    match_id: String,
     world: hecs::World,
     clients: HashMap<String, Client>,
     tick: u64,
@@ -68,22 +95,26 @@ pub struct Match {
 }
 
 impl Match {
-    pub fn new() -> Self {
+    pub fn new(match_id: String, white: Seat, black: Seat) -> Self {
         let mut m = Self {
+            match_id,
             world: hecs::World::new(),
             clients: HashMap::new(),
             tick: 0,
             next_net_id: 1,
         };
         m.spawn_board(&Board::standard());
+        m.seat(Color::White, white, WHITE_SPAWN);
+        m.seat(Color::Black, black, BLACK_SPAWN);
         m
     }
 
     /// Start the match loop on its own task.
     pub fn spawn(self) -> MatchHandle {
         let (tx, rx) = mpsc::channel(1024);
-        tokio::spawn(self.run(rx));
-        MatchHandle { tx }
+        let handle = MatchHandle { tx };
+        tokio::spawn(self.run(rx, handle.clone()));
+        handle
     }
 
     fn alloc_net_id(&mut self) -> u64 {
@@ -107,7 +138,59 @@ impl Match {
         }
     }
 
-    async fn run(mut self, mut rx: mpsc::Receiver<MatchCommand>) {
+    fn seat(&mut self, side: Color, seat: Seat, spawn: ([f32; 3], f32)) {
+        let net_id = self.alloc_net_id();
+        let entity = self.world.spawn((
+            NetId(net_id),
+            Transform {
+                pos: spawn.0,
+                yaw: spawn.1,
+            },
+            Player {
+                name: seat.name.clone(),
+                session_id: seat.session_id.clone(),
+            },
+        ));
+        self.clients.insert(
+            seat.session_id,
+            Client {
+                side,
+                name: seat.name,
+                entity,
+                net_id,
+                spawn,
+                tx: seat.tx,
+                pending: VecDeque::new(),
+                ack_input_seq: 0,
+            },
+        );
+    }
+
+    /// Tell each seat it is in this match, before any snapshot.
+    fn announce(&self, handle: MatchHandle) {
+        for client in self.clients.values() {
+            let opponent_name = self
+                .clients
+                .values()
+                .find(|c| c.side != client.side)
+                .map(|c| c.name.clone())
+                .unwrap_or_default();
+            let _ = client.tx.try_send(SessionEvent::Assigned(handle.clone()));
+            let _ = client
+                .tx
+                .try_send(SessionEvent::ToClient(ServerMessage::MatchStarted {
+                    match_id: self.match_id.clone(),
+                    side: client.side,
+                    opponent_name,
+                    entity_id: client.net_id,
+                    spawn_pos: client.spawn.0,
+                    spawn_yaw: client.spawn.1,
+                }));
+        }
+    }
+
+    async fn run(mut self, mut rx: mpsc::Receiver<MatchCommand>, handle: MatchHandle) {
+        self.announce(handle);
         let mut ticker = interval(Duration::from_secs_f32(1.0 / TICK_RATE_HZ as f32));
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
@@ -119,42 +202,11 @@ impl Match {
                 _ = ticker.tick() => self.step(),
             }
         }
+        tracing::debug!(match_id = %self.match_id, "match stopped");
     }
 
     fn handle(&mut self, cmd: MatchCommand) {
         match cmd {
-            MatchCommand::Join {
-                session_id,
-                name,
-                tx,
-            } => {
-                let id = self.alloc_net_id();
-                let entity = self.world.spawn((
-                    NetId(id),
-                    Transform {
-                        pos: [0.0, 0.0, 0.0],
-                        yaw: 0.0,
-                    },
-                    Player {
-                        name,
-                        session_id: session_id.clone(),
-                    },
-                ));
-                let _ = tx.try_send(ServerMessage::Welcome {
-                    session_id: session_id.clone(),
-                    entity_id: id,
-                    tick_rate: TICK_RATE_HZ,
-                });
-                self.clients.insert(
-                    session_id,
-                    Client {
-                        entity,
-                        tx,
-                        pending: VecDeque::new(),
-                        ack_input_seq: 0,
-                    },
-                );
-            }
             MatchCommand::Input { session_id, frame } => {
                 if let Some(c) = self.clients.get_mut(&session_id) {
                     if frame.seq > c.ack_input_seq && c.pending.len() < MAX_PENDING_INPUTS {
@@ -185,11 +237,13 @@ impl Match {
         let entities = systems::snapshot(&self.world);
         for client in self.clients.values() {
             // Drop rather than block when a client falls behind.
-            let _ = client.tx.try_send(ServerMessage::Snapshot {
-                tick: self.tick,
-                ack_input_seq: client.ack_input_seq,
-                entities: entities.clone(),
-            });
+            let _ = client
+                .tx
+                .try_send(SessionEvent::ToClient(ServerMessage::Snapshot {
+                    tick: self.tick,
+                    ack_input_seq: client.ack_input_seq,
+                    entities: entities.clone(),
+                }));
         }
     }
 }
@@ -197,87 +251,216 @@ impl Match {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shared::{
+        chess::Color,
+        protocol::{EntityKind, EntityState},
+    };
+    use std::f32::consts::PI;
+    use tokio::time::timeout;
 
-    fn frame(seq: u32) -> InputFrame {
-        InputFrame {
-            seq,
-            move_x: 0.0,
-            move_z: 1.0,
-            yaw: 0.0,
-            pitch: 0.0,
-            fire: false,
+    fn seat(session_id: &str, name: &str) -> (Seat, mpsc::Receiver<SessionEvent>) {
+        let (tx, rx) = mpsc::channel(64);
+        let seat = Seat {
+            session_id: session_id.into(),
+            name: name.into(),
+            tx,
+        };
+        (seat, rx)
+    }
+
+    /// Spawned match "m1": alice (session "w") white, bob (session "b") black.
+    fn start() -> (
+        MatchHandle,
+        mpsc::Receiver<SessionEvent>,
+        mpsc::Receiver<SessionEvent>,
+    ) {
+        let (white, rw) = seat("w", "alice");
+        let (black, rb) = seat("b", "bob");
+        (Match::new("m1".into(), white, black).spawn(), rw, rb)
+    }
+
+    async fn next_event(rx: &mut mpsc::Receiver<SessionEvent>) -> SessionEvent {
+        timeout(Duration::from_secs(1), rx.recv())
+            .await
+            .expect("timed out waiting for an event")
+            .expect("event channel closed")
+    }
+
+    struct Started {
+        match_id: String,
+        side: Color,
+        opponent_name: String,
+        entity_id: u64,
+        spawn_pos: [f32; 3],
+        spawn_yaw: f32,
+    }
+
+    /// Asserts the first two events are `Assigned` then `MatchStarted`.
+    async fn expect_started(rx: &mut mpsc::Receiver<SessionEvent>) -> Started {
+        assert!(
+            matches!(next_event(rx).await, SessionEvent::Assigned(_)),
+            "first event must be Assigned"
+        );
+        match next_event(rx).await {
+            SessionEvent::ToClient(ServerMessage::MatchStarted {
+                match_id,
+                side,
+                opponent_name,
+                entity_id,
+                spawn_pos,
+                spawn_yaw,
+            }) => Started {
+                match_id,
+                side,
+                opponent_name,
+                entity_id,
+                spawn_pos,
+                spawn_yaw,
+            },
+            _ => panic!("second event must be MatchStarted"),
         }
     }
 
-    #[test]
-    fn board_spawns_32_pieces() {
-        let m = Match::new();
-        assert_eq!(m.world.query::<&ChessPiece>().iter().count(), 32);
+    async fn next_snapshot(rx: &mut mpsc::Receiver<SessionEvent>) -> (u32, Vec<EntityState>) {
+        loop {
+            if let SessionEvent::ToClient(ServerMessage::Snapshot {
+                ack_input_seq,
+                entities,
+                ..
+            }) = next_event(rx).await
+            {
+                return (ack_input_seq, entities);
+            }
+        }
     }
 
-    #[test]
-    fn inputs_move_player_and_advance_ack() {
-        let mut m = Match::new();
-        let (tx, mut rx) = mpsc::channel(8);
-        m.handle(MatchCommand::Join {
-            session_id: "s".into(),
-            name: "a".into(),
-            tx,
-        });
-        m.handle(MatchCommand::Input {
-            session_id: "s".into(),
-            frame: frame(1),
-        });
-        m.handle(MatchCommand::Input {
-            session_id: "s".into(),
-            frame: frame(2),
-        });
-        m.step();
+    async fn snapshot_with_ack(
+        rx: &mut mpsc::Receiver<SessionEvent>,
+        ack: u32,
+    ) -> Vec<EntityState> {
+        loop {
+            let (got, entities) = next_snapshot(rx).await;
+            if got == ack {
+                return entities;
+            }
+        }
+    }
 
-        assert!(matches!(rx.try_recv(), Ok(ServerMessage::Welcome { .. })));
-        let Ok(ServerMessage::Snapshot { ack_input_seq, .. }) = rx.try_recv() else {
-            panic!("no snapshot")
+    fn entity(entities: &[EntityState], id: u64) -> &EntityState {
+        entities
+            .iter()
+            .find(|e| e.id == id)
+            .expect("entity in snapshot")
+    }
+
+    fn forward(seq: u32, yaw: f32) -> MatchCommand {
+        MatchCommand::Input {
+            session_id: "w".into(),
+            frame: InputFrame {
+                seq,
+                move_x: 0.0,
+                move_z: 1.0,
+                yaw,
+                pitch: 0.0,
+                fire: false,
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn players_spawn_behind_their_own_side_next_to_all_pieces() {
+        let (_handle, mut rw, mut rb) = start();
+        let white = expect_started(&mut rw).await;
+        let black = expect_started(&mut rb).await;
+
+        let (_, entities) = next_snapshot(&mut rw).await;
+        let w = entity(&entities, white.entity_id);
+        assert_eq!(w.pos, [0.0, 0.0, -20.0]);
+        assert_eq!(w.yaw, PI);
+        let b = entity(&entities, black.entity_id);
+        assert_eq!(b.pos, [0.0, 0.0, 20.0]);
+        assert_eq!(b.yaw, 0.0);
+        let pieces = entities
+            .iter()
+            .filter(|e| matches!(e.kind, EntityKind::Piece { .. }))
+            .count();
+        assert_eq!(pieces, 32);
+    }
+
+    #[tokio::test]
+    async fn each_player_is_told_side_opponent_and_spawn_before_any_snapshot() {
+        let (_handle, mut rw, mut rb) = start();
+        let white = expect_started(&mut rw).await;
+        let black = expect_started(&mut rb).await;
+
+        assert_eq!(white.match_id, "m1");
+        assert_eq!(black.match_id, "m1");
+        assert_eq!(white.side, Color::White);
+        assert_eq!(black.side, Color::Black);
+        assert_eq!(white.opponent_name, "bob");
+        assert_eq!(black.opponent_name, "alice");
+        assert_eq!(white.spawn_pos, [0.0, 0.0, -20.0]);
+        assert_eq!(white.spawn_yaw, PI);
+        assert_eq!(black.spawn_pos, [0.0, 0.0, 20.0]);
+        assert_eq!(black.spawn_yaw, 0.0);
+        assert_ne!(white.entity_id, black.entity_id);
+        assert!(matches!(
+            next_event(&mut rw).await,
+            SessionEvent::ToClient(ServerMessage::Snapshot { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn inputs_move_the_senders_player_and_advance_its_ack() {
+        let (handle, mut rw, mut rb) = start();
+        let white = expect_started(&mut rw).await;
+        expect_started(&mut rb).await;
+
+        // White faces +z (yaw PI); one tick forward = 8 units/s * 1/30 s.
+        handle.send(forward(1, PI)).await.unwrap();
+        let entities = snapshot_with_ack(&mut rw, 1).await;
+        let pos = entity(&entities, white.entity_id).pos;
+        assert!((pos[2] - (-20.0 + 8.0 / 30.0)).abs() < 1e-4, "got {pos:?}");
+        assert!(pos[0].abs() < 1e-4, "got {pos:?}");
+    }
+
+    #[tokio::test]
+    async fn inputs_with_an_already_applied_seq_are_ignored() {
+        let (handle, mut rw, mut rb) = start();
+        let white = expect_started(&mut rw).await;
+        expect_started(&mut rb).await;
+
+        handle.send(forward(5, PI)).await.unwrap();
+        let before = entity(&snapshot_with_ack(&mut rw, 5).await, white.entity_id).pos;
+        handle.send(forward(3, PI)).await.unwrap();
+        for _ in 0..3 {
+            let (ack, entities) = next_snapshot(&mut rw).await;
+            assert_eq!(ack, 5);
+            assert_eq!(entity(&entities, white.entity_id).pos, before);
+        }
+    }
+
+    #[tokio::test]
+    async fn inputs_from_a_session_not_in_the_match_are_ignored() {
+        let (handle, mut rw, mut rb) = start();
+        let white = expect_started(&mut rw).await;
+        let black = expect_started(&mut rb).await;
+
+        let MatchCommand::Input { frame, .. } = forward(1, PI) else {
+            unreachable!()
         };
-        assert_eq!(ack_input_seq, 2);
-
-        let entity = m.clients["s"].entity;
-        let z = m.world.get::<&Transform>(entity).unwrap().pos[2];
-        assert!(z < 0.0, "forward at yaw 0 moves -z, got {z}");
-    }
-
-    #[test]
-    fn stale_inputs_are_ignored() {
-        let mut m = Match::new();
-        let (tx, _rx) = mpsc::channel(8);
-        m.handle(MatchCommand::Join {
-            session_id: "s".into(),
-            name: "a".into(),
-            tx,
-        });
-        m.handle(MatchCommand::Input {
-            session_id: "s".into(),
-            frame: frame(5),
-        });
-        m.step();
-        m.handle(MatchCommand::Input {
-            session_id: "s".into(),
-            frame: frame(3),
-        });
-        assert!(m.clients["s"].pending.is_empty());
-    }
-
-    #[test]
-    fn leave_despawns_player() {
-        let mut m = Match::new();
-        let (tx, _rx) = mpsc::channel(8);
-        m.handle(MatchCommand::Join {
-            session_id: "s".into(),
-            name: "a".into(),
-            tx,
-        });
-        m.handle(MatchCommand::Leave {
-            session_id: "s".into(),
-        });
-        assert_eq!(m.world.query::<&Player>().iter().count(), 0);
+        handle
+            .send(MatchCommand::Input {
+                session_id: "stranger".into(),
+                frame,
+            })
+            .await
+            .unwrap();
+        for _ in 0..3 {
+            let (ack, entities) = next_snapshot(&mut rw).await;
+            assert_eq!(ack, 0);
+            assert_eq!(entity(&entities, white.entity_id).pos, [0.0, 0.0, -20.0]);
+            assert_eq!(entity(&entities, black.entity_id).pos, [0.0, 0.0, 20.0]);
+        }
     }
 }
