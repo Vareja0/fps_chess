@@ -1,9 +1,8 @@
 // Which pieces a pawn may promote to on a given move. Pure.
 import type { ChessMove, PieceKind, Square } from "../net/protocol";
+import { sameSquare as same } from "./board";
 
 const ORDER: PieceKind[] = ["queen", "rook", "bishop", "knight"];
-
-const same = (a: Square, b: Square) => a.file === b.file && a.rank === b.rank;
 
 /** Promotion pieces legal for `from`→`to`, queen first; `[]` if none. */
 export function promotionOptions(legalMoves: ChessMove[], from: Square, to: Square): PieceKind[] {

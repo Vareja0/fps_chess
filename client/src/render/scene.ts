@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { Board, Color, EntityState, NetId, PieceKind, Square } from "../net/protocol";
 import type { PieceMove } from "../game/boardDiff";
+import { squareKey } from "../game/board";
 import { SQUARE_SIZE } from "../net/protocol";
 import { loadModel } from "../assets/loader";
 
@@ -24,7 +25,6 @@ type PieceKey = `${PieceKind}_${Color}`;
 /** How long a moved piece slides (plan D6). */
 const SLIDE_MS = 200;
 
-const squareKey = (s: Square) => `${s.file},${s.rank}`;
 
 /** World position of a square's centre on the board surface. */
 function squareCenter(s: Square): THREE.Vector3 {
@@ -41,6 +41,25 @@ export interface Highlights {
 }
 
 const HIGHLIGHT_COLOR = { check: 0xdd3333, selected: 0x3399ff, lastMove: 0xffcc33, target: 0x33cc66 };
+
+// Shared by every highlight, so redrawing allocates nothing on the GPU.
+const TILE_GEOMETRY = new THREE.PlaneGeometry(SQUARE_SIZE * 0.95, SQUARE_SIZE * 0.95);
+const DISC_GEOMETRY = new THREE.CircleGeometry(0.6, 24);
+const tileMaterial = new Map<number, THREE.Material>();
+function tintMaterial(color: number): THREE.Material {
+  let m = tileMaterial.get(color);
+  if (!m) {
+    m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, depthWrite: false });
+    tileMaterial.set(color, m);
+  }
+  return m;
+}
+const DISC_MATERIAL = new THREE.MeshBasicMaterial({
+  color: HIGHLIGHT_COLOR.target,
+  transparent: true,
+  opacity: 0.85,
+  depthWrite: false,
+});
 
 interface Slide {
   obj: THREE.Object3D;
@@ -116,7 +135,10 @@ export class GameScene {
     this.orbit.update();
   }
 
-  /** Duel starts: freeze the orbit camera and remember where it was. */
+  /**
+   * Duel starts: freeze the orbit camera and remember where it was. The
+   * position is enough: the orbit target is always the board centre.
+   */
   enterFirstPerson(): void {
     if (this.savedOrbit) return;
     this.savedOrbit = this.camera.position.clone();
@@ -184,19 +206,13 @@ export class GameScene {
     mark(h.selected, HIGHLIGHT_COLOR.selected);
     for (const s of h.lastMove ?? []) mark(s, HIGHLIGHT_COLOR.lastMove);
     for (const { square, color } of tint.values()) {
-      const tile = new THREE.Mesh(
-        new THREE.PlaneGeometry(SQUARE_SIZE * 0.95, SQUARE_SIZE * 0.95),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, depthWrite: false }),
-      );
+      const tile = new THREE.Mesh(TILE_GEOMETRY, tintMaterial(color));
       tile.rotation.x = -Math.PI / 2;
       tile.position.copy(squareCenter(square)).setY(0.02);
       this.highlights.add(tile);
     }
     for (const s of h.targets) {
-      const disc = new THREE.Mesh(
-        new THREE.CircleGeometry(0.6, 24),
-        new THREE.MeshBasicMaterial({ color: HIGHLIGHT_COLOR.target, transparent: true, opacity: 0.85, depthWrite: false }),
-      );
+      const disc = new THREE.Mesh(DISC_GEOMETRY, DISC_MATERIAL);
       disc.rotation.x = -Math.PI / 2;
       disc.position.copy(squareCenter(s)).setY(0.03);
       this.highlights.add(disc);

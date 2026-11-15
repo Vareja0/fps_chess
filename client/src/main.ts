@@ -15,6 +15,7 @@ import { Controls } from "./input/controls";
 import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
 import { diffMoves } from "./game/boardDiff";
+import { kingSquare } from "./game/board";
 import {
   choosePromotion,
   click,
@@ -54,15 +55,6 @@ let sel: Selection = null;
 let pending = false;
 /** Open promotion choice, shown in the promotion panel. */
 let promo: PromotionChoice | null = null;
-
-function kingSquare(board: Board, color: Color): Square | null {
-  for (let rank = 0; rank < 8; rank++)
-    for (let file = 0; file < 8; file++) {
-      const p = board[rank][file];
-      if (p && p.kind === "king" && p.color === color) return { file, rank };
-    }
-  return null;
-}
 
 function refreshHighlights(): void {
   if (!current) {
@@ -159,17 +151,25 @@ hud.onButtons({
   declineDraw: () => conn.send({ type: "decline_draw" }),
 });
 
+/** Forget the selection, any open promotion choice and a pending move. */
+function resetBoardInput(): void {
+  pending = false;
+  sel = null;
+  closePromotion();
+}
+
 /** Play again (plan D13): clean client, back into the queue. */
 function playAgain(): void {
+  resetBoardInput();
   hud.reset();
   scene.clearBoard();
   lastBoard = null;
   current = null;
-  pending = false;
-  sel = null;
-  promo = null;
+  refreshHighlights();
   shown = undefined;
   mySide = undefined;
+  opponent = "";
+  hud.setStatus("Waiting for opponent…");
   conn.send({ type: "join", name: myName });
 }
 
@@ -225,14 +225,18 @@ conn.onMessage((msg) => {
       break;
     case "move_rejected":
       hud.showToast(rejectText(msg.reason));
-      pending = false;
-      clearSelection();
+      // Only clear for a rejection of our own pending move, not a stale one.
+      if (pending) {
+        pending = false;
+        clearSelection();
+      }
       break;
     case "match_ended":
       leaveFirstPerson();
+      // Keep the final last-move / check highlights on the game-over screen.
+      resetBoardInput();
+      refreshHighlights();
       current = null;
-      pending = false;
-      clearSelection();
       shown = undefined;
       hud.setButtons("hidden");
       hud.clearToast();

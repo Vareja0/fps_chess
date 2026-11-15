@@ -56,6 +56,19 @@ describe("click", () => {
     expect(click({ from: sq("e2") }, null, ctx)).toEqual({ sel: null });
   });
 
+  test("a capture square is a target like any other", () => {
+    const capCtx: Ctx = { ...ctx, legalMoves: [...legal, mv("g1e2")] };
+    const capBoard = place(place(emptyBoard(), "g1", white("knight")), "e2", black("pawn"));
+    expect(click({ from: sq("g1") }, sq("e2"), { ...capCtx, board: capBoard })).toEqual({
+      sel: null,
+      propose: mv("g1e2"),
+    });
+  });
+
+  test("a pending move blocks even an existing selection", () => {
+    expect(click({ from: sq("e2") }, sq("e4"), { ...ctx, pending: true })).toEqual({ sel: null });
+  });
+
   test("escape deselects", () => {
     expect(escape({ from: sq("e2") })).toBeNull();
   });
@@ -111,6 +124,18 @@ describe("stateChanged", () => {
     };
     expect(stateChanged(state, { ...state, phase: duel })).toBe(true);
   });
+  test("returning from a duel to the chess phase counts", () => {
+    const duel = {
+      type: "duel" as const,
+      attacker: white("pawn"),
+      defender: black("pawn"),
+      entity_id: 1,
+      spawn_pos: [0, 0, 0] as [number, number, number],
+      spawn_yaw: 0,
+    };
+    expect(stateChanged({ ...state, phase: duel }, state)).toBe(true);
+  });
+
   test("the first state always counts", () => {
     expect(stateChanged(null, state)).toBe(true);
   });

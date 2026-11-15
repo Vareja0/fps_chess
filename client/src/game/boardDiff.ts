@@ -1,6 +1,7 @@
 // Which pieces visibly moved between two boards, for animation (plan D6).
 // Pure. Anything not clearly one move (or castling) returns [] and snaps.
 import type { Board, Piece, Square } from "../net/protocol";
+import { squareKey } from "./board";
 
 export interface PieceMove {
   piece: Piece;
@@ -25,12 +26,12 @@ export function diffMoves(old: Board | null, next: Board): PieceMove[] {
   const dests = squares().filter((s) => at(next, s) && !samePiece(at(old, s), at(next, s)));
 
   const moves: PieceMove[] = [];
-  const used = new Set<Square>();
+  const used = new Set<string>();
   for (const to of dests) {
     const piece = at(next, to)!;
-    const from = sources.find((s) => !used.has(s) && samePiece(at(old, s), piece));
+    const from = sources.find((s) => !used.has(squareKey(s)) && samePiece(at(old, s), piece));
     if (!from) return []; // e.g. a promotion: nothing it came from
-    used.add(from);
+    used.add(squareKey(from));
     moves.push({ piece, from, to });
   }
 

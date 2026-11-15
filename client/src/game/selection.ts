@@ -1,6 +1,7 @@
 // Board-view click logic (plan D3, D5, D14, D15). Pure: no DOM, no three.js.
 import type { Board, ChessMove, Color, PhaseView, PieceKind, Square } from "../net/protocol";
 import { promotionOptions } from "./promotion";
+import { sameSquare as same } from "./board";
 
 export interface Ctx {
   mySide: Color;
@@ -24,8 +25,6 @@ export interface ClickResult {
   propose?: ChessMove;
   promotion?: PromotionChoice;
 }
-
-const same = (a: Square, b: Square) => a.file === b.file && a.rank === b.rank;
 
 /** Legal destinations of the selected piece. */
 export function targets(sel: Selection, legalMoves: ChessMove[]): Square[] {

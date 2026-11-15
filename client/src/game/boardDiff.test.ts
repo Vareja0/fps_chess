@@ -39,6 +39,21 @@ describe("diffMoves", () => {
     expect(moves).toContainEqual({ piece: W("rook"), from: sq("h1"), to: sq("f1") });
   });
 
+  test("queenside castling slides king and rook", () => {
+    const before = board({ e8: B("king"), a8: B("rook"), e1: W("king") });
+    const after = board({ c8: B("king"), d8: B("rook"), e1: W("king") });
+    const moves = diffMoves(before, after);
+    expect(moves).toHaveLength(2);
+    expect(moves).toContainEqual({ piece: B("king"), from: sq("e8"), to: sq("c8") });
+    expect(moves).toContainEqual({ piece: B("rook"), from: sq("a8"), to: sq("d8") });
+  });
+
+  test("a move with other pieces vanishing still slides the mover", () => {
+    const before = board({ ...kings, e2: W("pawn"), a7: B("pawn"), h7: B("pawn") });
+    const after = board({ ...kings, e4: W("pawn") });
+    expect(diffMoves(before, after)).toEqual([{ piece: W("pawn"), from: sq("e2"), to: sq("e4") }]);
+  });
+
   test("en passant slides the pawn; the passed pawn disappears", () => {
     const before = board({ ...kings, e5: W("pawn"), f5: B("pawn") });
     const after = board({ ...kings, f6: W("pawn") });
