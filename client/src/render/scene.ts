@@ -9,8 +9,17 @@ import type { PieceMove } from "../game/boardDiff";
 import { squareKey } from "../game/board";
 import { SQUARE_SIZE } from "../net/protocol";
 import { loadModel } from "../assets/loader";
-import { buildBoard, highlightMaterial, placeholderPiece, playerMesh, squareCenter, TARGET_DISC_MATERIAL } from "./meshes";
-import { HIGHLIGHT } from "./palette";
+import {
+  buildBoard,
+  highlightMaterial,
+  pieceColor,
+  placeholderPiece,
+  playerMesh,
+  squareCenter,
+  TARGET_DISC_MATERIAL,
+} from "./meshes";
+import { HIGHLIGHT, PALETTE } from "./palette";
+import { toonify } from "./toon";
 
 const EYE_HEIGHT = 1.7;
 
@@ -289,7 +298,7 @@ export class GameScene {
         // Same orientation as the arena (white on -z, a-file on -x) and
         // centred on the origin; scale it and sink it so its playing surface
         // sits at y = 0.
-        const board = new THREE.Group().add(boardNode.clone());
+        const board = toonify(new THREE.Group().add(boardNode.clone()), PALETTE.frame);
         board.scale.setScalar(PIECE_SCALE);
         board.updateMatrixWorld(true);
         board.position.y = -new THREE.Box3().setFromObject(board).max.y;
@@ -304,7 +313,8 @@ export class GameScene {
         if (!m) return;
         const key = `${m[1]}_${m[2]}` as PieceKey;
         if (templates.has(key)) return;
-        templates.set(key, pieceTemplate(node));
+        // Toonified once per template; clones share the material (D10).
+        templates.set(key, toonify(pieceTemplate(node), pieceColor(m[2] as Color)));
       });
       this.pieceTemplates = templates;
       // Swap placeholders of pieces that spawned before the model loaded.
