@@ -249,6 +249,8 @@ impl Clocks {
     }
 }
 
+// One phase per match, replaced at most once per move: its size is moot.
+#[allow(clippy::large_enum_variant)]
 enum MatchPhase {
     Chess,
     /// A capture waiting on its duel.

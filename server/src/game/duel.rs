@@ -3,6 +3,7 @@
 //! drives it once per tick. Plans: docs/plans/capture-duel.md (D1-D7, D30),
 //! docs/plans/weapons.md.
 
+use rand::{rngs::StdRng, Rng, SeedableRng};
 use shared::{
     chess::PieceKind,
     protocol::{DuelEndReason, DuelRole, InputFrame},
@@ -85,6 +86,8 @@ pub struct Duel {
     duelists: [Duelist; 2],
     /// Duel ticks run so far (frozen while paused).
     duel_tick: u64,
+    /// Rolls the spread of single-shot weapons.
+    rng: StdRng,
 }
 
 fn idx(role: DuelRole) -> usize {
@@ -99,9 +102,15 @@ const ROLES: [DuelRole; 2] = [DuelRole::Attacker, DuelRole::Defender];
 impl Duel {
     /// Both at full health with their pieces' weapons, nobody firing.
     pub fn new(attacker: PieceKind, defender: PieceKind) -> Self {
+        Self::with_seed(attacker, defender, rand::random())
+    }
+
+    /// As `new`, with a chosen spread seed (tests).
+    pub fn with_seed(attacker: PieceKind, defender: PieceKind, seed: u64) -> Self {
         Self {
             duelists: [Duelist::new(attacker), Duelist::new(defender)],
             duel_tick: 0,
+            rng: StdRng::seed_from_u64(seed),
         }
     }
 
@@ -145,8 +154,8 @@ impl Duel {
             let target = 1 - shooter;
             let origin = eye(pos[shooter]);
             let distance = dist(origin, eye(pos[target]));
-            let dir = aim_dir(t.yaw, t.pitch);
-            for _ in 0..w.pellets {
+            let dirs = spread(t.yaw, t.pitch, w, &mut self.rng);
+            for dir in dirs {
                 let hit = hits(pos[shooter], dir, pos[target]);
                 let dealt = if hit {
                     weapons::shot_damage(w, distance)
@@ -212,6 +221,41 @@ fn eye(feet: [f32; 3]) -> [f32; 3] {
 
 fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+/// The directions of one trigger pull's shots (plan D5): a shotgun's fixed
+/// pattern (centre pellet, then a ring at the spread angle starting at
+/// "up"), or one direction random in the spread cone.
+fn spread(yaw: f32, pitch: f32, w: &WeaponStats, rng: &mut StdRng) -> Vec<[f32; 3]> {
+    let f = aim_dir(yaw, pitch);
+    let up = aim_dir(yaw, pitch + std::f32::consts::FRAC_PI_2);
+    let right = cross(f, up);
+    let half = w.spread_deg.to_radians();
+    // `theta` off the aim, at azimuth `phi` from up towards right.
+    let tilt = |theta: f32, phi: f32| {
+        let (st, ct) = theta.sin_cos();
+        let (sp, cp) = phi.sin_cos();
+        [0, 1, 2].map(|i| f[i] * ct + (up[i] * cp + right[i] * sp) * st)
+    };
+    if w.pellets > 1 {
+        let ring = w.pellets - 1;
+        std::iter::once(f)
+            .chain((0..ring).map(|k| tilt(half, k as f32 * std::f32::consts::TAU / ring as f32)))
+            .collect()
+    } else {
+        // Uniform by solid angle: cos(theta) uniform in [cos(half), 1].
+        let cos_t = rng.gen_range(half.cos()..=1.0_f32);
+        let phi = rng.gen_range(0.0..std::f32::consts::TAU);
+        vec![tilt(cos_t.clamp(-1.0, 1.0).acos(), phi)]
+    }
+}
+
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 /// Unit look direction: yaw 0 looks down -Z, positive pitch looks up.
@@ -405,6 +449,95 @@ mod tests {
         let mut d = duel(Knight, Pawn);
         d.aim(DuelRole::Attacker, &frame(0.0, chest(3.0), true));
         assert_eq!(d.tick(a, b).shots.len(), 8);
+    }
+
+    fn angle(a: [f32; 3], b: [f32; 3]) -> f32 {
+        let dot: f32 = (0..3).map(|i| a[i] * b[i]).sum();
+        dot.clamp(-1.0, 1.0).acos()
+    }
+
+    fn shotgun_dirs(yaw: f32, pitch: f32) -> Vec<[f32; 3]> {
+        let mut d = duel(Knight, Pawn);
+        d.aim(DuelRole::Attacker, &frame(yaw, pitch, true));
+        d.tick(WHITE, BLACK).shots.iter().map(|s| s.dir).collect()
+    }
+
+    #[test]
+    fn a_shotgun_pull_at_close_range_lands_every_pellet() {
+        let (a, b) = close(3.0);
+        let mut d = duel(Knight, Pawn);
+        d.aim(DuelRole::Attacker, &frame(0.0, chest(3.0), true));
+        let step = d.tick(a, b);
+        assert!(step.shots.iter().all(|s| s.hit));
+        assert_eq!(d.health(DuelRole::Defender), 100 - 64);
+    }
+
+    #[test]
+    fn at_long_range_only_the_centre_pellet_lands_and_barely_hurts() {
+        let mut d = duel(Knight, Pawn);
+        d.aim(DuelRole::Attacker, &frame(PI, chest(40.0), true));
+        let hits: Vec<u32> = d
+            .tick(WHITE, BLACK)
+            .shots
+            .iter()
+            .filter(|s| s.hit)
+            .map(|s| s.damage)
+            .collect();
+        assert_eq!(hits, vec![2]);
+    }
+
+    #[test]
+    fn the_shotgun_pattern_is_a_centre_pellet_and_a_ring_at_the_spread_angle() {
+        let (yaw, pitch) = (0.3, 0.2);
+        let aim = aim_dir(yaw, pitch);
+        let up = aim_dir(yaw, pitch + PI / 2.0);
+        let spread = weapons::stats(WeaponKind::Shotgun).spread_deg.to_radians();
+        let dirs = shotgun_dirs(yaw, pitch);
+        assert_eq!(dirs.len(), 8);
+        for d in &dirs {
+            let len = d.iter().map(|v| v * v).sum::<f32>().sqrt();
+            assert!((len - 1.0).abs() < 1e-5);
+        }
+        assert!(angle(dirs[0], aim) < 1e-5);
+        for d in &dirs[1..] {
+            assert!(
+                (angle(*d, aim) - spread).abs() < 1e-5,
+                "ring pellet off the spread angle"
+            );
+        }
+        let up_dot: f32 = (0..3).map(|i| dirs[1][i] * up[i]).sum();
+        assert!(up_dot > 0.0, "the first ring pellet points up");
+        assert_eq!(shotgun_dirs(yaw, pitch), dirs, "no randomness");
+    }
+
+    fn pistol_dirs(seed: u64, pulls: usize) -> Vec<[f32; 3]> {
+        let mut d = Duel::with_seed(Pawn, Pawn, seed);
+        d.aim(DuelRole::Attacker, &frame(PI, chest(40.0), true));
+        (0..pulls * 12)
+            .flat_map(|_| d.tick(WHITE, BLACK).shots)
+            .map(|s| s.dir)
+            .collect()
+    }
+
+    #[test]
+    fn spread_is_random_but_seeded_and_inside_the_cone() {
+        let a = pistol_dirs(7, 5);
+        assert_eq!(a.len(), 5);
+        assert_eq!(pistol_dirs(7, 5), a);
+        assert_ne!(pistol_dirs(8, 5), a);
+        let aim = aim_dir(PI, chest(40.0));
+        let spread = weapons::stats(WeaponKind::Pistol).spread_deg.to_radians();
+        assert!(a.iter().all(|d| angle(*d, aim) <= spread + 1e-6));
+        assert!(a.iter().any(|d| angle(*d, aim) > 1e-4), "spread is applied");
+    }
+
+    #[test]
+    fn the_pistol_cone_stays_on_the_body_across_the_spawns() {
+        for seed in 0..1000 {
+            let mut d = Duel::with_seed(Pawn, Pawn, seed);
+            d.aim(DuelRole::Attacker, &frame(PI, chest(40.0), true));
+            assert!(d.tick(WHITE, BLACK).shots[0].hit, "seed {seed} missed");
+        }
     }
 
     #[test]
