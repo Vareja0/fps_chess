@@ -11,6 +11,8 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Side**: white or black; the player controlling those pieces. _Avoid:_ team.
 - **Chess phase**: turn-based part of a match where the side to move picks a move on the board.
 - **Move**: a chess move proposed by a player and validated by the server.
+- **Phase**: the stage a match is in: chess phase, duel, or over.
+- **Draw offer**: a player's proposal to end the game as a draw; open until the opponent accepts, declines or moves.
 - **Capture**: a move that would take an enemy piece. Does not resolve immediately; starts a duel.
 - **Duel**: real-time 1v1 first-person fight that decides a capture. _Avoid:_ fight, battle, round.
 - **Attacker**: in a duel, the player whose piece made the capturing move, and that piece.
