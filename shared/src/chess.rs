@@ -52,11 +52,12 @@ impl Square {
     }
 
     /// Centre of the square in world space as `[x, z]`.
-    /// The board is centred on the origin; white sits on -z.
+    /// The board is centred on the origin; white sits on -z looking towards
+    /// +z, so the a-file is on +x (White's left).
     pub fn world_center(self) -> [f32; 2] {
         let half = 4.0 * SQUARE_SIZE;
         [
-            self.file as f32 * SQUARE_SIZE - half + SQUARE_SIZE / 2.0,
+            half - self.file as f32 * SQUARE_SIZE - SQUARE_SIZE / 2.0,
             self.rank as f32 * SQUARE_SIZE - half + SQUARE_SIZE / 2.0,
         ]
     }
@@ -201,6 +202,15 @@ mod tests {
         let h8 = Square::new(7, 7).unwrap().world_center();
         assert_eq!(a1[0], -h8[0]);
         assert_eq!(a1[1], -h8[1]);
+    }
+
+    #[test]
+    fn a1_is_on_whites_left() {
+        // White sits on -z looking towards +z, so its left is +x.
+        let a1 = Square::new(0, 0).unwrap().world_center();
+        let h1 = Square::new(7, 0).unwrap().world_center();
+        assert!(a1[0] > h1[0], "file a must be on +x");
+        assert!(a1[1] < 0.0, "rank 1 on White's side (-z)");
     }
 
     fn json(s: &str) -> serde_json::Value {

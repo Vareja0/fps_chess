@@ -16,10 +16,26 @@ const PIECE_HEIGHT: Record<PieceKind, number> = {
   pawn: 1.5, knight: 2.2, bishop: 2.5, rook: 2.2, queen: 3, king: 3.3,
 };
 
-/** World position of a square's centre on the board surface. */
+const HALF_BOARD = 4 * SQUARE_SIZE;
+
+/**
+ * World position of a square's centre on the board surface. White sits on
+ * -z looking towards +z, so the a-file is on +x (White's left). Mirrors
+ * `Square::world_center` in `shared/src/chess.rs`.
+ */
 export function squareCenter(s: Square): THREE.Vector3 {
-  const half = 4 * SQUARE_SIZE;
-  return new THREE.Vector3(s.file * SQUARE_SIZE - half + SQUARE_SIZE / 2, 0, s.rank * SQUARE_SIZE - half + SQUARE_SIZE / 2);
+  return new THREE.Vector3(
+    HALF_BOARD - s.file * SQUARE_SIZE - SQUARE_SIZE / 2,
+    0,
+    s.rank * SQUARE_SIZE - HALF_BOARD + SQUARE_SIZE / 2,
+  );
+}
+
+/** The square at world `x`, `z` on the board, or null off it. */
+export function squareAt(x: number, z: number): Square | null {
+  const file = Math.floor((HALF_BOARD - x) / SQUARE_SIZE);
+  const rank = Math.floor((z + HALF_BOARD) / SQUARE_SIZE);
+  return file >= 0 && file < 8 && rank >= 0 && rank < 8 ? { file, rank } : null;
 }
 
 /** A material `OutlineEffect` leaves alone. Only for materials this module owns. */

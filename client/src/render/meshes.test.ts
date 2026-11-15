@@ -9,6 +9,7 @@ import {
   highlightMaterial,
   placeholderPiece,
   scaleToHeight,
+  squareAt,
   squareCenter,
   TARGET_DISC_MATERIAL,
 } from "./meshes";
@@ -134,5 +135,27 @@ describe("weapon model", () => {
     expect(kickOffset(60)).toBe(0);
     expect(kickOffset(500)).toBe(0);
     expect(kickOffset(-1)).toBe(0);
+  });
+});
+
+describe("board orientation", () => {
+  test("a1 is on White's left and h1 on its right, seen from White's seat", () => {
+    const cam = new THREE.PerspectiveCamera(75, 1, 0.1, 500);
+    cam.position.set(0, 25, -30); // White's board-view seat
+    cam.lookAt(0, 0, 0);
+    cam.updateMatrixWorld();
+    const screenX = (s: { file: number; rank: number }) => squareCenter(s).project(cam).x;
+    expect(screenX({ file: 0, rank: 0 })).toBeLessThan(0);
+    expect(screenX({ file: 7, rank: 0 })).toBeGreaterThan(0);
+  });
+
+  test("squareAt is the inverse of squareCenter, null off the board", () => {
+    for (let file = 0; file < 8; file++)
+      for (let rank = 0; rank < 8; rank++) {
+        const c = squareCenter({ file, rank });
+        expect(squareAt(c.x, c.z)).toEqual({ file, rank });
+      }
+    expect(squareAt(100, 0)).toBeNull();
+    expect(squareAt(0, -100)).toBeNull();
   });
 });

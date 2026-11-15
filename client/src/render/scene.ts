@@ -18,6 +18,7 @@ import {
   duelBody,
   kickOffset,
   weaponMesh,
+  squareAt,
   squareCenter,
   TARGET_DISC_MATERIAL,
 } from "./meshes";
@@ -263,10 +264,7 @@ export class GameScene {
     }
     const point = new THREE.Vector3();
     if (!this.raycaster.ray.intersectPlane(this.boardPlane, point)) return null;
-    const half = 4 * SQUARE_SIZE;
-    const file = Math.floor((point.x + half) / SQUARE_SIZE);
-    const rank = Math.floor((point.z + half) / SQUARE_SIZE);
-    return file >= 0 && file < 8 && rank >= 0 && rank < 8 ? { file, rank } : null;
+    return squareAt(point.x, point.z);
   }
 
   /** Remove every piece (Play again). */
@@ -363,7 +361,8 @@ export class GameScene {
 
       const boardNode = gltf.scene.getObjectByName("board");
       if (boardNode) {
-        // Same orientation as the arena (white on -z, a-file on -x) and
+        // The model board is a plain slab and frame (squares are our tiles),
+        // so its left/right orientation does not matter. It is
         // centred on the origin; scale it and sink it so its playing surface
         // sits at y = 0.
         const board = toonify(new THREE.Group().add(boardNode.clone()), PALETTE.frame);
