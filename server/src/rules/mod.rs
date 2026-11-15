@@ -33,6 +33,14 @@ impl ChessGame {
         }
     }
 
+    /// Game from a FEN string (tests only). Panics on invalid FEN.
+    #[cfg(test)]
+    pub fn from_fen(fen: &str) -> Self {
+        Self {
+            board: cc::Board::from_fen(fen, false).expect("valid FEN"),
+        }
+    }
+
     pub fn side_to_move(&self) -> Color {
         color_from(self.board.side_to_move())
     }
@@ -85,12 +93,24 @@ impl ChessGame {
             .ok_or(MoveError::Illegal)
     }
 
+    /// A legal engine move as players write it.
+    fn external(&self, m: cc::Move) -> ChessMove {
+        let side = self.board.side_to_move();
+        let castles = self.board.piece_on(m.from) == Some(cc::Piece::King)
+            && self.board.color_on(m.to) == Some(side);
+        let mut out = move_from(m);
+        if castles {
+            out.to = square_from(castling_destination(m));
+        }
+        out
+    }
+
     /// Legal moves paired with their engine form.
     fn legal(&self) -> Vec<(ChessMove, cc::Move)> {
         let mut out = Vec::new();
         self.board.generate_moves(|moves| {
             for m in moves {
-                out.push((move_from(m), m));
+                out.push((self.external(m), m));
             }
             false
         });
@@ -126,6 +146,17 @@ fn move_from(m: cc::Move) -> ChessMove {
         to: square_from(m.to),
         promotion: m.promotion.map(kind_from),
     }
+}
+
+/// cozy-chess writes castling as the king taking its own rook (e1h1); players
+/// write the king's two-square move (e1g1).
+fn castling_destination(m: cc::Move) -> cc::Square {
+    let file = if m.to.file() > m.from.file() {
+        cc::File::G
+    } else {
+        cc::File::C
+    };
+    cc::Square::new(file, m.from.rank())
 }
 
 #[cfg(test)]
