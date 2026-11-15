@@ -81,6 +81,8 @@ export class GameScene {
     defaultAlpha: 1,
   });
   readonly camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 500);
+  /** First-person field of view from the settings (plan interface D5). */
+  private baseFov = BASE_FOV;
   private scene = new THREE.Scene();
   private meshes = new Map<NetId, THREE.Object3D>();
   /** Piece meshes, one per occupied square, kept across states. */
@@ -174,7 +176,7 @@ export class GameScene {
   ): void {
     this.camera.position.set(pos[0], pos[1] + EYE_HEIGHT + feel.offsetY, pos[2]);
     this.camera.rotation.set(pitch, yaw, feel.roll);
-    this.setFov(BASE_FOV + feel.fovDelta);
+    this.setFov(this.baseFov + feel.fovDelta);
   }
 
   /** Field of view in degrees; the projection is rebuilt only when it changes. */
@@ -182,6 +184,11 @@ export class GameScene {
     if (this.camera.fov === fov) return;
     this.camera.fov = fov;
     this.camera.updateProjectionMatrix();
+  }
+
+  /** The settings' first-person field of view (plan interface D5); the board view keeps BASE_FOV. */
+  setBaseFov(fov: number): void {
+    this.baseFov = fov;
   }
 
   /** Board view from behind `side` (every match start, rejoin included). */

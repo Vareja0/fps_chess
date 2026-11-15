@@ -3,6 +3,7 @@
 // flow between them. Text is always set with textContent (names are
 // user-supplied).
 import { validateName } from "../game/name";
+import type { Settings } from "../game/settings";
 import { elapsedText } from "./text";
 
 const byId = (id: string) => document.getElementById(id)!;
@@ -12,10 +13,14 @@ export interface MenuHandlers {
   onPlay(name: string): void;
   /** Cancel pressed on the matchmaking screen. */
   onCancelQueue(): void;
+  /** The settings to show when the settings screen opens. */
+  onSettingsOpen(): Settings;
+  /** A settings control changed; persists and applies immediately (D5). */
+  onSettings(settings: Settings): void;
 }
 
 export class Menu {
-  private screens = ["menu", "howto", "matchmaking", "splash", "rejoining"].map(byId);
+  private screens = ["menu", "howto", "matchmaking", "splash", "rejoining", "settings"].map(byId);
   private status = byId("status");
   private menu = byId("menu");
   private nameInput = byId("menu-name") as HTMLInputElement;
@@ -26,6 +31,14 @@ export class Menu {
   private mmTime = byId("mm-time");
   private splash = byId("splash");
   private splashText = byId("splash-text");
+  private settings = byId("settings");
+  private sens = byId("set-sens") as HTMLInputElement;
+  private sensVal = byId("set-sens-val");
+  private fov = byId("set-fov") as HTMLInputElement;
+  private fovVal = byId("set-fov-val");
+  private invert = byId("set-invert") as HTMLInputElement;
+  private vol = byId("set-vol") as HTMLInputElement;
+  private volVal = byId("set-vol-val");
   /** When the matchmaking screen was shown, for the elapsed timer. */
   private queuedAt: number | null = null;
 
@@ -40,7 +53,40 @@ export class Menu {
     });
     byId("menu-howto").addEventListener("click", () => this.showOnly(this.byScreen("howto")));
     byId("howto-back").addEventListener("click", () => this.showOnly(this.menu));
+    byId("menu-settings").addEventListener("click", () => this.showSettings(h.onSettingsOpen()));
+    byId("settings-back").addEventListener("click", () => this.showOnly(this.menu));
+    for (const input of [this.sens, this.fov, this.invert, this.vol]) {
+      input.addEventListener("input", () => {
+        this.updateSettingLabels();
+        h.onSettings(this.readSettings());
+      });
+    }
     byId("mm-cancel").addEventListener("click", h.onCancelQueue);
+  }
+
+  private readSettings(): Settings {
+    return {
+      sensitivity: Number(this.sens.value),
+      invertY: this.invert.checked,
+      fov: Number(this.fov.value),
+      volume: Number(this.vol.value),
+    };
+  }
+
+  private updateSettingLabels(): void {
+    this.sensVal.textContent = `${Number(this.sens.value).toFixed(2)}×`;
+    this.fovVal.textContent = `${this.fov.value}°`;
+    this.volVal.textContent = `${this.vol.value}%`;
+  }
+
+  /** Open the settings screen with the player's current values (D5). */
+  showSettings(current: Settings): void {
+    this.sens.value = String(current.sensitivity);
+    this.fov.value = String(current.fov);
+    this.invert.checked = current.invertY;
+    this.vol.value = String(current.volume);
+    this.updateSettingLabels();
+    this.showOnly(this.settings);
   }
 
   private byScreen(id: string): HTMLElement {

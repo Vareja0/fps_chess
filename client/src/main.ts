@@ -29,6 +29,7 @@ import { Hud } from "./ui/hud";
 import { Menu } from "./ui/menu";
 import { rejoinFailedText, sideName, type DrawButtons } from "./ui/text";
 import { nextRejoinAttempt } from "./net/rejoin";
+import { loadSettings, serializeSettings, SETTINGS_KEY, type Settings } from "./game/settings";
 
 const container = document.getElementById("app")!;
 const scene = new GameScene(container);
@@ -159,6 +160,33 @@ const nameStorage = {
 };
 let storedName = nameStorage.get() ?? `player-${Math.floor(Math.random() * 1000)}`;
 
+// ---- settings (plan interface D5): stored locally, applied live ----
+const settingsStorage = {
+  get: (): string | null => {
+    try {
+      return localStorage.getItem(SETTINGS_KEY);
+    } catch {
+      return null;
+    }
+  },
+  set: (raw: string): void => {
+    try {
+      localStorage.setItem(SETTINGS_KEY, raw);
+    } catch {
+      // Storage unavailable: settings last for this visit only.
+    }
+  },
+};
+let settings: Settings = loadSettings(settingsStorage.get());
+
+/** Settings take effect immediately (a control change mid-duel applies next mouse move / frame). */
+function applySettings(next: Settings): void {
+  settings = next;
+  controls.configure(next);
+  scene.setBaseFov(next.fov);
+}
+applySettings(settings);
+
 /** Non-null while the matchmaking screen is up (queueUp until paired/cancelled/closed). */
 let inQueue = false;
 /** A join waiting for the socket to open (queued intent, D8). */
@@ -174,6 +202,11 @@ const menu = new Menu({
     queueUp(name);
   },
   onCancelQueue: cancelQueue,
+  onSettingsOpen: () => settings,
+  onSettings: (next) => {
+    applySettings(next);
+    settingsStorage.set(serializeSettings(next));
+  },
 });
 
 /** Queue for a match: show matchmaking and send `join`, reconnecting first if the socket is down (D8). */

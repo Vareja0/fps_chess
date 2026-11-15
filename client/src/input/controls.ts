@@ -2,13 +2,14 @@
 import type { InputFrame } from "../net/protocol";
 import { Latch } from "./latch";
 import { neutralFrame } from "../game/movement";
-
-const MOUSE_SENSITIVITY = 0.0025;
-const MAX_PITCH = Math.PI / 2 - 0.01;
+import { clampPitch, lookDelta } from "../game/look";
 
 export class Controls {
   yaw = 0;
   pitch = 0;
+  /** Settings applied live from the menu (plan interface D5). */
+  private sensitivity = 1;
+  private invertY = false;
   private keys = new Set<string>();
   private firing = false;
   /** R: one reload request per press. */
@@ -36,9 +37,16 @@ export class Controls {
     });
     addEventListener("mousemove", (e) => {
       if (!this.locked) return;
-      this.yaw -= e.movementX * MOUSE_SENSITIVITY;
-      this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, this.pitch - e.movementY * MOUSE_SENSITIVITY));
+      const { dyaw, dpitch } = lookDelta(this.sensitivity, this.invertY, e.movementX, e.movementY);
+      this.yaw += dyaw;
+      this.pitch = clampPitch(this.pitch + dpitch);
     });
+  }
+
+  /** Apply settings live (plan interface D5): takes effect on the next mouse move. */
+  configure(settings: { sensitivity: number; invertY: boolean }): void {
+    this.sensitivity = settings.sensitivity;
+    this.invertY = settings.invertY;
   }
 
   /** Forget R and Space presses not yet sent (no real frames while paused or unlocked). */
