@@ -97,6 +97,11 @@ export class Hud {
     this.overlay.classList.toggle("hidden", locked);
   }
 
+  /** The click overlay's text. */
+  setOverlayText(text: string): void {
+    this.overlay.textContent = text;
+  }
+
   /** Match status line. Plain text only: it can contain player names. */
   setStatus(text: string): void {
     this.status.textContent = text;

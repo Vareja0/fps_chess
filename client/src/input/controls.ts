@@ -23,6 +23,10 @@ export class Controls {
     addEventListener("blur", () => this.keys.clear());
     addEventListener("mousedown", (e) => e.button === 0 && this.locked && (this.firing = true));
     addEventListener("mouseup", (e) => e.button === 0 && (this.firing = false));
+    // Losing the pointer lock lets go of the trigger (plan D7).
+    document.addEventListener("pointerlockchange", () => {
+      if (!this.locked) this.firing = false;
+    });
     addEventListener("mousemove", (e) => {
       if (!this.locked) return;
       this.yaw -= e.movementX * MOUSE_SENSITIVITY;

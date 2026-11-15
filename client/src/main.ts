@@ -37,6 +37,7 @@ import {
   drawButtons,
   duelEndedText,
   duelHud,
+  fightPrompt,
   rejectText,
   rejoinFailedText,
   resultText,
@@ -300,6 +301,9 @@ conn.onMessage((msg) => {
         myId = msg.phase.entity_id;
         healths = { me: DUEL_HEALTH, enemy: DUEL_HEALTH };
         weapon = new WeaponModel(msg.phase.weapon);
+        const me = myRole(msg.phase) === "attacker" ? msg.phase.attacker : msg.phase.defender;
+        const them = me === msg.phase.attacker ? msg.phase.defender : msg.phase.attacker;
+        hud.setOverlayText(fightPrompt(me.kind, them.kind));
         scene.enterFirstPerson();
         hud.setCrosshair(true);
         predictor.reset(msg.phase.spawn_pos);
@@ -451,8 +455,9 @@ function frame(now: number): void {
   acc = frameStep.acc;
   last = now;
   for (let t = 0; t < frameStep.ticks; t++) {
-    if (paused) controls.dropReload(); // R pressed while frozen is forgotten
-    if (myId === undefined || !conn.open || paused) {
+    const canPlay = myId !== undefined && conn.open && !paused && controls.locked;
+    if (!canPlay) controls.dropReload(); // R pressed while frozen or unlocked is forgotten
+    if (!canPlay) {
       predictor.hold();
     } else {
       const input = controls.sample();

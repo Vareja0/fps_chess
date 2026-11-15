@@ -7,6 +7,7 @@ import type {
   RejectReason,
   ResultReason,
   Piece,
+  PieceKind,
   WeaponKind,
 } from "../net/protocol";
 
@@ -113,4 +114,9 @@ const WEAPON_NAME: Record<WeaponKind, string> = {
 /** "Pistol 8/8" / "Pistol Reloading…". */
 export function weaponHud(w: { kind: WeaponKind; ammo: number; magazine: number; reloading: boolean }): string {
   return `${WEAPON_NAME[w.kind]} ${w.reloading ? "Reloading…" : `${w.ammo}/${w.magazine}`}`;
+}
+
+/** The click overlay at duel start (plan D7). */
+export function fightPrompt(mine: PieceKind, theirs: PieceKind): string {
+  return `Click to fight — your ${mine} vs their ${theirs}`;
 }

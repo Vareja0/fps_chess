@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DuelEndReason, DuelRole, GameResult, ResultReason } from "../net/protocol";
-import { drawButtons, duelEndedText, duelHud, rejectText, rejoinFailedText, resultText, weaponHud } from "./text";
+import { drawButtons, duelEndedText, duelHud, fightPrompt, rejectText, rejoinFailedText, resultText, weaponHud } from "./text";
 
 const r = (winner: GameResult["winner"], reason: ResultReason): GameResult => ({ winner, reason });
 
@@ -113,5 +113,11 @@ describe("weaponHud", () => {
       weaponHud({ kind, ammo: 1, magazine: 1, reloading: false }),
     );
     expect(names).toEqual(["Shotgun 1/1", "SMG 1/1", "Assault rifle 1/1", "LMG 1/1"]);
+  });
+});
+
+describe("fightPrompt", () => {
+  test("names both pieces", () => {
+    expect(fightPrompt("bishop", "pawn")).toBe("Click to fight — your bishop vs their pawn");
   });
 });
