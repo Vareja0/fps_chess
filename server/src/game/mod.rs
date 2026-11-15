@@ -20,9 +20,18 @@ use components::{ChessPiece, NetId, Player, Transform};
 
 /// Messages from sessions into a match task.
 pub enum MatchCommand {
-    Join { session_id: String, name: String, tx: mpsc::Sender<ServerMessage> },
-    Input { session_id: String, frame: InputFrame },
-    Leave { session_id: String },
+    Join {
+        session_id: String,
+        name: String,
+        tx: mpsc::Sender<ServerMessage>,
+    },
+    Input {
+        session_id: String,
+        frame: InputFrame,
+    },
+    Leave {
+        session_id: String,
+    },
 }
 
 /// Cheap, cloneable handle to a running match.
@@ -32,7 +41,10 @@ pub struct MatchHandle {
 }
 
 impl MatchHandle {
-    pub async fn send(&self, cmd: MatchCommand) -> Result<(), mpsc::error::SendError<MatchCommand>> {
+    pub async fn send(
+        &self,
+        cmd: MatchCommand,
+    ) -> Result<(), mpsc::error::SendError<MatchCommand>> {
         self.tx.send(cmd).await
     }
 }
@@ -57,7 +69,12 @@ pub struct Match {
 
 impl Match {
     pub fn new() -> Self {
-        let mut m = Self { world: hecs::World::new(), clients: HashMap::new(), tick: 0, next_net_id: 1 };
+        let mut m = Self {
+            world: hecs::World::new(),
+            clients: HashMap::new(),
+            tick: 0,
+            next_net_id: 1,
+        };
         m.spawn_board(&Board::standard());
         m
     }
@@ -79,7 +96,14 @@ impl Match {
         for (square, piece) in board.pieces() {
             let [x, z] = square.world_center();
             let id = self.alloc_net_id();
-            self.world.spawn((NetId(id), Transform { pos: [x, 0.0, z], yaw: 0.0 }, ChessPiece { piece, square }));
+            self.world.spawn((
+                NetId(id),
+                Transform {
+                    pos: [x, 0.0, z],
+                    yaw: 0.0,
+                },
+                ChessPiece { piece, square },
+            ));
         }
     }
 
@@ -99,19 +123,37 @@ impl Match {
 
     fn handle(&mut self, cmd: MatchCommand) {
         match cmd {
-            MatchCommand::Join { session_id, name, tx } => {
+            MatchCommand::Join {
+                session_id,
+                name,
+                tx,
+            } => {
                 let id = self.alloc_net_id();
                 let entity = self.world.spawn((
                     NetId(id),
-                    Transform { pos: [0.0, 0.0, 0.0], yaw: 0.0 },
-                    Player { name, session_id: session_id.clone() },
+                    Transform {
+                        pos: [0.0, 0.0, 0.0],
+                        yaw: 0.0,
+                    },
+                    Player {
+                        name,
+                        session_id: session_id.clone(),
+                    },
                 ));
                 let _ = tx.try_send(ServerMessage::Welcome {
                     session_id: session_id.clone(),
                     entity_id: id,
                     tick_rate: TICK_RATE_HZ,
                 });
-                self.clients.insert(session_id, Client { entity, tx, pending: VecDeque::new(), ack_input_seq: 0 });
+                self.clients.insert(
+                    session_id,
+                    Client {
+                        entity,
+                        tx,
+                        pending: VecDeque::new(),
+                        ack_input_seq: 0,
+                    },
+                );
             }
             MatchCommand::Input { session_id, frame } => {
                 if let Some(c) = self.clients.get_mut(&session_id) {
@@ -132,7 +174,13 @@ impl Match {
     fn step(&mut self) {
         self.tick += 1;
         for client in self.clients.values_mut() {
-            systems::apply_inputs(&mut self.world, client.entity, &mut client.pending, &mut client.ack_input_seq, TICK_DT);
+            systems::apply_inputs(
+                &mut self.world,
+                client.entity,
+                &mut client.pending,
+                &mut client.ack_input_seq,
+                TICK_DT,
+            );
         }
         let entities = systems::snapshot(&self.world);
         for client in self.clients.values() {
@@ -151,7 +199,14 @@ mod tests {
     use super::*;
 
     fn frame(seq: u32) -> InputFrame {
-        InputFrame { seq, move_x: 0.0, move_z: 1.0, yaw: 0.0, pitch: 0.0, fire: false }
+        InputFrame {
+            seq,
+            move_x: 0.0,
+            move_z: 1.0,
+            yaw: 0.0,
+            pitch: 0.0,
+            fire: false,
+        }
     }
 
     #[test]
@@ -164,13 +219,25 @@ mod tests {
     fn inputs_move_player_and_advance_ack() {
         let mut m = Match::new();
         let (tx, mut rx) = mpsc::channel(8);
-        m.handle(MatchCommand::Join { session_id: "s".into(), name: "a".into(), tx });
-        m.handle(MatchCommand::Input { session_id: "s".into(), frame: frame(1) });
-        m.handle(MatchCommand::Input { session_id: "s".into(), frame: frame(2) });
+        m.handle(MatchCommand::Join {
+            session_id: "s".into(),
+            name: "a".into(),
+            tx,
+        });
+        m.handle(MatchCommand::Input {
+            session_id: "s".into(),
+            frame: frame(1),
+        });
+        m.handle(MatchCommand::Input {
+            session_id: "s".into(),
+            frame: frame(2),
+        });
         m.step();
 
         assert!(matches!(rx.try_recv(), Ok(ServerMessage::Welcome { .. })));
-        let Ok(ServerMessage::Snapshot { ack_input_seq, .. }) = rx.try_recv() else { panic!("no snapshot") };
+        let Ok(ServerMessage::Snapshot { ack_input_seq, .. }) = rx.try_recv() else {
+            panic!("no snapshot")
+        };
         assert_eq!(ack_input_seq, 2);
 
         let entity = m.clients["s"].entity;
@@ -182,10 +249,20 @@ mod tests {
     fn stale_inputs_are_ignored() {
         let mut m = Match::new();
         let (tx, _rx) = mpsc::channel(8);
-        m.handle(MatchCommand::Join { session_id: "s".into(), name: "a".into(), tx });
-        m.handle(MatchCommand::Input { session_id: "s".into(), frame: frame(5) });
+        m.handle(MatchCommand::Join {
+            session_id: "s".into(),
+            name: "a".into(),
+            tx,
+        });
+        m.handle(MatchCommand::Input {
+            session_id: "s".into(),
+            frame: frame(5),
+        });
         m.step();
-        m.handle(MatchCommand::Input { session_id: "s".into(), frame: frame(3) });
+        m.handle(MatchCommand::Input {
+            session_id: "s".into(),
+            frame: frame(3),
+        });
         assert!(m.clients["s"].pending.is_empty());
     }
 
@@ -193,8 +270,14 @@ mod tests {
     fn leave_despawns_player() {
         let mut m = Match::new();
         let (tx, _rx) = mpsc::channel(8);
-        m.handle(MatchCommand::Join { session_id: "s".into(), name: "a".into(), tx });
-        m.handle(MatchCommand::Leave { session_id: "s".into() });
+        m.handle(MatchCommand::Join {
+            session_id: "s".into(),
+            name: "a".into(),
+            tx,
+        });
+        m.handle(MatchCommand::Leave {
+            session_id: "s".into(),
+        });
         assert_eq!(m.world.query::<&Player>().iter().count(), 0);
     }
 }

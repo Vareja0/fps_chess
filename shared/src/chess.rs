@@ -61,7 +61,9 @@ pub struct Board {
 
 impl Board {
     pub fn empty() -> Self {
-        Self { squares: [[None; 8]; 8] }
+        Self {
+            squares: [[None; 8]; 8],
+        }
     }
 
     /// Standard chess starting position.
@@ -70,10 +72,22 @@ impl Board {
         let back = [Rook, Knight, Bishop, Queen, King, Bishop, Knight, Rook];
         let mut board = Self::empty();
         for (file, kind) in back.into_iter().enumerate() {
-            board.squares[0][file] = Some(Piece { color: Color::White, kind });
-            board.squares[1][file] = Some(Piece { color: Color::White, kind: Pawn });
-            board.squares[6][file] = Some(Piece { color: Color::Black, kind: Pawn });
-            board.squares[7][file] = Some(Piece { color: Color::Black, kind });
+            board.squares[0][file] = Some(Piece {
+                color: Color::White,
+                kind,
+            });
+            board.squares[1][file] = Some(Piece {
+                color: Color::White,
+                kind: Pawn,
+            });
+            board.squares[6][file] = Some(Piece {
+                color: Color::Black,
+                kind: Pawn,
+            });
+            board.squares[7][file] = Some(Piece {
+                color: Color::Black,
+                kind,
+            });
         }
         board
     }
@@ -111,8 +125,20 @@ mod tests {
         let b = Board::standard();
         let e1 = Square::new(4, 0).unwrap();
         let e8 = Square::new(4, 7).unwrap();
-        assert_eq!(b.get(e1), Some(Piece { color: Color::White, kind: PieceKind::King }));
-        assert_eq!(b.get(e8), Some(Piece { color: Color::Black, kind: PieceKind::King }));
+        assert_eq!(
+            b.get(e1),
+            Some(Piece {
+                color: Color::White,
+                kind: PieceKind::King
+            })
+        );
+        assert_eq!(
+            b.get(e8),
+            Some(Piece {
+                color: Color::Black,
+                kind: PieceKind::King
+            })
+        );
     }
 
     #[test]

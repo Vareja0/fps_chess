@@ -15,7 +15,13 @@ pub fn guest(name: &str) -> Identity {
         .take(MAX_NAME_LEN)
         .collect();
     let clean = clean.trim();
-    Identity { display_name: if clean.is_empty() { "guest".into() } else { clean.into() } }
+    Identity {
+        display_name: if clean.is_empty() {
+            "guest".into()
+        } else {
+            clean.into()
+        },
+    }
 }
 
 #[cfg(test)]

@@ -4,8 +4,8 @@ use anyhow::Context;
 use tracing_subscriber::EnvFilter;
 
 mod config;
-mod gateway;
 mod game;
+mod gateway;
 mod services;
 mod storage;
 
@@ -22,13 +22,17 @@ pub struct AppState {
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,server=debug")),
+            EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| EnvFilter::new("info,server=debug")),
         )
         .init();
 
     let config = Config::from_env()?;
     let storage = storage::Storage::connect(&config).await?;
-    let state = Arc::new(AppState { matchmaker: Matchmaker::new(), storage });
+    let state = Arc::new(AppState {
+        matchmaker: Matchmaker::new(),
+        storage,
+    });
 
     let app = gateway::router(state);
     let listener = tokio::net::TcpListener::bind(&config.bind_addr)

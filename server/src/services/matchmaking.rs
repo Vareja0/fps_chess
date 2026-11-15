@@ -12,7 +12,9 @@ pub struct Matchmaker {
 
 impl Matchmaker {
     pub fn new() -> Self {
-        Self { lobby: OnceLock::new() }
+        Self {
+            lobby: OnceLock::new(),
+        }
     }
 
     /// Match the caller should join. Lazily starts the lobby on first use

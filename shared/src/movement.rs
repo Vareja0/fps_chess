@@ -38,7 +38,14 @@ mod tests {
     use super::*;
 
     fn input(move_x: f32, move_z: f32, yaw: f32) -> InputFrame {
-        InputFrame { seq: 0, move_x, move_z, yaw, pitch: 0.0, fire: false }
+        InputFrame {
+            seq: 0,
+            move_x,
+            move_z,
+            yaw,
+            pitch: 0.0,
+            fire: false,
+        }
     }
 
     #[test]

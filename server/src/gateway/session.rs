@@ -20,7 +20,9 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
 
     let writer = tokio::spawn(async move {
         while let Some(msg) = rx.recv().await {
-            let Ok(text) = serde_json::to_string(&msg) else { continue };
+            let Ok(text) = serde_json::to_string(&msg) else {
+                continue;
+            };
             if sink.send(Message::Text(text.into())).await.is_err() {
                 break;
             }
@@ -38,7 +40,11 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
         let msg = match serde_json::from_str::<ClientMessage>(text.as_str()) {
             Ok(m) => m,
             Err(e) => {
-                let _ = tx.send(ServerMessage::Error { message: format!("bad message: {e}") }).await;
+                let _ = tx
+                    .send(ServerMessage::Error {
+                        message: format!("bad message: {e}"),
+                    })
+                    .await;
                 continue;
             }
         };
@@ -57,20 +63,33 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                 }
             }
             (ClientMessage::Input(frame), Some(handle)) => {
-                let _ = handle.send(MatchCommand::Input { session_id: session_id.clone(), frame }).await;
+                let _ = handle
+                    .send(MatchCommand::Input {
+                        session_id: session_id.clone(),
+                        frame,
+                    })
+                    .await;
             }
             (ClientMessage::Ping { t }, _) => {
                 let _ = tx.send(ServerMessage::Pong { t }).await;
             }
             (ClientMessage::Join { .. }, Some(_)) => {
-                let _ = tx.send(ServerMessage::Error { message: "already joined".into() }).await;
+                let _ = tx
+                    .send(ServerMessage::Error {
+                        message: "already joined".into(),
+                    })
+                    .await;
             }
             (ClientMessage::Input(_), None) => {}
         }
     }
 
     if let Some(handle) = joined {
-        let _ = handle.send(MatchCommand::Leave { session_id: session_id.clone() }).await;
+        let _ = handle
+            .send(MatchCommand::Leave {
+                session_id: session_id.clone(),
+            })
+            .await;
     }
     writer.abort();
     tracing::debug!(%session_id, "session closed");

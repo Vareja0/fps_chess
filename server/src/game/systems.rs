@@ -32,12 +32,22 @@ pub fn apply_inputs(
 pub fn snapshot(world: &hecs::World) -> Vec<EntityState> {
     let mut out = Vec::new();
     for (_, (id, t, player)) in world.query::<(&NetId, &Transform, &Player)>().iter() {
-        out.push(EntityState { id: id.0, kind: EntityKind::Player { name: player.name.clone() }, pos: t.pos, yaw: t.yaw });
+        out.push(EntityState {
+            id: id.0,
+            kind: EntityKind::Player {
+                name: player.name.clone(),
+            },
+            pos: t.pos,
+            yaw: t.yaw,
+        });
     }
     for (_, (id, t, cp)) in world.query::<(&NetId, &Transform, &ChessPiece)>().iter() {
         out.push(EntityState {
             id: id.0,
-            kind: EntityKind::Piece { color: cp.piece.color, piece: cp.piece.kind },
+            kind: EntityKind::Piece {
+                color: cp.piece.color,
+                piece: cp.piece.kind,
+            },
             pos: t.pos,
             yaw: t.yaw,
         });

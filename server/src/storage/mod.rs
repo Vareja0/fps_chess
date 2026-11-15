@@ -15,7 +15,10 @@ impl Storage {
     pub async fn connect(config: &Config) -> anyhow::Result<Self> {
         let db = match &config.database_url {
             Some(url) => {
-                let pool = sqlx::postgres::PgPoolOptions::new().max_connections(10).connect(url).await?;
+                let pool = sqlx::postgres::PgPoolOptions::new()
+                    .max_connections(10)
+                    .connect(url)
+                    .await?;
                 tracing::info!("connected to PostgreSQL");
                 Some(pool)
             }
@@ -26,7 +29,9 @@ impl Storage {
         };
         let redis = match &config.redis_url {
             Some(url) => {
-                let conn = redis::Client::open(url.as_str())?.get_multiplexed_async_connection().await?;
+                let conn = redis::Client::open(url.as_str())?
+                    .get_multiplexed_async_connection()
+                    .await?;
                 tracing::info!("connected to Redis");
                 Some(conn)
             }
