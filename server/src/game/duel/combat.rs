@@ -421,6 +421,16 @@ mod tests {
     }
 
     #[test]
+    fn a_body_in_the_air_is_hit_where_it_is() {
+        let at_chest = aim_dir(0.0, -((EYE_HEIGHT - 1.0) / 5.0).atan());
+        assert!(hits([0.0; 3], at_chest, [0.0, 0.0, -5.0]), "standing");
+        assert!(
+            !hits([0.0; 3], at_chest, [0.0, 1.5, -5.0]),
+            "lifted 1.5 m: over the line"
+        );
+    }
+
+    #[test]
     fn non_finite_directions_or_positions_never_hit() {
         assert!(!hits(WHITE, aim_dir(f32::NAN, 0.0), BLACK));
         assert!(!hits(WHITE, [0.0, 0.0, f32::INFINITY], BLACK));

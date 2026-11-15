@@ -75,7 +75,12 @@ pub enum EntityKind {
 pub struct EntityState {
     pub id: NetId,
     pub kind: EntityKind,
+    /// Feet position.
     pub pos: [f32; 3],
+    /// With `pos` and `on_ground`: the full motion state, so the owning
+    /// client reconciles exactly (ADR-0007).
+    pub vel: [f32; 3],
+    pub on_ground: bool,
     pub yaw: f32,
 }
 
@@ -339,6 +344,8 @@ mod tests {
                     reloading: false,
                 },
                 pos: [0.0; 3],
+                vel: [0.0; 3],
+                on_ground: true,
                 yaw: 0.0,
             }],
             shots: vec![ShotEvent {
@@ -555,6 +562,26 @@ mod tests {
             serde_json::to_value(kind).unwrap(),
             json(r#"{"type":"player","name":"w","health":100,"ammo":8,"reloading":true}"#)
         );
+    }
+
+    #[test]
+    fn entity_state_carries_its_motion() {
+        let e = EntityState {
+            id: 3,
+            kind: EntityKind::Player {
+                name: "w".into(),
+                health: 100,
+                ammo: 8,
+                reloading: false,
+            },
+            pos: [0.0, 0.5, 0.0],
+            vel: [1.0, 2.0, 3.0],
+            on_ground: false,
+            yaw: 0.0,
+        };
+        let v = serde_json::to_value(e).unwrap();
+        assert_eq!(v["vel"], json("[1.0,2.0,3.0]"));
+        assert_eq!(v["on_ground"], false);
     }
 
     #[test]

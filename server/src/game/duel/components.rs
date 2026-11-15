@@ -1,15 +1,16 @@
 //! ECS components of the duel's world. Plain data; behaviour lives in the
 //! duel module.
 
-use shared::{chess::Piece, protocol::DuelRole};
+use shared::{chess::Piece, movement::MotionState, protocol::DuelRole};
 
 /// Network-visible id, stable for the entity's lifetime.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NetId(pub u64);
 
+/// Where a duelist is, how it moves, and where it looks.
 #[derive(Debug, Clone, Copy)]
 pub struct Transform {
-    pub pos: [f32; 3],
+    pub motion: MotionState,
     pub yaw: f32,
 }
 

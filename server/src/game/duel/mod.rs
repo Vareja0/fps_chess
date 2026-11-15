@@ -9,7 +9,7 @@ use std::{collections::VecDeque, f32::consts::PI};
 
 use shared::{
     chess::{Color, Piece},
-    movement,
+    movement::{self, MotionState},
     protocol::{DuelRole, EntityKind, EntityState, InputFrame, ShotEvent},
     weapons::WeaponKind,
     TICK_DT,
@@ -122,7 +122,10 @@ impl Duel {
             let (pos, yaw) = spawn(e.side);
             let entity = world.spawn((
                 NetId(e.net_id),
-                Transform { pos, yaw },
+                Transform {
+                    motion: MotionState::at_rest(pos),
+                    yaw,
+                },
                 Player {
                     name: e.name,
                     role,
@@ -276,7 +279,7 @@ impl Duel {
                 self.combat.aim(ROLES[i], &frame, applied.reload);
             }
             if let Ok(t) = self.world.get::<&Transform>(seat.entity) {
-                pos[i] = t.pos;
+                pos[i] = t.motion.pos;
             }
         }
         let step = self.combat.tick(pos[0], pos[1]);
@@ -342,7 +345,9 @@ impl Duel {
                     ammo: v.ammo,
                     reloading: v.reloading,
                 },
-                pos: t.pos,
+                pos: t.motion.pos,
+                vel: t.motion.vel,
+                on_ground: t.motion.on_ground,
                 yaw: t.yaw,
             });
         }
@@ -373,9 +378,10 @@ struct Applied {
     reload: bool,
 }
 
-/// Apply every queued input of one duelist, in order. A frame with a
-/// non-finite value is acknowledged but not applied (nor its `reload`), so
-/// it can never put a NaN into the world.
+/// Apply every queued input of one duelist, in order, one movement step
+/// each. A frame with a non-finite value is acknowledged and stepped as a
+/// neutral input (no movement, jump, aim change or reload), so it can never
+/// put a NaN into the world and gravity never skips a tick (plan D6).
 fn apply_inputs(
     world: &mut hecs::World,
     entity: hecs::Entity,
@@ -391,9 +397,20 @@ fn apply_inputs(
         *ack = input.seq;
         let values = [input.move_x, input.move_z, input.yaw, input.pitch];
         if !values.iter().all(|v| v.is_finite()) {
+            let neutral = InputFrame {
+                seq: input.seq,
+                move_x: 0.0,
+                move_z: 0.0,
+                yaw: t.yaw,
+                pitch: 0.0,
+                fire: false,
+                reload: false,
+                jump: false,
+            };
+            t.motion = movement::step(t.motion, &neutral, TICK_DT);
             continue;
         }
-        t.pos = movement::step_position(t.pos, &input, TICK_DT);
+        t.motion = movement::step(t.motion, &input, TICK_DT);
         t.yaw = input.yaw;
         applied.reload |= input.reload;
         applied.last = Some(input);

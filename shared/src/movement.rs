@@ -121,27 +121,6 @@ pub fn step(state: MotionState, input: &InputFrame, dt: f32) -> MotionState {
     }
 }
 
-/// Today's instant-velocity step on position only, kept while callers move
-/// to `step` (removed in slice 3 of the plan).
-pub fn step_position(pos: [f32; 3], input: &InputFrame, dt: f32) -> [f32; 3] {
-    let (sin, cos) = input.yaw.sin_cos();
-    let mx = input.move_x.clamp(-1.0, 1.0);
-    let mz = input.move_z.clamp(-1.0, 1.0);
-    let mut dx = cos * mx - sin * mz;
-    let mut dz = -sin * mx - cos * mz;
-    let len = (dx * dx + dz * dz).sqrt();
-    if len > 1.0 {
-        dx /= len;
-        dz /= len;
-    }
-    let bound = |v: f32| v.clamp(-ARENA_HALF_SIZE, ARENA_HALF_SIZE);
-    [
-        bound(pos[0] + dx * MAX_SPEED * dt),
-        pos[1],
-        bound(pos[2] + dz * MAX_SPEED * dt),
-    ]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

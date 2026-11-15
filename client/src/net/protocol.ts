@@ -92,7 +92,10 @@ export interface ShotEvent {
 export interface EntityState {
   id: NetId;
   kind: EntityKind;
+  /** Feet position; with vel and on_ground the full motion state (ADR-0007). */
   pos: Vec3;
+  vel: Vec3;
+  on_ground: boolean;
   yaw: number;
 }
 

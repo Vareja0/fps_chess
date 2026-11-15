@@ -40,7 +40,7 @@ function state(phase: PhaseView, running: Clocks["running"] = null, lastMove: Ch
 }
 
 function player(id: number, health: number, ammo = 8): EntityState {
-  return { id, kind: { type: "player", name: `p${id}`, health, ammo, reloading: false }, pos: [0, 0, id], yaw: 0 };
+  return { id, kind: { type: "player", name: `p${id}`, health, ammo, reloading: false }, pos: [0, 0, id], vel: [0, 0, 0], on_ground: true, yaw: 0 };
 }
 
 function snapshot(entities: EntityState[], shots: ShotEvent[] = []): ServerMessage {

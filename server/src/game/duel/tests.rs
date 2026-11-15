@@ -283,3 +283,74 @@ fn each_side_sees_its_own_and_its_enemys_weapon() {
         (WeaponKind::Pistol, WeaponKind::Heavy)
     );
 }
+
+fn jump(seq: u32) -> InputFrame {
+    InputFrame {
+        jump: true,
+        ..frame(seq, 0.0, PI, false)
+    }
+}
+
+fn body(entities: &[EntityState], id: u64) -> &EntityState {
+    entities.iter().find(|e| e.id == id).expect("entity")
+}
+
+#[test]
+fn walking_builds_up_speed_instead_of_starting_at_full_speed() {
+    let t0 = Instant::now();
+    let mut duel = start(t0);
+    duel.input(Color::White, frame(1, 1.0, PI, false));
+    let (entities, _) = snapshot(duel.tick());
+    let white = body(&entities, 1);
+    assert!(
+        (white.pos[2] - (-20.0 + 2.0 / 30.0)).abs() < 1e-4,
+        "got {}",
+        white.pos[2]
+    );
+    assert!((white.vel[2] - 2.0).abs() < 1e-4);
+    assert!(white.on_ground);
+}
+
+#[test]
+fn a_jump_lifts_the_body_and_neutral_frames_bring_it_down_on_tick_19() {
+    let t0 = Instant::now();
+    let mut duel = start(t0);
+    duel.input(Color::White, jump(1));
+    let (entities, _) = snapshot(duel.tick());
+    let white = body(&entities, 1);
+    assert!(
+        (white.pos[1] - 6.5 / 30.0 + 20.0 / 900.0).abs() < 1e-4,
+        "y {}",
+        white.pos[1]
+    );
+    assert!(!white.on_ground);
+    let mut landed = None;
+    for seq in 2..=40 {
+        duel.input(Color::White, frame(seq, 0.0, PI, false)); // neutral
+        let (entities, _) = snapshot(duel.tick());
+        if body(&entities, 1).on_ground {
+            landed = Some(seq);
+            break;
+        }
+    }
+    assert_eq!(landed, Some(19));
+}
+
+#[test]
+fn a_frame_with_a_non_finite_value_still_lets_gravity_act() {
+    let t0 = Instant::now();
+    let mut duel = start(t0);
+    duel.input(Color::White, jump(1));
+    snapshot(duel.tick());
+    let mut broken = frame(2, 1.0, f32::NAN, false);
+    broken.jump = true;
+    duel.input(Color::White, broken);
+    let (entities, _) = snapshot(duel.tick());
+    let white = body(&entities, 1);
+    assert!(white.pos.iter().all(|v| v.is_finite()));
+    assert!(
+        white.vel[1] < 6.5 - 20.0 / 30.0,
+        "gravity applied on the broken frame's tick"
+    );
+    assert_eq!(white.pos[0], 0.0, "its movement was not applied");
+}

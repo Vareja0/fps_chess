@@ -618,9 +618,10 @@ async fn inputs_move_the_senders_player_during_a_duel() {
             break entities;
         }
     };
-    // White faces +z (yaw PI); one tick forward = 8 units/s * 1/30 s.
+    // White faces +z (yaw PI); one tick forward from rest reaches 2 m/s
+    // (acceleration 60 m/s², movement-feel D1), so it moves 2/30 m.
     let z = find(&entities, duel_entity(&white)).pos[2];
-    assert!((z - (-20.0 + 8.0 / 30.0)).abs() < 1e-4, "got {z}");
+    assert!((z - (-20.0 + 2.0 / 30.0)).abs() < 1e-4, "got {z}");
 }
 
 #[tokio::test(start_paused = true)]
