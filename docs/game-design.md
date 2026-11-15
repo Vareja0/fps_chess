@@ -124,6 +124,8 @@ Cooldowns, distances and speeds are _tuning_.
 
 - **One arena for every duel** to start: small enclosed map with cover, two spawn points facing each other.
 - Arena variety (a pool of maps, or maps chosen by square or matchup) is deferred, not rejected.
+- Until the real map (#9), duels use a **placeholder arena**: open floor, no cover, players kept within a
+  60 × 60 square, same spawn points.
 
 ## Match structure
 
@@ -132,10 +134,14 @@ Cooldowns, distances and speeds are _tuning_.
 
 ### Disconnects
 
-> Until reconnecting exists (#15), any disconnect is an immediate forfeit. The rules below are the target.
+> Built (#7): the duel grace period, with rejoin by a per-match token (ADR-0006). Until #15, a disconnect in
+> the chess phase is still an immediate forfeit, so a duelist whose grace runs out loses the duel and then,
+> still absent, the match.
 
-- **During a duel**: the duel pauses for a **15 s grace period**. If the player reconnects, the duel resumes;
-  if not, they lose the duel.
+- **During a duel**: the duel pauses (time limit included) for a **15 s grace period**. If the player
+  reconnects, the duel resumes; if not, they lose the duel. The 15 s is a budget per duelist per duel:
+  time away is used up across all their disconnects in that duel. If both duelists are away when the first
+  grace runs out, the match ends with no result sent.
 - **Any disconnect** longer than **60 s** in total forfeits the game.
 - During the chess phase the disconnected player's clock keeps running.
 
@@ -150,14 +156,13 @@ Decided to leave for later; not blocking current work.
 
 ## Implications for the code
 
-Built (#3, #4, #5): queue-paired two-player matches; the server rules engine; the match as a state machine
-(chess phase → duel on a capture → chess phase … → over) with chess clocks, resign and draw offers. The duel
-is a **stand-in** until #7: 5 s of free-roam first person, then the attacker wins.
+Built (#3–#7): queue-paired two-player matches; the server rules engine; the match as a state machine
+(chess phase → duel on a capture → chess phase … → over) with chess clocks, resign and draw offers; real
+duels on the fixed-tick FPS loop with health, a 60 s time limit, the grace period and rejoin. Every piece
+uses one placeholder hitscan gun until weapon tiers (#8).
 
 Still to build:
-- **Duel** reuses the existing fixed-tick FPS loop, prediction and interpolation, adding weapons, traits, hits and health.
-  Traits must be part of the shared movement step so client prediction stays correct.
-- **Client modes**: board view (pick moves) and first-person duel view.
-- **Protocol** grows chess messages (propose move, board state, turn, clocks) and duel messages (start, hit, health, end).
+- **Weapons** (#8), **arena** (#9), **duel view** polish (#10), **traits** (#14). Traits must be part of the
+  shared movement step so client prediction stays correct.
 
 See [ADR-0004](adr/0004-captures-resolved-by-fps-duel.md).

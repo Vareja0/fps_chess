@@ -5,7 +5,8 @@ decided by a 1v1 first-person gunfight between the two pieces. The more valuable
 the better its gun. Full rules: [docs/game-design.md](docs/game-design.md).
 
 > Current state: two browser tabs can play a full game of chess with clocks, resign and draw offers.
-> Captures start a 5 s stand-in duel (first person, attacker always wins) until the real duel (#7).
+> Captures start a first-person duel (left click shoots, 60 s limit) whose winner decides the square; a
+> duelist who drops has 15 s to rejoin. One placeholder gun and open arena until #8 / #9.
 
 - **Client:** TypeScript + [Three.js](https://threejs.org/), bundled with Vite
 - **Server:** Rust, tokio + axum, authoritative fixed-tick simulation on an ECS (hecs)
