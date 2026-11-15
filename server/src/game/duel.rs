@@ -637,9 +637,12 @@ mod tests {
         // Asking again while reloading changes nothing.
         d.aim(DuelRole::Attacker, &frame(PI, 0.0, true), true);
         assert!((11..=75).all(|_| !fired(&mut d, a, b)));
-        // Tick 76 = 10 + 66: full again and the held trigger fires.
+        // Tick 76 = 10 + 66: full again and the held trigger fires; the
+        // request sent mid-reload was not queued for later.
         assert!(fired(&mut d, a, b));
         assert_eq!(d.view(DuelRole::Attacker).ammo, 24);
+        assert!(!d.view(DuelRole::Attacker).reloading);
+        assert_eq!((77..=84).filter(|_| fired(&mut d, a, b)).count(), 2);
     }
 
     #[test]
@@ -659,6 +662,17 @@ mod tests {
         // Reload over (2 + 66 = 68); the old request must not start another.
         let pulls = (68..=100).filter(|_| fired(&mut d, a, b)).count();
         assert_eq!(pulls, 9, "every 4 ticks from 68 to 100");
+    }
+
+    #[test]
+    fn release_drops_a_pending_reload_request() {
+        let (mut d, a, b) = firing_away(Rook, false);
+        fired(&mut d, a, b);
+        d.aim(DuelRole::Attacker, &frame(PI, 0.0, false), true);
+        d.release(DuelRole::Attacker);
+        d.tick(a, b);
+        assert!(!d.view(DuelRole::Attacker).reloading);
+        assert_eq!(d.view(DuelRole::Attacker).ammo, 24);
     }
 
     #[test]

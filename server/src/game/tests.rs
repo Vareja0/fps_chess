@@ -1084,6 +1084,98 @@ async fn the_reload_key_refills_and_a_broken_frame_cannot_trigger_it() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn shots_name_the_defender_as_shooter_and_report_misses() {
+    let (h, mut rw, mut rb) = start_both().await;
+    let (white, black) = to_duel(&h, &mut rw, &mut rb).await;
+    h.send(trigger("b", 1, true)).await.unwrap();
+    let shots = loop {
+        let (ack, _, shots) = next_snapshot_with_shots(&mut rb).await;
+        if ack == 1 {
+            break shots;
+        }
+    };
+    assert_eq!(shots.len(), 1);
+    assert_eq!(shots[0].shooter, duel_entity(&black));
+    assert_eq!(shots[0].hit, Some(duel_entity(&white)));
+    // White fires the other way: a miss.
+    h.send(MatchCommand::Input {
+        session_id: "w".into(),
+        frame: InputFrame {
+            seq: 1,
+            move_x: 0.0,
+            move_z: 0.0,
+            yaw: 0.0,
+            pitch: 0.0,
+            fire: true,
+            reload: false,
+        },
+    })
+    .await
+    .unwrap();
+    let miss = loop {
+        let (_, _, shots) = next_snapshot_with_shots(&mut rw).await;
+        if let Some(s) = shots.iter().find(|s| s.shooter == duel_entity(&white)) {
+            break s.clone();
+        }
+    };
+    assert_eq!((miss.hit, miss.damage), (None, 0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reload_survives_a_pause_and_a_rejoin_and_only_its_remaining_ticks_run() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    h.send(trigger("w", 1, true)).await.unwrap();
+    while next_snapshot_with_shots(&mut rw).await.0 < 1 {}
+    h.send(MatchCommand::Input {
+        session_id: "w".into(),
+        frame: InputFrame {
+            seq: 2,
+            move_x: 0.0,
+            move_z: 0.0,
+            yaw: PI,
+            pitch: 0.0,
+            fire: false,
+            reload: true,
+        },
+    })
+    .await
+    .unwrap();
+    // Snapshots showing the reload, before and after a 5 s absence.
+    let mut reloading = 0;
+    loop {
+        let (_, entities, _) = next_snapshot_with_shots(&mut rw).await;
+        if magazine(&entities, "alice").1 {
+            reloading += 1;
+            break;
+        }
+    }
+    h.send(leave("w")).await.unwrap();
+    while let Ok(event) = rw.try_recv() {
+        if let SessionEvent::ToClient(ServerMessage::Snapshot { entities, .. }) = event {
+            reloading += usize::from(magazine(&entities, "alice").1);
+        }
+    }
+    advance(Duration::from_secs(5)).await;
+    let mut rw2 = rejoin(&h, "token-w", "w2").await;
+    let resumed = rejoined(&mut rw2, Color::White, "bob", "token-w").await;
+    assert_eq!(
+        weapons_of(&resumed),
+        (WeaponKind::Pistol, WeaponKind::Pistol)
+    );
+    let after = loop {
+        let (_, entities, _) = next_snapshot_with_shots(&mut rw2).await;
+        let (ammo, r) = magazine(&entities, "alice");
+        if !r {
+            break ammo;
+        }
+        reloading += 1;
+    };
+    assert_eq!(after, 8);
+    assert_eq!(reloading, 45, "the pause does not use up reload time");
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_promoting_capture_promotes_when_the_attacker_wins() {
     let (white, mut rw) = seat("w", "alice");
     let (black, mut rb) = seat("b", "bob");
