@@ -1,7 +1,6 @@
 // Entry point: wires network, input, prediction, interpolation and render.
 import { Connection } from "./net/connection";
 import {
-  TICK_DT,
   type Clocks,
   type Color,
   type Board,
@@ -18,6 +17,7 @@ import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
 import { WeaponModel } from "./game/weapon";
 import { aimDir, EYE_HEIGHT } from "./game/aim";
+import { advance } from "./game/fixedStep";
 import { diffMoves } from "./game/boardDiff";
 import { kingSquare } from "./game/board";
 import {
@@ -429,17 +429,20 @@ function leaveFirstPerson(): void {
   updateOverlay();
 }
 
-// Fixed-rate input/prediction step, matching the server tick.
+// Fixed-rate input/prediction step, matching the server tick; the own
+// player is drawn between ticks (smoothing, plan: smooth-own-movement.md).
 let acc = 0;
 let last = performance.now();
 
 function frame(now: number): void {
-  acc += Math.min(0.25, (now - last) / 1000);
+  const step = advance(acc, now - last);
+  acc = step.acc;
   last = now;
-  while (acc >= TICK_DT) {
-    acc -= TICK_DT;
+  for (let t = 0; t < step.ticks; t++) {
     if (paused) controls.dropReload(); // R pressed while frozen is forgotten
-    if (myId !== undefined && conn.open && !paused) {
+    if (myId === undefined || !conn.open || paused) {
+      predictor.hold();
+    } else {
       const input = controls.sample();
       predictor.apply(input);
       if (weapon?.step(input.fire, input.reload)) {
@@ -459,7 +462,7 @@ function frame(now: number): void {
   }
 
   scene.sync(interp.sample(now), myId);
-  if (myId !== undefined) scene.setView(predictor.pos, controls.yaw, controls.pitch);
+  if (myId !== undefined) scene.setView(predictor.drawn(step.alpha), controls.yaw, controls.pitch);
   scene.render(now);
   const status = statusLine(now);
   if (status) hud.setStatus(status);
