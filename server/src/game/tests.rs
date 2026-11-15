@@ -1121,6 +1121,191 @@ async fn when_both_duelists_are_away_the_match_stops_at_the_first_deadline() {
     }
 }
 
+/// A new session `session` sends `Rejoin` with `token`; returns its channel.
+async fn rejoin(h: &MatchHandle, token: &str, session: &str) -> Rx {
+    let (tx, rx) = mpsc::channel(64);
+    h.send(MatchCommand::Rejoin {
+        token: token.into(),
+        session_id: session.into(),
+        tx,
+    })
+    .await
+    .unwrap();
+    rx
+}
+
+/// Reads `Assigned`, `MatchStarted` and the `MatchState` a rejoin gets.
+async fn rejoined(rx: &mut Rx, side: Color, opponent: &str, token: &str) -> State {
+    match next_event(rx).await {
+        SessionEvent::Assigned(_, s) => assert_eq!(s, side),
+        _ => panic!("first event must be Assigned"),
+    }
+    match next_event(rx).await {
+        SessionEvent::ToClient(ServerMessage::MatchStarted {
+            match_id,
+            side: s,
+            opponent_name,
+            rejoin_token,
+        }) => {
+            assert_eq!(match_id, "m1");
+            assert_eq!(s, side);
+            assert_eq!(opponent_name, opponent);
+            assert_eq!(rejoin_token, token);
+        }
+        _ => panic!("second event must be MatchStarted"),
+    }
+    next_state(rx).await
+}
+
+async fn expect_rejoin_rejected(rx: &mut Rx) {
+    assert!(matches!(
+        next_event(rx).await,
+        SessionEvent::ToClient(ServerMessage::RejoinRejected)
+    ));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_duelist_who_rejoins_in_time_resumes_the_duel_as_it_was() {
+    let (h, mut rw, mut rb) = start_both().await;
+    let (white, _) = to_duel(&h, &mut rw, &mut rb).await;
+    // White lands a shot and steps forward, then leaves.
+    h.send(trigger("w", 1, true)).await.unwrap();
+    loop {
+        if next_snapshot(&mut rw).await.0 == 1 {
+            break;
+        }
+    }
+    h.send(forward(2)).await.unwrap();
+    let before = loop {
+        let (ack, entities) = next_snapshot(&mut rw).await;
+        if ack == 2 {
+            break entities;
+        }
+    };
+    h.send(leave("w")).await.unwrap();
+    next_state_skipping_snapshots(&mut rb).await;
+    // Black's inputs during the pause are dropped.
+    h.send(MatchCommand::Input {
+        session_id: "b".into(),
+        frame: InputFrame {
+            seq: 1,
+            move_x: 1.0,
+            move_z: 0.0,
+            yaw: 0.0,
+            pitch: 0.0,
+            fire: false,
+        },
+    })
+    .await
+    .unwrap();
+    advance(Duration::from_secs(5)).await;
+    let mut rw2 = rejoin(&h, "token-w", "w2").await;
+    let resumed = rejoined(&mut rw2, Color::White, "bob", "token-w").await;
+    assert_eq!(pause_of(&resumed).0, None);
+    assert_eq!(duel_entity(&resumed), duel_entity(&white));
+    assert_eq!(pause_of(&next_state(&mut rb).await).0, None);
+    let (_, after) = next_snapshot(&mut rw2).await;
+    assert_eq!(health(&after, "bob"), health(&before, "bob"));
+    assert_eq!(health(&after, "bob"), 80);
+    for e in &before {
+        assert_eq!(find(&after, e.id).pos, e.pos);
+    }
+    next_snapshot(&mut rb).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_time_limit_does_not_run_while_a_duelist_is_away() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    let started_at = Instant::now();
+    advance(Duration::from_secs(10)).await;
+    h.send(leave("w")).await.unwrap();
+    next_state_skipping_snapshots(&mut rb).await;
+    advance(Duration::from_secs(5)).await;
+    let _rw2 = rejoin(&h, "token-w", "w2").await;
+    next_state_skipping_snapshots(&mut rb).await;
+    let (winner, reason, ..) = expect_duel_ended(&mut rb).await;
+    assert_eq!(
+        (winner, reason),
+        (DuelRole::Defender, DuelEndReason::Timeout)
+    );
+    assert_eq!(Instant::now() - started_at, Duration::from_secs(65));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_grace_period_is_a_budget_for_the_whole_duel() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    h.send(leave("w")).await.unwrap();
+    next_state_skipping_snapshots(&mut rb).await;
+    advance(Duration::from_secs(10)).await;
+    let mut rw2 = rejoin(&h, "token-w", "w2").await;
+    rejoined(&mut rw2, Color::White, "bob", "token-w").await;
+    next_state_skipping_snapshots(&mut rb).await;
+    h.send(leave("w2")).await.unwrap();
+    let paused = next_state_skipping_snapshots(&mut rb).await;
+    assert_eq!(pause_of(&paused).1, Some(5_000));
+    let left_at = Instant::now();
+    let ended = next_message_within(&mut rb, Duration::from_secs(6)).await;
+    assert!(matches!(
+        ended,
+        ServerMessage::DuelEnded {
+            reason: DuelEndReason::Abandoned,
+            ..
+        }
+    ));
+    assert_eq!(Instant::now() - left_at, Duration::from_secs(5));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_rejoin_with_an_unknown_token_or_outside_a_duel_is_rejected() {
+    let (h, mut rw, mut rb) = start_both().await;
+    let mut chess = rejoin(&h, "token-w", "w2").await;
+    expect_rejoin_rejected(&mut chess).await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    h.send(leave("w")).await.unwrap();
+    next_state_skipping_snapshots(&mut rb).await;
+    let mut unknown = rejoin(&h, "nope", "x").await;
+    expect_rejoin_rejected(&mut unknown).await;
+    assert_quiet(&mut rb, Duration::from_millis(100)).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_rejoined_seat_takes_inputs_from_its_new_session_from_seq_one() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    h.send(forward(7)).await.unwrap();
+    loop {
+        if next_snapshot(&mut rw).await.0 == 7 {
+            break;
+        }
+    }
+    h.send(leave("w")).await.unwrap();
+    let mut rw2 = rejoin(&h, "token-w", "w2").await;
+    rejoined(&mut rw2, Color::White, "bob", "token-w").await;
+    // The old session is no longer this seat.
+    h.send(forward(8)).await.unwrap();
+    assert_eq!(next_snapshot(&mut rw2).await.0, 0);
+    h.send(MatchCommand::Input {
+        session_id: "w2".into(),
+        frame: InputFrame {
+            seq: 1,
+            move_x: 0.0,
+            move_z: 1.0,
+            yaw: PI,
+            pitch: 0.0,
+            fire: false,
+        },
+    })
+    .await
+    .unwrap();
+    loop {
+        if next_snapshot(&mut rw2).await.0 == 1 {
+            break;
+        }
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_slow_player_still_gets_the_state_after_the_duel() {
     let (h, mut rw, mut rb) = start_both().await;

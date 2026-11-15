@@ -78,6 +78,12 @@ pub enum MatchCommand {
     DeclineDraw {
         session_id: String,
     },
+    /// A new session takes back the seat `token` belongs to (D19).
+    Rejoin {
+        token: String,
+        session_id: String,
+        tx: mpsc::Sender<SessionEvent>,
+    },
 }
 
 /// What a match (or the matchmaker) sends to a session.
@@ -295,6 +301,9 @@ pub struct Match {
     next_net_id: u64,
     /// Bumped whenever the duel ticker must (re)start: duel start, resume.
     runs: u64,
+    /// Our own handle, for `Assigned` on rejoin; weak so the match does not
+    /// keep its command channel open (D21).
+    me: Option<WeakMatchHandle>,
 }
 
 impl Match {
@@ -316,6 +325,7 @@ impl Match {
             tick: 0,
             next_net_id: 1,
             runs: 0,
+            me: None,
             phase: MatchPhase::Chess,
             clocks: Clocks::new(),
             draw_offer: None,
@@ -354,6 +364,7 @@ impl Match {
 
     async fn run(mut self, mut rx: mpsc::Receiver<MatchCommand>, handle: MatchHandle) {
         self.clocks.start(Color::White, Instant::now());
+        self.me = Some(handle.downgrade());
         let mut flow = self.announce(handle);
         // The fixed tick runs only while a duel runs and restarts with each
         // run, so the first snapshot after a start or resume is immediate.
@@ -696,6 +707,76 @@ impl Match {
                     Flow::Continue
                 }
             }
+            MatchCommand::Rejoin {
+                token,
+                session_id,
+                tx,
+            } => self.rejoin(&token, session_id, tx, now),
+        }
+    }
+
+    /// A new session takes back an away seat during a duel (D19).
+    fn rejoin(
+        &mut self,
+        token: &str,
+        session_id: String,
+        tx: mpsc::Sender<SessionEvent>,
+        now: Instant,
+    ) -> Flow {
+        let side = self
+            .clients
+            .values()
+            .find(|c| c.rejoin_token == token && c.away_since.is_some())
+            .map(|c| c.side);
+        let handle = self.me.as_ref().and_then(WeakMatchHandle::upgrade);
+        let (Some(side), Some(handle), MatchPhase::Duel { attacker, duel, .. }) =
+            (side, handle, &mut self.phase)
+        else {
+            let _ = tx.try_send(SessionEvent::ToClient(ServerMessage::RejoinRejected));
+            return Flow::Continue;
+        };
+        let role = if side == attacker.color {
+            DuelRole::Attacker
+        } else {
+            DuelRole::Defender
+        };
+        duel.release(role);
+        let opponent_name = self
+            .clients
+            .get(&side.opposite())
+            .map(|c| c.name.clone())
+            .unwrap_or_default();
+        let client = self.clients.get_mut(&side).expect("found above");
+        if let Some(since) = client.away_since.take() {
+            client.grace_left = client.grace_left.saturating_sub(now - since);
+        }
+        client.session_id = session_id;
+        client.tx = tx;
+        client.ack_input_seq = 0;
+        client.pending.clear();
+        let _ = client.tx.try_send(SessionEvent::Assigned(handle, side));
+        let _ = client
+            .tx
+            .try_send(SessionEvent::ToClient(ServerMessage::MatchStarted {
+                match_id: self.match_id.clone(),
+                side,
+                opponent_name,
+                rejoin_token: client.rejoin_token.clone(),
+            }));
+        if !self.paused() {
+            self.resume(now);
+        }
+        self.broadcast_state(now)
+    }
+
+    /// Nobody is away any more: the time limit runs again (D14).
+    fn resume(&mut self, now: Instant) {
+        if let MatchPhase::Duel {
+            ends_at, time_left, ..
+        } = &mut self.phase
+        {
+            *ends_at = Some(now + *time_left);
+            self.runs += 1;
         }
     }
 
