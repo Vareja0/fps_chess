@@ -9,6 +9,7 @@ import { Interpolator } from "./game/interpolation";
 import { ClientMatch, type Effect } from "./game/clientMatch";
 import { aimDir, gunSpot } from "./game/aim";
 import { advance } from "./game/fixedStep";
+import { frameFor } from "./game/movement";
 import { diffMoves } from "./game/boardDiff";
 import { kingSquare } from "./game/board";
 import {
@@ -267,7 +268,7 @@ conn.onMessage((msg) => {
       serverTick = msg.tick;
       interp.push(msg.entities);
       const me = msg.entities.find((e) => e.id === match.myId);
-      if (me) predictor.reconcile(me.pos, msg.ack_input_seq);
+      if (me) predictor.reconcile({ pos: me.pos, vel: me.vel, onGround: me.on_ground }, msg.ack_input_seq);
       break;
     }
     case "pong":
@@ -309,7 +310,7 @@ function apply(effect: Effect): void {
       break;
     case "resumed":
       // Inputs sent before the pause were dropped by the server.
-      predictor.reset(predictor.pos);
+      predictor.dropPending();
       break;
     case "leaveDuel":
       leaveFirstPerson();
@@ -360,7 +361,7 @@ const CHEST_HEIGHT = 1;
 
 /** Back to the board view: stop inputs, drop duel bodies, free the mouse. */
 function leaveFirstPerson(): void {
-  predictor.reset(predictor.pos);
+  predictor.dropPending();
   interp.clear();
   scene.sync([]);
   scene.leaveFirstPerson();
@@ -385,12 +386,18 @@ function frame(now: number): void {
   acc = frameStep.acc;
   last = now;
   for (let t = 0; t < frameStep.ticks; t++) {
-    const canPlay = match.myId !== undefined && conn.open && !match.paused && controls.locked;
-    if (!canPlay) controls.dropReload(); // R pressed while frozen or unlocked is forgotten
-    if (!canPlay) {
+    // Every running-duel tick sends a frame, so physics never stalls (movement-feel D11).
+    const kind = frameFor({
+      inDuel: match.myId !== undefined,
+      open: conn.open,
+      paused: match.paused,
+      locked: controls.locked,
+    });
+    if (kind === "none") {
+      controls.dropPresses(); // R / Space pressed while frozen are forgotten
       predictor.hold();
     } else {
-      const input = controls.sample();
+      const input = kind === "real" ? controls.sample() : controls.neutral();
       predictor.apply(input);
       if (match.pull(input.fire, input.reload)) fired.push({ yaw: input.yaw, pitch: input.pitch });
       conn.send({ type: "input", ...input });

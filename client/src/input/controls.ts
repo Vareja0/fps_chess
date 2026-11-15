@@ -1,6 +1,7 @@
 // Pointer-lock mouse look + WASD. Produces one InputFrame per tick.
 import type { InputFrame } from "../net/protocol";
 import { Latch } from "./latch";
+import { neutralFrame } from "../game/movement";
 
 const MOUSE_SENSITIVITY = 0.0025;
 const MAX_PITCH = Math.PI / 2 - 0.01;
@@ -12,12 +13,15 @@ export class Controls {
   private firing = false;
   /** R: one reload request per press. */
   private reload = new Latch();
+  /** Space: one jump per press (movement-feel D3). */
+  private jump = new Latch();
   private seq = 0;
 
   constructor(private element: HTMLElement) {
     addEventListener("keydown", (e) => {
       this.keys.add(e.code);
       if (e.code === "KeyR" && !e.repeat && this.locked) this.reload.press();
+      if (e.code === "Space" && !e.repeat && this.locked) this.jump.press();
     });
     addEventListener("keyup", (e) => this.keys.delete(e.code));
     addEventListener("blur", () => {
@@ -37,9 +41,16 @@ export class Controls {
     });
   }
 
-  /** Forget an R press not yet sent (no frames are sampled while paused). */
-  dropReload(): void {
+  /** Forget R and Space presses not yet sent (no real frames while paused or unlocked). */
+  dropPresses(): void {
     this.reload.take();
+    this.jump.take();
+  }
+
+  /** The next frame in sequence, moving nothing (plan D11: unlocked in a running duel). */
+  neutral(): InputFrame {
+    this.dropPresses();
+    return neutralFrame(++this.seq, this.yaw, this.pitch);
   }
 
   get locked(): boolean {
@@ -61,7 +72,7 @@ export class Controls {
       pitch: this.pitch,
       fire: this.firing,
       reload: this.reload.take(),
-      jump: false,
+      jump: this.jump.take(),
     };
   }
 }

@@ -96,19 +96,16 @@ export function step(state: MotionState, input: InputFrame, dt: number): MotionS
   return { pos, vel: [vx, vy, vz], onGround };
 }
 
-/** Today's instant-velocity step on position only, kept until prediction moves to `step` (plan slice 4). */
-export function stepPosition(pos: Vec3, input: InputFrame, dt: number): Vec3 {
-  const sin = Math.sin(input.yaw);
-  const cos = Math.cos(input.yaw);
-  const mx = clamp(input.move_x, -1, 1);
-  const mz = clamp(input.move_z, -1, 1);
-  let dx = cos * mx - sin * mz;
-  let dz = -sin * mx - cos * mz;
-  const len = Math.hypot(dx, dz);
-  if (len > 1) {
-    dx /= len;
-    dz /= len;
-  }
-  const bound = (v: number) => clamp(v, -ARENA_HALF_SIZE, ARENA_HALF_SIZE);
-  return [bound(pos[0] + dx * MAX_SPEED * dt), pos[1], bound(pos[2] + dz * MAX_SPEED * dt)];
+/** A frame that moves nothing and asks for nothing, sent while the pointer is unlocked (plan D11). */
+export function neutralFrame(seq: number, yaw: number, pitch: number): InputFrame {
+  return { seq, move_x: 0, move_z: 0, yaw, pitch, fire: false, reload: false, jump: false };
+}
+
+/**
+ * What this tick sends (plan D11): every tick of a running duel sends a
+ * frame so physics never stalls; the pointer lock only picks real vs neutral.
+ */
+export function frameFor(s: { inDuel: boolean; open: boolean; paused: boolean; locked: boolean }): "real" | "neutral" | "none" {
+  if (!s.inDuel || !s.open || s.paused) return "none";
+  return s.locked ? "real" : "neutral";
 }
