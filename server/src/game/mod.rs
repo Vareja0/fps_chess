@@ -10,28 +10,36 @@ use std::{
 };
 
 use shared::{
-    chess::{ChessMove, Color, GameResult, ResultReason},
+    chess::{ChessMove, Color, GameResult, Piece, ResultReason},
     protocol::{self, InputFrame, PhaseView, RejectReason, ServerMessage},
+    TICK_DT, TICK_RATE_HZ,
 };
 use tokio::{
     sync::mpsc,
-    time::{Duration, Instant},
+    time::{interval, Duration, Instant, Interval, MissedTickBehavior},
 };
 
 use crate::rules::{ChessGame, DuelWinner, MoveError, MoveKind};
 
-// The FPS world is used only by duels (#5 slice 5).
-#[allow(dead_code)]
 pub mod components;
-#[allow(dead_code)]
 mod systems;
 
-/// White starts behind rank 1 (-z) facing the board (+z, yaw PI).
-#[allow(dead_code)] // used by duels (#5 slice 5)
+use components::{NetId, Player, Transform};
+
+/// In a duel, white starts at -z facing +z (yaw PI)...
 const WHITE_SPAWN: ([f32; 3], f32) = ([0.0, 0.0, -20.0], PI);
-/// Black starts behind rank 8 (+z) facing the board (-z, yaw 0).
-#[allow(dead_code)] // used by duels (#5 slice 5)
+/// ...and black at +z facing -z (yaw 0).
 const BLACK_SPAWN: ([f32; 3], f32) = ([0.0, 0.0, 20.0], 0.0);
+
+/// Stand-in duel until #7: lasts this long, then the attacker wins (D2).
+const DUEL_STAND_IN: Duration = Duration::from_secs(5);
+
+/// Free event slots kept for state messages; snapshots are skipped when a
+/// seat's queue has this few or fewer (D17).
+const STATE_RESERVE: usize = 8;
+
+/// Max queued inputs per player; older ones are dropped.
+const MAX_PENDING_INPUTS: usize = 32;
 
 /// Chess clock per side at the start (D7).
 const CLOCK_START: Duration = Duration::from_secs(600);
@@ -96,8 +104,19 @@ struct Client {
     side: Color,
     name: String,
     tx: mpsc::Sender<SessionEvent>,
-    #[allow(dead_code)] // used by duels (#5 slice 5)
+    /// The player's FPS body and its net id, only during a duel.
+    body: Option<(hecs::Entity, u64)>,
     pending: VecDeque<InputFrame>,
+    ack_input_seq: u32,
+}
+
+impl Client {
+    fn spawn_point(&self) -> ([f32; 3], f32) {
+        match self.side {
+            Color::White => WHITE_SPAWN,
+            Color::Black => BLACK_SPAWN,
+        }
+    }
 }
 
 /// Chess clocks: time left per side, and whose clock runs since when.
@@ -172,6 +191,13 @@ impl Clocks {
 
 enum MatchPhase {
     Chess,
+    /// A capture waiting on its duel (stand-in until #7).
+    Duel {
+        mv: ChessMove,
+        attacker: Piece,
+        defender: Piece,
+        ends_at: Instant,
+    },
 }
 
 /// What the loop does after handling something.
@@ -188,13 +214,26 @@ pub struct Match {
     clocks: Clocks,
     draw_offer: Option<Color>,
     clients: HashMap<String, Client>,
+    /// FPS world: player bodies, only during a duel.
+    world: hecs::World,
+    tick: u64,
+    next_net_id: u64,
 }
 
 impl Match {
     pub fn new(match_id: String, white: Seat, black: Seat) -> Self {
+        Self::with_game(match_id, white, black, ChessGame::new())
+    }
+
+    /// Match starting from a given chess position (tests).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn with_game(match_id: String, white: Seat, black: Seat, game: ChessGame) -> Self {
         let mut m = Self {
             match_id,
-            game: ChessGame::new(),
+            game,
+            world: hecs::World::new(),
+            tick: 0,
+            next_net_id: 1,
             phase: MatchPhase::Chess,
             clocks: Clocks::new(),
             draw_offer: None,
@@ -220,7 +259,9 @@ impl Match {
                 side,
                 name: seat.name,
                 tx: seat.tx,
+                body: None,
                 pending: VecDeque::new(),
+                ack_input_seq: 0,
             },
         );
     }
@@ -228,7 +269,19 @@ impl Match {
     async fn run(mut self, mut rx: mpsc::Receiver<MatchCommand>, handle: MatchHandle) {
         self.clocks.start(Color::White, Instant::now());
         let mut flow = self.announce(handle);
+        let mut ticker: Option<Interval> = None;
         while let Flow::Continue = flow {
+            // The fixed tick runs only during a duel (D21).
+            let duel_end = match self.phase {
+                MatchPhase::Duel { ends_at, .. } => {
+                    ticker.get_or_insert_with(duel_ticker);
+                    Some(ends_at)
+                }
+                MatchPhase::Chess => {
+                    ticker = None;
+                    None
+                }
+            };
             let flag = self.clocks.deadline();
             flow = tokio::select! {
                 biased;
@@ -236,7 +289,9 @@ impl Match {
                     Some(cmd) => self.handle(cmd, Instant::now()),
                     None => Flow::End(None),
                 },
-                _ = sleep_until_opt(flag) => self.check_flag(Instant::now()),
+                _ = tick_opt(&mut ticker) => self.on_tick(Instant::now()),
+                _ = sleep_until_opt(duel_end) => self.before(Instant::now()),
+                _ = sleep_until_opt(flag) => self.before(Instant::now()),
             };
         }
         if let Flow::End(Some(result)) = flow {
@@ -284,8 +339,23 @@ impl Match {
             MatchPhase::Chess if client.side == to_move => self.game.legal_moves(),
             _ => Vec::new(),
         };
+        let phase = match &self.phase {
+            MatchPhase::Chess => PhaseView::Chess,
+            MatchPhase::Duel {
+                attacker, defender, ..
+            } => {
+                let (spawn_pos, spawn_yaw) = client.spawn_point();
+                PhaseView::Duel {
+                    attacker: *attacker,
+                    defender: *defender,
+                    entity_id: client.body.map(|(_, id)| id).unwrap_or_default(),
+                    spawn_pos,
+                    spawn_yaw,
+                }
+            }
+        };
         ServerMessage::MatchState {
-            phase: PhaseView::Chess,
+            phase,
             board: self.game.board(),
             side_to_move: to_move,
             clocks: self.clocks.view(now),
@@ -312,7 +382,13 @@ impl Match {
             return Flow::Continue;
         }
         for session_id in &gone {
-            self.clients.remove(session_id);
+            if let Some(Client {
+                body: Some((entity, _)),
+                ..
+            }) = self.clients.remove(session_id)
+            {
+                let _ = self.world.despawn(entity);
+            }
         }
         match self.clients.values().next() {
             Some(winner) => Flow::End(Some(GameResult {
@@ -343,14 +419,35 @@ impl Match {
         }
     }
 
-    fn handle(&mut self, cmd: MatchCommand, now: Instant) -> Flow {
-        // The flag is checked before anything else is applied (D18).
+    /// Due timers first, on every wake: flag (D18), then duel end (D24).
+    fn before(&mut self, now: Instant) -> Flow {
         if let Flow::End(result) = self.check_flag(now) {
             return Flow::End(result);
         }
+        match self.phase {
+            MatchPhase::Duel { ends_at, .. } if now >= ends_at => self.end_duel(now),
+            _ => Flow::Continue,
+        }
+    }
+
+    fn handle(&mut self, cmd: MatchCommand, now: Instant) -> Flow {
+        if let Flow::End(result) = self.before(now) {
+            return Flow::End(result);
+        }
         match cmd {
-            // No FPS world outside duels: inputs are dropped (D9).
-            MatchCommand::Input { .. } => Flow::Continue,
+            MatchCommand::Input { session_id, frame } => {
+                // No FPS world outside duels: inputs are dropped (D9).
+                if let Some(c) = self.clients.get_mut(&session_id) {
+                    let in_duel = c.body.is_some();
+                    if in_duel
+                        && frame.seq > c.ack_input_seq
+                        && c.pending.len() < MAX_PENDING_INPUTS
+                    {
+                        c.pending.push_back(frame);
+                    }
+                }
+                Flow::Continue
+            }
             MatchCommand::Leave { session_id } => {
                 if self.clients.contains_key(&session_id) {
                     self.remove(vec![session_id])
@@ -367,20 +464,30 @@ impl Match {
             return Flow::Continue;
         };
         let side = client.side;
+        if !matches!(self.phase, MatchPhase::Chess) {
+            return self.reject(session_id, RejectReason::WrongPhase);
+        }
         if side != self.game.side_to_move() {
             return self.reject(session_id, RejectReason::NotYourTurn);
         }
-        let duel = match self.game.check_move(&mv) {
-            Ok(MoveKind::Quiet | MoveKind::KingCapture) => None,
-            // Stand-in until the duel phase lands (#5 slice 5): attacker wins.
-            Ok(MoveKind::Capture { .. }) => Some(DuelWinner::Attacker),
+        match self.game.check_move(&mv) {
+            Ok(MoveKind::Quiet | MoveKind::KingCapture) => {}
+            Ok(MoveKind::Capture { attacker, defender }) => {
+                return self.start_duel(mv, attacker, defender, now)
+            }
             Err(MoveError::Illegal) => return self.reject(session_id, RejectReason::Illegal),
             Err(e) => unreachable!("match never sees {e:?}"),
-        };
+        }
         self.game
-            .play(&mv, duel)
+            .play(&mv, None)
             .expect("move was checked legal just above");
         self.clocks.stop(now);
+        self.after_move(now)
+    }
+
+    /// After the board changed: game over (with a final state, D27) or the
+    /// next turn's clock and state.
+    fn after_move(&mut self, now: Instant) -> Flow {
         if let Some(result) = self.game.result() {
             // Final board first (D27); the rules result stands even if a
             // seat can no longer receive it.
@@ -389,6 +496,100 @@ impl Match {
         }
         self.clocks.start(self.game.side_to_move(), now);
         self.broadcast_state(now)
+    }
+
+    /// A capture: pause clocks, put both players into the FPS world.
+    fn start_duel(
+        &mut self,
+        mv: ChessMove,
+        attacker: Piece,
+        defender: Piece,
+        now: Instant,
+    ) -> Flow {
+        self.clocks.stop(now);
+        self.phase = MatchPhase::Duel {
+            mv,
+            attacker,
+            defender,
+            ends_at: now + DUEL_STAND_IN,
+        };
+        let ids: Vec<String> = self.clients.keys().cloned().collect();
+        for id in ids {
+            let net_id = self.next_net_id;
+            self.next_net_id += 1;
+            let client = self.clients.get_mut(&id).expect("seated");
+            let (pos, yaw) = client.spawn_point();
+            let entity = self.world.spawn((
+                NetId(net_id),
+                Transform { pos, yaw },
+                Player {
+                    name: client.name.clone(),
+                    session_id: id.clone(),
+                },
+            ));
+            client.body = Some((entity, net_id));
+            client.pending.clear();
+        }
+        self.broadcast_state(now)
+    }
+
+    /// Stand-in resolution: the attacker wins (D2). Back to the chess phase.
+    fn end_duel(&mut self, now: Instant) -> Flow {
+        let MatchPhase::Duel { mv, .. } = std::mem::replace(&mut self.phase, MatchPhase::Chess)
+        else {
+            return Flow::Continue;
+        };
+        for client in self.clients.values_mut() {
+            if let Some((entity, _)) = client.body.take() {
+                let _ = self.world.despawn(entity);
+            }
+            client.pending.clear();
+        }
+        self.game
+            .play(&mv, Some(DuelWinner::Attacker))
+            .expect("the duel's capture was checked legal");
+        self.after_move(now)
+    }
+
+    /// One fixed FPS tick: apply inputs, send each seat a snapshot.
+    fn on_tick(&mut self, now: Instant) -> Flow {
+        if let Flow::End(result) = self.before(now) {
+            return Flow::End(result);
+        }
+        if !matches!(self.phase, MatchPhase::Duel { .. }) {
+            return Flow::Continue;
+        }
+        self.tick += 1;
+        for client in self.clients.values_mut() {
+            if let Some((entity, _)) = client.body {
+                systems::apply_inputs(
+                    &mut self.world,
+                    entity,
+                    &mut client.pending,
+                    &mut client.ack_input_seq,
+                    TICK_DT,
+                );
+            }
+        }
+        let entities = systems::snapshot(&self.world);
+        let mut gone = Vec::new();
+        for (session_id, client) in &self.clients {
+            if client.tx.is_closed() {
+                gone.push(session_id.clone());
+                continue;
+            }
+            // Keep room for state messages (D17); a full queue is just slow.
+            if client.tx.capacity() > STATE_RESERVE {
+                let _ = client
+                    .tx
+                    .try_send(SessionEvent::ToClient(ServerMessage::Snapshot {
+                        tick: self.tick,
+                        ack_input_seq: client.ack_input_seq,
+                        entities: entities.clone(),
+                    }));
+            }
+        }
+        self.remove(gone)
     }
 
     fn reject(&mut self, session_id: &str, reason: RejectReason) -> Flow {
@@ -400,6 +601,22 @@ impl Match {
             return self.remove(vec![session_id.to_string()]);
         }
         Flow::Continue
+    }
+}
+
+fn duel_ticker() -> Interval {
+    let mut t = interval(Duration::from_secs_f64(1.0 / TICK_RATE_HZ as f64));
+    t.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    t
+}
+
+/// Next tick, or forever when no ticker runs.
+async fn tick_opt(ticker: &mut Option<Interval>) {
+    match ticker {
+        Some(t) => {
+            t.tick().await;
+        }
+        None => std::future::pending().await,
     }
 }
 

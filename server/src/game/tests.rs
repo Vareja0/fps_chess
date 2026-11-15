@@ -440,3 +440,276 @@ fn a_move_after_the_flag_fell_is_never_applied() {
     ));
     assert_eq!(m.game.board(), Board::standard());
 }
+
+// ---- stand-in duel -------------------------------------------------------
+
+use shared::{
+    chess::Piece,
+    protocol::{EntityKind, EntityState},
+};
+use std::f32::consts::PI;
+
+fn pawn(color: Color) -> Piece {
+    Piece {
+        color,
+        kind: PieceKind::Pawn,
+    }
+}
+
+/// `e2e4 d7d5`, then white proposes `e4d5`; returns both duel-start states.
+async fn to_duel(h: &MatchHandle, rw: &mut Rx, rb: &mut Rx) -> (State, State) {
+    play_line(h, rw, rb, &["e2e4", "d7d5"]).await;
+    next_state(rw).await;
+    next_state(rb).await;
+    propose(h, "w", "e4d5").await;
+    (next_state(rw).await, next_state(rb).await)
+}
+
+/// Own entity id in a duel-phase state.
+fn duel_entity(state: &State) -> u64 {
+    match state.phase {
+        PhaseView::Duel { entity_id, .. } => entity_id,
+        PhaseView::Chess => panic!("expected the duel phase"),
+    }
+}
+
+async fn next_snapshot(rx: &mut Rx) -> (u32, Vec<EntityState>) {
+    match next_event(rx).await {
+        SessionEvent::ToClient(ServerMessage::Snapshot {
+            ack_input_seq,
+            entities,
+            ..
+        }) => (ack_input_seq, entities),
+        _ => panic!("expected Snapshot"),
+    }
+}
+
+fn find(entities: &[EntityState], id: u64) -> &EntityState {
+    entities
+        .iter()
+        .find(|e| e.id == id)
+        .expect("entity in snapshot")
+}
+
+fn forward(seq: u32) -> MatchCommand {
+    MatchCommand::Input {
+        session_id: "w".into(),
+        frame: InputFrame {
+            seq,
+            move_x: 0.0,
+            move_z: 1.0,
+            yaw: PI,
+            pitch: 0.0,
+            fire: false,
+        },
+    }
+}
+
+/// Reads events until a chess-phase `MatchState`; returns it.
+async fn until_chess_state(rx: &mut Rx) -> State {
+    loop {
+        match next_event(rx).await {
+            SessionEvent::ToClient(ServerMessage::Snapshot { .. }) => continue,
+            other => {
+                let state = as_state(other);
+                if state.phase == PhaseView::Chess {
+                    return state;
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_capture_starts_a_duel_instead_of_capturing() {
+    let (h, mut rw, mut rb) = start_both().await;
+    let (white, black) = to_duel(&h, &mut rw, &mut rb).await;
+    assert_eq!(
+        white.phase,
+        PhaseView::Duel {
+            attacker: pawn(Color::White),
+            defender: pawn(Color::Black),
+            entity_id: duel_entity(&white),
+            spawn_pos: [0.0, 0.0, -20.0],
+            spawn_yaw: PI,
+        }
+    );
+    assert_eq!(
+        black.phase,
+        PhaseView::Duel {
+            attacker: pawn(Color::White),
+            defender: pawn(Color::Black),
+            entity_id: duel_entity(&black),
+            spawn_pos: [0.0, 0.0, 20.0],
+            spawn_yaw: 0.0,
+        }
+    );
+    assert_ne!(duel_entity(&white), duel_entity(&black));
+    for state in [&white, &black] {
+        assert_eq!(state.clocks.running, None);
+        assert_eq!(state.board.get(sq("e4")), Some(pawn(Color::White)));
+        assert_eq!(state.board.get(sq("d5")), Some(pawn(Color::Black)));
+        assert!(state.legal_moves.is_empty());
+    }
+    let (_, entities) = next_snapshot(&mut rw).await;
+    assert_eq!(entities.len(), 2);
+    assert!(entities
+        .iter()
+        .all(|e| matches!(e.kind, EntityKind::Player { .. })));
+    assert_eq!(find(&entities, duel_entity(&white)).pos, [0.0, 0.0, -20.0]);
+    assert_eq!(find(&entities, duel_entity(&black)).pos, [0.0, 0.0, 20.0]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn moves_are_rejected_during_a_duel() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    propose(&h, "b", "a7a6").await;
+    loop {
+        match next_event(&mut rb).await {
+            SessionEvent::ToClient(ServerMessage::Snapshot { .. }) => continue,
+            SessionEvent::ToClient(ServerMessage::MoveRejected { reason }) => {
+                assert_eq!(reason, RejectReason::WrongPhase);
+                break;
+            }
+            _ => panic!("expected MoveRejected"),
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn inputs_move_the_senders_player_during_a_duel() {
+    let (h, mut rw, mut rb) = start_both().await;
+    let (white, _) = to_duel(&h, &mut rw, &mut rb).await;
+    h.send(forward(1)).await.unwrap();
+    let entities = loop {
+        let (ack, entities) = next_snapshot(&mut rw).await;
+        if ack == 1 {
+            break entities;
+        }
+    };
+    // White faces +z (yaw PI); one tick forward = 8 units/s * 1/30 s.
+    let z = find(&entities, duel_entity(&white)).pos[2];
+    assert!((z - (-20.0 + 8.0 / 30.0)).abs() < 1e-4, "got {z}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn inputs_with_an_already_applied_seq_are_ignored() {
+    let (h, mut rw, mut rb) = start_both().await;
+    let (white, _) = to_duel(&h, &mut rw, &mut rb).await;
+    h.send(forward(5)).await.unwrap();
+    let before = loop {
+        let (ack, entities) = next_snapshot(&mut rw).await;
+        if ack == 5 {
+            break find(&entities, duel_entity(&white)).pos;
+        }
+    };
+    h.send(forward(3)).await.unwrap();
+    for _ in 0..3 {
+        let (ack, entities) = next_snapshot(&mut rw).await;
+        assert_eq!(ack, 5);
+        assert_eq!(find(&entities, duel_entity(&white)).pos, before);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn inputs_sent_in_the_chess_phase_are_not_applied_later() {
+    let (h, mut rw, mut rb) = start_both().await;
+    h.send(forward(1)).await.unwrap();
+    let (white, _) = to_duel(&h, &mut rw, &mut rb).await;
+    for _ in 0..3 {
+        let (ack, entities) = next_snapshot(&mut rw).await;
+        assert_eq!(ack, 0);
+        assert_eq!(find(&entities, duel_entity(&white)).pos, [0.0, 0.0, -20.0]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_stand_in_duel_ends_after_five_seconds_with_the_attacker_winning() {
+    let (h, mut rw, mut rb) = start_both().await;
+    let (duel_start, _) = to_duel(&h, &mut rw, &mut rb).await;
+    let started_at = Instant::now();
+    let after = until_chess_state(&mut rw).await;
+    assert_eq!(Instant::now() - started_at, Duration::from_secs(5));
+    assert_eq!(after.board.get(sq("d5")), Some(pawn(Color::White)));
+    assert_eq!(after.board.get(sq("e4")), None);
+    assert_eq!(after.side_to_move, Color::Black);
+    assert_eq!(after.clocks.running, Some(Color::Black));
+    // Clocks were paused for the whole duel.
+    assert_eq!(after.clocks.white_ms, duel_start.clocks.white_ms);
+    assert_eq!(after.clocks.black_ms, duel_start.clocks.black_ms);
+    // No more snapshots once the duel is over.
+    let black_after = until_chess_state(&mut rb).await;
+    assert!(!black_after.legal_moves.is_empty());
+    assert_quiet(&mut rw, Duration::from_secs(1)).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_promoting_capture_promotes_when_the_attacker_wins() {
+    let (white, mut rw) = seat("w", "alice");
+    let (black, mut rb) = seat("b", "bob");
+    let game = ChessGame::from_fen("3r4/4P3/8/8/8/8/k7/4K3 w - - 0 1");
+    let h = Match::with_game("m1".into(), white, black, game).spawn();
+    started(&mut rw, Color::White, "bob").await;
+    started(&mut rb, Color::Black, "alice").await;
+    propose(&h, "w", "e7d8q").await;
+    let after = until_chess_state(&mut rw).await;
+    assert_eq!(
+        after.board.get(sq("d8")),
+        Some(Piece {
+            color: Color::White,
+            kind: PieceKind::Queen
+        })
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_player_whose_session_vanishes_mid_duel_has_left() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    drop(rb);
+    assert_eq!(
+        expect_ended(&mut rw).await,
+        GameResult {
+            winner: Some(Color::White),
+            reason: ResultReason::OpponentLeft
+        }
+    );
+    expect_stopped(&h).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_player_still_gets_the_state_after_the_duel() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    // Black never reads during the whole duel.
+    until_chess_state(&mut rw).await;
+    let mut got_state = false;
+    while let Ok(event) = rb.try_recv() {
+        if let SessionEvent::ToClient(ServerMessage::MatchState { phase, .. }) = event {
+            got_state |= phase == PhaseView::Chess;
+        }
+    }
+    assert!(got_state, "black must still receive the post-duel state");
+    assert!(!h.is_closed());
+}
+
+#[tokio::test(start_paused = true)]
+async fn match_ended_reaches_a_slow_player_once_it_catches_up() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    // Let black's queue fill up with snapshots, then white leaves.
+    for _ in 0..80 {
+        next_snapshot(&mut rw).await;
+    }
+    h.send(MatchCommand::Leave {
+        session_id: "w".into(),
+    })
+    .await
+    .unwrap();
+    while rw.recv().await.is_some() {}
+    assert_eq!(
+        expect_ended(&mut rb).await.reason,
+        ResultReason::OpponentLeft
+    );
+}
