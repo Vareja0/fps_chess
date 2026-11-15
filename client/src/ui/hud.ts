@@ -9,6 +9,9 @@ const RESIGN_CONFIRM_MS = 3000;
 
 const byId = (id: string) => document.getElementById(id)!;
 
+/** How long the outcome panel stays (plan D5). */
+const OUTCOME_MS = 3000;
+
 export interface ButtonHandlers {
   resign(): void;
   offerDraw(): void;
@@ -38,6 +41,13 @@ export class Hud {
   private gameover = byId("gameover");
   private gameoverText = byId("gameover-text");
   private playAgain = byId("play-again");
+
+  constructor() {
+    this.outcome.addEventListener("click", (e) => {
+      e.stopPropagation(); // not a board click
+      this.hideOutcome();
+    });
+  }
 
   /** Wire the match buttons once. Resign needs a confirming second click. */
   onButtons(h: ButtonHandlers): void {
@@ -95,6 +105,23 @@ export class Hud {
 
   setLocked(locked: boolean): void {
     this.overlay.classList.toggle("hidden", locked);
+  }
+
+  private outcome = byId("outcome");
+  private outcomeTimer: number | undefined;
+
+  /** The outcome panel for 3 s (plan D5); a new one replaces it. */
+  showOutcome(lines: { headline: string; board: string | null }): void {
+    byId("outcome-headline").textContent = lines.headline;
+    byId("outcome-board").textContent = lines.board ?? "";
+    this.outcome.classList.remove("hidden");
+    clearTimeout(this.outcomeTimer);
+    this.outcomeTimer = window.setTimeout(() => this.hideOutcome(), OUTCOME_MS);
+  }
+
+  hideOutcome(): void {
+    clearTimeout(this.outcomeTimer);
+    this.outcome.classList.add("hidden");
   }
 
   /** The click overlay's text. */

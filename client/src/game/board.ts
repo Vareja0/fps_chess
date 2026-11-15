@@ -5,6 +5,9 @@ export const sameSquare = (a: Square, b: Square) => a.file === b.file && a.rank 
 
 export const squareKey = (s: Square) => `${s.file},${s.rank}`;
 
+/** "d5": file letter and rank number. */
+export const squareName = (s: Square) => `${"abcdefgh"[s.file]}${s.rank + 1}`;
+
 /** Where the king of `color` stands, or null if it is not on the board. */
 export function kingSquare(board: Board, color: Color): Square | null {
   for (let rank = 0; rank < 8; rank++)

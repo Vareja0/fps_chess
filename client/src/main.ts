@@ -16,6 +16,7 @@ import { Controls } from "./input/controls";
 import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
 import { WeaponModel } from "./game/weapon";
+import { OutcomeQueue } from "./game/outcome";
 import { aimDir, gunSpot } from "./game/aim";
 import { advance } from "./game/fixedStep";
 import { diffMoves } from "./game/boardDiff";
@@ -35,7 +36,6 @@ import { Hud } from "./ui/hud";
 import {
   clockText,
   drawButtons,
-  duelEndedText,
   duelHud,
   fightPrompt,
   rejectText,
@@ -62,6 +62,8 @@ let opponent = "";
 let shown: { phase: PhaseView; toMove: Color; clocks: Clocks; at: number } | undefined;
 /** Board of the previous `MatchState`, for animating the next one. */
 let lastBoard: Board | null = null;
+/** A finished duel waiting for the state that shows it (plan D6). */
+const outcomes = new OutcomeQueue();
 /** Own weapon in the current duel (local timing for effects, plan D10). */
 let weapon: WeaponModel | null = null;
 /** Duelists' health from the latest snapshot (own, enemy). */
@@ -180,6 +182,8 @@ function resetBoardInput(): void {
 
 /** Play again (plan D13): clean client, back into the queue. */
 function playAgain(): void {
+  outcomes.clear();
+  hud.hideOutcome();
   resetBoardInput();
   hud.reset();
   scene.clearBoard();
@@ -224,6 +228,8 @@ function setToken(token: string | null): void {
 
 /** Rejoin failed: the match is lost to us. */
 function rejoinFailed(): void {
+  outcomes.clear();
+  hud.hideOutcome();
   droppedAt = null;
   clearTimeout(retryTimer);
   setToken(null);
@@ -296,11 +302,15 @@ conn.onMessage((msg) => {
         drawButtons({ inMatch: true, phase: msg.phase.type, drawOffer: msg.draw_offer, mySide: mySide ?? "white" }),
       );
       shown = { phase: msg.phase, toMove: msg.side_to_move, clocks: msg.clocks, at: performance.now() };
+      const outcome = outcomes.state(msg.phase.type, msg.clocks.running, msg.last_move);
+      if (outcome) hud.showOutcome(outcome);
       if (msg.phase.type === "duel" && myId === undefined) {
         // Duel starts: first person at our spawn.
         myId = msg.phase.entity_id;
         healths = { me: DUEL_HEALTH, enemy: DUEL_HEALTH };
         weapon = new WeaponModel(msg.phase.weapon);
+        outcomes.clear();
+        hud.hideOutcome();
         const me = myRole(msg.phase) === "attacker" ? msg.phase.attacker : msg.phase.defender;
         const them = me === msg.phase.attacker ? msg.phase.defender : msg.phase.attacker;
         hud.setOverlayText(fightPrompt(me.kind, them.kind));
@@ -320,7 +330,16 @@ conn.onMessage((msg) => {
       paused = msg.phase.type === "duel" && msg.phase.waiting_for !== null;
       break;
     case "duel_ended":
-      if (shown?.phase.type === "duel") hud.showToast(duelEndedText(msg, myRole(shown.phase)));
+      if (shown?.phase.type === "duel") {
+        const p = shown.phase;
+        outcomes.duelEnded({
+          winner: msg.winner,
+          reason: msg.reason,
+          attacker: p.attacker.kind,
+          defender: p.defender.kind,
+          myRole: myRole(p),
+        });
+      }
       break;
     case "move_rejected":
       hud.showToast(rejectText(msg.reason));
@@ -335,6 +354,8 @@ conn.onMessage((msg) => {
       rejoinFailed();
       break;
     case "match_ended":
+      outcomes.clear();
+      hud.hideOutcome();
       droppedAt = null;
       clearTimeout(retryTimer);
       setToken(null);

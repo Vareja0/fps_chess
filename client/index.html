@@ -27,6 +27,10 @@
       #overlay { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.6); cursor: pointer; font-size: 20px; }
       #overlay.hidden { display: none; }
       #duel-hud.hidden { display: none; }
+      #outcome { position: fixed; top: 22%; left: 50%; transform: translateX(-50%); background: rgba(34,40,49,.92); padding: 12px 18px; border-radius: 8px; text-align: center; cursor: pointer; }
+      #outcome.hidden { display: none; }
+      #outcome-headline { font: 600 20px system-ui, sans-serif; }
+      #outcome-board { font: 16px system-ui, sans-serif; margin-top: 4px; }
       #duel-top { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; text-shadow: 0 1px 2px #000; }
       #duel-banner { font: 600 20px system-ui, sans-serif; }
       #duel-timer { font: 16px system-ui, sans-serif; }
@@ -62,6 +66,7 @@
       <div id="my-health" class="bar"><div class="fill"></div><div class="value"></div></div>
       <div id="duel-weapon"></div>
     </div>
+    <div id="outcome" class="hidden"><div id="outcome-headline"></div><div id="outcome-board"></div></div>
     <div id="crosshair"></div>
     <div id="overlay">Click to play (WASD + mouse)</div>
     <script type="module" src="/src/main.ts"></script>
