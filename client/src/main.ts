@@ -1,6 +1,15 @@
 // Entry point: wires network, input, prediction, interpolation and render.
 import { Connection } from "./net/connection";
-import { TICK_DT, type Color, type EntityState, type NetId } from "./net/protocol";
+import {
+  TICK_DT,
+  type Clocks,
+  type Color,
+  type EntityState,
+  type GameResult,
+  type NetId,
+  type PhaseView,
+  type ResultReason,
+} from "./net/protocol";
 import { Controls } from "./input/controls";
 import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
@@ -18,6 +27,9 @@ const conn = new Connection();
 /** Own player entity; set only during a duel (first person). */
 let myId: NetId | undefined;
 let mySide: Color | undefined;
+let opponent = "";
+/** Latest match state for the status line; clocks count down locally. */
+let shown: { phase: PhaseView; toMove: Color; clocks: Clocks; at: number } | undefined;
 let serverTick = 0;
 let rttMs = 0;
 
@@ -39,10 +51,11 @@ conn.onMessage((msg) => {
       break;
     case "match_started":
       mySide = msg.side;
-      hud.setStatus(`You are ${msg.side === "white" ? "White" : "Black"} vs ${msg.opponent_name}`);
+      opponent = msg.opponent_name;
       break;
     case "match_state":
       scene.setBoard(msg.board);
+      shown = { phase: msg.phase, toMove: msg.side_to_move, clocks: msg.clocks, at: performance.now() };
       if (msg.phase.type === "duel" && myId === undefined) {
         // Duel starts: first person at our spawn.
         myId = msg.phase.entity_id;
@@ -60,7 +73,8 @@ conn.onMessage((msg) => {
       break;
     case "match_ended":
       leaveFirstPerson();
-      hud.setStatus("Game over — reload to play again");
+      shown = undefined;
+      hud.setStatus(`${resultText(msg.result)} — reload to play again`);
       break;
     case "snapshot": {
       serverTick = msg.tick;
@@ -77,6 +91,48 @@ conn.onMessage((msg) => {
       break;
   }
 });
+
+const REASON_TEXT: Record<ResultReason, string> = {
+  checkmate: "checkmate",
+  king_capture: "king captured",
+  king_lost_duel: "king lost its duel",
+  stalemate: "stalemate",
+  threefold_repetition: "threefold repetition",
+  fifty_move_rule: "fifty-move rule",
+  bare_kings: "only kings left",
+  opponent_left: "opponent left",
+  resignation: "resignation",
+  timeout: "time",
+  draw_agreement: "agreement",
+};
+
+function resultText(r: GameResult): string {
+  const why = REASON_TEXT[r.reason];
+  if (r.winner === null) return `Draw — ${why}`;
+  return r.winner === mySide ? `You win — ${why}` : `You lose — ${why}`;
+}
+
+const sideName = (c: Color) => (c === "white" ? "White" : "Black");
+
+function clockText(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** "You are White vs bob · White to move · W 9:58 | B 10:00", live clocks. */
+function statusLine(now: number): string | undefined {
+  if (!shown || !mySide) return undefined;
+  const elapsed = now - shown.at;
+  const left = (c: Color) => {
+    const base = c === "white" ? shown!.clocks.white_ms : shown!.clocks.black_ms;
+    return shown!.clocks.running === c ? base - elapsed : base;
+  };
+  const turn =
+    shown.phase.type === "duel"
+      ? `Duel: ${sideName(shown.phase.attacker.color)} ${shown.phase.attacker.kind} vs ${sideName(shown.phase.defender.color)} ${shown.phase.defender.kind}`
+      : `${sideName(shown.toMove)} to move`;
+  return `You are ${sideName(mySide)} vs ${opponent} · ${turn} · W ${clockText(left("white"))} | B ${clockText(left("black"))}`;
+}
 
 /** Back to the board view: stop inputs, drop duel bodies, free the mouse. */
 function leaveFirstPerson(): void {
@@ -108,6 +164,8 @@ function frame(now: number): void {
   if (myId !== undefined) scene.setView(predictor.pos, controls.yaw, controls.pitch);
   else if (mySide) scene.setOverview(mySide);
   scene.render();
+  const status = statusLine(now);
+  if (status) hud.setStatus(status);
   hud.setStats({ tick: serverTick, rtt: `${rttMs.toFixed(0)}ms`, connected: conn.open ? "yes" : "no" });
   requestAnimationFrame(frame);
 }
