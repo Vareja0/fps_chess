@@ -17,7 +17,7 @@ Current code: queued players are paired into matches that run server-side chess 
 - Client: `cd client && npm run dev` (port 5173, proxies `/ws`)
 - Tests: `cargo test --workspace`
 - Lint (CI fails on any finding): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`
-- Client unit tests (Vitest, pure modules in `client/src/game`, `client/src/ui/text.ts`): `cd client && npm test`
+- Client unit tests (Vitest, pure modules in `client/src/game`, `client/src/ui/text.ts`, `client/src/render` palette / toon materials / meshes without WebGL, shipped-model check in `client/scripts`): `cd client && npm test`
 - Client typecheck + build: `cd client && npm run build`
 - Infra: `docker compose up -d` (Postgres, Redis)
 

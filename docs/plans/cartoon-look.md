@@ -93,3 +93,9 @@ Each slice: test first, `npm test`, `npm run build`, commit.
 6. **Lighting and palette**: lights, background, fog (C1, C2).
 7. **Outlines**: `OutlineEffect` (C1–C3).
 8. **Docs and screenshots** (D9).
+
+## Screenshots (D9)
+
+Headless Firefox (`--screenshot`) captured only an empty canvas: it fires before WebGL draws, and the board
+needs two paired tabs to show pieces. Before/after screenshots and the FPS check (C1–C4) are left to the user.
+
