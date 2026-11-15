@@ -83,10 +83,11 @@ export class GameScene {
     container.appendChild(this.renderer.domElement);
     this.camera.rotation.order = "YXZ";
 
-    this.scene.background = new THREE.Color(0x1a1d24);
-    this.scene.fog = new THREE.Fog(0x1a1d24, 40, 120);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 1.2));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+    // Soft, shadowless light for flat toon bands (plan D6).
+    this.scene.background = new THREE.Color(PALETTE.background);
+    this.scene.fog = new THREE.Fog(PALETTE.background, 60, 160);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8fa0b0, 1.0));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
     sun.position.set(10, 30, 10);
     this.scene.add(sun);
     this.scene.add(this.tiles);
