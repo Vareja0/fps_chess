@@ -13,6 +13,7 @@ use tower_http::{cors::CorsLayer, services::ServeDir, trace::TraceLayer};
 
 use crate::AppState;
 
+mod auth;
 mod session;
 
 /// The server's routes. With `static_dir` (the built client, `STATIC_DIR`),
@@ -21,7 +22,8 @@ mod session;
 pub fn router(state: Arc<AppState>, static_dir: Option<PathBuf>) -> Router {
     let mut app = Router::new()
         .route("/health", get(health))
-        .route("/ws", get(ws_upgrade));
+        .route("/ws", get(ws_upgrade))
+        .merge(auth::routes());
     if let Some(dir) = static_dir {
         app = app.fallback_service(ServeDir::new(dir));
     }
@@ -57,6 +59,8 @@ mod tests {
         let state = Arc::new(AppState {
             matchmaker: Matchmaker::new(),
             storage: Storage::none(),
+            accounts: None,
+            sessions: None,
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -84,6 +88,8 @@ mod tests {
         let state = Arc::new(AppState {
             matchmaker: Matchmaker::new(),
             storage: Storage::none(),
+            accounts: None,
+            sessions: None,
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();

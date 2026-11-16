@@ -17,6 +17,10 @@ use services::matchmaking::Matchmaker;
 pub struct AppState {
     pub matchmaker: Matchmaker,
     pub storage: storage::Storage,
+    /// Account signup/login (`None` without PostgreSQL, D9).
+    pub accounts: Option<std::sync::Arc<dyn services::accounts::AccountStore>>,
+    /// Session tokens (`None` without Redis, D9).
+    pub sessions: Option<std::sync::Arc<dyn services::session_tokens::SessionStore>>,
 }
 
 #[tokio::main]
@@ -32,6 +36,14 @@ async fn main() -> anyhow::Result<()> {
     let storage = storage::Storage::connect(&config).await?;
     let state = Arc::new(AppState {
         matchmaker: Matchmaker::new(),
+        accounts: storage.db.clone().map(|pool| {
+            Arc::new(services::accounts::PgAccountStore::new(pool))
+                as Arc<dyn services::accounts::AccountStore>
+        }),
+        sessions: storage.redis.clone().map(|conn| {
+            Arc::new(services::session_tokens::RedisSessionStore::new(conn))
+                as Arc<dyn services::session_tokens::SessionStore>
+        }),
         storage,
     });
 
