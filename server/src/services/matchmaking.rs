@@ -8,7 +8,10 @@ use std::{
 
 use tokio::sync::mpsc;
 
-use crate::game::{Match, MatchHandle, Seat, SessionEvent, WeakMatchHandle};
+use crate::{
+    game::{Match, MatchHandle, Seat, SessionEvent, WeakMatchHandle},
+    services::auth::Identity,
+};
 
 type Coin = Box<dyn Fn() -> bool + Send + Sync>;
 
@@ -38,21 +41,33 @@ impl Matchmaker {
 
     /// Queue a session. When two are waiting, start a match for them; the
     /// match tells both sessions through `tx`. Must run inside tokio.
-    pub fn join(&self, session_id: String, name: String, tx: mpsc::Sender<SessionEvent>) {
+    pub fn join(&self, session_id: String, who: Identity, tx: mpsc::Sender<SessionEvent>) {
         let pair = {
             let mut queue = self.queue.lock().expect("matchmaker queue poisoned");
             queue.push_back(Seat {
                 session_id,
-                name,
+                name: who.display_name,
                 tx,
                 rejoin_token: uuid::Uuid::new_v4().to_string(),
+                account: who.account,
             });
             // Sessions whose socket died before they could `leave`.
             queue.retain(|seat| !seat.tx.is_closed());
-            if queue.len() >= 2 {
-                queue.pop_front().zip(queue.pop_front())
-            } else {
-                None
+            // The front seat pairs with the first seat of a different
+            // account; guests always qualify (plan accounts D3).
+            let front = queue
+                .front()
+                .and_then(|seat| seat.account.as_ref().map(|a| a.id));
+            let partner = queue
+                .iter()
+                .skip(1)
+                .position(|seat| front.is_none() || seat.account.as_ref().map(|a| a.id) != front);
+            match partner {
+                Some(i) => {
+                    let second = queue.remove(i + 1);
+                    queue.pop_front().zip(second)
+                }
+                None => None,
             }
         };
         if let Some((first, second)) = pair {
@@ -96,7 +111,10 @@ impl Matchmaker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::{MatchCommand, MatchHandle, SessionEvent};
+    use crate::{
+        game::{MatchCommand, MatchHandle, SessionEvent},
+        services::auth,
+    };
     use shared::{chess::Color, protocol::ServerMessage};
     use tokio::{
         sync::mpsc,
@@ -105,8 +123,44 @@ mod tests {
 
     fn join(mm: &Matchmaker, session_id: &str, name: &str) -> mpsc::Receiver<SessionEvent> {
         let (tx, rx) = mpsc::channel(64);
-        mm.join(session_id.into(), name.into(), tx);
+        mm.join(session_id.into(), auth::guest(name), tx);
         rx
+    }
+
+    /// Queue a session logged in as account `id`.
+    fn join_as(
+        mm: &Matchmaker,
+        session_id: &str,
+        id: u128,
+        name: &str,
+    ) -> mpsc::Receiver<SessionEvent> {
+        let (tx, rx) = mpsc::channel(64);
+        mm.join(
+            session_id.into(),
+            auth::account(uuid::Uuid::from_u128(id), name.into()),
+            tx,
+        );
+        rx
+    }
+
+    #[tokio::test]
+    async fn one_account_queued_twice_never_meets_itself() {
+        let mm = Matchmaker::with_coin(|| true);
+        let mut a1 = join_as(&mm, "a1", 1, "neo");
+        let mut a2 = join_as(&mm, "a2", 1, "neo");
+        assert_still_waiting(&mut a1).await;
+        assert_still_waiting(&mut a2).await;
+
+        // A different account pairs with the front seat; the duplicate waits.
+        let mut b = join_as(&mm, "b", 2, "trinity");
+        assert_eq!(paired(&mut a1).await.2, "trinity");
+        assert_eq!(paired(&mut b).await.2, "neo");
+        assert_still_waiting(&mut a2).await;
+
+        // A guest always qualifies.
+        let mut g = join(&mm, "g", "guest1");
+        assert_eq!(paired(&mut a2).await.2, "guest1");
+        assert_eq!(paired(&mut g).await.2, "neo");
     }
 
     async fn next_event(rx: &mut mpsc::Receiver<SessionEvent>) -> SessionEvent {

@@ -13,7 +13,7 @@ use axum::extract::ws::{Message, WebSocket};
 use futures_util::{stream::SplitSink, SinkExt, StreamExt};
 use shared::{
     chess::{Color, GameResult, ResultReason},
-    protocol::{ClientMessage, ServerMessage},
+    protocol::{AccountSummary, ClientMessage, ServerMessage},
     TICK_RATE_HZ,
 };
 use tokio::sync::mpsc;
@@ -87,20 +87,22 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                     }
                 };
                 let reply = match (msg, &session) {
-                    (ClientMessage::Join { name, .. }, State::Idle) => {
-                        let welcome = ServerMessage::Welcome {
-                            session_id: session_id.clone(),
-                            tick_rate: TICK_RATE_HZ,
-                            // Session tokens are checked in slice 6; today
-                            // every join is a guest.
-                            account: None,
-                        };
-                        if !send(&mut sink, &welcome).await { break; }
-                        let (tx, events) = mpsc::channel(EVENT_BUFFER);
-                        session = State::Queued { events };
-                        let name = auth::guest(&name).display_name;
-                        state.matchmaker.join(session_id.clone(), name, tx);
-                        None
+                    (ClientMessage::Join { name, token }, State::Idle) => {
+                        match identify(&state, &name, token.as_deref()).await {
+                            None => Some(ServerMessage::AuthFailed),
+                            Some((who, account)) => {
+                                let welcome = ServerMessage::Welcome {
+                                    session_id: session_id.clone(),
+                                    tick_rate: TICK_RATE_HZ,
+                                    account,
+                                };
+                                if !send(&mut sink, &welcome).await { break; }
+                                let (tx, events) = mpsc::channel(EVENT_BUFFER);
+                                session = State::Queued { events };
+                                state.matchmaker.join(session_id.clone(), who, tx);
+                                None
+                            }
+                        }
                     }
                     (ClientMessage::Rejoin { token }, State::Idle) => {
                         let (tx, events) = mpsc::channel(EVENT_BUFFER);
@@ -218,6 +220,24 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
         State::Idle | State::Rejoining { .. } => {}
     }
     tracing::debug!(%session_id, "session closed");
+}
+
+/// A join's identity plus the account summary its `Welcome` carries.
+type Joined = (auth::Identity, Option<AccountSummary>);
+
+/// Who a `Join` plays as, with the account summary its `Welcome` echoes
+/// (plan accounts D2, D10). No token: a guest named `name`. A token: the
+/// account it names, or `None` (→ `AuthFailed`) when the token is unknown
+/// or there is no session store — never a silent guest downgrade.
+async fn identify(state: &AppState, name: &str, token: Option<&str>) -> Option<Joined> {
+    let Some(token) = token else {
+        return Some((auth::guest(name), None));
+    };
+    let payload = state.sessions.as_ref()?.account_for_token(token).await?;
+    Some((
+        auth::account(payload.account_id, payload.username),
+        Some(payload.summary),
+    ))
 }
 
 /// What the client is told when its match disappears without a `MatchEnded`

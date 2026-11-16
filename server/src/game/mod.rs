@@ -83,6 +83,8 @@ pub struct Seat {
     pub tx: mpsc::Sender<SessionEvent>,
     /// Secret that lets a new session take this seat back (ADR-0006).
     pub rejoin_token: String,
+    /// The account this seat plays as; `None` for a guest (plan accounts D12).
+    pub account: Option<crate::services::auth::AccountIdentity>,
 }
 
 /// Cheap, cloneable handle to a running match.

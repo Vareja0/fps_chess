@@ -16,6 +16,7 @@ fn seat(session_id: &str, name: &str) -> (Seat, mpsc::Receiver<SessionEvent>) {
         name: name.into(),
         tx,
         rejoin_token: format!("token-{session_id}"),
+        account: None,
     };
     (seat, rx)
 }

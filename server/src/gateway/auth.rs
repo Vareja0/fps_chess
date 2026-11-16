@@ -37,7 +37,10 @@ fn error(status: StatusCode, message: &str) -> (StatusCode, Json<Value>) {
 }
 
 /// Both stores are required for anything but logout (D9).
-fn stores(state: &AppState) -> Option<(&Arc<dyn AccountStore>, &Arc<dyn SessionStore>)> {
+/// Both stores, borrowed from the app state.
+type Stores<'a> = (&'a Arc<dyn AccountStore>, &'a Arc<dyn SessionStore>);
+
+fn stores(state: &AppState) -> Option<Stores<'_>> {
     match (&state.accounts, &state.sessions) {
         (Some(accounts), Some(sessions)) => Some((accounts, sessions)),
         _ => None,

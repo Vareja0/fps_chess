@@ -1,8 +1,26 @@
-//! Auth. Skeleton only: every player is a guest. Real accounts will live in
-//! PostgreSQL (`accounts` table) with sessions in Redis.
+//! Who a player is for one join (plan accounts D12): a guest with a
+//! sanitised name, or an account whose session token checked out.
+
+use uuid::Uuid;
+
+/// The account a seat plays as; guests have none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountIdentity {
+    pub id: Uuid,
+    pub username: String,
+}
 
 pub struct Identity {
     pub display_name: String,
+    pub account: Option<AccountIdentity>,
+}
+
+/// Identity of a logged-in account: its display name is its username.
+pub fn account(id: Uuid, username: String) -> Identity {
+    Identity {
+        display_name: username.clone(),
+        account: Some(AccountIdentity { id, username }),
+    }
 }
 
 const MAX_NAME_LEN: usize = 24;
@@ -23,6 +41,7 @@ pub fn guest(name: &str) -> Identity {
         } else {
             clean
         },
+        account: None,
     }
 }
 

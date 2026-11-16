@@ -56,11 +56,18 @@ mod tests {
 
     /// Serve the real router on a free local port; returns the WebSocket URL.
     async fn serve() -> String {
+        serve_with(None).await
+    }
+
+    /// `serve` with a session store (plan accounts W1).
+    async fn serve_with(
+        sessions: Option<Arc<dyn crate::services::session_tokens::SessionStore>>,
+    ) -> String {
         let state = Arc::new(AppState {
             matchmaker: Matchmaker::new(),
             storage: Storage::none(),
             accounts: None,
-            sessions: None,
+            sessions,
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -140,6 +147,88 @@ mod tests {
         })
         .await
         .unwrap_or_else(|_| panic!("timed out waiting for {ty}"))
+    }
+
+    /// An in-memory session store holding one token for account "neo".
+    async fn store_with_neo() -> (
+        Arc<dyn crate::services::session_tokens::SessionStore>,
+        String,
+    ) {
+        use crate::services::session_tokens::{MemorySessionStore, SessionPayload, SessionStore};
+        let store = MemorySessionStore::new();
+        let token = store
+            .create(&SessionPayload {
+                account_id: uuid::Uuid::from_u128(7),
+                username: "neo".into(),
+                summary: shared::protocol::AccountSummary {
+                    username: "neo".into(),
+                    matches_played: 3,
+                    matches_won: 2,
+                    rating: 1216,
+                },
+            })
+            .await;
+        (Arc::new(store), token)
+    }
+
+    #[tokio::test]
+    async fn a_valid_session_token_joins_as_its_account() {
+        let (store, token) = store_with_neo().await;
+        let url = serve_with(Some(store)).await;
+        let mut a = connect(&url).await;
+        send(&mut a, json!({"type": "join", "name": "", "token": token})).await;
+        let welcome = next_of(&mut a, "welcome").await;
+        assert_eq!(
+            welcome["account"],
+            json!({"username": "neo", "matches_played": 3, "matches_won": 2, "rating": 1216})
+        );
+
+        // Paired opponents see the account's username as its display name.
+        let mut b = connect(&url).await;
+        send(&mut b, json!({"type": "join", "name": "bob"})).await;
+        next_of(&mut b, "welcome").await;
+        assert_eq!(
+            next_of(&mut b, "match_started").await["opponent_name"],
+            "neo"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unknown_token_fails_auth_and_never_queues() {
+        let (store, _) = store_with_neo().await;
+        let url = serve_with(Some(store)).await;
+        let mut a = connect(&url).await;
+        send(
+            &mut a,
+            json!({"type": "join", "name": "x", "token": "nope"}),
+        )
+        .await;
+        next_of(&mut a, "auth_failed").await;
+
+        // Still idle: a guest join on the same socket works and is not "already joined".
+        send(&mut a, json!({"type": "join", "name": "alice"})).await;
+        assert_eq!(next_of(&mut a, "welcome").await["account"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn a_token_without_a_session_store_fails_auth() {
+        let url = serve().await;
+        let mut a = connect(&url).await;
+        send(
+            &mut a,
+            json!({"type": "join", "name": "x", "token": "anything"}),
+        )
+        .await;
+        next_of(&mut a, "auth_failed").await;
+    }
+
+    #[tokio::test]
+    async fn a_join_without_a_token_is_a_guest() {
+        let (store, _) = store_with_neo().await;
+        let url = serve_with(Some(store)).await;
+        let mut a = connect(&url).await;
+        send(&mut a, json!({"type": "join", "name": "alice"})).await;
+        assert_eq!(next_of(&mut a, "welcome").await["account"], Value::Null);
     }
 
     #[tokio::test]
