@@ -13,7 +13,7 @@ draws the arena (and hides the board) while in first person.
 
 ## Out of scope
 
-Arena variety / per-square arenas (deferred in docs/game-design.md); a modelled (.glb) arena; crouch; lag
+Arena variety / per-square arenas (deferred in docs/game-design.md); a modelled (.glb) arena (done in #28, [arena-model](arena-model.md)); crouch; lag
 compensation (#11); destructible cover.
 
 ## Decisions
