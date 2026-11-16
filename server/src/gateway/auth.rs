@@ -36,10 +36,10 @@ fn error(status: StatusCode, message: &str) -> (StatusCode, Json<Value>) {
     (status, Json(json!({ "error": message })))
 }
 
-/// Both stores are required for anything but logout (D9).
 /// Both stores, borrowed from the app state.
 type Stores<'a> = (&'a Arc<dyn AccountStore>, &'a Arc<dyn SessionStore>);
 
+/// Both stores are required for anything but logout (D9).
 fn stores(state: &AppState) -> Option<Stores<'_>> {
     match (&state.accounts, &state.sessions) {
         (Some(accounts), Some(sessions)) => Some((accounts, sessions)),
@@ -163,7 +163,7 @@ mod tests {
         sessions: Option<Arc<dyn SessionStore>>,
     ) -> Router {
         let state = Arc::new(AppState {
-            matchmaker: Matchmaker::new(),
+            matchmaker: Matchmaker::new(Storage::none()),
             storage: Storage::none(),
             accounts,
             sessions,

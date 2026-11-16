@@ -35,7 +35,7 @@ async fn main() -> anyhow::Result<()> {
     let config = Config::from_env()?;
     let storage = storage::Storage::connect(&config).await?;
     let state = Arc::new(AppState {
-        matchmaker: Matchmaker::new(),
+        matchmaker: Matchmaker::new(storage.clone()),
         accounts: storage.db.clone().map(|pool| {
             Arc::new(services::accounts::PgAccountStore::new(pool))
                 as Arc<dyn services::accounts::AccountStore>

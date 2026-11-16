@@ -11,6 +11,7 @@ use tokio::sync::mpsc;
 use crate::{
     game::{Match, MatchHandle, Seat, SessionEvent, WeakMatchHandle},
     services::auth::Identity,
+    storage::Storage,
 };
 
 type Coin = Box<dyn Fn() -> bool + Send + Sync>;
@@ -22,20 +23,23 @@ pub struct Matchmaker {
     rejoin: Mutex<HashMap<String, WeakMatchHandle>>,
     /// `true` = the longer-waiting player of a pair plays white.
     coin: Coin,
+    /// Handed to each match so it can record progress (plan accounts D13).
+    storage: Storage,
 }
 
 impl Matchmaker {
     /// Matchmaker with a fair random coin for side assignment.
-    pub fn new() -> Self {
-        Self::with_coin(rand::random::<bool>)
+    pub fn new(storage: Storage) -> Self {
+        Self::with_coin(rand::random::<bool>, storage)
     }
 
     /// Matchmaker with a chosen coin (tests).
-    pub fn with_coin(coin: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+    pub fn with_coin(coin: impl Fn() -> bool + Send + Sync + 'static, storage: Storage) -> Self {
         Self {
             queue: Mutex::new(VecDeque::new()),
             rejoin: Mutex::new(HashMap::new()),
             coin: Box::new(coin),
+            storage,
         }
     }
 
@@ -79,7 +83,10 @@ impl Matchmaker {
             let match_id = uuid::Uuid::new_v4().to_string();
             tracing::info!(%match_id, white = %white.name, black = %black.name, "match started");
             let tokens = [white.rejoin_token.clone(), black.rejoin_token.clone()];
-            let handle = Match::new(match_id, white, black).spawn().downgrade();
+            let handle = Match::new(match_id, white, black)
+                .recording_to(self.storage.db.clone())
+                .spawn()
+                .downgrade();
             let mut rejoin = self.rejoin.lock().expect("rejoin registry poisoned");
             rejoin.retain(|_, h| h.upgrade().is_some());
             for token in tokens {
@@ -145,7 +152,7 @@ mod tests {
 
     #[tokio::test]
     async fn one_account_queued_twice_never_meets_itself() {
-        let mm = Matchmaker::with_coin(|| true);
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
         let mut a1 = join_as(&mm, "a1", 1, "neo");
         let mut a2 = join_as(&mm, "a2", 1, "neo");
         assert_still_waiting(&mut a1).await;
@@ -197,14 +204,14 @@ mod tests {
 
     #[tokio::test]
     async fn a_lone_player_waits_in_the_queue() {
-        let mm = Matchmaker::with_coin(|| true);
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
         let mut a = join(&mm, "a", "alice");
         assert_still_waiting(&mut a).await;
     }
 
     #[tokio::test]
     async fn two_queued_players_are_paired_into_one_match_on_opposite_sides() {
-        let mm = Matchmaker::with_coin(|| true);
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
         let mut a = join(&mm, "a", "alice");
         let mut b = join(&mm, "b", "bob");
 
@@ -218,7 +225,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_coin_decides_which_player_is_white() {
-        let mm = Matchmaker::with_coin(|| false);
+        let mm = Matchmaker::with_coin(|| false, Storage::none());
         let mut a = join(&mm, "a", "alice");
         let mut b = join(&mm, "b", "bob");
 
@@ -228,7 +235,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_third_player_waits_for_a_fourth_and_gets_a_separate_match() {
-        let mm = Matchmaker::with_coin(|| true);
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
         let mut a = join(&mm, "a", "alice");
         let _b = join(&mm, "b", "bob");
         let mut c = join(&mm, "c", "carol");
@@ -247,7 +254,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_player_who_leaves_the_queue_is_never_paired() {
-        let mm = Matchmaker::with_coin(|| true);
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
         let _a = join(&mm, "a", "alice");
         mm.leave("a");
         let mut b = join(&mm, "b", "bob");
@@ -260,7 +267,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_queued_session_that_died_is_skipped() {
-        let mm = Matchmaker::with_coin(|| true);
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
         drop(join(&mm, "a", "alice"));
         let mut b = join(&mm, "b", "bob");
         assert_still_waiting(&mut b).await;
@@ -272,7 +279,7 @@ mod tests {
 
     #[tokio::test]
     async fn leaving_when_not_queued_changes_nothing() {
-        let mm = Matchmaker::with_coin(|| true);
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
         let mut a = join(&mm, "a", "alice");
         let mut b = join(&mm, "b", "bob");
         paired(&mut a).await;
@@ -301,7 +308,7 @@ mod tests {
 
     #[tokio::test]
     async fn each_player_gets_its_own_rejoin_token() {
-        let mm = Matchmaker::with_coin(|| true);
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
         let mut a = join(&mm, "a", "alice");
         let mut b = join(&mm, "b", "bob");
         let (_, token_a) = paired_with_token(&mut a).await;
@@ -313,7 +320,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_rejoin_token_finds_its_running_match_only() {
-        let mm = Matchmaker::with_coin(|| true);
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
         let mut a = join(&mm, "a", "alice");
         let mut b = join(&mm, "b", "bob");
         let (handle, token) = paired_with_token(&mut a).await;
@@ -339,7 +346,7 @@ mod tests {
 
     #[tokio::test]
     async fn leave_reports_whether_it_removed_the_seat() {
-        let mm = Matchmaker::with_coin(|| true);
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
         assert!(!mm.leave("nobody"));
         let _a = join(&mm, "a", "alice");
         assert!(mm.leave("a"));
@@ -355,7 +362,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_token_registry_does_not_keep_a_match_alive() {
-        let mm = Matchmaker::with_coin(|| true);
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
         let mut a = join(&mm, "a", "alice");
         let mut b = join(&mm, "b", "bob");
         // Read and drop every handle the sessions were given.

@@ -1,0 +1,192 @@
+//! Progress after a match (plan accounts D4, D13): matches played, wins and
+//! a placeholder Elo rating (K = 32; a better algorithm is #30). Guests
+//! count as 1200 and are never written.
+
+use std::collections::HashMap;
+
+use shared::chess::{Color, GameResult};
+use uuid::Uuid;
+
+use crate::services::auth::AccountIdentity;
+
+/// Elo K-factor (D4).
+const K: f64 = 32.0;
+/// The rating a guest counts as, and a fresh account's (`progress` default).
+pub const GUEST_RATING: i32 = 1200;
+
+/// New ratings after a game where side A scored `score_a` (1 win, 0.5 draw,
+/// 0 loss). Rounded half away from zero, clamped at 0 (D4).
+pub fn elo(rating_a: i32, rating_b: i32, score_a: f64) -> (i32, i32) {
+    let expected_a = 1.0 / (1.0 + 10f64.powf(f64::from(rating_b - rating_a) / 400.0));
+    let delta = K * (score_a - expected_a);
+    let a = (f64::from(rating_a) + delta).round().max(0.0) as i32;
+    let b = (f64::from(rating_b) - delta).round().max(0.0) as i32;
+    (a, b)
+}
+
+/// One side of a finished match: its account (`None` = guest) and score.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Side {
+    pub account: Option<Uuid>,
+    pub score: f64,
+}
+
+/// White's and black's sides for `result`, accounts from the match's
+/// construction-time snapshot (D13): a win is 1 / 0, a draw 0.5 / 0.5.
+pub fn scores(result: GameResult, accounts: &HashMap<Color, AccountIdentity>) -> [Side; 2] {
+    let score = |side: Color| match result.winner {
+        Some(w) if w == side => 1.0,
+        Some(_) => 0.0,
+        None => 0.5,
+    };
+    [Color::White, Color::Black].map(|side| Side {
+        account: accounts.get(&side).map(|a| a.id),
+        score: score(side),
+    })
+}
+
+/// A row to write: an account's new rating, and whether it won.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Update {
+    pub account: Uuid,
+    pub won: bool,
+    pub rating: i32,
+}
+
+/// The writes for a finished match given both sides' current ratings
+/// (`GUEST_RATING` for a guest). Guests produce no row (D3).
+pub fn updates(sides: [Side; 2], ratings: [i32; 2]) -> Vec<Update> {
+    let (white, black) = elo(ratings[0], ratings[1], sides[0].score);
+    sides
+        .iter()
+        .zip([white, black])
+        .filter_map(|(side, rating)| {
+            side.account.map(|account| Update {
+                account,
+                won: side.score == 1.0,
+                rating,
+            })
+        })
+        .collect()
+}
+
+/// Record a finished match in PostgreSQL, in one transaction: both rows are
+/// read `FOR UPDATE` (so concurrent matches of one account serialise), then
+/// written back. Errors are the caller's to log (D9).
+pub async fn record_result(db: &sqlx::PgPool, sides: [Side; 2]) -> sqlx::Result<()> {
+    if sides.iter().all(|s| s.account.is_none()) {
+        return Ok(());
+    }
+    let mut tx = db.begin().await?;
+    let mut ratings = [GUEST_RATING; 2];
+    for (side, rating) in sides.iter().zip(ratings.iter_mut()) {
+        if let Some(id) = side.account {
+            let row: Option<(i32,)> =
+                sqlx::query_as("SELECT rating FROM progress WHERE account_id = $1 FOR UPDATE")
+                    .bind(id)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            if let Some((r,)) = row {
+                *rating = r;
+            }
+        }
+    }
+    for u in updates(sides, ratings) {
+        sqlx::query(
+            "UPDATE progress SET matches_played = matches_played + 1, \
+             matches_won = matches_won + $2, rating = $3 WHERE account_id = $1",
+        )
+        .bind(u.account)
+        .bind(i32::from(u.won))
+        .bind(u.rating)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shared::chess::ResultReason;
+
+    #[test]
+    fn elo_moves_ratings_by_the_k_factor() {
+        assert_eq!(elo(1200, 1200, 1.0), (1216, 1184));
+        assert_eq!(elo(1200, 1200, 0.5), (1200, 1200));
+        // Expected 0.523 for the stronger side: 1216 - 16.74 -> 1199.26 -> 1199.
+        assert_eq!(elo(1216, 1200, 0.0), (1199, 1217));
+    }
+
+    #[test]
+    fn elo_never_goes_below_zero() {
+        assert_eq!(elo(0, 1200, 0.0).0, 0);
+        assert_eq!(elo(5, 5, 0.0), (0, 21));
+    }
+
+    fn neo() -> HashMap<Color, AccountIdentity> {
+        HashMap::from([(
+            Color::White,
+            AccountIdentity {
+                id: Uuid::from_u128(1),
+                username: "neo".into(),
+            },
+        )])
+    }
+
+    #[test]
+    fn a_win_scores_one_and_zero_and_a_draw_half_each() {
+        let win = GameResult {
+            winner: Some(Color::Black),
+            reason: ResultReason::Checkmate,
+        };
+        let [w, b] = scores(win, &neo());
+        assert_eq!((w.score, b.score), (0.0, 1.0));
+        assert_eq!((w.account, b.account), (Some(Uuid::from_u128(1)), None));
+
+        let draw = GameResult {
+            winner: None,
+            reason: ResultReason::Stalemate,
+        };
+        let [w, b] = scores(draw, &neo());
+        assert_eq!((w.score, b.score), (0.5, 0.5));
+    }
+
+    #[test]
+    fn guests_get_no_row_and_count_as_1200() {
+        let win = GameResult {
+            winner: Some(Color::White),
+            reason: ResultReason::Resignation,
+        };
+        let rows = updates(scores(win, &neo()), [GUEST_RATING; 2]);
+        assert_eq!(
+            rows,
+            vec![Update {
+                account: Uuid::from_u128(1),
+                won: true,
+                rating: 1216,
+            }]
+        );
+        let guests = scores(win, &HashMap::new());
+        assert!(updates(guests, [GUEST_RATING; 2]).is_empty());
+    }
+
+    #[test]
+    fn both_accounts_get_a_row() {
+        let both = [
+            Side {
+                account: Some(Uuid::from_u128(1)),
+                score: 0.5,
+            },
+            Side {
+                account: Some(Uuid::from_u128(2)),
+                score: 0.5,
+            },
+        ];
+        let rows = updates(both, [1300, 1100]);
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|u| !u.won));
+        // The stronger side loses rating on a draw.
+        assert_eq!((rows[0].rating, rows[1].rating), (1292, 1108));
+    }
+}

@@ -18,7 +18,10 @@ use tokio::{
     time::{interval, Duration, Instant, Interval, MissedTickBehavior},
 };
 
-use crate::rules::{ChessGame, DuelWinner, MoveError, MoveKind};
+use crate::{
+    rules::{ChessGame, DuelWinner, MoveError, MoveKind},
+    services::{auth::AccountIdentity, progress},
+};
 
 mod duel;
 
@@ -84,7 +87,7 @@ pub struct Seat {
     /// Secret that lets a new session take this seat back (ADR-0006).
     pub rejoin_token: String,
     /// The account this seat plays as; `None` for a guest (plan accounts D12).
-    pub account: Option<crate::services::auth::AccountIdentity>,
+    pub account: Option<AccountIdentity>,
 }
 
 /// Cheap, cloneable handle to a running match.
@@ -266,6 +269,11 @@ pub struct Match {
     /// Our own handle, for `Assigned` on rejoin; weak so the match does not
     /// keep its command channel open (D21).
     me: Option<WeakMatchHandle>,
+    /// Accounts by side, fixed at construction: progress is recorded from
+    /// this, not from live clients, which may have left (plan accounts D13).
+    accounts: HashMap<Color, AccountIdentity>,
+    /// Where progress is written at the end; `None` = nowhere (no PostgreSQL).
+    db: Option<sqlx::PgPool>,
 }
 
 impl Match {
@@ -290,10 +298,18 @@ impl Match {
             clocks: Clocks::new(),
             draw_offer: None,
             clients: HashMap::new(),
+            accounts: HashMap::new(),
+            db: None,
         };
         m.seat(Color::White, white);
         m.seat(Color::Black, black);
         m
+    }
+
+    /// Record logged-in seats' progress to `db` when the match ends (D13).
+    pub fn recording_to(mut self, db: Option<sqlx::PgPool>) -> Self {
+        self.db = db;
+        self
     }
 
     /// Start the match loop on its own task.
@@ -305,6 +321,9 @@ impl Match {
     }
 
     fn seat(&mut self, side: Color, seat: Seat) {
+        if let Some(account) = seat.account {
+            self.accounts.insert(side, account);
+        }
         self.clients.insert(
             side,
             Client {
@@ -484,6 +503,16 @@ impl Match {
     /// Tell whoever is still seated that the match is over. Unlike other
     /// messages this waits for buffer space (bounded), so it is not lost.
     async fn finish(&mut self, result: GameResult) {
+        if let Some(db) = self.db.clone() {
+            let sides = progress::scores(result, &self.accounts);
+            // Spawned: a slow PostgreSQL never delays `MatchEnded`; a failure
+            // is logged, never fails the match (D9).
+            tokio::spawn(async move {
+                if let Err(e) = progress::record_result(&db, sides).await {
+                    tracing::error!(error = %e, "recording match progress failed");
+                }
+            });
+        }
         for client in self.clients.values() {
             let ended = SessionEvent::ToClient(ServerMessage::MatchEnded { result });
             let _ = tokio::time::timeout(MATCH_ENDED_TIMEOUT, client.tx.send(ended)).await;
