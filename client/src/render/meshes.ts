@@ -141,9 +141,9 @@ export const TARGET_DISC_MATERIAL = noOutline(
 // ---- duel arena (plan: docs/plans/arena.md, D1, D7) ----
 
 /**
- * The duel's floor and boxes in the cartoon look: a 40 × 56 floor at y = 0,
- * perimeter walls in the frame colour, inner cover in light wood; toon
- * materials, outlined like everything else.
+ * The duel's floor and boxes: a 40 × 56 dark stone floor at y = 0, perimeter
+ * walls in the wall colour, lighter inner cover; toon materials, outlined
+ * like everything else (dark look, #32).
  */
 export function buildArena(arena: Arena): THREE.Object3D {
   const group = new THREE.Group();
@@ -154,11 +154,39 @@ export function buildArena(arena: Arena): THREE.Object3D {
     const size: [number, number, number] = [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
     // The perimeter walls span the room; everything else is cover (D1).
     const wall = size[0] > 40 || size[2] > 50;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), toonMaterial(wall ? PALETTE.frame : PALETTE.arenaCover));
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), toonMaterial(wall ? PALETTE.arenaWall : PALETTE.arenaCover));
     mesh.position.set((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
     group.add(mesh);
   }
   return group;
+}
+
+// ---- sky (dark look, issue #32) ----
+
+/**
+ * A dome around everything, fading from `skyTop` overhead to `skyHorizon` at
+ * and below the horizon. Unlit, unfogged, never outlined, drawn first without
+ * writing depth, so it is only ever behind the scene.
+ */
+export function skyDome(radius = 400): THREE.Mesh {
+  const geometry = new THREE.SphereGeometry(radius, 32, 16);
+  const pos = geometry.getAttribute("position");
+  const top = new THREE.Color(PALETTE.skyTop);
+  const horizon = new THREE.Color(PALETTE.skyHorizon);
+  const colors: number[] = [];
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const up = Math.max(0, pos.getY(i) / radius);
+    c.copy(horizon).lerp(top, up);
+    colors.push(c.r, c.g, c.b);
+  }
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  const material = noOutline(
+    new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }),
+  );
+  const sky = new THREE.Mesh(geometry, material);
+  sky.renderOrder = -1;
+  return sky;
 }
 
 // ---- first-person weapon model (plan: duel-view.md, D3) ----

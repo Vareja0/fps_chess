@@ -9,6 +9,8 @@ describe("gradientMap", () => {
     expect([map.image.width, map.image.height]).toEqual([3, 1]);
     expect(data[0]).toBeLessThan(data[1]);
     expect(data[1]).toBeLessThan(data[2]);
+    // Dark look (#32): a deep shadow band, so the cel steps read dramatic.
+    expect(data[0]).toBeLessThanOrEqual(50);
     expect(map.minFilter).toBe(THREE.NearestFilter);
     expect(map.magFilter).toBe(THREE.NearestFilter);
     expect(map.generateMipmaps).toBe(false);

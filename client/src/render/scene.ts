@@ -13,6 +13,7 @@ import { EYE_HEIGHT } from "../game/aim";
 import { loadModel } from "../assets/loader";
 import {
   buildArena,
+  skyDome,
   buildBoard,
   highlightMaterial,
   pieceColor,
@@ -25,7 +26,7 @@ import {
   squareCenter,
   TARGET_DISC_MATERIAL,
 } from "./meshes";
-import { HIGHLIGHT, PALETTE } from "./palette";
+import { EFFECTS, HIGHLIGHT, LIGHTS, PALETTE } from "./palette";
 import { fitGun, GUN_MODEL, gunMuzzle, toonifyGun } from "./guns";
 import { toonify } from "./toon";
 
@@ -43,7 +44,7 @@ const FLASH_MS = 50;
 const FLASH_INTENSITY = 6;
 /** Where the weapon model sits in front of the eye (camera space, plan D3). */
 const WEAPON_POS = { x: 0.25, y: -0.22, z: -0.6 };
-const TRACER_MATERIAL = new THREE.LineBasicMaterial({ color: 0xfff1a8 });
+const TRACER_MATERIAL = new THREE.LineBasicMaterial({ color: EFFECTS.tracer });
 TRACER_MATERIAL.userData.outlineParameters = { visible: false };
 
 /** How long a moved piece slides (plan D6). */
@@ -75,7 +76,7 @@ export class GameScene {
   readonly renderer = new THREE.WebGLRenderer({ antialias: true });
   /** Draws dark outlines around every mesh whose material allows it (D7). */
   private outline = new OutlineEffect(this.renderer, {
-    defaultThickness: 0.004,
+    defaultThickness: 0.005,
     defaultColor: new THREE.Color(PALETTE.outline).toArray(),
     defaultAlpha: 1,
   });
@@ -110,7 +111,7 @@ export class GameScene {
    * Muzzle flash: one light kept in the scene and switched on and off, so the
    * light count (and every lit shader) never changes.
    */
-  private flash = new THREE.PointLight(0xffd27a, 0, 8);
+  private flash = new THREE.PointLight(EFFECTS.flash, 0, 8);
   private flashUntil = 0;
   /** First-person weapon model, a child of the camera (plan: duel-view.md, D3). */
   private weapon = new THREE.Group();
@@ -130,13 +131,19 @@ export class GameScene {
     container.appendChild(this.renderer.domElement);
     this.camera.rotation.order = "YXZ";
 
-    // Soft, shadowless light for flat toon bands (plan D6).
+    // Dark look (#32): a dim cold fill, a warm key for hard toon bands and a
+    // cyan rim from the far side to cut silhouettes out of the dark;
+    // shadowless. Haze closes in, under a dark sky dome.
     this.scene.background = new THREE.Color(PALETTE.background);
-    this.scene.fog = new THREE.Fog(PALETTE.background, 60, 160);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8fa0b0, 1.0));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-    sun.position.set(10, 30, 10);
-    this.scene.add(sun);
+    this.scene.fog = new THREE.Fog(PALETTE.background, 35, 130);
+    this.scene.add(skyDome());
+    this.scene.add(new THREE.HemisphereLight(LIGHTS.skyFill, LIGHTS.groundFill, 0.7));
+    const key = new THREE.DirectionalLight(LIGHTS.key, 2.2);
+    key.position.set(12, 30, 8);
+    this.scene.add(key);
+    const rim = new THREE.DirectionalLight(LIGHTS.rim, 1.4);
+    rim.position.set(-14, 10, -22);
+    this.scene.add(rim);
     this.scene.add(this.tiles);
     this.scene.add(this.pieces);
     this.scene.add(this.highlights);

@@ -10,6 +10,7 @@ import {
   weaponModelSize,
   highlightMaterial,
   placeholderPiece,
+  skyDome,
   scaleToHeight,
   squareAt,
   squareCenter,
@@ -144,9 +145,9 @@ describe("buildArena (plan arena D7)", () => {
     expect(floor.rotation.x).toBeCloseTo(-Math.PI / 2, 6);
   });
 
-  test("walls in the frame colour, inner cover in light wood, outlined toon boxes", () => {
+  test("walls in the wall colour, inner cover lighter, outlined toon boxes", () => {
     const wall = withSize(42, 4, 1)!;
-    expect(wall.material).toBe(toonMaterial(PALETTE.frame));
+    expect(wall.material).toBe(toonMaterial(PALETTE.arenaWall));
     expect(wall.position.z).toBeCloseTo(28.5, 6);
     const cover = withSize(2, 1.2, 2)!;
     expect(cover.material).toBe(toonMaterial(PALETTE.arenaCover));
@@ -226,5 +227,32 @@ describe("pieces rest on the board surface (#21)", () => {
     const frame = boardFrameMaterial();
     expect(frame.polygonOffset).toBe(true);
     expect(frame.polygonOffsetUnits).toBeGreaterThan(0);
+  });
+});
+
+describe("sky dome (issue #32)", () => {
+  const sky = skyDome();
+  const colors = sky.geometry.getAttribute("color");
+  const pos = sky.geometry.getAttribute("position");
+  /** The vertex colour at the highest and lowest vertex. */
+  const at = (pick: (a: number, b: number) => boolean) => {
+    let best = 0;
+    for (let i = 1; i < pos.count; i++) if (pick(pos.getY(i), pos.getY(best))) best = i;
+    return new THREE.Color(colors.getX(best), colors.getY(best), colors.getZ(best)).getHex();
+  };
+
+  test("fades from the sky colour overhead to the horizon colour below", () => {
+    expect(at((a, b) => a > b)).toBe(PALETTE.skyTop);
+    expect(at((a, b) => a < b)).toBe(PALETTE.skyHorizon);
+  });
+
+  test("is seen from inside, unlit, unfogged, never outlined and never in front of anything", () => {
+    const m = sky.material as THREE.MeshBasicMaterial;
+    expect(m.side).toBe(THREE.BackSide);
+    expect(m.vertexColors).toBe(true);
+    expect(m.fog).toBe(false);
+    expect(m.depthWrite).toBe(false);
+    expect(m.userData.outlineParameters).toEqual({ visible: false });
+    expect(sky.renderOrder).toBeLessThan(0);
   });
 });

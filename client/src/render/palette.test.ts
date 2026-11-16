@@ -34,3 +34,25 @@ describe("highlights", () => {
     }
   }
 });
+
+describe("dark look (issue #32)", () => {
+  /** CIE L* lightness, 0 black to 100 white. */
+  const lightness = (c: number) => deltaE(c, 0x000000);
+
+  test("the world is dark: background, frame and squares stay low in lightness", () => {
+    expect(lightness(PALETTE.background)).toBeLessThan(10);
+    expect(lightness(PALETTE.frame)).toBeLessThan(15);
+    expect(lightness(PALETTE.darkSquare)).toBeLessThan(20);
+    expect(lightness(PALETTE.lightSquare)).toBeLessThan(40);
+    expect(lightness(PALETTE.arenaFloor)).toBeLessThan(25);
+  });
+
+  test("both sides' pieces read on both squares and against each other", () => {
+    for (const piece of [PALETTE.whitePiece, PALETTE.blackPiece]) {
+      for (const square of [PALETTE.lightSquare, PALETTE.darkSquare]) {
+        expect(deltaE(piece, square)).toBeGreaterThanOrEqual(30);
+      }
+    }
+    expect(deltaE(PALETTE.whitePiece, PALETTE.blackPiece)).toBeGreaterThanOrEqual(50);
+  });
+});

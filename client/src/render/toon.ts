@@ -4,10 +4,13 @@ import * as THREE from "three";
 
 let gradient: THREE.DataTexture | null = null;
 
-/** Shared 3-step gradient: shadow, mid, lit; nearest filtering keeps the bands hard. */
+/**
+ * Shared 3-step gradient: shadow, mid, lit; nearest filtering keeps the
+ * bands hard. The deep shadow step gives the dark look its drama (#32).
+ */
 export function gradientMap(): THREE.DataTexture {
   if (!gradient) {
-    gradient = new THREE.DataTexture(new Uint8Array([80, 160, 255]), 3, 1, THREE.RedFormat);
+    gradient = new THREE.DataTexture(new Uint8Array([40, 130, 255]), 3, 1, THREE.RedFormat);
     gradient.minFilter = THREE.NearestFilter;
     gradient.magFilter = THREE.NearestFilter;
     gradient.generateMipmaps = false;

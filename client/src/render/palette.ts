@@ -1,26 +1,48 @@
-// Cartoon look colours and the colour maths that checks highlights stay
-// visible on them (plan: docs/plans/cartoon-look.md, D3, D5). Pure.
+// Scene colours and the colour maths that checks highlights stay visible
+// on them. Dark cel-shaded look (issue #32): near-black violet world, bone
+// vs crimson-obsidian sides, hot accents for highlights and shot effects
+// (was the bright cartoon look, docs/plans/cartoon-look.md D3, D5). Pure.
 
 /** Scene colours, `0xRRGGBB`. */
 export const PALETTE = {
-  whitePiece: 0xf4efe6,
-  blackPiece: 0x3a3f4b,
-  lightSquare: 0xf3e3b5,
-  darkSquare: 0x7fa65a,
-  frame: 0x5b3a29,
-  background: 0x8fd3f0,
-  outline: 0x1a1a1a,
-  /** Duel arena (plan arena D7): floor darker than the dark squares, inner cover light wood. */
-  arenaFloor: 0x5e8a45,
-  arenaCover: 0xc8a16b,
+  /** Bone. */
+  whitePiece: 0xd8cfbd,
+  /** Crimson obsidian: dark, but still reads on the dark squares. */
+  blackPiece: 0x6e2a3a,
+  lightSquare: 0x4a4560,
+  darkSquare: 0x1c1924,
+  frame: 0x121018,
+  background: 0x0b0a10,
+  outline: 0x050408,
+  /** Sky dome, zenith to horizon. */
+  skyTop: 0x1d1233,
+  skyHorizon: 0x0b0a10,
+  /** Duel arena: dark stone floor, wall slabs, lighter cover blocks. */
+  arenaFloor: 0x24212e,
+  arenaWall: 0x2b2636,
+  arenaCover: 0x4b4560,
+} as const;
+
+/** Lights (issue #32): dim cold fill, warm key, cyan rim behind the subject. */
+export const LIGHTS = {
+  skyFill: 0x6a5f90,
+  groundFill: 0x120e18,
+  key: 0xffe6d0,
+  rim: 0x3ad6ff,
+} as const;
+
+/** Shot effects in the accent colours, so they pop against the dark. */
+export const EFFECTS = {
+  tracer: 0xff4a5e,
+  flash: 0xff6a3a,
 } as const;
 
 /** Square highlight colours. */
 export const HIGHLIGHT = {
-  check: 0xff3b3b,
-  selected: 0x1e90ff,
-  lastMove: 0xffd000,
-  target: 0x00c46a,
+  check: 0xff2a4a,
+  selected: 0x2ad8ff,
+  lastMove: 0xffa62b,
+  target: 0x3dffa0,
 } as const;
 
 /** Opacity of square tints (check, selected, last move) and target discs. */
