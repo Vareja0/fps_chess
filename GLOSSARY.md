@@ -25,6 +25,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Exposed king**: a king left attacked by the side to move after its own side's failed capture; it can be taken (king capture).
 - **Arena**: the map a duel is played in.
 - **Cover**: arena geometry (walls, pillars, low blocks) that stops movement and shots. _Avoid:_ obstacle, prop.
+- **Arena model**: what an arena looks like; drawn to fit its cover exactly, it never decides movement or shots. _Avoid:_ map mesh, level geometry.
 - **Weapon tier**: gun strength (1-4) given by the piece a player duels as; follows piece value.
 - **Weapon**: the gun a duelist uses, given by the piece it plays (see weapon tier); every piece of a kind has the same one. _Avoid:_ gun (in code), loadout.
 - **Magazine**: the shots a weapon can fire before it must reload; full at the start of every duel. _Avoid:_ clip.

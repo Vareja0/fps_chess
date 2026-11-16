@@ -83,6 +83,26 @@ mod tests {
         lo <= hi
     }
 
+    /// The placeholder layout as JSON, for the arena model generator and its
+    /// client-side checks (plan arena-model D3).
+    const PLACEHOLDER_FIXTURE: &str = include_str!("../arenas/placeholder.json");
+
+    #[test]
+    fn the_placeholder_fixture_is_the_placeholder_layout() {
+        let fixture: Arena = serde_json::from_str(PLACEHOLDER_FIXTURE).unwrap();
+        assert_eq!(fixture, placeholder());
+    }
+
+    /// Rewrites the fixture after a layout change:
+    /// `cargo test -p shared write_placeholder_fixture -- --ignored`.
+    #[test]
+    #[ignore]
+    fn write_placeholder_fixture() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/arenas/placeholder.json");
+        let json = serde_json::to_string_pretty(&placeholder()).unwrap();
+        std::fs::write(path, json + "\n").unwrap();
+    }
+
     #[test]
     fn the_placeholder_has_four_walls_and_eight_cover_blocks_point_symmetric() {
         let arena = placeholder();
