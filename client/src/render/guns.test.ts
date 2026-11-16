@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
-import { fitGun, GUN_SCALE, gunMaterialColor, GUN_MODEL } from "./guns";
-import { weaponModelSize } from "./meshes";
+import { fitGun, GUN_SCALE, gunMaterialColor, gunMuzzle, GUN_MODEL } from "./guns";
+import { weaponMesh, weaponModelSize } from "./meshes";
 
 describe("gun models", () => {
   test("every weapon but the SMG has a model (#24)", () => {
@@ -44,5 +44,21 @@ describe("gun models", () => {
     const m = new THREE.Vector3();
     muzzle.getWorldPosition(m);
     expect(m.z).toBeLessThan(-0.2);
+  });
+
+  test("the muzzle is the front face center: fitted gun and placeholder box", () => {
+    // A 10-unit gun along +x, 3 high, 1 thick — the same shape as above.
+    const gun = new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(10, 3, 1)));
+    const fitted = fitGun(gun, "assault_rifle");
+    const ar = weaponModelSize("assault_rifle");
+    const mm = gunMuzzle(fitted);
+    expect(mm[0]).toBeCloseTo(0, 5);
+    expect(mm[1]).toBeCloseTo(0, 5);
+    expect(mm[2]).toBeCloseTo((-ar[2] * GUN_SCALE) / 2, 5);
+    // The placeholder box is centred too: its front face centre is -size/2.
+    const mb = gunMuzzle(weaponMesh("pistol"));
+    expect(mb[0]).toBeCloseTo(0, 5);
+    expect(mb[1]).toBeCloseTo(0, 5);
+    expect(mb[2]).toBeCloseTo(-weaponModelSize("pistol")[2] / 2, 5);
   });
 });

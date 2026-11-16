@@ -3,7 +3,7 @@
 // view. The models (assets-src/, credits in assets-src/CREDITS.md) all
 // stand upright with the muzzle along +x once their node transforms apply.
 import * as THREE from "three";
-import type { WeaponKind } from "../net/protocol";
+import type { Vec3, WeaponKind } from "../net/protocol";
 import { weaponModelColor, weaponModelSize } from "./meshes";
 import { toonMaterial } from "./toon";
 
@@ -61,4 +61,18 @@ export function toonifyGun(gun: THREE.Object3D, kind: WeaponKind): THREE.Object3
     node.material = toonMaterial(gunMaterialColor([c.r, c.g, c.b], kind));
   });
   return gun;
+}
+
+/**
+ * The muzzle (plan muzzle D1): the front face center of the weapon's
+ * bounding box — `(center.x, center.y, min.z)` — in the object's own space.
+ * Pass a DETACHED object (before `weapon.add`): once parented under the
+ * camera, `setFromObject` returns world coordinates. Works for a fitted
+ * model and the placeholder box alike.
+ */
+export function gunMuzzle(obj: THREE.Object3D): Vec3 {
+  obj.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(obj);
+  const center = box.getCenter(new THREE.Vector3());
+  return [center.x, center.y, box.min.z];
 }
