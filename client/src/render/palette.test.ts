@@ -55,4 +55,10 @@ describe("dark look (issue #32)", () => {
     }
     expect(deltaE(PALETTE.whitePiece, PALETTE.blackPiece)).toBeGreaterThanOrEqual(50);
   });
+
+  test("arena model roles step up in lightness: seam < floor, wall < trim < cover (arena-model D7)", () => {
+    expect(lightness(PALETTE.arenaSeam)).toBeLessThan(lightness(PALETTE.arenaFloor));
+    expect(lightness(PALETTE.arenaWall)).toBeLessThan(lightness(PALETTE.arenaTrim));
+    expect(lightness(PALETTE.arenaTrim)).toBeLessThan(lightness(PALETTE.arenaCover));
+  });
 });

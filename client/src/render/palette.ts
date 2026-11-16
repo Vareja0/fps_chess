@@ -21,6 +21,9 @@ export const PALETTE = {
   arenaFloor: 0x24212e,
   arenaWall: 0x2b2636,
   arenaCover: 0x4b4560,
+  /** Arena model (#28): stone trim (caps, bases, buttresses) and floor tile seams. */
+  arenaTrim: 0x3a3448,
+  arenaSeam: 0x121018,
 } as const;
 
 /** Lights (issue #32): dim cold fill, warm key, cyan rim behind the subject. */
