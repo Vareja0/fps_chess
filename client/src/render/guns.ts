@@ -72,7 +72,7 @@ export function toonifyGun(gun: THREE.Object3D, kind: WeaponKind): THREE.Object3
  */
 export function gunMuzzle(obj: THREE.Object3D): Vec3 {
   obj.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(obj);
+  const box = new THREE.Box3().setFromObject(obj, true); // precise, like fitGun
   const center = box.getCenter(new THREE.Vector3());
   return [center.x, center.y, box.min.z];
 }

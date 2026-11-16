@@ -476,6 +476,7 @@ function apply(effect: Effect): void {
 function leaveFirstPerson(): void {
   predictor.dropPending();
   cameraFeel.reset();
+  lastFeel = { offsetY: 0, roll: 0, fovDelta: 0 };
   interp.clear();
   duelBoxes = [];
   scene.sync([]);
@@ -528,13 +529,14 @@ function frame(now: number): void {
 
   if (fired.length > 0) {
     // Effects start at the muzzle (plan muzzle D3): kick first, so this
-    // shot's kick is in the muzzle and matches where the gun is drawn.
-    scene.kick();
+    // shot's kick is in the muzzle and matches where the gun is drawn. The
+    // frame's rAF timestamp drives both, exactly as render() decays the kick.
+    scene.kick(now);
     const p = predictor.drawn(frameStep.alpha);
     const eye: Vec3 = [p[0], p[1] + EYE_HEIGHT + lastFeel.offsetY, p[2]];
-    const off = cameraSpaceToWorld(controls.yaw, controls.pitch, lastFeel.roll, scene.muzzleCameraSpace());
+    const off = cameraSpaceToWorld(controls.yaw, controls.pitch, lastFeel.roll, scene.muzzleCameraSpace(now));
     const muzzle: Vec3 = [eye[0] + off[0], eye[1] + off[1], eye[2] + off[2]];
-    scene.muzzleFlash(muzzle);
+    scene.muzzleFlash(muzzle, now);
     for (const { yaw, pitch } of fired) {
       // The direction is the aim from the eye, so the tracer converges on the
       // crosshair; its length ends at the first wall, cover or the floor (arena D5).
