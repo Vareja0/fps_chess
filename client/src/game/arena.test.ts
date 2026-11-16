@@ -18,6 +18,12 @@ describe("rayBox (mirror of the server's ray_box)", () => {
 });
 
 describe("ownTracerLength", () => {
+  test("a muzzle already inside cover gives no tracer (gun pushed into a wall)", () => {
+    const wall: Aabb = { min: [-1, 0, 0], max: [1, 3, 1] };
+    expect(ownTracerLength([0, 1.4, 0.5], [0, 0, 1], [wall])).toBe(0);
+  });
+
+
   test("cover between the eye and the target ends the tracer at its face", () => {
     expect(ownTracerLength(eye, [0, 0, 1], [blocker])).toBeCloseTo(19, 4);
   });

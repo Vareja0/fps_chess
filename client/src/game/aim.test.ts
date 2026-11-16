@@ -27,3 +27,7 @@ test("camera-space points rotate like the camera (YXZ: yaw, pitch, roll)", () =>
   // Forward maps to the aim direction.
   cameraSpaceToWorld(1.1, 0.25, 0, [0, 0, -1]).forEach((v, i) => expect(v).toBeCloseTo(aimDir(1.1, 0.25)[i], 6));
 });
+
+test("zero rotation leaves a camera-space point as is", () => {
+  expect(cameraSpaceToWorld(0, 0, 0, [0.3, -0.25, -0.6])).toEqual([0.3, -0.25, -0.6]);
+});

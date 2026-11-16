@@ -30,7 +30,8 @@ export function rayBox(origin: Vec3, dir: Vec3, b: Aabb): number | null {
 /**
  * How far an own tracer flies: to the first box or the floor (y = 0), or
  * `MAX_SHOT_RANGE` over the walls (plan D5). `origin` is where the tracer is
- * drawn from — the muzzle since #26.
+ * drawn from — the muzzle since #26. A muzzle already
+ * inside a box (gun pushed into a wall) gives 0: no tracer, accepted as cosmetic.
  */
 export function ownTracerLength(origin: Vec3, dir: Vec3, boxes: readonly Aabb[]): number {
   let nearest: number | null = null;
