@@ -5,10 +5,11 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { OutlineEffect } from "three/examples/jsm/effects/OutlineEffect.js";
-import type { Arena, Board, Color, EntityState, NetId, Piece, PieceKind, Square, WeaponKind } from "../net/protocol";
+import type { Arena, Board, Color, EntityState, NetId, Piece, PieceKind, Square, Vec3, WeaponKind } from "../net/protocol";
 import type { PieceMove } from "../game/boardDiff";
 import { squareKey } from "../game/board";
 import { SQUARE_SIZE } from "../net/protocol";
+import { EYE_HEIGHT } from "../game/aim";
 import { loadModel } from "../assets/loader";
 import {
   buildArena,
@@ -25,15 +26,13 @@ import {
   TARGET_DISC_MATERIAL,
 } from "./meshes";
 import { HIGHLIGHT, PALETTE } from "./palette";
-import { fitGun, GUN_MODEL, toonifyGun } from "./guns";
+import { fitGun, GUN_MODEL, gunMuzzle, toonifyGun } from "./guns";
 import { toonify } from "./toon";
-
-const EYE_HEIGHT = 1.7;
-/** Camera field of view, degrees. */
-const BASE_FOV = 75;
 
 /** Square size in the chess-set model (metres), used to scale board and pieces to the arena. */
 const MODEL_SQUARE_SIZE = 0.0578880906;
+/** Camera field of view in the board view, degrees. */
+const BASE_FOV = 75;
 const PIECE_SCALE = SQUARE_SIZE / MODEL_SQUARE_SIZE;
 
 type PieceKey = `${PieceKind}_${Color}`;
@@ -118,6 +117,8 @@ export class GameScene {
   private lastKick = -Infinity;
   /** The weapon currently shown, so a model that loads late only replaces its own box. */
   private weaponKind: WeaponKind | null = null;
+  /** Barrel-end point in weapon-group space (plan muzzle D1), set with every weapon change. */
+  private muzzleLocal: Vec3 = [0, 0, -0.1];
   /** Fitted, toon-coloured gun models by weapon, loaded once. */
   private guns = new Map<WeaponKind, Promise<THREE.Object3D | null>>();
   /** The piece the opponent duels as; its body is drawn as that piece. */
@@ -390,7 +391,9 @@ export class GameScene {
    */
   setWeapon(kind: WeaponKind): void {
     this.weaponKind = kind;
-    this.weapon.clear().add(weaponMesh(kind));
+    const box = weaponMesh(kind);
+    this.muzzleLocal = gunMuzzle(box); // detached: local space is the weapon-group space (D1)
+    this.weapon.clear().add(box);
     const path = GUN_MODEL[kind];
     if (!path) return;
     let model = this.guns.get(kind);
@@ -404,8 +407,21 @@ export class GameScene {
       this.guns.set(kind, model);
     }
     void model.then((gun) => {
-      if (gun && this.weaponKind === kind) this.weapon.clear().add(gun);
+      if (gun && this.weaponKind === kind) {
+        this.muzzleLocal = gunMuzzle(gun);
+        this.weapon.clear().add(gun);
+      }
     });
+  }
+
+  /** The muzzle in camera space: where the weapon sits, plus the barrel end and the kick (plan muzzle D4). */
+  muzzleCameraSpace(now = performance.now()): Vec3 {
+    const kick = kickOffset(now - this.lastKick);
+    return [
+      WEAPON_POS.x + this.muzzleLocal[0],
+      WEAPON_POS.y + this.muzzleLocal[1],
+      WEAPON_POS.z + kick + this.muzzleLocal[2],
+    ];
   }
 
   /** The own weapon fired: kick it back. */
@@ -413,9 +429,9 @@ export class GameScene {
     this.lastKick = now;
   }
 
-  /** A flash of light at the camera: the own weapon fired. */
-  muzzleFlash(now = performance.now()): void {
-    this.flash.position.copy(this.camera.position);
+  /** A flash of light at the muzzle: the own weapon fired (plan muzzle D2). */
+  muzzleFlash(at: Vec3, now = performance.now()): void {
+    this.flash.position.set(at[0], at[1], at[2]);
     this.flash.intensity = FLASH_INTENSITY;
     this.flashUntil = now + FLASH_MS;
   }

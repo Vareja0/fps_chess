@@ -15,11 +15,6 @@ export function aimDir(yaw: number, pitch: number): Vec3 {
   return [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
 }
 
-/** Where own tracers start: low and right of the eye of a player at `feet`. */
-export function gunSpot(feet: Vec3, yaw: number): Vec3 {
-  return [feet[0] + Math.cos(yaw) * 0.3, feet[1] + EYE_HEIGHT - 0.25, feet[2] - Math.sin(yaw) * 0.3];
-}
-
 /**
  * A camera-space point (x right, y up, z back) as a world offset, rotated by
  * the camera's YXZ Euler angles — the same maths as

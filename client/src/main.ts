@@ -2,13 +2,13 @@
 // network, input, prediction, interpolation, scene and HUD, applies the
 // match's effects and draws its view each frame.
 import { Connection } from "./net/connection";
-import { type Aabb, type Color, type ChessMove, type Square } from "./net/protocol";
+import { type Aabb, type Color, type ChessMove, type Square, type Vec3 } from "./net/protocol";
 import { Controls } from "./input/controls";
 import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
 import { ClientMatch, type Effect } from "./game/clientMatch";
 import { ownTracerLength } from "./game/arena";
-import { aimDir, gunSpot } from "./game/aim";
+import { aimDir, cameraSpaceToWorld, EYE_HEIGHT } from "./game/aim";
 import { advance } from "./game/fixedStep";
 import { frameFor } from "./game/movement";
 import { CameraFeel } from "./game/cameraFeel";
@@ -495,6 +495,8 @@ let shownButtons: DrawButtons | null = null;
 let duelBoxes: readonly Aabb[] = [];
 /** Own shots fired in this frame's ticks, drawn after the tick loop. */
 const fired: { yaw: number; pitch: number }[] = [];
+/** The previous frame's camera feel: the fire-effects block runs before it is recomputed (plan muzzle D4). */
+let lastFeel = { offsetY: 0, roll: 0, fovDelta: 0 };
 
 function frame(now: number): void {
   const frameStart = last;
@@ -525,15 +527,19 @@ function frame(now: number): void {
   }
 
   if (fired.length > 0) {
-    // Effects start where the player is drawn this frame (plan D5); a tracer
-    // ends at the first wall, cover or the floor it meets (plan arena D5).
-    const p = predictor.drawn(frameStep.alpha);
-    scene.muzzleFlash();
+    // Effects start at the muzzle (plan muzzle D3): kick first, so this
+    // shot's kick is in the muzzle and matches where the gun is drawn.
     scene.kick();
+    const p = predictor.drawn(frameStep.alpha);
+    const eye: Vec3 = [p[0], p[1] + EYE_HEIGHT + lastFeel.offsetY, p[2]];
+    const off = cameraSpaceToWorld(controls.yaw, controls.pitch, lastFeel.roll, scene.muzzleCameraSpace());
+    const muzzle: Vec3 = [eye[0] + off[0], eye[1] + off[1], eye[2] + off[2]];
+    scene.muzzleFlash(muzzle);
     for (const { yaw, pitch } of fired) {
-      const spot = gunSpot(p, yaw);
+      // The direction is the aim from the eye, so the tracer converges on the
+      // crosshair; its length ends at the first wall, cover or the floor (arena D5).
       const dir = aimDir(yaw, pitch);
-      scene.tracer(spot, dir, ownTracerLength(spot, dir, duelBoxes));
+      scene.tracer(muzzle, dir, ownTracerLength(muzzle, dir, duelBoxes));
     }
     fired.length = 0;
   }
@@ -543,6 +549,7 @@ function frame(now: number): void {
     // Frozen while paused; capped after a stall so the bob doesn't jump.
     const feelDt = match.paused ? 0 : Math.min(100, now - frameStart);
     const feel = cameraFeel.update(predictor.state, controls.yaw, feelDt);
+    lastFeel = feel;
     scene.setView(predictor.drawn(frameStep.alpha), controls.yaw, controls.pitch, feel);
   }
   scene.render(now);
