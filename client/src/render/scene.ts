@@ -13,6 +13,7 @@ import { EYE_HEIGHT } from "../game/aim";
 import { loadModel } from "../assets/loader";
 import {
   buildArena,
+  disposeBlockout,
   skyDome,
   buildBoard,
   highlightMaterial,
@@ -29,6 +30,7 @@ import {
 import { EFFECTS, HIGHLIGHT, LIGHTS, PALETTE } from "./palette";
 import { fitGun, GUN_MODEL, gunMuzzle, toonifyGun } from "./guns";
 import { toonify } from "./toon";
+import { loadArenaModel } from "./arenaModel";
 
 /** Square size in the chess-set model (metres), used to scale board and pieces to the arena. */
 const MODEL_SQUARE_SIZE = 0.0578880906;
@@ -206,16 +208,26 @@ export class GameScene {
   }
 
   /**
-   * The duel's arena, built from the phase's boxes and cached by name
-   * (plan arena D6): re-sent duel states (pause, resume, rejoin) rebuild
-   * nothing. Visibility is `enterFirstPerson`'s job.
+   * The duel's arena, cached by name (plan arena D6): re-sent duel states
+   * (pause, resume, rejoin) rebuild nothing. The box blockout shows at once
+   * and gives way to the arena's model when it loads; if it never does, the
+   * blockout stays (plan arena-model D9). Visibility is `enterFirstPerson`'s job.
    */
   setArena(arena: Arena): void {
     if (arena.name === this.arenaName) return;
-    this.arenaName = arena.name;
-    for (const old of this.arenaGroup.children) old.traverse((n) => n instanceof THREE.Mesh && n.geometry.dispose());
+    const name = arena.name;
+    this.arenaName = name;
+    this.replaceArena(buildArena(arena));
+    void loadArenaModel(name, loadModel, () => this.arenaName === name).then((model) => {
+      if (model) this.replaceArena(model);
+    });
+  }
+
+  /** Swap the arena group's contents; only a blockout's geometry is freed (the model's is cached). */
+  private replaceArena(content: THREE.Object3D): void {
+    for (const old of this.arenaGroup.children) disposeBlockout(old);
     this.arenaGroup.clear();
-    this.arenaGroup.add(buildArena(arena));
+    this.arenaGroup.add(content);
   }
 
   /**

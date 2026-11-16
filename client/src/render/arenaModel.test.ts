@@ -1,0 +1,43 @@
+import { afterEach, describe, expect, test, vi } from "vitest";
+import * as THREE from "three";
+import { loadArenaModel } from "./arenaModel";
+import { PALETTE } from "./palette";
+import { toonMaterial } from "./toon";
+
+/** A loaded glTF stand-in: one wall mesh. */
+function gltf() {
+  const scene = new THREE.Group();
+  scene.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ name: "wall" })));
+  return { scene };
+}
+
+describe("loadArenaModel (plan arena-model D9)", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  test("loads arenas/<name>.glb and builds the toon model", async () => {
+    const load = vi.fn(async () => gltf());
+    const model = await loadArenaModel("placeholder", load, () => true);
+    expect(load).toHaveBeenCalledWith("arenas/placeholder.glb");
+    expect((model!.children[0] as THREE.Mesh).material).toBe(toonMaterial(PALETTE.arenaWall));
+  });
+
+  test("a failed load gives null and one warning (the blockout stays)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const model = await loadArenaModel("placeholder", () => Promise.reject(new Error("404")), () => true);
+    expect(model).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  test("a model arriving after the arena changed is discarded", async () => {
+    let current = true;
+    const pending = loadArenaModel("placeholder", async () => gltf(), () => current);
+    current = false;
+    expect(await pending).toBeNull();
+  });
+
+  test("an unsafe name never loads", async () => {
+    const load = vi.fn(async () => gltf());
+    expect(await loadArenaModel("../x", load, () => true)).toBeNull();
+    expect(load).not.toHaveBeenCalled();
+  });
+});
