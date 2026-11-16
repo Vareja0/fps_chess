@@ -12,6 +12,7 @@ const MODELS = {
   "low-poly_stevens_model_520a.glb": "guns/shotgun.glb",
   "low-poly_famas_f1.glb": "guns/assault_rifle.glb",
   "low-poly_bren_gun.glb": "guns/heavy.glb",
+  "arena-placeholder.glb": "arenas/placeholder.glb",
 };
 
 const tmp = "assets-src/.untextured.glb";

@@ -1,0 +1,120 @@
+// The arena model fits its collision boxes (plan: docs/plans/arena-model.md,
+// M1–M8): one solid node per box of the shared layout fixture, bounds equal
+// to that box, detail in the right role materials, a floor slab at y = 0.
+// Checked on the generated source and on the shipped (meshopt) model.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { getBounds, NodeIO, type Document, type Node } from "@gltf-transform/core";
+import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
+import { MeshoptDecoder } from "meshoptimizer";
+import { beforeAll, describe, expect, test } from "vitest";
+
+const path = (rel: string) => fileURLToPath(new URL(rel, import.meta.url));
+const FIXTURE = path("../../shared/arenas/placeholder.json");
+const SOURCE = path("../assets-src/arena-placeholder.glb");
+const SHIPPED = path("../public/models/arenas/placeholder.glb");
+const GENERATOR = path("./build-arena.mjs");
+const TOLERANCE = 0.02;
+
+type Box = { min: [number, number, number]; max: [number, number, number] };
+const boxes: Box[] = JSON.parse(readFileSync(FIXTURE, "utf8")).boxes;
+/** The wall test of `buildArena` in `src/render/meshes.ts` (plan D5). */
+const isWall = (b: Box) => b.max[0] - b.min[0] > 40 || b.max[2] - b.min[2] > 50;
+
+async function read(file: string): Promise<Document> {
+  await MeshoptDecoder.ready;
+  const io = new NodeIO()
+    .registerExtensions(ALL_EXTENSIONS)
+    .registerDependencies({ "meshopt.decoder": MeshoptDecoder });
+  return io.read(file);
+}
+
+/** The meshes under `node` (itself included). */
+function meshNodes(node: Node): Node[] {
+  const out: Node[] = [];
+  node.traverse((n) => {
+    if (n.getMesh()) out.push(n);
+  });
+  return out;
+}
+
+function materialNames(node: Node): Set<string> {
+  const names = new Set<string>();
+  for (const n of meshNodes(node)) {
+    for (const p of n.getMesh()!.listPrimitives()) names.add(p.getMaterial()?.getName() ?? "");
+  }
+  return names;
+}
+
+function expectBounds(node: Node, box: Box) {
+  const { min, max } = getBounds(node);
+  for (let i = 0; i < 3; i++) {
+    expect(Math.abs(min[i] - box.min[i]), `${node.getName()} min[${i}]`).toBeLessThanOrEqual(TOLERANCE);
+    expect(Math.abs(max[i] - box.max[i]), `${node.getName()} max[${i}]`).toBeLessThanOrEqual(TOLERANCE);
+  }
+}
+
+const solidName = (i: number) => `solid_${String(i).padStart(2, "0")}`;
+
+for (const [label, file] of [
+  ["source", SOURCE],
+  ["shipped", SHIPPED],
+] as const) {
+  describe(`arena model fits the placeholder layout (${label})`, () => {
+    let doc: Document;
+    let roots: Node[];
+    const root = (name: string) => roots.find((n) => n.getName() === name)!;
+    beforeAll(async () => {
+      doc = await read(file);
+      roots = doc.getRoot().getDefaultScene()!.listChildren();
+    });
+
+    test("M1: a floor and exactly one solid per layout box at the scene root", () => {
+      const expected = ["floor", ...boxes.map((_, i) => solidName(i))];
+      expect(roots.map((n) => n.getName()).sort()).toEqual(expected.sort());
+    });
+
+    test("M2: each solid's bounds are its box within 2 cm", () => {
+      boxes.forEach((box, i) => expectBounds(root(solidName(i)), box));
+    });
+
+    test("M3: the floor slab tops out at y = 0 and covers the room; seams barely above", () => {
+      const slab = root("floor").listChildren().find((n) => n.getName() === "floor_slab")!;
+      const { min, max } = getBounds(slab);
+      expect(Math.abs(max[1])).toBeLessThanOrEqual(TOLERANCE);
+      expect(min[0]).toBeLessThanOrEqual(-20);
+      expect(max[0]).toBeGreaterThanOrEqual(20);
+      expect(min[2]).toBeLessThanOrEqual(-28);
+      expect(max[2]).toBeGreaterThanOrEqual(28);
+      expect(getBounds(root("floor")).max[1]).toBeLessThanOrEqual(TOLERANCE);
+    });
+
+    test("M4: materials are exactly the five roles", () => {
+      expect(doc.getRoot().listMaterials().map((m) => m.getName()).sort()).toEqual(
+        ["cover", "floor", "seam", "trim", "wall"],
+      );
+    });
+
+    test("M6: walls are wall + trim, everything else cover + trim", () => {
+      boxes.forEach((box, i) => {
+        const names = materialNames(root(solidName(i)));
+        expect([...names].sort(), solidName(i)).toEqual(isWall(box) ? ["trim", "wall"] : ["cover", "trim"]);
+      });
+    });
+
+    test("M7: solids are detailed: ≥ 2 parts each, walls ≥ 5", () => {
+      boxes.forEach((box, i) => {
+        expect(meshNodes(root(solidName(i))).length, solidName(i)).toBeGreaterThanOrEqual(isWall(box) ? 5 : 2);
+      });
+    });
+  });
+}
+
+test("M8: the committed source is exactly what the generator makes from the fixture", () => {
+  const out = join(mkdtempSync(join(tmpdir(), "arena-")), "arena.glb");
+  execFileSync("node", [GENERATOR, FIXTURE, out]);
+  expect(readFileSync(out).equals(readFileSync(SOURCE))).toBe(true);
+});
