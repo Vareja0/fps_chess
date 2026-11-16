@@ -527,6 +527,10 @@ mod tests {
         assert_eq!(welcome, back);
         let failed: ServerMessage = serde_json::from_str(r#"{"type":"auth_failed"}"#).unwrap();
         assert_eq!(failed, ServerMessage::AuthFailed);
+        // A welcome without the field (an older server) still parses as a guest's.
+        let old: ServerMessage =
+            serde_json::from_str(r#"{"type":"welcome","session_id":"s","tick_rate":30}"#).unwrap();
+        assert!(matches!(old, ServerMessage::Welcome { account: None, .. }));
     }
 
     #[test]

@@ -167,7 +167,8 @@ mod tests {
                     rating: 1216,
                 },
             })
-            .await;
+            .await
+            .unwrap();
         (Arc::new(store), token)
     }
 

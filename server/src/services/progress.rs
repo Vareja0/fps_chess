@@ -79,8 +79,13 @@ pub async fn record_result(db: &sqlx::PgPool, sides: [Side; 2]) -> sqlx::Result<
     }
     let mut tx = db.begin().await?;
     let mut ratings = [GUEST_RATING; 2];
-    for (side, rating) in sides.iter().zip(ratings.iter_mut()) {
-        if let Some(id) = side.account {
+    // Lock rows in account-id order, not colour order: two matches between
+    // the same accounts on swapped colours would otherwise deadlock.
+    let mut order = [0, 1];
+    order.sort_by_key(|&i| sides[i].account);
+    for i in order {
+        if let Some(id) = sides[i].account {
+            let rating = &mut ratings[i];
             let row: Option<(i32,)> =
                 sqlx::query_as("SELECT rating FROM progress WHERE account_id = $1 FOR UPDATE")
                     .bind(id)
@@ -92,7 +97,7 @@ pub async fn record_result(db: &sqlx::PgPool, sides: [Side; 2]) -> sqlx::Result<
         }
     }
     for u in updates(sides, ratings) {
-        sqlx::query(
+        let done = sqlx::query(
             "UPDATE progress SET matches_played = matches_played + 1, \
              matches_won = matches_won + $2, rating = $3 WHERE account_id = $1",
         )
@@ -101,6 +106,9 @@ pub async fn record_result(db: &sqlx::PgPool, sides: [Side; 2]) -> sqlx::Result<
         .bind(u.rating)
         .execute(&mut *tx)
         .await?;
+        if done.rows_affected() == 0 {
+            tracing::error!(account = %u.account, "no progress row to update");
+        }
     }
     tx.commit().await
 }

@@ -40,12 +40,17 @@ fn key(token: &str) -> String {
     format!("session:{token}")
 }
 
+/// The session store could not save a token (Redis error, D1: a 500).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionUnavailable;
+
 /// Token persistence behind a seam (D14): the Redis impl talks to Redis,
 /// the in-memory impl keeps endpoint/WS behaviour testable without it.
 #[async_trait]
 pub trait SessionStore: Send + Sync {
-    /// Store the payload under a fresh token and return it.
-    async fn create(&self, payload: &SessionPayload) -> String;
+    /// Store the payload under a fresh token and return it; never hands out
+    /// a token it failed to store.
+    async fn create(&self, payload: &SessionPayload) -> Result<String, SessionUnavailable>;
     /// The session the token names, if it exists; refreshes the TTL (sliding).
     async fn account_for_token(&self, token: &str) -> Option<SessionPayload>;
     /// Invalidate a token (logout); a missing token is a no-op.
@@ -64,18 +69,20 @@ impl RedisSessionStore {
 
 #[async_trait]
 impl SessionStore for RedisSessionStore {
-    async fn create(&self, payload: &SessionPayload) -> String {
+    async fn create(&self, payload: &SessionPayload) -> Result<String, SessionUnavailable> {
         let token = new_token();
-        let Ok(json) = serde_json::to_string(payload) else {
-            return token;
-        };
+        let json = serde_json::to_string(payload).map_err(|e| {
+            tracing::error!(error = %e, "failed to encode session payload");
+            SessionUnavailable
+        })?;
         let mut conn = self.conn.clone();
         let result: redis::RedisResult<()> =
             conn.set_ex(key(&token), json, SESSION_TTL.as_secs()).await;
-        if let Err(e) = result {
+        result.map_err(|e| {
             tracing::error!(error = %e, "failed to store session token");
-        }
-        token
+            SessionUnavailable
+        })?;
+        Ok(token)
     }
 
     async fn account_for_token(&self, token: &str) -> Option<SessionPayload> {
@@ -112,13 +119,13 @@ impl MemorySessionStore {
 #[cfg(test)]
 #[async_trait]
 impl SessionStore for MemorySessionStore {
-    async fn create(&self, payload: &SessionPayload) -> String {
+    async fn create(&self, payload: &SessionPayload) -> Result<String, SessionUnavailable> {
         let token = new_token();
         self.sessions
             .lock()
             .expect("memory sessions poisoned")
             .insert(token.clone(), payload.clone());
-        token
+        Ok(token)
     }
 
     async fn account_for_token(&self, token: &str) -> Option<SessionPayload> {
@@ -168,7 +175,7 @@ mod tests {
             },
         };
         assert_eq!(store.account_for_token("unknown").await, None);
-        let token = store.create(&payload).await;
+        let token = store.create(&payload).await.unwrap();
         assert_eq!(store.account_for_token(&token).await, Some(payload.clone()));
         store.delete(&token).await;
         assert_eq!(store.account_for_token(&token).await, None);

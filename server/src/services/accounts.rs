@@ -44,9 +44,10 @@ pub fn check_username(username: &str) -> Result<(), CreateError> {
     Ok(())
 }
 
-/// Password rules (D9): minimum 8 characters.
+/// Password rules (D9): 8 to 128 characters. The cap keeps an
+/// unauthenticated request from making argon2 hash megabytes.
 pub fn check_password(password: &str) -> Result<(), CreateError> {
-    if password.chars().count() < 8 {
+    if !(8..=128).contains(&password.chars().count()) {
         return Err(CreateError::InvalidPassword);
     }
     Ok(())
@@ -67,6 +68,42 @@ pub fn verify_password(password: &str, phc: &str) -> bool {
     Argon2::default()
         .verify_password(password.as_bytes(), &parsed)
         .is_ok()
+}
+
+/// `hash_password` off the async runtime: argon2 takes tens of ms of CPU,
+/// which would stall match tick loops on the same worker.
+async fn hash_blocking(password: &str) -> Option<String> {
+    let password = password.to_owned();
+    match tokio::task::spawn_blocking(move || hash_password(&password)).await {
+        Ok(Ok(hash)) => Some(hash),
+        Ok(Err(e)) => {
+            tracing::error!(error = %e, "password hashing failed");
+            None
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "password hashing task failed");
+            None
+        }
+    }
+}
+
+/// `verify_password` off the async runtime. With no stored hash (unknown
+/// user) it still runs argon2 against a fixed hash and answers `false`, so
+/// login time doesn't reveal whether a username exists.
+async fn verify_blocking(password: &str, phc: Option<String>) -> bool {
+    static DUMMY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let password = password.to_owned();
+    tokio::task::spawn_blocking(move || match phc {
+        Some(phc) => verify_password(&password, &phc),
+        None => {
+            let dummy =
+                DUMMY.get_or_init(|| hash_password("not a real password").unwrap_or_default());
+            verify_password(&password, dummy);
+            false
+        }
+    })
+    .await
+    .unwrap_or(false)
 }
 
 /// Account persistence behind a seam (D14): the sqlx impl talks to
@@ -115,34 +152,31 @@ impl AccountStore for PgAccountStore {
     ) -> Result<(Account, AccountSummary), CreateError> {
         check_username(username)?;
         check_password(password)?;
-        let hash = hash_password(password).map_err(|e| {
-            tracing::error!(error = %e, "password hashing failed");
-            CreateError::Unavailable
-        })?;
+        let hash = hash_blocking(password)
+            .await
+            .ok_or(CreateError::Unavailable)?;
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO accounts (id, username, password_hash) VALUES ($1, $2, $3)")
-            .bind(id)
-            .bind(username)
-            .bind(&hash)
-            .execute(&self.pool)
-            .await
-            .map_err(|e| match &e {
-                sqlx::Error::Database(db) if db.code().as_deref() == Some("23505") => {
-                    CreateError::UsernameTaken
-                }
-                _ => {
-                    tracing::error!(error = %e, "account insert failed");
-                    CreateError::Unavailable
-                }
-            })?;
-        sqlx::query("INSERT INTO progress (account_id) VALUES ($1)")
-            .bind(id)
-            .execute(&self.pool)
-            .await
-            .map_err(|e| {
-                tracing::error!(error = %e, "progress insert failed");
+        // One statement, so one transaction: the account and its progress row
+        // exist together or not at all (a lone account could never log in).
+        sqlx::query(
+            "WITH a AS (INSERT INTO accounts (id, username, password_hash) \
+             VALUES ($1, $2, $3) RETURNING id) \
+             INSERT INTO progress (account_id) SELECT id FROM a",
+        )
+        .bind(id)
+        .bind(username)
+        .bind(&hash)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| match &e {
+            sqlx::Error::Database(db) if db.code().as_deref() == Some("23505") => {
+                CreateError::UsernameTaken
+            }
+            _ => {
+                tracing::error!(error = %e, "account insert failed");
                 CreateError::Unavailable
-            })?;
+            }
+        })?;
         Ok((
             Account {
                 id,
@@ -170,9 +204,10 @@ impl AccountStore for PgAccountStore {
             LoginError::Unavailable
         })?;
         let Some((id, name, hash, played, won, rating)) = row else {
+            verify_blocking(password, None).await; // same time as a wrong password
             return Err(LoginError::WrongCredentials);
         };
-        if !verify_password(password, &hash) {
+        if !verify_blocking(password, Some(hash)).await {
             return Err(LoginError::WrongCredentials);
         }
         Ok((
@@ -275,6 +310,12 @@ mod tests {
     fn password_validation() {
         assert_eq!(check_password("1234567"), Err(CreateError::InvalidPassword));
         assert_eq!(check_password("12345678"), Ok(()));
+        // Capped so an unauthenticated request can't make argon2 hash megabytes (review S2).
+        assert_eq!(check_password(&"x".repeat(128)), Ok(()));
+        assert_eq!(
+            check_password(&"x".repeat(129)),
+            Err(CreateError::InvalidPassword)
+        );
     }
 
     /// H1: argon2 hashes verify, reject wrong passwords, and salt randomly.

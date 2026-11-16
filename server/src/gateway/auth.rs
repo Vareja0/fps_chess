@@ -10,11 +10,12 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use shared::protocol::AccountSummary;
 
 use crate::{
     services::{
-        accounts::{AccountStore, CreateError, LoginError},
-        session_tokens::{SessionPayload, SessionStore},
+        accounts::{Account, AccountStore, CreateError, LoginError},
+        session_tokens::{SessionPayload, SessionStore, SessionUnavailable},
     },
     AppState,
 };
@@ -47,6 +48,31 @@ fn stores(state: &AppState) -> Option<Stores<'_>> {
     }
 }
 
+/// Store a session for a just-verified account and answer `{token, account}`
+/// with `status`; a token that could not be stored is a 500, never handed out.
+async fn start_session(
+    sessions: &Arc<dyn SessionStore>,
+    account: Account,
+    summary: AccountSummary,
+    status: StatusCode,
+) -> (StatusCode, Json<Value>) {
+    let payload = SessionPayload {
+        account_id: account.id,
+        username: account.username,
+        summary,
+    };
+    match sessions.create(&payload).await {
+        Ok(token) => (
+            status,
+            Json(json!({ "token": token, "account": payload.summary })),
+        ),
+        Err(SessionUnavailable) => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "could not start a session",
+        ),
+    }
+}
+
 async fn signup(
     State(state): State<Arc<AppState>>,
     body: Result<Json<Credentials>, JsonRejection>,
@@ -63,26 +89,15 @@ async fn signup(
         .await
     {
         Ok((account, summary)) => {
-            let token = sessions
-                .create(&SessionPayload {
-                    account_id: account.id,
-                    username: account.username,
-                    summary: summary.clone(),
-                })
-                .await;
-            (
-                StatusCode::CREATED,
-                Json(json!({ "token": token, "account": summary })),
-            )
+            start_session(sessions, account, summary, StatusCode::CREATED).await
         }
         Err(CreateError::InvalidUsername) => error(
             StatusCode::BAD_REQUEST,
             "invalid username: 3-20 characters of A-Z a-z 0-9 _ -",
         ),
-        Err(CreateError::InvalidPassword) => error(
-            StatusCode::BAD_REQUEST,
-            "password must be at least 8 characters",
-        ),
+        Err(CreateError::InvalidPassword) => {
+            error(StatusCode::BAD_REQUEST, "password must be 8-128 characters")
+        }
         Err(CreateError::UsernameTaken) => error(StatusCode::CONFLICT, "username is taken"),
         Err(CreateError::Unavailable) => {
             error(StatusCode::INTERNAL_SERVER_ERROR, "account creation failed")
@@ -105,19 +120,7 @@ async fn login(
         .verify_login(&credentials.username, &credentials.password)
         .await
     {
-        Ok((account, summary)) => {
-            let token = sessions
-                .create(&SessionPayload {
-                    account_id: account.id,
-                    username: account.username,
-                    summary: summary.clone(),
-                })
-                .await;
-            (
-                StatusCode::OK,
-                Json(json!({ "token": token, "account": summary })),
-            )
-        }
+        Ok((account, summary)) => start_session(sessions, account, summary, StatusCode::OK).await,
         Err(LoginError::WrongCredentials) => {
             error(StatusCode::UNAUTHORIZED, "wrong username or password")
         }
@@ -190,6 +193,40 @@ mod tests {
             .unwrap();
         let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
         (status, value)
+    }
+
+    /// A session store whose writes always fail (Redis down after startup).
+    struct BrokenSessions;
+
+    #[async_trait::async_trait]
+    impl SessionStore for BrokenSessions {
+        async fn create(
+            &self,
+            _: &crate::services::session_tokens::SessionPayload,
+        ) -> Result<String, crate::services::session_tokens::SessionUnavailable> {
+            Err(crate::services::session_tokens::SessionUnavailable)
+        }
+        async fn account_for_token(
+            &self,
+            _: &str,
+        ) -> Option<crate::services::session_tokens::SessionPayload> {
+            None
+        }
+        async fn delete(&self, _: &str) {}
+    }
+
+    /// A token that was never stored is never handed out (review B1): 500.
+    #[tokio::test]
+    async fn a_failed_session_write_is_a_500_not_a_dead_token() {
+        let accounts: Arc<dyn AccountStore> = Arc::new(MemoryAccountStore::new());
+        let app = app(Some(accounts), Some(Arc::new(BrokenSessions)));
+        let creds = json!({"username": "neo", "password": "hunter2hunter2"});
+        let (status, body) = post(&app, "/api/auth/signup", creds.clone()).await;
+        assert_eq!(status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(body["error"].is_string() && body.get("token").is_none());
+        let (status, body) = post(&app, "/api/auth/login", creds).await;
+        assert_eq!(status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(body.get("token").is_none());
     }
 
     /// Signup returns a token and a fresh summary (201).

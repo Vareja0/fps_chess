@@ -69,10 +69,13 @@ export class Menu {
       const buttons = this.login.querySelectorAll("button");
       buttons.forEach((b) => (b.disabled = true));
       this.loginError.textContent = "";
-      const error = await h.onAuth(kind, this.loginUser.value.trim(), this.loginPass.value);
-      buttons.forEach((b) => (b.disabled = false));
-      if (error !== null) this.loginError.textContent = error;
-      else this.loginPass.value = "";
+      try {
+        const error = await h.onAuth(kind, this.loginUser.value.trim(), this.loginPass.value);
+        if (error !== null) this.loginError.textContent = error;
+        else this.loginPass.value = "";
+      } finally {
+        buttons.forEach((b) => (b.disabled = false));
+      }
     };
     this.login.addEventListener("submit", (e) => {
       e.preventDefault();
