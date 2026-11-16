@@ -35,7 +35,7 @@ async fn main() -> anyhow::Result<()> {
         storage,
     });
 
-    let app = gateway::router(state);
+    let app = gateway::router(state, config.static_dir.clone());
     let listener = tokio::net::TcpListener::bind(&config.bind_addr)
         .await
         .with_context(|| format!("bind {}", config.bind_addr))?;

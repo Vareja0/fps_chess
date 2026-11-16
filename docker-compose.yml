@@ -1,6 +1,20 @@
 # Local infrastructure. The server runs fine without it; start it when
 # working on accounts, progress, sessions or cross-process pub/sub.
+# `docker compose up -d` starts only Postgres and Redis; the whole app
+# (server + built client, http://localhost:3000) runs with
+# `docker compose --profile app up --build`.
 services:
+  app:
+    profiles: [app]
+    build: .
+    ports: ["3000:3000"]
+    environment:
+      DATABASE_URL: postgres://fps_chess:fps_chess@postgres:5432/fps_chess
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
   postgres:
     image: postgres:16
     environment:
@@ -9,10 +23,18 @@ services:
       POSTGRES_DB: fps_chess
     ports: ["5432:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "fps_chess"]
+      interval: 2s
+      retries: 15
 
   redis:
     image: redis:7
     ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 15
 
 volumes:
   pgdata:

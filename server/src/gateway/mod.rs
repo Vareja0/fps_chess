@@ -1,7 +1,7 @@
 //! Gateway: HTTP routes and WebSocket upgrade (axum). Owns no game state;
 //! hands each socket to a session task.
 
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
 use axum::{
     extract::{State, WebSocketUpgrade},
@@ -9,17 +9,23 @@ use axum::{
     routing::get,
     Router,
 };
-use tower_http::{cors::CorsLayer, trace::TraceLayer};
+use tower_http::{cors::CorsLayer, services::ServeDir, trace::TraceLayer};
 
 use crate::AppState;
 
 mod session;
 
-pub fn router(state: Arc<AppState>) -> Router {
-    Router::new()
+/// The server's routes. With `static_dir` (the built client, `STATIC_DIR`),
+/// every other path is served from it, so one process serves the game and
+/// its WebSocket on the same origin (the Docker image does this).
+pub fn router(state: Arc<AppState>, static_dir: Option<PathBuf>) -> Router {
+    let mut app = Router::new()
         .route("/health", get(health))
-        .route("/ws", get(ws_upgrade))
-        .layer(CorsLayer::permissive())
+        .route("/ws", get(ws_upgrade));
+    if let Some(dir) = static_dir {
+        app = app.fallback_service(ServeDir::new(dir));
+    }
+    app.layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
@@ -54,8 +60,47 @@ mod tests {
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });
+        tokio::spawn(async move { axum::serve(listener, router(state, None)).await.unwrap() });
         format!("ws://{addr}/ws")
+    }
+
+    /// GET `path` over a raw HTTP/1.1 connection; returns the whole response.
+    async fn http_get(addr: std::net::SocketAddr, path: &str) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut tcp = TcpStream::connect(addr).await.unwrap();
+        let req = format!("GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        tcp.write_all(req.as_bytes()).await.unwrap();
+        let mut out = String::new();
+        tcp.read_to_string(&mut out).await.unwrap();
+        out
+    }
+
+    #[tokio::test]
+    async fn serves_the_built_client_from_the_static_dir() {
+        let dir = std::env::temp_dir().join(format!("fps_chess_static_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        std::fs::write(dir.join("index.html"), "<title>FPS Chess</title>").unwrap();
+        std::fs::write(dir.join("assets/app.js"), "console.log(1)").unwrap();
+        let state = Arc::new(AppState {
+            matchmaker: Matchmaker::new(),
+            storage: Storage::none(),
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = router(state, Some(dir.clone()));
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let index = http_get(addr, "/").await;
+        assert!(index.starts_with("HTTP/1.1 200"), "{index}");
+        assert!(index.contains("<title>FPS Chess</title>"));
+        assert!(http_get(addr, "/assets/app.js")
+            .await
+            .contains("console.log(1)"));
+        assert!(http_get(addr, "/health").await.ends_with("ok"));
+        assert!(http_get(addr, "/missing.js")
+            .await
+            .starts_with("HTTP/1.1 404"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     async fn connect(url: &str) -> Client {

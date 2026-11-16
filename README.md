@@ -58,6 +58,19 @@ sqlx migrate run --source server/migrations   # needs `cargo install sqlx-cli`
 cargo run -p server
 ```
 
+### With Docker (one image)
+
+The `Dockerfile` builds the client and a release server into one image; the
+server serves the built client (`STATIC_DIR`) and the WebSocket on port 3000.
+
+```sh
+docker build -t fps-chess .
+docker run -p 3000:3000 fps-chess              # without PostgreSQL / Redis
+docker compose --profile app up --build        # with them; http://localhost:3000
+```
+
+Migrations are not run by the image (no code queries the database yet).
+
 ## 3D models
 
 Source models live uncompressed in `client/assets-src/`. The game loads compressed copies from

@@ -20,6 +20,7 @@ Current code: queued players are paired into matches that run server-side chess 
 - Client unit tests (Vitest, pure modules in `client/src/game`, `client/src/ui/text.ts`, `client/src/render` palette / toon materials / meshes without WebGL, shipped-model check in `client/scripts`): `cd client && npm test`
 - Client typecheck + build: `cd client && npm run build`
 - Infra: `docker compose up -d` (Postgres, Redis)
+- Whole app in Docker (server serves the built client via `STATIC_DIR`): `docker compose --profile app up --build`
 
 ## Rules
 

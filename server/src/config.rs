@@ -7,6 +7,9 @@ pub struct Config {
     pub database_url: Option<String>,
     /// `REDIS_URL`. Unset = run without Redis.
     pub redis_url: Option<String>,
+    /// `STATIC_DIR`: the built client (`client/dist`) to serve. Unset = API only
+    /// (in development Vite serves the client).
+    pub static_dir: Option<std::path::PathBuf>,
 }
 
 impl Config {
@@ -16,6 +19,7 @@ impl Config {
             bind_addr: var("BIND_ADDR").unwrap_or_else(|| "0.0.0.0:3000".into()),
             database_url: var("DATABASE_URL"),
             redis_url: var("REDIS_URL"),
+            static_dir: var("STATIC_DIR").map(Into::into),
         })
     }
 }
