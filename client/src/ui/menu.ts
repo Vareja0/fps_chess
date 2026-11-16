@@ -4,13 +4,18 @@
 // user-supplied).
 import { validateName } from "../game/name";
 import type { Settings } from "../game/settings";
-import { elapsedText } from "./text";
+import type { AccountSummary } from "../net/protocol";
+import { accountText, elapsedText } from "./text";
 
 const byId = (id: string) => document.getElementById(id)!;
 
 export interface MenuHandlers {
-  /** Play pressed with a valid name. */
+  /** Play pressed: as the logged-in account, or as a guest with a valid name. */
   onPlay(name: string): void;
+  /** Log in or sign up pressed; resolves to an error to show, or `null` on success (plan accounts D6). */
+  onAuth(kind: "login" | "signup", username: string, password: string): Promise<string | null>;
+  /** Log out pressed. */
+  onLogout(): void;
   /** Cancel pressed on the matchmaking screen. */
   onCancelQueue(): void;
   /** The settings to show when the settings screen opens. */
@@ -39,15 +44,42 @@ export class Menu {
   private invert = byId("set-invert") as HTMLInputElement;
   private vol = byId("set-vol") as HTMLInputElement;
   private volVal = byId("set-vol-val");
+  private guest = byId("menu-guest");
+  private accountBox = byId("menu-account");
+  private acctName = byId("acct-name");
+  private acctStats = byId("acct-stats");
+  private login = byId("menu-login") as HTMLFormElement;
+  private loginUser = byId("login-user") as HTMLInputElement;
+  private loginPass = byId("login-pass") as HTMLInputElement;
+  private loginError = byId("login-error");
+  private logout = byId("menu-logout");
+  /** The logged-in account, or `null` for a guest. */
+  private account: AccountSummary | null = null;
   /** When the matchmaking screen was shown, for the elapsed timer. */
   private queuedAt: number | null = null;
 
   constructor(h: MenuHandlers) {
     this.nameInput.addEventListener("input", () => this.refreshPlay());
     this.play.addEventListener("click", () => {
+      if (this.account) return h.onPlay("");
       const result = validateName(this.nameInput.value);
       if (result.ok) h.onPlay(result.name);
     });
+    const auth = async (kind: "login" | "signup") => {
+      const buttons = this.login.querySelectorAll("button");
+      buttons.forEach((b) => (b.disabled = true));
+      this.loginError.textContent = "";
+      const error = await h.onAuth(kind, this.loginUser.value.trim(), this.loginPass.value);
+      buttons.forEach((b) => (b.disabled = false));
+      if (error !== null) this.loginError.textContent = error;
+      else this.loginPass.value = "";
+    };
+    this.login.addEventListener("submit", (e) => {
+      e.preventDefault();
+      void auth("login");
+    });
+    byId("login-up").addEventListener("click", () => void auth("signup"));
+    this.logout.addEventListener("click", () => h.onLogout());
     this.nameInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !this.play.disabled) this.play.click();
     });
@@ -93,7 +125,26 @@ export class Menu {
     return this.screens.find((s) => s.id === id)!;
   }
 
+  /** Show the logged-in panel for `account`, or the guest name field (plan accounts D6). */
+  setAccount(account: AccountSummary | null): void {
+    this.account = account;
+    this.guest.classList.toggle("hidden", account !== null);
+    this.login.classList.toggle("hidden", account !== null);
+    this.accountBox.classList.toggle("hidden", account === null);
+    this.logout.classList.toggle("hidden", account === null);
+    if (account) {
+      this.acctName.textContent = account.username;
+      this.acctStats.textContent = accountText(account);
+    }
+    this.refreshPlay();
+  }
+
   private refreshPlay(): void {
+    if (this.account) {
+      this.play.disabled = false;
+      this.error.textContent = "";
+      return;
+    }
     const result = validateName(this.nameInput.value);
     this.play.disabled = !result.ok;
     this.error.textContent = result.ok ? "" : result.error;

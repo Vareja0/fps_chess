@@ -53,6 +53,12 @@
       .screen button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 2px 0 #1a1a1a; }
       .screen button:disabled { opacity: .55; cursor: default; }
       .screen input[type="text"] { font: 18px system-ui, sans-serif; padding: 8px 10px; border: 3px solid #1a1a1a; border-radius: 10px; background: #fffdf5; color: #1a1a1a; width: 230px; }
+      .screen .group { display: flex; flex-direction: column; gap: 8px; align-items: center; }
+      .screen .group.hidden, #menu-logout.hidden { display: none; }
+      #menu-login { border-top: 3px dashed #5b3a29; padding-top: 12px; margin-top: 4px; }
+      #menu-login .row { display: flex; gap: 8px; }
+      #menu-login button { min-width: 0; font-size: 15px; padding: 6px 14px; }
+      .screen input[type="password"] { font: 18px system-ui, sans-serif; padding: 8px 10px; border: 3px solid #1a1a1a; border-radius: 10px; background: #fffdf5; color: #1a1a1a; width: 230px; }
       .screen .error { color: #a12622; font: 600 13px system-ui, sans-serif; min-height: 16px; }
       .screen .note { color: #5b3a29; font: 600 14px system-ui, sans-serif; min-height: 18px; }
       .screen .body { font: 15px/1.5 system-ui, sans-serif; margin: 0; }
@@ -96,11 +102,24 @@
     <div id="menu" class="screen hidden">
       <div class="panel">
         <h1>FPS Chess</h1>
-        <input id="menu-name" type="text" autocomplete="off" spellcheck="false" aria-label="Display name" />
-        <div id="menu-error" class="error"></div>
+        <div id="menu-guest" class="group">
+          <input id="menu-name" type="text" autocomplete="off" spellcheck="false" aria-label="Display name" />
+          <div id="menu-error" class="error"></div>
+        </div>
+        <div id="menu-account" class="group hidden">
+          <div>Logged in as <b id="acct-name"></b></div>
+          <div id="acct-stats" class="note"></div>
+        </div>
         <button id="menu-play">Play</button>
         <button id="menu-howto">How to play</button>
         <button id="menu-settings">Settings</button>
+        <form id="menu-login" class="group">
+          <input id="login-user" type="text" autocomplete="username" spellcheck="false" placeholder="Username" aria-label="Username" />
+          <input id="login-pass" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" />
+          <div class="row"><button id="login-in" type="submit">Log in</button><button id="login-up" type="button">Sign up</button></div>
+          <div id="login-error" class="error"></div>
+        </form>
+        <button id="menu-logout" class="hidden">Log out</button>
         <div id="menu-note" class="note"></div>
       </div>
     </div>

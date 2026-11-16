@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DuelEndReason, DuelRole, GameResult, ResultReason } from "../net/protocol";
-import { drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, recordText, rejectText, rejoinFailedText, resultText, weaponHud } from "./text";
+import { accountText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, recordText, rejectText, rejoinFailedText, resultText, weaponHud } from "./text";
 
 const r = (winner: GameResult["winner"], reason: ResultReason): GameResult => ({ winner, reason });
 
@@ -136,5 +136,16 @@ describe("elapsedText", () => {
     expect(elapsedText(999)).toBe("0:00");
     expect(elapsedText(61_000)).toBe("1:01");
     expect(elapsedText(600_000)).toBe("10:00");
+  });
+});
+
+describe("accountText", () => {
+  test("the logged-in line shows rating and record", () => {
+    expect(accountText({ username: "neo", matches_played: 3, matches_won: 2, rating: 1216 })).toBe(
+      "Rating 1216 · 2 wins in 3 matches",
+    );
+    expect(accountText({ username: "neo", matches_played: 1, matches_won: 1, rating: 1216 })).toBe(
+      "Rating 1216 · 1 win in 1 match",
+    );
   });
 });

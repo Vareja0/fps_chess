@@ -31,6 +31,8 @@ import { rejoinFailedText, sideName, type DrawButtons } from "./ui/text";
 import { nextRejoinAttempt } from "./net/rejoin";
 import { loadSettings, serializeSettings, SETTINGS_KEY, type Settings } from "./game/settings";
 import { validateName } from "./game/name";
+import { keyStorage } from "./game/keyStorage";
+import { authenticate, logout, parseAuth, type Auth } from "./net/auth";
 
 const container = document.getElementById("app")!;
 const scene = new GameScene(container);
@@ -142,27 +144,6 @@ updateOverlay();
 hud.setCrosshair(false);
 
 // ---- menu (plan interface D3, D8) ----
-/** localStorage/sessionStorage access that survives blocked or missing storage. */
-function keyStorage(store: () => Storage, key: string) {
-  return {
-    get: (): string | null => {
-      try {
-        return store().getItem(key);
-      } catch {
-        return null;
-      }
-    },
-    set: (value: string | null): void => {
-      try {
-        if (value === null) store().removeItem(key);
-        else store().setItem(key, value);
-      } catch {
-        // Storage unavailable: the value lasts for this visit only.
-      }
-    },
-  };
-}
-
 const NAME_KEY = "fps-chess-name";
 const nameStorage = keyStorage(() => localStorage, NAME_KEY);
 const suggestedName = () => `player-${Math.floor(Math.random() * 1000)}`;
@@ -199,12 +180,45 @@ const menu = new Menu({
     queueUp(name);
   },
   onCancelQueue: cancelQueue,
+  onAuth: async (kind, username, password) => {
+    const result = await authenticate(kind, username, password);
+    if (!result.ok) return result.error;
+    setAuth(result.auth);
+    return null;
+  },
+  onLogout: () => {
+    if (auth) void logout(auth.token);
+    setAuth(null);
+  },
   onSettingsOpen: () => settings,
   onSettings: (next) => {
     applySettings(next);
     settingsStorage.set(serializeSettings(next));
   },
 });
+
+// ---- account (plan accounts D6, D15): cached session token + summary ----
+const AUTH_KEY = "fps-chess-auth";
+const authStorage = keyStorage(() => localStorage, AUTH_KEY);
+let auth: Auth | null = loadAuth();
+menu.setAccount(auth?.account ?? null);
+
+function loadAuth(): Auth | null {
+  const raw = authStorage.get();
+  if (raw === null) return null;
+  try {
+    return parseAuth(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+/** Log in (cache the session), refresh its summary, or log out (`null`). */
+function setAuth(next: Auth | null): void {
+  auth = next;
+  authStorage.set(next ? JSON.stringify(next) : null);
+  menu.setAccount(next?.account ?? null);
+}
 
 /** Queue for a match: show matchmaking and send `join`, reconnecting first if the socket is down (D8). */
 function queueUp(name: string): void {
@@ -217,7 +231,8 @@ function queueUp(name: string): void {
 
 function sendJoin(): void {
   if (wantJoin === null) return;
-  conn.send({ type: "join", name: wantJoin });
+  // Logged in: the token decides who we are and the name is ignored (D12).
+  conn.send(auth ? { type: "join", name: "", token: auth.token } : { type: "join", name: wantJoin });
   wantJoin = null;
 }
 
@@ -370,6 +385,17 @@ conn.onMessage((msg) => {
         clearSelection();
       }
       break;
+    case "welcome":
+      // The session's cached summary: as fresh as the last login (D10).
+      if (auth && msg.account) setAuth({ token: auth.token, account: msg.account });
+      break;
+    case "auth_failed":
+      // Expired or unknown token: back to the menu as a guest (D2).
+      inQueue = false;
+      wantJoin = null;
+      setAuth(null);
+      menu.showMenu(storedName, "Login expired — play as guest");
+      return;
     case "rejoin_rejected":
       // Unknown token, or the duel is over: nothing left to rejoin.
       rejoinFailed();
