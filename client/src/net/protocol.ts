@@ -73,8 +73,15 @@ export interface GameResult {
   reason: ResultReason;
 }
 
+export interface AccountSummary {
+  username: string;
+  matches_played: number;
+  matches_won: number;
+  rating: number;
+}
+
 export type ClientMessage =
-  | { type: "join"; name: string }
+  | { type: "join"; name: string; token?: string }
   | ({ type: "input" } & InputFrame)
   | { type: "ping"; t: number }
   | { type: "propose_move"; move: ChessMove }
@@ -145,7 +152,7 @@ export interface Clocks {
 export type RejectReason = "illegal" | "not_your_turn" | "wrong_phase";
 
 export type ServerMessage =
-  | { type: "welcome"; session_id: string; tick_rate: number }
+  | { type: "welcome"; session_id: string; tick_rate: number; account: AccountSummary | null }
   | { type: "snapshot"; tick: number; ack_input_seq: number; entities: EntityState[]; shots: ShotEvent[] }
   | { type: "match_started"; match_id: string; side: Color; opponent_name: string; rejoin_token: string }
   | {
@@ -168,6 +175,7 @@ export type ServerMessage =
       defender_health: number;
     }
   | { type: "rejoin_rejected" }
+  | { type: "auth_failed" }
   | { type: "match_ended"; result: GameResult }
   | { type: "pong"; t: number }
   | { type: "error"; message: string };

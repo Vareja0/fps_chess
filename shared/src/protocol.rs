@@ -57,12 +57,26 @@ impl InputFrame {
     }
 }
 
+/// An account's persistent headline stats, shown to its owner in the menu
+/// (D10: as fresh as the last login, because the session caches it).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountSummary {
+    pub username: String,
+    pub matches_played: u32,
+    pub matches_won: u32,
+    pub rating: i32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientMessage {
-    /// First message on a new socket.
+    /// First message on a new socket. `token` is a session token (D8): when
+    /// present and valid, the player joins as that account and `name` is
+    /// ignored; when absent they join as a guest under `name`.
     Join {
         name: String,
+        #[serde(default)]
+        token: Option<String>,
     },
     /// Leave the queue before being paired (menu Cancel, plan interface D1).
     LeaveQueue,
@@ -117,10 +131,14 @@ pub struct EntityState {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerMessage {
     /// Reply to `Join`: you are queued for a match. Who you are and how
-    /// fast the server ticks.
+    /// fast the server ticks. `account` is `Some` when the join carried a
+    /// valid session token — the cached summary, stale until the next login
+    /// (D10); `None` for guests.
     Welcome {
         session_id: String,
         tick_rate: u32,
+        #[serde(default)]
+        account: Option<AccountSummary>,
     },
     /// Full world state after a tick. `ack_input_seq` is the last input
     /// from *this* recipient the server has applied.
@@ -166,6 +184,10 @@ pub enum ServerMessage {
     },
     /// Your `Rejoin` was refused; send `Join` to queue again.
     RejoinRejected,
+    /// Your `Join` carried a session token the server does not recognise
+    /// (expired, logged out, or no Redis to check); it was not queued. Clear
+    /// the token and join again as a guest (D2).
+    AuthFailed,
     /// Your match is over; send `Join` to queue again.
     MatchEnded {
         result: GameResult,
@@ -461,11 +483,50 @@ mod tests {
         let msg = ServerMessage::Welcome {
             session_id: "s".into(),
             tick_rate: 30,
+            account: None,
         };
         assert_eq!(
             serde_json::to_value(&msg).unwrap(),
-            json(r#"{"type":"welcome","session_id":"s","tick_rate":30}"#)
+            json(r#"{"type":"welcome","session_id":"s","tick_rate":30,"account":null}"#)
         );
+    }
+
+    /// Accounts on the wire (D11): `join` may carry a session token, and the
+    /// server answers with who you are or an explicit auth failure.
+    #[test]
+    fn accounts_wire_shapes() {
+        let guest: ClientMessage = serde_json::from_str(r#"{"type":"join","name":"x"}"#).unwrap();
+        assert_eq!(
+            guest,
+            ClientMessage::Join {
+                name: "x".into(),
+                token: None
+            }
+        );
+        let authed: ClientMessage =
+            serde_json::from_str(r#"{"type":"join","name":"","token":"abc"}"#).unwrap();
+        assert_eq!(
+            authed,
+            ClientMessage::Join {
+                name: "".into(),
+                token: Some("abc".into())
+            }
+        );
+        let welcome = ServerMessage::Welcome {
+            session_id: "s".into(),
+            tick_rate: 30,
+            account: Some(AccountSummary {
+                username: "neo".into(),
+                matches_played: 3,
+                matches_won: 2,
+                rating: 1216,
+            }),
+        };
+        let text = serde_json::to_string(&welcome).unwrap();
+        let back: ServerMessage = serde_json::from_str(&text).unwrap();
+        assert_eq!(welcome, back);
+        let failed: ServerMessage = serde_json::from_str(r#"{"type":"auth_failed"}"#).unwrap();
+        assert_eq!(failed, ServerMessage::AuthFailed);
     }
 
     #[test]
