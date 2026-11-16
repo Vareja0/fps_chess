@@ -1,5 +1,7 @@
 # Plan: cartoon look with cel shading and outlines
 
+> **Superseded in part by #32 (dark look):** the palette (D3), lighting (D6), background/fog and the gradient steps (D2: now 40, 130, 255) changed; `client/src/render/palette.ts` is the source of truth. Toon materials, outlines and the highlight visibility rule stay.
+
 Issue: #16. Relies on: [GLOSSARY.md](../../GLOSSARY.md) (**Board**, **Board view**, **First-person view**, **Duel**, **Side**),
 [ADR-0002](../adr/0002-threejs-client-with-hand-mirrored-protocol.md) (Three.js client),
 [docs/architecture/README.md](../architecture/README.md) (rendering row). No new glossary terms or ADRs: every choice
