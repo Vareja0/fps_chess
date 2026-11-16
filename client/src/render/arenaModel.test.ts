@@ -28,6 +28,13 @@ describe("loadArenaModel (plan arena-model D9)", () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
+  test("a model that fails to build gives null and a warning, never a rejection", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const broken = { get scene(): THREE.Object3D { throw new Error("bad model"); } };
+    expect(await loadArenaModel("placeholder", async () => broken, () => true)).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
   test("a model arriving after the arena changed is discarded", async () => {
     let current = true;
     const pending = loadArenaModel("placeholder", async () => gltf(), () => current);

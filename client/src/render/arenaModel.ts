@@ -5,7 +5,7 @@ import { arenaModelPath, buildArenaModel } from "./meshes";
 
 /**
  * The toon-built model of arena `name`, or null to keep the blockout: no
- * model path for the name, the load failed (warned once; not retried, the
+ * model path for the name, the load or the build failed (warned once; not retried, the
  * loader caches the failure), or `isCurrent()` says the scene moved on to
  * another arena by the time it arrived.
  */
@@ -16,12 +16,11 @@ export async function loadArenaModel(
 ): Promise<THREE.Object3D | null> {
   const path = arenaModelPath(name);
   if (!path) return null;
-  let gltf;
   try {
-    gltf = await load(path);
+    const gltf = await load(path);
+    return isCurrent() ? buildArenaModel(gltf.scene) : null;
   } catch (e) {
     console.warn(`arena model ${path} failed to load; keeping the blockout`, e);
     return null;
   }
-  return isCurrent() ? buildArenaModel(gltf.scene) : null;
 }

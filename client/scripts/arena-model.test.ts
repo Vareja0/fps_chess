@@ -11,6 +11,7 @@ import { getBounds, NodeIO, type Document, type Node } from "@gltf-transform/cor
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { MeshoptDecoder } from "meshoptimizer";
 import { beforeAll, describe, expect, test } from "vitest";
+import { isWallBox as isWall } from "../src/render/meshes";
 
 const path = (rel: string) => fileURLToPath(new URL(rel, import.meta.url));
 const FIXTURE = path("../../shared/arenas/placeholder.json");
@@ -21,8 +22,6 @@ const TOLERANCE = 0.02;
 
 type Box = { min: [number, number, number]; max: [number, number, number] };
 const boxes: Box[] = JSON.parse(readFileSync(FIXTURE, "utf8")).boxes;
-/** The wall test of `buildArena` in `src/render/meshes.ts` (plan D5). */
-const isWall = (b: Box) => b.max[0] - b.min[0] > 40 || b.max[2] - b.min[2] > 50;
 
 async function read(file: string): Promise<Document> {
   await MeshoptDecoder.ready;
@@ -96,6 +95,15 @@ for (const [label, file] of [
       expect(doc.getRoot().listMaterials().map((m) => m.getName()).sort()).toEqual(
         ["cover", "floor", "seam", "trim", "wall"],
       );
+    });
+
+    test("M4: the floor slab is floor, the seams are seam, above it, across the room", () => {
+      const child = (name: string) => root("floor").listChildren().find((n) => n.getName() === name)!;
+      expect([...materialNames(child("floor_slab"))]).toEqual(["floor"]);
+      expect([...materialNames(child("floor_seams"))]).toEqual(["seam"]);
+      const seams = getBounds(child("floor_seams"));
+      expect(seams.min[1]).toBeGreaterThan(0);
+      expect([seams.min[0], seams.max[0], seams.min[2], seams.max[2]].map(Math.round)).toEqual([-20, 20, -28, 28]);
     });
 
     test("M6: walls are wall + trim, everything else cover + trim", () => {

@@ -145,6 +145,14 @@ export const TARGET_DISC_MATERIAL = noOutline(
  * walls in the wall colour, lighter inner cover; toon materials, outlined
  * like everything else (dark look, #32).
  */
+/**
+ * Is this box a perimeter wall (it spans the room) rather than cover (D1)?
+ * `kind` in `client/scripts/build-arena.mjs` repeats this test by hand.
+ */
+export function isWallBox(b: { min: number[]; max: number[] }): boolean {
+  return b.max[0] - b.min[0] > 40 || b.max[2] - b.min[2] > 50;
+}
+
 export function buildArena(arena: Arena): THREE.Object3D {
   const group = new THREE.Group();
   group.userData.blockout = true; // its geometry is its own (`disposeBlockout`)
@@ -153,9 +161,7 @@ export function buildArena(arena: Arena): THREE.Object3D {
   group.add(floor);
   for (const b of arena.boxes) {
     const size: [number, number, number] = [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
-    // The perimeter walls span the room; everything else is cover (D1).
-    const wall = size[0] > 40 || size[2] > 50;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), toonMaterial(wall ? PALETTE.arenaWall : PALETTE.arenaCover));
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), toonMaterial(isWallBox(b) ? PALETTE.arenaWall : PALETTE.arenaCover));
     mesh.position.set((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
     group.add(mesh);
   }
@@ -207,6 +213,7 @@ export function buildArenaModel(root: THREE.Object3D): THREE.Object3D {
   const model = root.clone();
   model.traverse((node) => {
     if (!(node instanceof THREE.Mesh)) return;
+    // One material per mesh: the generator never emits material arrays.
     const role = (node.material as THREE.Material).name;
     node.material = role === "seam" ? arenaSeamMaterial() : toonMaterial(ARENA_ROLE_COLOR[role] ?? PALETTE.arenaCover);
   });
