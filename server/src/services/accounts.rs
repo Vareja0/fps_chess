@@ -191,6 +191,10 @@ impl AccountStore for PgAccountStore {
         username: &str,
         password: &str,
     ) -> Result<(Account, AccountSummary), LoginError> {
+        // No account has a password over the signup cap; don't hash one.
+        if password.chars().count() > 128 {
+            return Err(LoginError::WrongCredentials);
+        }
         let row = sqlx::query_as::<_, (Uuid, String, String, i32, i32, i32)>(
             "SELECT a.id, a.username, a.password_hash, p.matches_played, p.matches_won, p.rating \
              FROM accounts a JOIN progress p ON p.account_id = a.id \

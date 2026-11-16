@@ -304,6 +304,41 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&bytes).expect("error body is JSON");
+        assert!(body["error"].is_string(), "{body}");
+        // A missing field is the same 400 {error} shape.
+        let (status, body) = post(&app, "/api/auth/login", json!({"username": "neo"})).await;
+        assert_eq!(status, axum::http::StatusCode::BAD_REQUEST);
+        assert!(body["error"].is_string(), "{body}");
+    }
+
+    /// Login, any casing, returns a token the session store resolves (200).
+    #[tokio::test]
+    async fn login_returns_a_working_token() {
+        let sessions = Arc::new(MemorySessionStore::new());
+        let app = app(
+            Some(Arc::new(MemoryAccountStore::new())),
+            Some(sessions.clone()),
+        );
+        let creds = json!({"username": "Neo", "password": "hunter2hunter2"});
+        post(&app, "/api/auth/signup", creds).await;
+        let (status, body) = post(
+            &app,
+            "/api/auth/login",
+            json!({"username": "NEO", "password": "hunter2hunter2"}),
+        )
+        .await;
+        assert_eq!(status, axum::http::StatusCode::OK);
+        assert_eq!(body["account"]["username"], "Neo");
+        let token = body["token"].as_str().unwrap();
+        let payload = sessions
+            .account_for_token(token)
+            .await
+            .expect("token stored");
+        assert_eq!(payload.username, "Neo");
     }
 
     /// Unknown user and wrong password are indistinguishable (401, same body).
