@@ -37,12 +37,21 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Grace period**: time a duel waits, paused, for a disconnected duelist to return before they lose it. 15 s per duelist per duel, used up across all their disconnects in that duel.
 - **Away**: a duelist whose connection is gone during a duel; the duel is paused until they rejoin or their grace period runs out.
 - **Rejoin**: a disconnected player's new connection taking back their seat in the match. Until #15 only possible during their grace period in a duel. _Avoid:_ reconnect (the client's act of opening a new socket).
-- **Display name**: the name a player chooses in the menu, shown to the opponent; sanitized by the server; not unique. _Avoid:_ username, nickname.
+- **Display name**: the name shown to the opponent: an **Account**'s **Username**, or a **Guest**'s chosen menu name (sanitized by the server; not unique). _Avoid:_ nickname.
 - **Piece value**: standard chess value (pawn 1, knight/bishop 3, rook 5, queen 9) used to pick the weapon tier.
 - **Piece**: a chess piece on the board. Has a color and a kind.
 - **Forfeit**: losing because you left the match (opponent wins, reason "opponent left").
 - **Board**: the 8x8 chess position (`shared::chess::Board`), and its 3D model.
 - **Square**: one board cell, `file` 0..8 (a..h) and `rank` 0..8 (1..8). `SQUARE_SIZE` world units wide.
+
+## Accounts
+
+- **Account**: a registered player identified by a unique **Username** and a password; keeps **Progress** across matches. _Avoid:_ user, profile.
+- **Guest**: a player without an **Account**; chooses a **Display name** each visit; no progress is saved.
+- **Username**: an **Account**'s unique name (3–20 characters of `A–Z a–z 0–9 _ -`, unique case-insensitively); also that **Account**'s **Display name**. _Avoid:_ login, handle.
+- **Session token**: the opaque secret a client sends in `join` to play as an **Account**; created by signup or login, stored in Redis, expires after 30 days without use. Despite the name, unrelated to a **Session** (one WebSocket connection) and to the per-match rejoin **token**. _Avoid:_ JWT, API key.
+- **Progress**: an **Account**'s persistent record: matches played, matches won and **Rating**.
+- **Rating**: a number tracking an **Account**'s strength, updated after every match; a **Guest** counts as rating 1200. _Avoid:_ Elo (an implementation choice, ADR-0009), MMR.
 
 ## Client
 
