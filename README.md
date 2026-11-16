@@ -54,9 +54,20 @@ into a match (one white, one black). How to play:
 ```sh
 docker compose up -d
 cp .env.example .env    # then export the variables, e.g. `set -a; . ./.env; set +a`
-sqlx migrate run --source server/migrations   # needs `cargo install sqlx-cli`
-cargo run -p server
+cargo run -p server     # applies migrations from server/migrations at startup
 ```
+
+With both stores up, the menu offers **Log in / Sign up** (accounts keep a
+rating, matches played and wins; ADR-0009). The REST endpoints:
+
+| Endpoint | Body | Success | Errors |
+| --- | --- | --- | --- |
+| `POST /api/auth/signup` | `{username, password}` | 201 `{token, account}` | 400 invalid, 409 taken, 503 no stores |
+| `POST /api/auth/login` | `{username, password}` | 200 `{token, account}` | 401 wrong credentials, 503 no stores |
+| `POST /api/auth/logout` | `Authorization: Bearer {token}` | 204 (always) | |
+
+The token goes in the WebSocket `join`. Without PostgreSQL or Redis (or if
+either fails to connect or migrate) the server runs guest-only.
 
 ### With Docker (one image)
 
@@ -69,7 +80,7 @@ docker run -p 3000:3000 fps-chess              # without PostgreSQL / Redis
 docker compose --profile app up --build        # with them; http://localhost:3000
 ```
 
-Migrations are not run by the image (no code queries the database yet).
+The server applies migrations at startup, so the compose stack needs no extra step.
 
 ## 3D models
 

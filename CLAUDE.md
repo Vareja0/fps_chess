@@ -3,7 +3,7 @@
 3D browser game: two-player chess where every capture is decided by a 1v1 FPS duel; better piece = better gun.
 Rust authoritative server, Three.js client.
 Read `docs/game-design.md` for rules, `docs/architecture/README.md` before structural changes, `GLOSSARY.md` for terms.
-Current code: queued players are paired into matches that run server-side chess with clocks; captures start a real duel (health, 60 s limit, 15 s rejoin grace) where each piece fires its tier's weapon (table in `shared/src/weapons.rs`); duels run in the placeholder arena (#9): server and prediction collide with its walls and cover, hitscan and tracers stop at them, and the client hides the board in first person (ADR-0004, ADR-0006).
+Current code: queued players are paired into matches that run server-side chess with clocks; captures start a real duel (health, 60 s limit, 15 s rejoin grace) where each piece fires its tier's weapon (table in `shared/src/weapons.rs`); duels run in the placeholder arena (#9): server and prediction collide with its walls and cover, hitscan and tracers stop at them, and the client hides the board in first person (ADR-0004, ADR-0006). Players may log in (#13, ADR-0009): REST auth, a Redis session token in `join`, progress written to PostgreSQL after each match; guests play as before.
 
 ## Layout
 
