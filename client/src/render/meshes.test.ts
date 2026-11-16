@@ -1,8 +1,11 @@
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
 import {
+  arenaModelPath,
   boardFrameMaterial,
   buildArena,
+  buildArenaModel,
+  disposeBlockout,
   buildBoard,
   duelBody,
   kickOffset,
@@ -154,6 +157,76 @@ describe("buildArena (plan arena D7)", () => {
     expect(cover.position.x).toBeCloseTo(12, 6);
     // Outlined = the shared toon material, no opt-out flag (as the weapon box).
     for (const m of meshes) expect((m.material as THREE.Material).userData.outlineParameters).toBeUndefined();
+  });
+});
+
+describe("arena model (plan arena-model D7, D9, D10)", () => {
+  test("the model path is arenas/<name>.glb for safe names, null otherwise", () => {
+    expect(arenaModelPath("placeholder")).toBe("arenas/placeholder.glb");
+    expect(arenaModelPath("map_2-b")).toBe("arenas/map_2-b.glb");
+    for (const bad of ["../x", "", "A b", "a/b", "x.glb"]) expect(arenaModelPath(bad)).toBeNull();
+  });
+
+  /** A loaded-model stand-in: one mesh per role name, as the generator names materials. */
+  function loaded() {
+    const root = new THREE.Group();
+    const geometry = new THREE.BoxGeometry(1, 1, 1);
+    for (const [i, name] of ["floor", "wall", "cover", "trim", "seam", "mystery"].entries()) {
+      const material = new THREE.MeshStandardMaterial({ name });
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.name = name;
+      mesh.position.set(i, 2 * i, 3);
+      mesh.scale.setScalar(0.5 + i);
+      root.add(mesh);
+    }
+    return root;
+  }
+  const byName = (root: THREE.Object3D, name: string) => root.getObjectByName(name) as THREE.Mesh;
+
+  test("each role gets its toon colour, unknown roles the cover colour, outlined", () => {
+    const model = buildArenaModel(loaded());
+    expect(byName(model, "floor").material).toBe(toonMaterial(PALETTE.arenaFloor));
+    expect(byName(model, "wall").material).toBe(toonMaterial(PALETTE.arenaWall));
+    expect(byName(model, "cover").material).toBe(toonMaterial(PALETTE.arenaCover));
+    expect(byName(model, "trim").material).toBe(toonMaterial(PALETTE.arenaTrim));
+    expect(byName(model, "mystery").material).toBe(toonMaterial(PALETTE.arenaCover));
+    for (const n of ["floor", "wall", "cover", "trim", "mystery"]) {
+      expect((byName(model, n).material as THREE.Material).userData.outlineParameters).toBeUndefined();
+    }
+  });
+
+  test("floor seams are the seam colour, not outlined, pulled forward in depth", () => {
+    const seam = byName(buildArenaModel(loaded()), "seam").material as THREE.MeshToonMaterial;
+    expect(seam.color.getHex()).toBe(PALETTE.arenaSeam);
+    expect(seam.userData.outlineParameters).toEqual({ visible: false });
+    expect(seam.polygonOffset).toBe(true);
+    expect(seam.polygonOffsetFactor).toBe(-1);
+    expect(seam.polygonOffsetUnits).toBe(-1);
+    // The shared toon material of that colour keeps its outline.
+    expect(toonMaterial(PALETTE.arenaSeam).userData.outlineParameters).toBeUndefined();
+  });
+
+  test("a clone: the loaded model keeps its materials, transforms and shared geometry", () => {
+    const source = loaded();
+    const model = buildArenaModel(source);
+    expect(model).not.toBe(source);
+    expect((byName(source, "wall").material as THREE.Material).name).toBe("wall");
+    expect(byName(source, "wall").material).toBeInstanceOf(THREE.MeshStandardMaterial);
+    const w = byName(model, "trim");
+    expect(w.position.toArray()).toEqual([3, 6, 3]);
+    expect(w.scale.x).toBe(3.5);
+    expect(w.geometry).toBe(byName(source, "trim").geometry);
+  });
+
+  test("disposeBlockout frees the blockout's geometry and never a model's", () => {
+    const disposed = (root: THREE.Object3D) => {
+      let count = 0;
+      root.traverse((n) => n instanceof THREE.Mesh && n.geometry.addEventListener("dispose", () => count++));
+      disposeBlockout(root);
+      return count;
+    };
+    expect(disposed(buildArena({ name: "t", boxes: [{ min: [0, 0, 0], max: [1, 1, 1] }] }))).toBeGreaterThanOrEqual(2);
+    expect(disposed(buildArenaModel(loaded()))).toBe(0);
   });
 });
 

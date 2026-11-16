@@ -147,6 +147,7 @@ export const TARGET_DISC_MATERIAL = noOutline(
  */
 export function buildArena(arena: Arena): THREE.Object3D {
   const group = new THREE.Group();
+  group.userData.blockout = true; // its geometry is its own (`disposeBlockout`)
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 56), toonMaterial(PALETTE.arenaFloor));
   floor.rotation.x = -Math.PI / 2;
   group.add(floor);
@@ -159,6 +160,57 @@ export function buildArena(arena: Arena): THREE.Object3D {
     group.add(mesh);
   }
   return group;
+}
+
+/**
+ * Free the geometry of a `buildArena` blockout. Anything else (a loaded arena
+ * model shares its geometry with the loader cache) is left alone.
+ */
+export function disposeBlockout(root: THREE.Object3D): void {
+  if (!root.userData.blockout) return;
+  root.traverse((n) => n instanceof THREE.Mesh && n.geometry.dispose());
+}
+
+// ---- modelled arena (plan: docs/plans/arena-model.md, D7, D9, D10) ----
+
+/** Where an arena's model lives under the asset base, or null for a name unsafe in a path. */
+export function arenaModelPath(name: string): string | null {
+  return /^[a-z0-9_-]+$/.test(name) ? `arenas/${name}.glb` : null;
+}
+
+/** Floor tile seams: never outlined (noise), pulled forward so they never z-fight the slab. */
+let seamMaterial: THREE.MeshToonMaterial | null = null;
+function arenaSeamMaterial(): THREE.MeshToonMaterial {
+  if (!seamMaterial) {
+    seamMaterial = noOutline(toonMaterial(PALETTE.arenaSeam).clone());
+    seamMaterial.polygonOffset = true;
+    seamMaterial.polygonOffsetFactor = -1;
+    seamMaterial.polygonOffsetUnits = -1;
+  }
+  return seamMaterial;
+}
+
+const ARENA_ROLE_COLOR: Record<string, number> = {
+  floor: PALETTE.arenaFloor,
+  wall: PALETTE.arenaWall,
+  cover: PALETTE.arenaCover,
+  trim: PALETTE.arenaTrim,
+};
+
+/**
+ * A clone of a loaded arena model with each mesh in its role's toon material,
+ * chosen by the glTF material name (`floor`, `wall`, `cover`, `trim`,
+ * `seam`; anything else as cover). Node transforms and geometry are kept
+ * (meshopt dequantisation; geometry stays shared with the loader cache).
+ */
+export function buildArenaModel(root: THREE.Object3D): THREE.Object3D {
+  const model = root.clone();
+  model.traverse((node) => {
+    if (!(node instanceof THREE.Mesh)) return;
+    const role = (node.material as THREE.Material).name;
+    node.material = role === "seam" ? arenaSeamMaterial() : toonMaterial(ARENA_ROLE_COLOR[role] ?? PALETTE.arenaCover);
+  });
+  return model;
 }
 
 // ---- sky (dark look, issue #32) ----
