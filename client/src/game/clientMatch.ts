@@ -222,7 +222,10 @@ export class ClientMatch {
       return s.clocks.running === c ? base - elapsed : base;
     };
     // Player cards carry the old status line's information (plan hud, D1/D12).
-    const captured = capturedBy(this.lastBoard ?? []);
+    // `shown` and `lastBoard` are written together in onState; a chess phase implies both.
+    const board = this.lastBoard;
+    if (!board) return { status: null, cards: null, duelHud: null, buttons };
+    const captured = capturedBy(board);
     const card = (side: Color): PlayerCardView => {
       const clockMs = Math.max(0, left(side));
       return {

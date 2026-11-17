@@ -113,6 +113,7 @@ export class Hud {
     this.clearToast();
     this.gameover.classList.add("hidden");
     this.barMemory = null;
+    this.status.textContent = ""; // plan hud, D12: the retired line must not linger into the next match
   }
 
   onOverlayClick(handler: () => void): void {
@@ -174,29 +175,39 @@ export class Hud {
   private cardWhite = byId("card-white");
   private cardBlack = byId("card-black");
   /** Last healths shown, for the chip-off effect (plan hud, D6); cleared with the duel. */
-  private barMemory: { my: number | null; enemy: number | null } | null = null;
+  private barMemory: { my?: number | null; enemy?: number | null } | null = null;
+  /** The crosshair's current weapon class, so it is not churned per frame. */
+  private crosshairWeapon = "";
 
   private static WEAPON_CLASSES = ["weapon-pistol", "weapon-shotgun", "weapon-smg", "weapon-assault_rifle", "weapon-heavy"];
 
   /** The duel HUD (plan hud, D8), or hide it with null. */
   setDuelHud(view: DuelHudView | null): void {
     this.duel.classList.toggle("hidden", view === null);
-    this.crosshair.classList.remove(...Hud.WEAPON_CLASSES);
     if (!view) {
       this.barMemory = null;
+      if (this.crosshairWeapon) {
+        this.crosshair.classList.remove(...Hud.WEAPON_CLASSES);
+        this.crosshairWeapon = "";
+      }
       return;
     }
-    this.crosshair.classList.add(`weapon-${view.weapon.kind}`);
+    if (this.crosshairWeapon !== view.weapon.kind) {
+      this.crosshair.classList.remove(...Hud.WEAPON_CLASSES);
+      this.crosshair.classList.add(`weapon-${view.weapon.kind}`);
+      this.crosshairWeapon = view.weapon.kind;
+    }
     this.setBanner(view);
-    this.duelTimer.textContent = view.timer;
+    if (this.duelTimer.textContent !== view.timer) this.duelTimer.textContent = view.timer;
     this.duelTimer.classList.toggle("urgent", view.urgent);
-    const prev = this.barMemory ?? { my: null as number | null, enemy: null as number | null };
+    const prev = this.barMemory ?? {};
     this.setBar(this.enemyBar, view.enemyHealth, prev.enemy);
     this.setBar(this.myBar, view.myHealth, prev.my);
     this.barMemory = { my: view.myHealth, enemy: view.enemyHealth };
     const w = view.weapon;
-    this.weaponName.textContent = w.name;
-    this.ammoCount.textContent = ammoText(w.ammo, w.magazine);
+    if (this.weaponName.textContent !== w.name) this.weaponName.textContent = w.name;
+    const ammo = ammoText(w.ammo, w.magazine);
+    if (this.ammoCount.textContent !== ammo) this.ammoCount.textContent = ammo;
     const reloading = w.reloadProgress !== null;
     this.reloadLabel.classList.toggle("hidden", !reloading);
     this.reloadRing.classList.toggle("hidden", !reloading);
@@ -206,6 +217,12 @@ export class Hud {
   private setBanner(view: DuelHudView): void {
     const a = this.duelBanner.querySelector(".attacker") as HTMLElement;
     const d = this.duelBanner.querySelector(".defender") as HTMLElement;
+    const same =
+      a.textContent === pieceGlyph(view.banner.attacker.kind) &&
+      d.textContent === pieceGlyph(view.banner.defender.kind) &&
+      a.className === `glyph attacker side-${view.banner.attacker.color}` &&
+      d.className === `glyph defender side-${view.banner.defender.color}`;
+    if (same) return; // the banner is static for a whole duel
     a.textContent = pieceGlyph(view.banner.attacker.kind);
     d.textContent = pieceGlyph(view.banner.defender.kind);
     a.className = `glyph attacker side-${view.banner.attacker.color}`;
@@ -214,15 +231,15 @@ export class Hud {
   }
 
   /** A health bar: fill + value, with the chip-off layer fading on damage (plan hud, D6). */
-  private setBar(bar: HTMLElement, health: number | null, prev: number | null): void {
+  private setBar(bar: HTMLElement, health: number | null, prev: number | null | undefined): void {
+    if (health === prev) return; // unchanged: leave a running chip transition alone, skip the reflow
     const fill = bar.querySelector(".fill") as HTMLElement;
     const chip = bar.querySelector(".chip") as HTMLElement;
     const value = bar.querySelector(".value") as HTMLElement;
     const width = health ?? 0;
-    fill.style.transition = "none";
-    chip.style.transition = "none";
-    if (health !== null && prev !== null && health < prev) {
+    if (prev !== undefined && health !== null && prev !== null && health < prev) {
       // The lost part lingers at the old width, then shrinks away fading.
+      chip.style.transition = "none";
       chip.style.width = `${prev}%`;
       chip.style.opacity = "1";
       void chip.offsetWidth;
@@ -230,12 +247,11 @@ export class Hud {
       chip.style.width = `${width}%`;
       chip.style.opacity = "0";
     } else {
+      // First sight or a rise: park the chip at the new width, invisible, no transition.
+      chip.style.transition = "none";
       chip.style.width = `${width}%`;
       chip.style.opacity = "0";
-      void chip.offsetWidth;
     }
-    void fill.offsetWidth;
-    fill.style.transition = "width 150ms";
     fill.style.width = `${width}%`;
     value.textContent = health === null ? "–" : String(health);
   }
@@ -249,6 +265,10 @@ export class Hud {
   }
 
   private setCard(el: HTMLElement, v: PlayerCardView): void {
+    // The card is rebuilt only when something it shows changed (clock ticks once a second).
+    const key = [v.name, clockText(v.clockMs), v.captured.join(), v.toMove, v.checked, v.lowTime].join("|");
+    if (el.dataset.view === key) return;
+    el.dataset.view = key;
     el.classList.toggle("to-move", v.toMove);
     el.classList.toggle("checked", v.checked);
     el.classList.toggle("low", v.lowTime);
@@ -325,8 +345,7 @@ export class Hud {
       .join("\n");
   }
 
-  /** F3 shows/hides the debug stats; a reload starts hidden (plan hud, D10). */
-  toggleStats(): void {
+  /** F3 shows/hides the debug stats; a reload starts hidden (plan hud, D10). */  toggleStats(): void {
     this.statsVisible = !this.statsVisible;
     this.hud.classList.toggle("hidden", !this.statsVisible);
     if (!this.statsVisible) this.hud.textContent = "";
