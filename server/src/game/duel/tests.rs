@@ -358,3 +358,44 @@ fn a_frame_with_a_non_finite_value_still_lets_gravity_act() {
     );
     assert_eq!(white.pos[0], 0.0, "its movement was not applied");
 }
+
+fn press(seq: u32, ability: bool) -> InputFrame {
+    InputFrame {
+        ability,
+        ..frame(seq, 0.0, PI, false)
+    }
+}
+
+#[test]
+fn the_server_enforces_trait_cooldowns_however_often_the_key_is_pressed() {
+    // A queen pressing Shift every other frame for 4 s dashes on frames 1 and 91 only.
+    let t0 = Instant::now();
+    let mut duel = start_with(t0, PieceKind::Queen, [0, 0]);
+    let mut starts = Vec::new();
+    for seq in 1..=120 {
+        duel.input(Color::White, press(seq, seq % 2 == 1));
+        let (entities, _) = snapshot(duel.tick(u64::from(seq)));
+        if body(&entities, 1).ability.cooldown == movement::DASH_COOLDOWN {
+            starts.push(seq);
+        }
+    }
+    assert_eq!(starts, vec![1, 91]);
+}
+
+#[test]
+fn each_seat_moves_with_its_own_pieces_trait() {
+    let after_one_press = |kind| {
+        let mut duel = start_with(Instant::now(), kind, [0, 0]);
+        duel.input(Color::White, press(1, true));
+        let (entities, _) = snapshot(duel.tick(1));
+        let me = body(&entities, 1);
+        (me.pos[2], me.ability.cooldown)
+    };
+    // White spawns at z = -20 facing +z.
+    let (z, cooldown) = after_one_press(PieceKind::Pawn);
+    assert!((z - (-20.0 + 14.0 / 30.0)).abs() < 1e-4, "charge: {z}");
+    assert_eq!(cooldown, movement::CHARGE_COOLDOWN);
+    let (z, cooldown) = after_one_press(PieceKind::King);
+    assert!((z - (-16.0)).abs() < 1e-4, "blink: {z}");
+    assert_eq!(cooldown, movement::BLINK_COOLDOWN);
+}
