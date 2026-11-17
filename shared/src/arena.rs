@@ -6,7 +6,8 @@
 use serde::{Deserialize, Serialize};
 
 /// A duelist's collision body: half-width on x and z, and height from the
-/// feet. The hitbox cylinder uses the same radius and height.
+/// feet. Hitboxes (`hitbox`) reach the same height; their radii follow the
+/// piece.
 pub const BODY_HALF: f32 = 0.4;
 pub const BODY_HEIGHT: f32 = 1.8;
 

@@ -1,5 +1,6 @@
-// Mirror of the server's aim maths and hitbox (`server/src/game/duel.rs`:
-// `aim_dir`, `EYE_HEIGHT`, `HITBOX_HEIGHT`). Change both together — except
+// Mirror of the server's aim maths (`server/src/game/duel/combat.rs`:
+// `aim_dir`, `EYE_HEIGHT`) and body height (`shared::arena::BODY_HEIGHT`,
+// the top of every `shared::hitbox`). Change both together — except
 // `cameraSpaceToWorld`, which is client-only cosmetic camera maths (plan
 // muzzle D3) with no server counterpart. Pure.
 import type { Vec3 } from "../net/protocol";
@@ -7,7 +8,7 @@ import type { Vec3 } from "../net/protocol";
 /** Eye above the feet; shots start here. */
 export const EYE_HEIGHT = 1.7;
 
-/** Every duelist's hitbox height; duel bodies are drawn this tall. */
+/** Every duelist's hitbox height; duel bodies are drawn this tall (the hitbox's shape follows the piece). */
 export const HITBOX_HEIGHT = 1.8;
 
 /** Unit look direction: yaw 0 looks down -z, positive pitch looks up. */

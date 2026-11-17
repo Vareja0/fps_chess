@@ -111,11 +111,11 @@ cone half-angle; damage falls linearly from 100% at `near` to `min` at `far` met
 
 | Weapon | Damage per shot | Shots per pull | Interval | Spread | Falloff | Magazine | Reload |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Pistol (pawn) | 15 | 1 | 12 ticks (2.5/s) | 0.5° | 15→40 m, 50% | 8 | 1.5 s |
+| Pistol (pawn) | 15 | 1 | 12 ticks (2.5/s) | 0.25° | 15→40 m, 50% | 8 | 1.5 s |
 | Shotgun (knight) | 8 | 8 pellets | 27 ticks (0.9 s) | 6° (fixed ring) | 6→20 m, 20% | 5 | 2.5 s |
-| SMG (bishop) | 9 | 1 | 3 ticks (10/s) | 3° | 12→35 m, 50% | 30 | 2 s |
-| Assault rifle (rook, king) | 14 | 1 | 4 ticks (7.5/s) | 1.5° | 25→60 m, 60% | 25 | 2.2 s |
-| LMG (queen) | 18 | 1 | 4 ticks (7.5/s) | 2° | 30→70 m, 70% | 60 | 3.5 s |
+| SMG (bishop) | 9 | 1 | 3 ticks (10/s) | 1.8° | 12→35 m, 50% | 30 | 2 s |
+| Assault rifle (rook, king) | 14 | 1 | 4 ticks (7.5/s) | 0.9° | 25→60 m, 60% | 25 | 2.2 s |
+| LMG (queen) | 18 | 1 | 4 ticks (7.5/s) | 1.2° | 30→70 m, 70% | 60 | 3.5 s |
 
 ## Movement
 
@@ -126,6 +126,9 @@ Every duelist moves the same way (#19); numbers are _tuning_ (`shared/src/moveme
 - Jump (Space): about 0.95 m high, about 0.6 s in the air (jump speed 6.5 m/s, gravity 20 m/s²); only from the
   ground, one jump per press. Air control is reduced (15 m/s²) and there is no friction in the air.
 - The hitbox moves with the body: a jumping duelist can dodge a shot aimed at its chest.
+- The hitbox is the piece's shape (`shared/src/hitbox.rs`, stacked cylinders measured from the chess set): a shot hits
+  what the shooter sees, so thin pieces (bishop, queen, king) are harder to hit than wide ones (rook, knight, a pawn's
+  base). Spreads were tightened by about 0.6× with it, keeping average hit rates near the old uniform body's.
 - No sprint, crouch or dodge in the base movement: those belong to the piece [traits](#movement-traits) (#14).
 
 ## Movement traits

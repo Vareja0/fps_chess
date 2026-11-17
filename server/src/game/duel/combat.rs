@@ -5,8 +5,9 @@
 
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use shared::{
-    arena::{Aabb, BODY_HALF, BODY_HEIGHT},
+    arena::Aabb,
     chess::PieceKind,
+    hitbox::{hitbox, Segment},
     protocol::{DuelEndReason, DuelRole, InputFrame},
     weapons::{self, WeaponKind, WeaponStats},
     DUEL_HEALTH,
@@ -14,9 +15,6 @@ use shared::{
 
 /// Eye above the feet; shots start here.
 pub const EYE_HEIGHT: f32 = 1.7;
-/// Hitbox: vertical cylinder from the feet up.
-pub const HITBOX_RADIUS: f32 = BODY_HALF;
-pub const HITBOX_HEIGHT: f32 = BODY_HEIGHT;
 /// How far back a shot may be rewound (plan lag-compensation D2, ADR-0008):
 /// 200 ms at 30 Hz.
 pub const MAX_REWIND_TICKS: u64 = 6;
@@ -77,6 +75,8 @@ pub struct DuelistView {
 
 #[derive(Debug, Clone)]
 struct Duelist {
+    /// The piece it plays: its weapon and its hitbox's shape.
+    piece: PieceKind,
     weapon: WeaponKind,
     health: u32,
     /// Trigger pulls left in the magazine.
@@ -97,6 +97,7 @@ impl Duelist {
     fn new(piece: PieceKind) -> Self {
         let weapon = weapons::weapon_for(piece);
         Self {
+            piece,
             weapon,
             health: DUEL_HEALTH,
             ammo: weapons::stats(weapon).magazine,
@@ -224,6 +225,7 @@ impl Combat {
             self.rewound(0, match_tick, pos),
             self.rewound(1, match_tick, pos),
         ];
+        let hitboxes = self.duelists.each_ref().map(|d| hitbox(d.piece));
         let mut damage = [0; 2];
         let mut shots = Vec::new();
         for (shooter, d) in self.duelists.iter_mut().enumerate() {
@@ -239,6 +241,7 @@ impl Combat {
                 d.start_reload(self.duel_tick);
             }
             let target = 1 - shooter;
+            let target_box = hitboxes[target];
             let (from, at) = views[shooter];
             let origin = eye(from);
             let distance = dist(origin, eye(at));
@@ -246,7 +249,7 @@ impl Combat {
             for dir in dirs {
                 // What the shot meets first: cover, the floor, or the target.
                 let blocked = obstacle_distance(origin, dir, boxes);
-                let to_target = hit_distance(from, dir, at);
+                let to_target = hit_distance(from, dir, at, target_box);
                 let hit = to_target.is_some_and(|t| blocked.is_none_or(|b| t < b));
                 let length = match (hit, to_target, blocked) {
                     (true, Some(t), _) => t,
@@ -391,11 +394,21 @@ pub fn aim_dir(yaw: f32, pitch: f32) -> [f32; 3] {
     [-sy * cp, sp, -cy * cp]
 }
 
+/// A plain 0.4 m × 1.8 m cylinder (the pre-#hitbox body): the reference
+/// shape for the geometry tests, independent of the per-piece tuning.
+#[cfg(test)]
+pub const UNIFORM_HITBOX: [Segment; 1] = [Segment {
+    bottom: 0.0,
+    top: 1.8,
+    radius: 0.4,
+}];
+
 /// Does a shot from a duelist standing at `from` (feet), fired from its eye
-/// along `d`, hit the hitbox of one standing at `target` (feet)? Ignores cover.
+/// along `d`, hit the `UNIFORM_HITBOX` of one standing at `target` (feet)?
+/// Ignores cover.
 #[cfg(test)]
 pub fn hits(from: [f32; 3], d: [f32; 3], target: [f32; 3]) -> bool {
-    hit_distance(from, d, target).is_some()
+    hit_distance(from, d, target, &UNIFORM_HITBOX).is_some()
 }
 
 /// How far a shot travels before it can reach anything (plan arena D5).
@@ -429,26 +442,41 @@ pub fn ray_box(origin: [f32; 3], d: [f32; 3], b: &Aabb) -> Option<f32> {
     (lo <= hi).then_some(lo)
 }
 
-/// Distance along the shot from the shooter's eye to the target's hitbox,
-/// if it hits; infinite range, ignores cover.
-pub fn hit_distance(from: [f32; 3], d: [f32; 3], target: [f32; 3]) -> Option<f32> {
+/// Distance along the shot from the shooter's eye to the target's hitbox
+/// (`shared::hitbox`: stacked cylinders shaped like its piece), if it hits;
+/// infinite range, ignores cover.
+pub fn hit_distance(
+    from: [f32; 3],
+    d: [f32; 3],
+    target: [f32; 3],
+    segments: &[Segment],
+) -> Option<f32> {
     let finite = |v: &[f32]| v.iter().all(|x| x.is_finite());
     if !finite(&d) || !finite(&from) || !finite(&target) {
         return None;
     }
+    // The eye relative to the target's feet.
     let o = [
         from[0] - target[0],
         from[1] + EYE_HEIGHT - target[1],
         from[2] - target[2],
     ];
+    segments
+        .iter()
+        .filter_map(|s| cylinder_entry(o, d, s))
+        .min_by(f32::total_cmp)
+}
 
-    // Ray parameter range [lo, hi] inside the hitbox; start at the eye.
+/// Where a ray from `o` (relative to the target's feet) along `d` enters one
+/// hitbox cylinder, if it does; a ray starting inside enters at 0.
+fn cylinder_entry(o: [f32; 3], d: [f32; 3], s: &Segment) -> Option<f32> {
+    // Ray parameter range [lo, hi] inside the cylinder; start at the eye.
     let (mut lo, mut hi) = (0.0_f32, f32::INFINITY);
 
     // Infinite vertical cylinder around the target's axis.
     let a = d[0] * d[0] + d[2] * d[2];
     let b = o[0] * d[0] + o[2] * d[2];
-    let c = o[0] * o[0] + o[2] * o[2] - HITBOX_RADIUS * HITBOX_RADIUS;
+    let c = o[0] * o[0] + o[2] * o[2] - s.radius * s.radius;
     if a < 1e-9 {
         if c > 0.0 {
             return None;
@@ -463,14 +491,14 @@ pub fn hit_distance(from: [f32; 3], d: [f32; 3], target: [f32; 3]) -> Option<f32
         hi = hi.min((-b + root) / a);
     }
 
-    // Slab between the feet and the top of the head (caps).
+    // Slab between the segment's bottom and top (caps).
     if d[1].abs() < 1e-9 {
-        if o[1] < 0.0 || o[1] > HITBOX_HEIGHT {
+        if o[1] < s.bottom || o[1] > s.top {
             return None;
         }
     } else {
-        let t0 = -o[1] / d[1];
-        let t1 = (HITBOX_HEIGHT - o[1]) / d[1];
+        let t0 = (s.bottom - o[1]) / d[1];
+        let t1 = (s.top - o[1]) / d[1];
         lo = lo.max(t0.min(t1));
         hi = hi.min(t0.max(t1));
     }
@@ -572,6 +600,25 @@ mod tests {
         assert_eq!(shot.origin, [0.0, EYE_HEIGHT, -20.0]);
     }
 
+    /// Fires one pistol pull from `WHITE` at the chest (1.0 m) of a defender
+    /// of `kind` 3 m ahead, standing `offset` m to the side of the aim line
+    /// (the pistol's spread is under 1.5 cm there).
+    fn pull_beside(kind: PieceKind, offset: f32) -> Shot {
+        let mut d = Combat::with_seed(Pawn, kind, 7);
+        d.aim(DuelRole::Attacker, &frame(PI, chest(3.0), true), false);
+        d.tick(1, WHITE, [offset, 0.0, -17.0], &[]).shots[0]
+    }
+
+    #[test]
+    fn the_hitbox_is_the_targets_piece_shape() {
+        // 0.3 m beside the axis at chest height: air next to a bishop's thin
+        // stem, but inside a knight's horse head (shared::hitbox).
+        assert!(!pull_beside(Bishop, 0.3).hit, "beside a bishop's stem");
+        assert!(pull_beside(Knight, 0.3).hit, "into a knight's head");
+        // Dead centre hits either.
+        assert!(pull_beside(Bishop, 0.0).hit);
+    }
+
     #[test]
     fn rewind_is_capped_at_six_ticks() {
         // On the aim line at tick 34 only; off at every other tick (in
@@ -661,9 +708,12 @@ mod tests {
 
     #[test]
     fn hit_distance_measures_to_the_front_of_the_body() {
-        let d = hit_distance(WHITE, aim_dir(PI, 0.0), BLACK).expect("hit");
+        let d = hit_distance(WHITE, aim_dir(PI, 0.0), BLACK, &UNIFORM_HITBOX).expect("hit");
         assert!((d - 39.6).abs() < 1e-3, "{d}");
-        assert_eq!(hit_distance(WHITE, aim_dir(0.0, 0.0), BLACK), None);
+        assert_eq!(
+            hit_distance(WHITE, aim_dir(0.0, 0.0), BLACK, &UNIFORM_HITBOX),
+            None
+        );
     }
 
     #[test]
@@ -808,9 +858,11 @@ mod tests {
     }
 
     #[test]
-    fn a_shotgun_pull_at_close_range_lands_every_pellet() {
+    fn a_shotgun_pull_at_close_range_lands_every_pellet_on_a_wide_piece() {
+        // The ring is 0.31 m wide at 3 m: inside a knight (0.48 m), wider
+        // than a pawn's upper body (shared::hitbox).
         let (a, b) = close(3.0);
-        let mut d = duel(Knight, Pawn);
+        let mut d = duel(Knight, Knight);
         d.aim(DuelRole::Attacker, &frame(0.0, chest(3.0), true), false);
         let step = d.tick(1, a, b, &[]);
         assert!(step.shots.iter().all(|s| s.hit));

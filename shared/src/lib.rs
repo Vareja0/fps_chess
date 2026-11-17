@@ -6,6 +6,7 @@
 
 pub mod arena;
 pub mod chess;
+pub mod hitbox;
 pub mod movement;
 pub mod protocol;
 pub mod weapons;

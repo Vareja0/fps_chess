@@ -26,11 +26,11 @@ draw muzzle flash, tracers and hit markers; they never report hits.
 
 | Piece | Weapon | Tier | Damage per shot | Shots per trigger | Interval (ticks) | Spread | Falloff near→far, min | Magazine | Reload (ticks) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Pawn | Pistol | 1 | 15 | 1 | 12 | 0.5° | 15→40, 0.5 | 8 | 45 |
+| Pawn | Pistol | 1 | 15 | 1 | 12 | 0.25° | 15→40, 0.5 | 8 | 45 |
 | Knight | Shotgun | 2 | 8 | 8 pellets | 27 | 6° | 6→20, 0.2 | 5 | 75 |
-| Bishop | SMG | 2 | 9 | 1 | 3 | 3° | 12→35, 0.5 | 30 | 60 |
-| Rook | Assault rifle | 3 | 14 | 1 | 4 | 1.5° | 25→60, 0.6 | 25 | 66 |
-| Queen | Heavy (LMG) | 4 | 18 | 1 | 4 | 2° | 30→70, 0.7 | 60 | 105 |
+| Bishop | SMG | 2 | 9 | 1 | 3 | 1.8° | 12→35, 0.5 | 30 | 60 |
+| Rook | Assault rifle | 3 | 14 | 1 | 4 | 0.9° | 25→60, 0.6 | 25 | 66 |
+| Queen | Heavy (LMG) | 4 | 18 | 1 | 4 | 1.2° | 30→70, 0.7 | 60 | 105 |
 | King | Assault rifle | 3 | (same weapon as rook) | | | | | | |
 
 | # | Decision |
@@ -80,12 +80,12 @@ its feet) at close range, where the spread cone stays inside the hitbox for any 
 - U1. Each role gets its piece's weapon: `Duel::new(pawn, queen)` → attacker ammo 8, defender ammo 60.
 - U2. Fire-rate limit: rook (interval 4) holding fire at a target 5 m away shoots on duel ticks 1, 5, 9, …; 7 pulls in 25 ticks.
 - U3. Damage applied: one rook shot at 5 m → target health 86.
-- U4. Shotgun: one pull at 3 m aimed at the chest → 8 shots, all hit (pattern within the hitbox at 3 m), 64 damage; at 40 m most pellets miss (only the centre one can hit) and damage per hit is round(8 × 0.2) = 2.
+- U4. Shotgun: one pull at 3 m aimed at the chest of a knight → 8 shots, all hit (pattern within its hitbox at 3 m; a pawn's upper body is narrower than the ring since per-piece hitboxes), 64 damage; at 40 m most pellets miss (only the centre one can hit) and damage per hit is round(8 × 0.2) = 2.
 - U5. Magazine (target at the 40 m spawn, chest aim, 8 damage per hit, defender sends nothing): pistol with fire held pulls on ticks 1, 13, …, 85 (8 pulls); the reload starts on tick 85 (ammo 0, reloading); nothing fires on ticks 86–129; on tick 130 (85 + 45) the magazine is full and the next pull fires (ready since tick 97).
 - U6. Manual reload: rook fires 3 shots, a `reload` frame starts a reload (ammo 22 → 25 after 66 ticks); `reload` with a full magazine does nothing; no shot while reloading even with `fire` held.
 - U7. Death ends the duel: queen (attacker) vs pawn at close range, fire held → `Outcome { attacker, eliminated, 100, 0 }` on the tick health reaches 0 (6 hits of 18 → tick 21).
 - U8. Spread is seeded: two duels with the same seed and inputs produce identical shot directions; different seeds differ; every random direction is within `spread` of the aim.
-- U8b. Pistol cone fits the hitbox at the spawns: 1000 seeded pistol shots from (0,0,−20) at the chest of (0,0,20) all hit (so match tests may rely on it).
+- U8b. Pistol cone fits a pawn's hitbox at the spawns (0.25°: 0.17 m at 40 m, under the pawn's narrowest 0.20 m): 1000 seeded pistol shots from (0,0,−20) at the chest of (0,0,20) all hit (so match tests may rely on it).
 - U8c. Shotgun pattern: 8 unit directions; the first equals the aim; the other 7 are each exactly `spread` (± 1e-5 rad) from the aim; the second points up (positive dot with `up`).
 - U9. Shot events: `tick()` returns the tick's shots (`shooter` role, origin = eye, unit dir, `hit`, damage; damage 0 on a miss).
 - U10b. Same-tick order (D14): a reload request and a held trigger on a tick with ammo 3 → the reload starts and that tick fires nothing; a reload due on tick n with the trigger held → tick n fires.
@@ -119,7 +119,8 @@ Client (Vitest, pure `client/src/game/weapon.ts`, `client/src/input/latch.ts`, `
 - The killing tick sends no snapshot (CD-D5), so the killing shot has no tracer or hit marker; `DuelEnded` follows at once. Known cosmetic gap.
 - The client `WeaponModel` is approximate (the server may apply 0..N frames per tick; the trigger persists across ticks); `sync` corrects ammo and reloading, not the interval timer.
 - A `reload` frame can be lost (dropped non-finite frame, or the pending queue full at 32); the player presses R again.
-- The shotgun pattern at 3 m sits about 0.315 m off the aim, inside the 0.4 m radius only with chest aim; U4 relies on that.
+- The shotgun pattern at 3 m sits about 0.315 m off the aim, inside the knight's 0.48 m hitbox; U4 relies on that.
+- Spreads tightened with per-piece hitboxes (`shared/src/hitbox.rs`): pistol 0.5→0.25°, SMG 3→1.8°, rifle 1.5→0.9°, LMG 2→1.2°; shotgun pattern unchanged.
 
 ## Affected files
 

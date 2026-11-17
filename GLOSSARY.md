@@ -33,6 +33,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Reload**: refilling the magazine; takes the weapon's reload time, no firing meanwhile, cannot be cancelled.
 - **Shot**: one bullet or shotgun pellet fired, decided by the server. _Avoid:_ bullet (a shotgun fires several shots at once).
 - **Hit**: a shot that struck the opponent and dealt damage.
+- **Hitbox**: the shape a shot must enter to hit a duelist; it follows the duelist's piece (thin bishop, wide rook), unlike the uniform body used for movement. _Avoid:_ hurtbox, collider.
 - **Trait**: the one movement ability a piece has in duels (e.g. knight double jump). _Avoid:_ skill, power.
 - **King capture**: taking an exposed king; wins the game instantly, no duel.
 - **Chess clock**: per-side thinking time (10 min); runs in the chess phase, paused during duels.
