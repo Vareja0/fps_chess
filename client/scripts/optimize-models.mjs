@@ -2,7 +2,7 @@
 // (the game draws flat toon colours), then compress with meshopt.
 // Usage: npm run optimize:models
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readdirSync } from "node:fs";
 import { dirname } from "node:path";
 
 /** source in assets-src/ -> shipped path in public/models/ */
@@ -14,6 +14,18 @@ const MODELS = {
   "low-poly_bren_gun.glb": "guns/heavy.glb",
   "arena-placeholder.glb": "arenas/placeholder.glb",
 };
+
+// Kit arenas (plan crypt-arena D4): compose each layout into an ignored temp
+// source (and its collision boxes into shared/arenas/), then ship it below.
+for (const file of readdirSync("assets-src/arenas").filter((f) => f.endsWith(".layout.json"))) {
+  const name = file.replace(".layout.json", "");
+  execFileSync(
+    "node",
+    ["scripts/compose-arena.mjs", `assets-src/arenas/${file}`, `assets-src/.arena-${name}.glb`, `../shared/arenas/${name}.json`],
+    { stdio: "inherit" },
+  );
+  MODELS[`.arena-${name}.glb`] = `arenas/${name}.glb`;
+}
 
 const tmp = "assets-src/.untextured.glb";
 for (const [source, shipped] of Object.entries(MODELS)) {

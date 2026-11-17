@@ -171,8 +171,9 @@ describe("arena model (plan arena-model D7, D9, D10)", () => {
   function loaded() {
     const root = new THREE.Group();
     const geometry = new THREE.BoxGeometry(1, 1, 1);
-    for (const [i, name] of ["floor", "wall", "cover", "trim", "seam", "mystery"].entries()) {
-      const material = new THREE.MeshStandardMaterial({ name });
+    for (const [i, name] of ["floor", "wall", "cover", "trim", "seam", "mystery", "flame"].entries()) {
+      const material = new THREE.MeshStandardMaterial({ name, color: 0x6f5f7c });
+      if (name === "flame") material.emissive.setHex(0x3ffbff);
       const mesh = new THREE.Mesh(geometry, material);
       mesh.name = name;
       mesh.position.set(i, 2 * i, 3);
@@ -183,16 +184,25 @@ describe("arena model (plan arena-model D7, D9, D10)", () => {
   }
   const byName = (root: THREE.Object3D, name: string) => root.getObjectByName(name) as THREE.Mesh;
 
-  test("each role gets its toon colour, unknown roles the cover colour, outlined", () => {
+  test("each role gets its toon colour, outlined", () => {
     const model = buildArenaModel(loaded());
     expect(byName(model, "floor").material).toBe(toonMaterial(PALETTE.arenaFloor));
     expect(byName(model, "wall").material).toBe(toonMaterial(PALETTE.arenaWall));
     expect(byName(model, "cover").material).toBe(toonMaterial(PALETTE.arenaCover));
     expect(byName(model, "trim").material).toBe(toonMaterial(PALETTE.arenaTrim));
-    expect(byName(model, "mystery").material).toBe(toonMaterial(PALETTE.arenaCover));
+    expect(byName(model, "mystery").material).toBe(toonMaterial(0x6f5f7c));
     for (const n of ["floor", "wall", "cover", "trim", "mystery"]) {
       expect((byName(model, n).material as THREE.Material).userData.outlineParameters).toBeUndefined();
     }
+  });
+
+  test("kit materials keep their authored colour; emissive ones glow unlit, not outlined (crypt D6)", () => {
+    const model = buildArenaModel(loaded());
+    expect(byName(model, "mystery").material).toBe(toonMaterial(0x6f5f7c));
+    const flame = byName(model, "flame").material as THREE.MeshBasicMaterial;
+    expect(flame).toBeInstanceOf(THREE.MeshBasicMaterial);
+    expect(flame.color.getHex()).toBe(0x3ffbff);
+    expect(flame.userData.outlineParameters).toEqual({ visible: false });
   });
 
   test("floor seams are the seam colour, not outlined, pulled forward in depth", () => {

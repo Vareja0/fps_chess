@@ -203,19 +203,41 @@ const ARENA_ROLE_COLOR: Record<string, number> = {
   trim: PALETTE.arenaTrim,
 };
 
+const glows = new Map<number, THREE.MeshBasicMaterial>();
+
+/** An emissive kit material (the spectral flame): unlit in its glow colour, never outlined. */
+function glowMaterial(color: number): THREE.MeshBasicMaterial {
+  let m = glows.get(color);
+  if (!m) {
+    m = noOutline(new THREE.MeshBasicMaterial({ color }));
+    glows.set(color, m);
+  }
+  return m;
+}
+
+/** The toon material a loaded arena material becomes (arena-model D7, crypt-arena D6). */
+function arenaMaterial(loaded: THREE.Material): THREE.Material {
+  const role = loaded.name;
+  if (role === "seam") return arenaSeamMaterial();
+  if (role in ARENA_ROLE_COLOR) return toonMaterial(ARENA_ROLE_COLOR[role]);
+  const std = loaded as THREE.MeshStandardMaterial;
+  if (std.emissive && std.emissive.getHex() !== 0) return glowMaterial(std.emissive.getHex());
+  return toonMaterial(std.color ? std.color.getHex() : PALETTE.arenaCover);
+}
+
 /**
- * A clone of a loaded arena model with each mesh in its role's toon material,
- * chosen by the glTF material name (`floor`, `wall`, `cover`, `trim`,
- * `seam`; anything else as cover). Node transforms and geometry are kept
- * (meshopt dequantisation; geometry stays shared with the loader cache).
+ * A clone of a loaded arena model with each mesh in a toon material: the
+ * generated placeholder's role names (`floor`, `wall`, `cover`, `trim`,
+ * `seam`) take the role palette; kit materials keep their authored colour,
+ * emissive ones glow unlit. Node transforms and geometry are kept (meshopt
+ * dequantisation; geometry stays shared with the loader cache).
  */
 export function buildArenaModel(root: THREE.Object3D): THREE.Object3D {
   const model = root.clone();
   model.traverse((node) => {
     if (!(node instanceof THREE.Mesh)) return;
-    // One material per mesh: the generator never emits material arrays.
-    const role = (node.material as THREE.Material).name;
-    node.material = role === "seam" ? arenaSeamMaterial() : toonMaterial(ARENA_ROLE_COLOR[role] ?? PALETTE.arenaCover);
+    // One material per mesh: neither generator emits material arrays.
+    node.material = arenaMaterial(node.material as THREE.Material);
   });
   return model;
 }

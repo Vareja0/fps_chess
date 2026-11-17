@@ -159,7 +159,15 @@ Dashes and charges slide along walls and end when fully blocked; momentum after 
   two full-height pillars, two mid walls (tall cover) and four low covers (chest height, too high to jump
   onto). Spawns face each other 40 m apart across a clear centre line. The layout is _tuning_ and lives in
   code (`placeholder()` in `shared/src/arena.rs`); the floor is the plane y = 0. Cover stops both movement
-  and shots.
+  and shots. Kept for tests; duels no longer use it.
+- **Crypt** (the duel arena): the same 40 × 56 m room built from the project's modular kit — brick walls
+  (2.9 m) on the long sides, iron fences with a gothic gate on the short sides, gothic pillars in the corners,
+  a chess-tile floor; point-symmetric cover of rook and pawn statues, gothic pillars, high and low covers,
+  chain barriers (too high to jump except for the knight) and spectral braziers, plus four raised platforms
+  (0.9 m, jumpable) in the flanks. Spawns and the clear centre line are unchanged. Every placed piece is one
+  collision box from its bounds and stops movement and shots; invisible 30 m bounds keep a knight from
+  double-jumping out over the walls. The layout is data (`client/assets-src/arenas/crypt.layout.json`); its
+  boxes are generated into `shared/arenas/crypt.json` (plan [crypt-arena](plans/crypt-arena.md)).
 
 ## Match structure
 

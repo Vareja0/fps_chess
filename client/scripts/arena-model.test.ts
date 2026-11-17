@@ -126,3 +126,41 @@ test("M8: the committed source is exactly what the generator makes from the fixt
   execFileSync("node", [GENERATOR, FIXTURE, out]);
   expect(readFileSync(out).equals(readFileSync(SOURCE))).toBe(true);
 });
+
+// ---- the kit arena (plan crypt-arena D3, D4) ----
+
+describe("crypt: the shipped model fits its generated boxes", () => {
+  const layout = JSON.parse(readFileSync(path("../assets-src/arenas/crypt.layout.json"), "utf8"));
+  const cryptBoxes: Box[] = JSON.parse(readFileSync(path("../../shared/arenas/crypt.json"), "utf8")).boxes;
+  let roots: Node[];
+  const root = (name: string) => roots.find((n) => n.getName() === name)!;
+  beforeAll(async () => {
+    const doc = await read(path("../public/models/arenas/crypt.glb"));
+    roots = doc.getRoot().getDefaultScene()!.listChildren();
+  });
+
+  test("one box per placed piece, then the invisible bounds", () => {
+    expect(cryptBoxes).toHaveLength(layout.pieces.length + layout.bounds.length);
+  });
+
+  test("a floor and exactly one solid per placed piece at the scene root", () => {
+    const expected = ["floor", ...layout.pieces.map((_: unknown, i: number) => solidName(i))];
+    expect(roots.map((n) => n.getName()).sort()).toEqual(expected.sort());
+  });
+
+  test("each solid's bounds are its box within 2 cm", () => {
+    layout.pieces.forEach((_: unknown, i: number) => expectBounds(root(solidName(i)), cryptBoxes[i]));
+  });
+
+  test("the floor tops out at y = 0 and covers the room", () => {
+    const { min, max } = getBounds(root("floor"));
+    expect(Math.abs(max[1])).toBeLessThanOrEqual(TOLERANCE);
+    expect([min[0], max[0], min[2], max[2]].map(Math.round)).toEqual([-20, 20, -28, 28]);
+  });
+
+  test("recomposing the layout reproduces the committed boxes", () => {
+    const dir = mkdtempSync(join(tmpdir(), "crypt-"));
+    execFileSync("node", [path("./compose-arena.mjs"), path("../assets-src/arenas/crypt.layout.json"), join(dir, "a.glb"), join(dir, "boxes.json")]);
+    expect(readFileSync(join(dir, "boxes.json"), "utf8")).toBe(readFileSync(path("../../shared/arenas/crypt.json"), "utf8"));
+  });
+});

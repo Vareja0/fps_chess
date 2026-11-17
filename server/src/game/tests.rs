@@ -550,7 +550,7 @@ async fn a_capture_starts_a_duel_instead_of_capturing() {
         PhaseView::Duel {
             attacker: pawn(Color::White),
             defender: pawn(Color::Black),
-            arena: shared::arena::placeholder(),
+            arena: shared::arena::crypt(),
             entity_id: duel_entity(&white),
             spawn_pos: [0.0, 0.0, -20.0],
             spawn_yaw: PI,
@@ -566,7 +566,7 @@ async fn a_capture_starts_a_duel_instead_of_capturing() {
         PhaseView::Duel {
             attacker: pawn(Color::White),
             defender: pawn(Color::Black),
-            arena: shared::arena::placeholder(),
+            arena: shared::arena::crypt(),
             entity_id: duel_entity(&black),
             spawn_pos: [0.0, 0.0, 20.0],
             spawn_yaw: 0.0,

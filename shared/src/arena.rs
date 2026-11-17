@@ -62,6 +62,14 @@ pub fn placeholder() -> Arena {
     }
 }
 
+/// The duel arena (plan crypt-arena D1-D5): the kit courtyard. Its boxes are
+/// generated from the layout by `client/scripts/compose-arena.mjs` (one per
+/// placed piece, then the invisible bounds), never typed by hand.
+pub fn crypt() -> Arena {
+    serde_json::from_str(include_str!("../arenas/crypt.json"))
+        .expect("shared/arenas/crypt.json is a valid arena")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,6 +153,61 @@ mod tests {
         };
         for z in [-20.0, 20.0] {
             let b = body(z);
+            assert!(boxes
+                .iter()
+                .all(|bx| (0..3).any(|i| b.max[i] <= bx.min[i] || b.min[i] >= bx.max[i])));
+        }
+        assert!(boxes
+            .iter()
+            .all(|bx| !segment_hits([0.0, 1.7, -20.0], [0.0, 1.7, 20.0], bx)));
+    }
+
+    #[test]
+    fn the_crypt_is_point_symmetric() {
+        let arena = crypt();
+        assert_eq!(arena.name, "crypt");
+        let near = |a: &Aabb, b: &Aabb| {
+            (0..3).all(|i| (a.min[i] - b.min[i]).abs() < 1e-3 && (a.max[i] - b.max[i]).abs() < 1e-3)
+        };
+        for b in &arena.boxes {
+            let mirrored = Aabb {
+                min: [-b.max[0], b.min[1], -b.max[2]],
+                max: [-b.min[0], b.max[1], -b.min[2]],
+            };
+            assert!(
+                arena.boxes.iter().any(|o| near(o, &mirrored)),
+                "{b:?} has no mirror"
+            );
+        }
+    }
+
+    #[test]
+    fn the_crypt_is_enclosed_higher_than_any_jump() {
+        let boxes = crypt().boxes;
+        let tall = |b: &&Aabb| b.min[1] <= 0.0 && b.max[1] >= 30.0;
+        let walls: Vec<_> = boxes.iter().filter(tall).collect();
+        assert!(walls
+            .iter()
+            .any(|b| b.min[2] == 28.0 && b.min[0] <= -20.0 && b.max[0] >= 20.0));
+        assert!(walls
+            .iter()
+            .any(|b| b.max[2] == -28.0 && b.min[0] <= -20.0 && b.max[0] >= 20.0));
+        assert!(walls
+            .iter()
+            .any(|b| b.min[0] == 20.0 && b.min[2] <= -28.0 && b.max[2] >= 28.0));
+        assert!(walls
+            .iter()
+            .any(|b| b.max[0] == -20.0 && b.min[2] <= -28.0 && b.max[2] >= 28.0));
+    }
+
+    #[test]
+    fn crypt_spawns_are_clear_and_see_each_other() {
+        let boxes = crypt().boxes;
+        for z in [-20.0, 20.0] {
+            let b = Aabb::centred(
+                [0.0, BODY_HEIGHT / 2.0, z],
+                [2.0 * BODY_HALF, BODY_HEIGHT, 2.0 * BODY_HALF],
+            );
             assert!(boxes
                 .iter()
                 .all(|bx| (0..3).any(|i| b.max[i] <= bx.min[i] || b.min[i] >= bx.max[i])));

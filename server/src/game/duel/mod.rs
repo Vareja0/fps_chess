@@ -158,7 +158,7 @@ impl Duel {
             attacker,
             defender,
             combat: Combat::new(attacker.kind, defender.kind),
-            arena: arena::placeholder(),
+            arena: arena::crypt(),
             world,
             seats: [a, d],
             ends_at: Some(now + DUEL_TIME_LIMIT),
