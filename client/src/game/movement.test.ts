@@ -328,3 +328,39 @@ describe("bishop and pawn traits (traits T6, T7)", () => {
     expect(hspeed(s)).toBeCloseTo(14, 3);
   });
 });
+
+describe("king blink (traits T9)", () => {
+  test("T9: the king blinks one square along its input", () => {
+    let s = tstep(atRest([0, 0, 0]), ab(0, 0, true), "blink");
+    expect(s.pos[2]).toBeCloseTo(-4, 3);
+    expect(s.pos[0]).toBeCloseTo(0, 3);
+    expect(s.vel).toEqual([0, 0, 0]);
+    expect([s.ability.cooldown, s.ability.active]).toEqual([300, 0]);
+    s = tstep(atRest([0, 0, 0]), ab(1, 0, true), "blink");
+    expect(s.pos[0]).toBeCloseTo(4 + 2 / 30, 3);
+  });
+
+  test("T9: a blink stops before walls and never crosses them", () => {
+    const overlaps = (p: number[], b: Aabb) =>
+      p[0] - BODY_HALF < b.max[0] &&
+      p[0] + BODY_HALF > b.min[0] &&
+      p[2] - BODY_HALF < b.max[2] &&
+      p[2] + BODY_HALF > b.min[2] &&
+      p[1] < b.max[1] &&
+      p[1] + BODY_HEIGHT > b.min[1];
+    const clear = (s: MotionState) => ARENA.every((b) => !overlaps(s.pos, b));
+    const blinkFrom = (from: [number, number, number]) =>
+      tstep({ ...atRest(from), onGround: from[1] === 0 }, ab(0, 0, true), "blink", ARENA);
+    let s = blinkFrom([0, 0, -25.6]);
+    expect(clear(s)).toBe(true);
+    expect(s.pos[2]).toBeGreaterThanOrEqual(-27.6 - 1e-4);
+    expect(s.pos[2]).toBeLessThanOrEqual(-27.4);
+    s = blinkFrom([0, 0, -26.5]);
+    expect(clear(s)).toBe(true);
+    expect(s.pos[2]).toBeGreaterThan(-28);
+    s = blinkFrom([12, 2, 19]);
+    expect(s.pos[2]).toBeCloseTo(15, 3);
+    expect(clear(s)).toBe(true);
+    expect(s.pos[1]).toBeGreaterThan(1.2);
+  });
+});

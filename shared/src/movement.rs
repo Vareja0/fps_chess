@@ -156,6 +156,23 @@ fn nearest_diagonal(facing: [f32; 2], wish: [f32; 2], wishing: bool) -> [f32; 2]
     best
 }
 
+/// Where a blink from `from` along the unit horizontal `dir` ends: swept in
+/// `BLINK_STEP` increments up to `BLINK_DISTANCE`, the last position whose
+/// body overlaps no box, so it never enters or crosses cover (plan traits D6).
+fn blink(from: [f32; 3], dir: [f32; 2], boxes: &[Aabb]) -> [f32; 3] {
+    let steps = (BLINK_DISTANCE / BLINK_STEP).round() as u32;
+    let mut last = from;
+    for i in 1..=steps {
+        let d = i as f32 * BLINK_STEP;
+        let p = [from[0] + dir[0] * d, from[1], from[2] + dir[1] * d];
+        if boxes.iter().any(|b| overlaps(p, b)) {
+            break;
+        }
+        last = p;
+    }
+    last
+}
+
 /// Advance `state` by one input frame over `dt` seconds, colliding with
 /// `boxes` and the floor at y = 0, with the duelist's `trait_` (`None`: no
 /// trait) (plans: movement-feel D2, arena D3, traits D5).
@@ -192,6 +209,7 @@ pub fn step(
     let wishing = len >= 1e-6;
 
     // (T) A press starts the trait when its cooldown allows (plan traits D5, D6).
+    let mut start = state.pos;
     if let Some(t) = trait_.filter(|_| edge && ability.cooldown == 0) {
         let facing = [-sin, -cos];
         let wish_or_facing = if wishing {
@@ -204,6 +222,11 @@ pub fn step(
             Trait::Dash => Some((wish_or_facing, DASH_TICKS)),
             Trait::DiagonalDash => Some((nearest_diagonal(facing, [wx, wz], wishing), DASH_TICKS)),
             Trait::Charge => Some((facing, CHARGE_TICKS)),
+            Trait::Blink => {
+                start = blink(start, wish_or_facing, boxes);
+                ability.cooldown = trait_cooldown(t);
+                None
+            }
             _ => None,
         };
         if let Some((dir, ticks)) = dash {
@@ -253,7 +276,7 @@ pub fn step(
 
     // (5) Move one axis at a time (x, z, then y), pushing the body out of
     // every box it ends up in, back to the side it came from.
-    let mut pos = state.pos;
+    let mut pos = start;
     let mut vel = [vx, vy, vz];
     let mut landed = false;
     for axis in [0, 2, 1] {
@@ -475,6 +498,57 @@ mod tests {
         close(s.pos[0], 0.0);
         close(s.pos[2], -7.0);
         close(hspeed(&s), 14.0);
+    }
+
+    #[test]
+    fn the_king_blinks_one_square_along_its_input() {
+        let s = tstep(
+            MotionState::at_rest([0.0; 3]),
+            ab(0.0, 0.0, true),
+            Trait::Blink,
+        );
+        close(s.pos[2], -4.0);
+        close(s.pos[0], 0.0);
+        assert_eq!(s.vel, [0.0; 3]);
+        assert_eq!((s.ability.cooldown, s.ability.active), (300, 0));
+        // Strafing right: blinks along +x, and the tick's normal acceleration
+        // (2 m/s) adds its own 2/30 m.
+        let s = tstep(
+            MotionState::at_rest([0.0; 3]),
+            ab(1.0, 0.0, true),
+            Trait::Blink,
+        );
+        close(s.pos[0], 4.0 + 2.0 / 30.0);
+    }
+
+    #[test]
+    fn a_blink_stops_before_walls_and_never_crosses_them() {
+        let boxes = placeholder().boxes;
+        let blink = |from: [f32; 3]| {
+            let s = MotionState {
+                on_ground: from[1] == 0.0,
+                ..MotionState::at_rest(from)
+            };
+            super::step(s, &ab(0.0, 0.0, true), DT, &boxes, Some(Trait::Blink))
+        };
+        let clear = |s: &MotionState| boxes.iter().all(|b| !overlaps(s.pos, b));
+        // A wall 2 m ahead: stops flush or just short of it.
+        let s = blink([0.0, 0.0, -25.6]);
+        assert!(clear(&s));
+        assert!(
+            s.pos[2] >= -27.6 - 1e-4 && s.pos[2] <= -27.4,
+            "{}",
+            s.pos[2]
+        );
+        // 4 m would end past the 1 m wall: it never crosses.
+        let s = blink([0.0, 0.0, -26.5]);
+        assert!(clear(&s));
+        assert!(s.pos[2] > -28.0, "{}", s.pos[2]);
+        // In the air over low cover: lands the blink above it, clear.
+        let s = blink([12.0, 2.0, 19.0]);
+        close(s.pos[2], 15.0);
+        assert!(clear(&s));
+        assert!(s.pos[1] > 1.2);
     }
 
     #[test]

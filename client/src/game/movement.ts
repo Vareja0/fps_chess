@@ -112,6 +112,23 @@ function overlaps(feet: Vec3, b: Aabb): boolean {
 }
 
 /**
+ * Where a blink from `from` along the unit horizontal `dir` ends: swept in
+ * `BLINK_STEP` increments up to `BLINK_DISTANCE`, the last position whose
+ * body overlaps no box (plan traits D6).
+ */
+function blink(from: Vec3, dir: [number, number], boxes: readonly Aabb[]): Vec3 {
+  const steps = Math.round(BLINK_DISTANCE / BLINK_STEP);
+  let last: Vec3 = [...from];
+  for (let i = 1; i <= steps; i++) {
+    const d = i * BLINK_STEP;
+    const p: Vec3 = [from[0] + dir[0] * d, from[1], from[2] + dir[1] * d];
+    if (boxes.some((b) => overlaps(p, b))) break;
+    last = p;
+  }
+  return last;
+}
+
+/**
  * The bishop's dash direction: of the four diagonals at 45° to `facing`, the
  * one nearest the wish; ties forward first, then left; no input: forward-left.
  */
@@ -173,6 +190,7 @@ export function step(
   const wishing = len >= 1e-6;
 
   // (T) A press starts the trait when its cooldown allows (plan traits D5, D6).
+  let start: Vec3 = [...state.pos];
   if (trait !== null && edge && ability.cooldown === 0) {
     const facing: [number, number] = [-sin, -cos];
     const l = Math.hypot(wx, wz);
@@ -181,6 +199,10 @@ export function step(
     if (trait === "dash") dash = { dir: wishOrFacing, ticks: DASH_TICKS };
     if (trait === "diagonal_dash") dash = { dir: nearestDiagonal(facing, [wx, wz], wishing), ticks: DASH_TICKS };
     if (trait === "charge") dash = { dir: facing, ticks: CHARGE_TICKS };
+    if (trait === "blink") {
+      start = blink(start, wishOrFacing, boxes);
+      ability.cooldown = traitCooldown(trait);
+    }
     if (dash) {
       ability.dir = dash.dir;
       ability.active = dash.ticks;
@@ -223,7 +245,7 @@ export function step(
 
   // (5) Move one axis at a time (x, z, then y), pushing the body out of every
   // box it ends up in, back to the side it came from.
-  const pos: Vec3 = [...state.pos];
+  const pos: Vec3 = start;
   const vel: Vec3 = [vx, vy, vz];
   let landed = false;
   for (const axis of [0, 2, 1]) {
