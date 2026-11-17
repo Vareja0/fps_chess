@@ -59,16 +59,30 @@
       #outcome-headline { font: 800 22px system-ui, sans-serif; letter-spacing: .04em; text-transform: uppercase; }
       #gameover-record { font: 600 15px system-ui, sans-serif; color: var(--gold); min-height: 18px; }
       #outcome-board { font: 16px system-ui, sans-serif; margin-top: 4px; color: var(--muted); }
-      #duel-top { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; text-shadow: 0 1px 3px #000; }
-      #duel-banner { font: 800 20px system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
-      #duel-timer { font: 600 16px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
-      .bar { position: relative; width: 220px; height: 16px; background: rgba(5, 4, 8, .75); border: 1px solid var(--line); clip-path: var(--cut-sm); overflow: hidden; }
-      .bar .fill { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #12a8c8, var(--accent-2)); transition: width .15s; }
-      #enemy-health .fill { background: linear-gradient(90deg, #9c0f26, var(--accent)); }
-      .bar .value { position: absolute; inset: 0; text-align: center; font: 700 12px/16px system-ui, sans-serif; text-shadow: 0 1px 2px #000; }
-      #my-health { position: fixed; bottom: 16px; left: 16px; width: 280px; height: 22px; pointer-events: none; }
-      #my-health .value { line-height: 22px; font-size: 14px; }
-      #duel-weapon { position: fixed; bottom: 16px; right: 16px; font: 700 20px system-ui, sans-serif; letter-spacing: .04em; pointer-events: none; text-shadow: 0 1px 3px #000; }
+      #duel-top { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; text-shadow: 0 1px 3px #000; }
+      #duel-banner { display: flex; align-items: center; gap: 12px; font: 800 clamp(22px, 2.4vw, 32px)/1 system-ui, sans-serif; }
+      #duel-banner .glyph.side-white { color: var(--side-white); }
+      #duel-banner .glyph.side-black { color: var(--side-black); text-shadow: 0 0 6px rgba(110, 42, 58, .9), 0 1px 3px #000; }
+      #duel-banner .vs { font-size: .45em; color: var(--muted); letter-spacing: .12em; }
+      #duel-timer { font: 700 clamp(16px, 1.6vw, 20px) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+      #duel-timer.urgent { color: var(--accent); animation: lowtime 1s ease-in-out infinite; }
+      .bar { position: relative; width: clamp(200px, 18vw, 260px); height: 20px; background: rgba(5, 4, 8, .75); border: 1px solid var(--line); clip-path: var(--cut-sm); overflow: hidden; }
+      .bar .fill { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #157a55, #3dffa0); transition: width .15s; }
+      .bar .chip { position: absolute; inset: 0 auto 0 0; background: var(--accent); opacity: 0; pointer-events: none; }
+      #enemy-health .fill { background: linear-gradient(90deg, #9c6a0f, var(--gold)); }
+      .bar .value { position: absolute; inset: 0; text-align: center; font: 800 13px/20px system-ui, sans-serif; text-shadow: 0 1px 2px #000; }
+      #my-health { position: fixed; bottom: 16px; left: 16px; width: clamp(240px, 22vw, 330px); height: 26px; pointer-events: none; }
+      #my-health .value { line-height: 26px; font-size: 15px; }
+      #duel-weapon { position: fixed; bottom: 16px; right: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; pointer-events: none; text-shadow: 0 1px 3px #000; }
+      #weapon-name { font: 800 clamp(12px, 1.1vw, 15px) system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+      #ammo-row { display: flex; align-items: center; gap: 10px; }
+      #ammo-count { font: 800 clamp(22px, 2vw, 28px) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+      #reload-ring { width: 26px; height: 26px; border-radius: 50%; background: conic-gradient(var(--accent-2) calc(var(--p, 0) * 360deg), rgba(5, 4, 8, .7) 0); box-shadow: inset 0 0 0 2px var(--ink); }
+      #reload-label { font: 700 12px system-ui, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--accent-2); }
+      #reload-ring.hidden, #reload-label.hidden { display: none; }
+      /* Crosshair per weapon (plan hud, D8): dot for all but the shotgun's spread circle. */
+      #crosshair.weapon-shotgun { width: 28px; height: 28px; margin: -14px 0 0 -14px; background: transparent; box-shadow: none; border: 2px solid rgba(230, 224, 238, .85); }
+      #crosshair.weapon-shotgun.hit { background: transparent; border-color: var(--accent); }
       /* Menu screens (plan interface D3): angular dark panels over the rendered scene. */
       .screen { position: fixed; inset: 0; display: grid; place-items: center; z-index: 10; background: radial-gradient(ellipse at center, rgba(29, 18, 51, .35), rgba(5, 4, 8, .75)); }
       .screen.hidden { display: none; }
@@ -127,12 +141,16 @@
     <div id="promotion" class="modal hidden"><div class="box">Promote to<div class="row" id="promotion-options"></div></div></div>
     <div id="duel-hud" class="hidden">
       <div id="duel-top">
-        <div id="duel-banner"></div>
+        <div id="duel-banner"><span class="glyph attacker"></span><span class="vs">vs</span><span class="glyph defender"></span></div>
         <div id="duel-timer"></div>
-        <div id="enemy-health" class="bar"><div class="fill"></div><div class="value"></div></div>
+        <div id="enemy-health" class="bar"><div class="chip"></div><div class="fill"></div><div class="value"></div></div>
       </div>
-      <div id="my-health" class="bar"><div class="fill"></div><div class="value"></div></div>
-      <div id="duel-weapon"></div>
+      <div id="my-health" class="bar"><div class="chip"></div><div class="fill"></div><div class="value"></div></div>
+      <div id="duel-weapon">
+        <div id="weapon-name"></div>
+        <div id="ammo-row"><span id="ammo-count"></span><span id="reload-ring" class="hidden"></span></div>
+        <div id="reload-label" class="hidden">Reloading…</div>
+      </div>
     </div>
     <div id="outcome" class="hidden"><div id="outcome-headline"></div><div id="outcome-board"></div></div>
     <div id="damage"></div>

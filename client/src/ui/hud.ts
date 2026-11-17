@@ -111,6 +111,7 @@ export class Hud {
     this.hidePromotion();
     this.clearToast();
     this.gameover.classList.add("hidden");
+    this.barMemory = null;
   }
 
   onOverlayClick(handler: () => void): void {
@@ -164,10 +165,79 @@ export class Hud {
   private duelTimer = byId("duel-timer");
   private enemyBar = byId("enemy-health");
   private myBar = byId("my-health");
-  private weaponText = byId("duel-weapon");
+  private weaponName = byId("weapon-name");
+  private ammoCount = byId("ammo-count");
+  private reloadRing = byId("reload-ring");
+  private reloadLabel = byId("reload-label");
   private cardsRoot = byId("cards");
   private cardWhite = byId("card-white");
   private cardBlack = byId("card-black");
+  /** Last healths shown, for the chip-off effect (plan hud, D6); cleared with the duel. */
+  private barMemory: { my: number | null; enemy: number | null } | null = null;
+
+  private static WEAPON_CLASSES = ["weapon-pistol", "weapon-shotgun", "weapon-smg", "weapon-assault_rifle", "weapon-heavy"];
+
+  /** The duel HUD (plan hud, D8), or hide it with null. */
+  setDuelHud(view: DuelHudView | null): void {
+    this.duel.classList.toggle("hidden", view === null);
+    this.crosshair.classList.remove(...Hud.WEAPON_CLASSES);
+    if (!view) {
+      this.barMemory = null;
+      return;
+    }
+    this.crosshair.classList.add(`weapon-${view.weapon.kind}`);
+    this.setBanner(view);
+    this.duelTimer.textContent = view.timer;
+    this.duelTimer.classList.toggle("urgent", view.urgent);
+    const prev = this.barMemory ?? { my: null as number | null, enemy: null as number | null };
+    this.setBar(this.enemyBar, view.enemyHealth, prev.enemy);
+    this.setBar(this.myBar, view.myHealth, prev.my);
+    this.barMemory = { my: view.myHealth, enemy: view.enemyHealth };
+    const w = view.weapon;
+    this.weaponName.textContent = w.name;
+    this.ammoCount.textContent = ammoText(w.ammo, w.magazine);
+    const reloading = w.reloadProgress !== null;
+    this.reloadLabel.classList.toggle("hidden", !reloading);
+    this.reloadRing.classList.toggle("hidden", !reloading);
+    if (reloading) this.reloadRing.style.setProperty("--p", String(w.reloadProgress));
+  }
+
+  private setBanner(view: DuelHudView): void {
+    const a = this.duelBanner.querySelector(".attacker") as HTMLElement;
+    const d = this.duelBanner.querySelector(".defender") as HTMLElement;
+    a.textContent = pieceGlyph(view.banner.attacker.kind);
+    d.textContent = pieceGlyph(view.banner.defender.kind);
+    a.className = `glyph attacker side-${view.banner.attacker.color}`;
+    d.className = `glyph defender side-${view.banner.defender.color}`;
+    this.duelBanner.title = bannerText(view.banner.attacker, view.banner.defender);
+  }
+
+  /** A health bar: fill + value, with the chip-off layer fading on damage (plan hud, D6). */
+  private setBar(bar: HTMLElement, health: number | null, prev: number | null): void {
+    const fill = bar.querySelector(".fill") as HTMLElement;
+    const chip = bar.querySelector(".chip") as HTMLElement;
+    const value = bar.querySelector(".value") as HTMLElement;
+    const width = health ?? 0;
+    fill.style.transition = "none";
+    chip.style.transition = "none";
+    if (health !== null && prev !== null && health < prev) {
+      // The lost part lingers at the old width, then shrinks away fading.
+      chip.style.width = `${prev}%`;
+      chip.style.opacity = "1";
+      void chip.offsetWidth;
+      chip.style.transition = "width 400ms ease-out, opacity 400ms ease-out";
+      chip.style.width = `${width}%`;
+      chip.style.opacity = "0";
+    } else {
+      chip.style.width = `${width}%`;
+      chip.style.opacity = "0";
+      void chip.offsetWidth;
+    }
+    void fill.offsetWidth;
+    fill.style.transition = "width 150ms";
+    fill.style.width = `${width}%`;
+    value.textContent = health === null ? "–" : String(health);
+  }
 
   /** The two board-view player cards (plan hud, D1), or hide them with null. */
   setCards(cards: { white: PlayerCardView; black: PlayerCardView } | null): void {
@@ -191,21 +261,6 @@ export class Hud {
         return s;
       }),
     );
-  }
-
-  /** The duel HUD (plan D2), or hide it with null. */
-  setDuelHud(view: DuelHudView | null): void {
-    this.duel.classList.toggle("hidden", view === null);
-    if (!view) return;
-    const banner = bannerText(view.banner.attacker, view.banner.defender);
-    this.duelBanner.textContent = banner;
-    this.duelBanner.title = banner;
-    this.duelTimer.textContent = view.timer;
-    this.duelTimer.classList.toggle("urgent", view.urgent);
-    setBar(this.enemyBar, view.enemyHealth);
-    setBar(this.myBar, view.myHealth);
-    const w = view.weapon;
-    this.weaponText.textContent = `${w.name} ${w.reloadProgress !== null ? "Reloading…" : ammoText(w.ammo, w.magazine)}`;
   }
 
   /** Short message for 2 s (plan D9). */
@@ -267,10 +322,4 @@ export class Hud {
       .map(([k, v]) => `${k}: ${v}`)
       .join("\n");
   }
-}
-
-/** A health bar element: `.fill` width and `.value` text from 0..100; a dash while unknown. */
-function setBar(bar: HTMLElement, health: number | null): void {
-  (bar.querySelector(".fill") as HTMLElement).style.width = `${health ?? 0}%`;
-  (bar.querySelector(".value") as HTMLElement).textContent = health === null ? "–" : String(health);
 }
