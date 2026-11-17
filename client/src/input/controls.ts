@@ -81,6 +81,7 @@ export class Controls {
       fire: this.firing,
       reload: this.reload.take(),
       jump: this.jump.take(),
+      ability: false,
       view_tick: 0,
     };
   }

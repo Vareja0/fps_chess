@@ -2,7 +2,18 @@
 // same numbers (plan: docs/plans/movement-feel.md, M1-M10).
 import { describe, expect, test } from "vitest";
 import type { InputFrame } from "../net/protocol";
-import { atRest, BODY_HALF, BODY_HEIGHT, GRAVITY, MAX_SPEED, step, type MotionState } from "./movement";
+import {
+  abilityFromWire,
+  atRest,
+  BODY_HALF,
+  BODY_HEIGHT,
+  GRAVITY,
+  MAX_SPEED,
+  readyAbility,
+  step,
+  traitFor,
+  type MotionState,
+} from "./movement";
 import type { Aabb } from "../net/protocol";
 
 const DT = 1 / 30;
@@ -16,6 +27,7 @@ const input = (move_x: number, move_z: number, jump = false): InputFrame => ({
   fire: false,
   reload: false,
   jump,
+  ability: false,
   view_tick: 0,
 });
 
@@ -82,7 +94,7 @@ describe("movement step", () => {
   });
 
   test("there is no friction in the air", () => {
-    const s: MotionState = { pos: [0, 5, 0], vel: [0, 0, -8], onGround: false };
+    const s: MotionState = { pos: [0, 5, 0], vel: [0, 0, -8], onGround: false, ability: readyAbility() };
     expect(hspeed(step(s, input(0, 0), DT, []))).toBeCloseTo(8, 3);
   });
 
@@ -128,7 +140,7 @@ describe("movement step", () => {
   });
 
   test("a runner slides along a wall", () => {
-    const s = step({ pos: [19.6, 0, 0], vel: [8, 0, 8], onGround: true }, input(1, -1), DT, [eastWall]);
+    const s = step({ pos: [19.6, 0, 0], vel: [8, 0, 8], onGround: true, ability: readyAbility() }, input(1, -1), DT, [eastWall]);
     expect(s.pos[0]).toBeCloseTo(19.6, 4);
     expect(s.vel[0]).toBe(0);
     expect(s.pos[2]).toBeGreaterThan(0);
@@ -181,5 +193,32 @@ describe("movement step", () => {
       s = step(s, input(0, 0), DT, []);
       expect([s.pos[1], s.vel[1], s.onGround]).toEqual([0, 0, true]);
     }
+  });
+});
+
+describe("traits (plan traits D2, D3)", () => {
+  test("T1: each piece has its trait", () => {
+    expect((["pawn", "knight", "bishop", "rook", "queen", "king"] as const).map(traitFor)).toEqual([
+      "charge",
+      "double_jump",
+      "diagonal_dash",
+      "sprint",
+      "dash",
+      "blink",
+    ]);
+  });
+
+  test("T13: a duelist at rest has its trait ready", () => {
+    expect(atRest([1, 0, 2]).ability).toEqual({ cooldown: 0, active: 0, dir: [0, 0], airJumpUsed: false, held: false });
+  });
+
+  test("the wire's ability state maps onto the client's", () => {
+    expect(abilityFromWire({ cooldown: 42, active: 3, dir: [0.6, -0.8], air_jump_used: true, held: true })).toEqual({
+      cooldown: 42,
+      active: 3,
+      dir: [0.6, -0.8],
+      airJumpUsed: true,
+      held: true,
+    });
   });
 });

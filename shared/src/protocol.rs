@@ -32,6 +32,10 @@ pub struct InputFrame {
     /// Asks for a jump; sent on one frame per key press.
     #[serde(default)]
     pub jump: bool,
+    /// The trait key (Shift) is held in this frame (plan traits D1); press
+    /// traits start on its press edge, the rook's sprint while it is held.
+    #[serde(default)]
+    pub ability: bool,
     /// The server tick the client's interpolated view showed when this frame
     /// was sampled; the server rewinds hit detection to it, capped (plan
     /// lag-compensation D3). 0 = no information (present).
@@ -52,6 +56,7 @@ impl InputFrame {
             fire: false,
             reload: false,
             jump: false,
+            ability: false,
             view_tick: 0,
         }
     }
@@ -121,6 +126,8 @@ pub struct EntityState {
     /// client reconciles exactly (ADR-0007).
     pub vel: [f32; 3],
     pub on_ground: bool,
+    /// The trait's state, part of the motion state (plan traits D2).
+    pub ability: crate::movement::AbilityState,
     pub yaw: f32,
 }
 
@@ -363,6 +370,26 @@ mod tests {
     }
 
     #[test]
+    fn ability_defaults_to_false() {
+        let without: ClientMessage = serde_json::from_str(
+            r#"{"type":"input","seq":1,"move_x":0,"move_z":0,"yaw":0,"pitch":0,"fire":false}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            without,
+            ClientMessage::Input(InputFrame { ability: false, .. })
+        ));
+        let with: ClientMessage = serde_json::from_str(
+            r#"{"type":"input","seq":1,"move_x":0,"move_z":0,"yaw":0,"pitch":0,"fire":false,"ability":true}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            with,
+            ClientMessage::Input(InputFrame { ability: true, .. })
+        ));
+    }
+
+    #[test]
     fn jump_defaults_to_false() {
         let without: ClientMessage = serde_json::from_str(
             r#"{"type":"input","seq":1,"move_x":0,"move_z":0,"yaw":0,"pitch":0,"fire":false}"#,
@@ -423,6 +450,7 @@ mod tests {
                 pos: [0.0; 3],
                 vel: [0.0; 3],
                 on_ground: true,
+                ability: Default::default(),
                 yaw: 0.0,
             }],
             shots: vec![ShotEvent {
@@ -464,6 +492,7 @@ mod tests {
                     fire: _,
                     reload: _,
                     jump: _,
+                    ability: _,
                     view_tick: _,
                 }) => "input",
                 ClientMessage::Ping { .. } => "ping",
@@ -713,9 +742,24 @@ mod tests {
             pos: [0.0, 0.5, 0.0],
             vel: [1.0, 2.0, 3.0],
             on_ground: false,
+            ability: crate::movement::AbilityState {
+                cooldown: 42,
+                active: 3,
+                dir: [0.6, -0.8],
+                air_jump_used: true,
+                held: true,
+            },
             yaw: 0.0,
         };
-        let v = serde_json::to_value(e).unwrap();
+        let v = serde_json::to_value(&e).unwrap();
+        assert_eq!(
+            v["ability"],
+            json(
+                r#"{"cooldown":42,"active":3,"dir":[0.6000000238418579,-0.800000011920929],"air_jump_used":true,"held":true}"#
+            )
+        );
+        let back: EntityState = serde_json::from_value(v.clone()).unwrap();
+        assert_eq!(back, e);
         assert_eq!(v["vel"], json("[1.0,2.0,3.0]"));
         assert_eq!(v["on_ground"], false);
     }

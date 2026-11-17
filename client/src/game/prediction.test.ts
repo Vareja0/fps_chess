@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Aabb, InputFrame, Vec3 } from "../net/protocol";
-import { frameFor, neutralFrame, type MotionState } from "./movement";
+import { frameFor, neutralFrame, readyAbility, type MotionState } from "./movement";
 import { Predictor } from "./prediction";
 
 /** One tick from rest at 60 m/s²: 2 m/s, so 2/30 m. */
@@ -15,11 +15,12 @@ const forward = (seq: number): InputFrame => ({
   fire: false,
   reload: false,
   jump: false,
+  ability: false,
   view_tick: 0,
 });
 
 const near = (a: Vec3, b: Vec3) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i], 6));
-const server = (pos: Vec3, vel: Vec3, onGround = true): MotionState => ({ pos, vel, onGround });
+const server = (pos: Vec3, vel: Vec3, onGround = true): MotionState => ({ pos, vel, onGround, ability: readyAbility() });
 
 describe("Predictor on the motion state", () => {
   test("builds up speed like the server", () => {
@@ -53,7 +54,7 @@ describe("Predictor on the motion state", () => {
     p.reset([0, 0, 0]);
     p.apply(forward(1));
     p.reset([5, 0, 5]);
-    expect(p.state).toEqual({ pos: [5, 0, 5], vel: [0, 0, 0], onGround: true });
+    expect(p.state).toEqual({ pos: [5, 0, 5], vel: [0, 0, 0], onGround: true, ability: readyAbility() });
     near(p.drawn(0), [5, 0, 5]);
   });
 
@@ -89,7 +90,7 @@ describe("Predictor on the motion state", () => {
     expect(p.state).toEqual(kept);
     // A later reconcile replays nothing: the server state is taken as is.
     p.reconcile(server([3, 0, 3], [0, 0, -4]), 0);
-    expect(p.state).toEqual({ pos: [3, 0, 3], vel: [0, 0, -4], onGround: true });
+    expect(p.state).toEqual({ pos: [3, 0, 3], vel: [0, 0, -4], onGround: true, ability: readyAbility() });
   });
 
   test("hands out copies, never its own arrays", () => {
@@ -148,6 +149,7 @@ describe("frames while in a duel", () => {
       fire: false,
       reload: false,
       jump: false,
+      ability: false,
       view_tick: 0,
     });
   });

@@ -10,7 +10,7 @@ use std::{collections::VecDeque, f32::consts::PI};
 use shared::{
     arena::{self, Aabb, Arena},
     chess::{Color, Piece},
-    movement::{self, MotionState},
+    movement::{self, MotionState, Trait},
     protocol::{DuelRole, EntityKind, EntityState, InputFrame, ShotEvent},
     weapons::WeaponKind,
     TICK_DT,
@@ -92,6 +92,8 @@ struct Seat {
     ack: u32,
     away_since: Option<Instant>,
     grace_left: Duration,
+    /// The movement trait of the piece this seat plays (plan traits D3).
+    trait_: Trait,
 }
 
 pub struct Duel {
@@ -144,6 +146,7 @@ impl Duel {
                     ack: e.ack,
                     away_since: None,
                     grace_left: GRACE_PERIOD,
+                    trait_: movement::trait_for(piece.kind),
                 },
             )
         });
@@ -279,6 +282,7 @@ impl Duel {
                 &mut seat.pending,
                 &mut seat.ack,
                 &self.arena.boxes,
+                seat.trait_,
             );
             if let Some(frame) = applied.last {
                 self.combat.aim(ROLES[i], &frame, applied.reload);
@@ -357,6 +361,7 @@ impl Duel {
                 pos: t.motion.pos,
                 vel: t.motion.vel,
                 on_ground: t.motion.on_ground,
+                ability: t.motion.ability,
                 yaw: t.yaw,
             });
         }
@@ -397,6 +402,7 @@ fn apply_inputs(
     pending: &mut VecDeque<InputFrame>,
     ack: &mut u32,
     boxes: &[Aabb],
+    trait_: Trait,
 ) -> Applied {
     let Ok(mut t) = world.get::<&mut Transform>(entity) else {
         pending.clear();
@@ -408,10 +414,10 @@ fn apply_inputs(
         let values = [input.move_x, input.move_z, input.yaw, input.pitch];
         if !values.iter().all(|v| v.is_finite()) {
             let neutral = InputFrame::neutral(input.seq, t.yaw, 0.0);
-            t.motion = movement::step(t.motion, &neutral, TICK_DT, boxes);
+            t.motion = movement::step(t.motion, &neutral, TICK_DT, boxes, Some(trait_));
             continue;
         }
-        t.motion = movement::step(t.motion, &input, TICK_DT, boxes);
+        t.motion = movement::step(t.motion, &input, TICK_DT, boxes, Some(trait_));
         t.yaw = input.yaw;
         applied.reload |= input.reload;
         applied.last = Some(input);

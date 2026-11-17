@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { CameraFeel } from "./cameraFeel";
-import type { MotionState } from "./movement";
+import { readyAbility, type MotionState } from "./movement";
 
 const DEG = Math.PI / 180;
 const at60 = 1000 / 60;
-const state = (vel: [number, number, number], onGround = true): MotionState => ({ pos: [0, 0, 0], vel, onGround });
+const state = (vel: [number, number, number], onGround = true): MotionState => ({ pos: [0, 0, 0], vel, onGround, ability: readyAbility() });
 
 describe("CameraFeel", () => {
   test("standing still: no offset, roll or FOV change", () => {

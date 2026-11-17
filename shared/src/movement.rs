@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     arena::{Aabb, BODY_HALF, BODY_HEIGHT},
+    chess::PieceKind,
     protocol::InputFrame,
 };
 
@@ -33,6 +34,77 @@ fn overlaps(feet: [f32; 3], b: &Aabb) -> bool {
         && feet[1] + BODY_HEIGHT > b.min[1]
 }
 
+/// A piece's movement trait in duels (glossary: **Trait**; plan traits D3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Trait {
+    /// Pawn: a burst forward along the facing.
+    Charge,
+    /// Knight: one more jump in the air.
+    DoubleJump,
+    /// Bishop: a dash along a facing-relative diagonal.
+    DiagonalDash,
+    /// Rook: faster while held, slow to turn.
+    Sprint,
+    /// Queen: a dash in any direction.
+    Dash,
+    /// King: a short teleport.
+    Blink,
+}
+
+/// The trait a duelist playing `kind` has.
+pub fn trait_for(kind: PieceKind) -> Trait {
+    match kind {
+        PieceKind::Pawn => Trait::Charge,
+        PieceKind::Knight => Trait::DoubleJump,
+        PieceKind::Bishop => Trait::DiagonalDash,
+        PieceKind::Rook => Trait::Sprint,
+        PieceKind::Queen => Trait::Dash,
+        PieceKind::King => Trait::Blink,
+    }
+}
+
+/// Input frames after a start before the trait may start again (0: none).
+pub fn trait_cooldown(t: Trait) -> u16 {
+    match t {
+        Trait::Charge => CHARGE_COOLDOWN,
+        Trait::DiagonalDash | Trait::Dash => DASH_COOLDOWN,
+        Trait::Blink => BLINK_COOLDOWN,
+        Trait::DoubleJump | Trait::Sprint => 0,
+    }
+}
+
+/// Pawn charge: speed, frames, cooldown (_tuning_).
+pub const CHARGE_SPEED: f32 = 14.0;
+pub const CHARGE_TICKS: u8 = 15;
+pub const CHARGE_COOLDOWN: u16 = 150;
+/// Bishop and queen dashes: speed, frames (4 m), cooldown.
+pub const DASH_SPEED: f32 = 20.0;
+pub const DASH_TICKS: u8 = 6;
+pub const DASH_COOLDOWN: u16 = 90;
+/// Rook sprint: top speed and how fast its heading may turn, rad/s.
+pub const SPRINT_SPEED: f32 = 13.0;
+pub const SPRINT_TURN: f32 = std::f32::consts::FRAC_PI_2;
+/// King blink: distance (one square), cooldown, sweep step.
+pub const BLINK_DISTANCE: f32 = 4.0;
+pub const BLINK_COOLDOWN: u16 = 300;
+pub const BLINK_STEP: f32 = 0.1;
+
+/// A trait's state inside the motion state (plan traits D2): counted in
+/// input frames, so prediction replays it exactly.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct AbilityState {
+    /// Frames until the trait may start again.
+    pub cooldown: u16,
+    /// Frames of a running dash or charge still to apply.
+    pub active: u8,
+    /// The running dash's horizontal unit direction (x, z).
+    pub dir: [f32; 2],
+    /// The knight's air jump is spent until it lands.
+    pub air_jump_used: bool,
+    /// The trait key was held in the previous frame (press-edge detection).
+    pub held: bool,
+}
+
 /// A duelist's motion state (glossary: **Motion state**).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct MotionState {
@@ -40,25 +112,36 @@ pub struct MotionState {
     pub pos: [f32; 3],
     pub vel: [f32; 3],
     pub on_ground: bool,
+    pub ability: AbilityState,
 }
 
 impl MotionState {
-    /// Standing still on the ground at `pos`.
+    /// Standing still on the ground at `pos`, trait ready.
     pub fn at_rest(pos: [f32; 3]) -> Self {
         Self {
             pos,
             vel: [0.0; 3],
             on_ground: true,
+            ability: AbilityState::default(),
         }
     }
 }
 
 /// Advance `state` by one input frame over `dt` seconds, colliding with
-/// `boxes` and the floor at y = 0 (plans: movement-feel D2, arena D3).
+/// `boxes` and the floor at y = 0, with the duelist's `trait_` (`None`: no
+/// trait) (plans: movement-feel D2, arena D3, traits D5).
 ///
 /// Yaw 0 looks down -Z (Three.js camera convention). `move_z` +1 is
 /// forward, `move_x` +1 is strafe right. Diagonal input is normalised.
-pub fn step(state: MotionState, input: &InputFrame, dt: f32, boxes: &[Aabb]) -> MotionState {
+pub fn step(
+    state: MotionState,
+    input: &InputFrame,
+    dt: f32,
+    boxes: &[Aabb],
+    trait_: Option<Trait>,
+) -> MotionState {
+    let _ = trait_;
+    let ability = state.ability;
     let [mut vx, mut vy, mut vz] = state.vel;
     let on_ground = state.on_ground;
 
@@ -138,6 +221,7 @@ pub fn step(state: MotionState, input: &InputFrame, dt: f32, boxes: &[Aabb]) -> 
         pos,
         vel: [vx, vy, vz],
         on_ground,
+        ability,
     }
 }
 
@@ -146,6 +230,11 @@ mod tests {
     use super::*;
 
     const DT: f32 = 1.0 / 30.0;
+
+    /// The step for a duelist with no trait (every pre-trait test).
+    fn step(state: MotionState, input: &InputFrame, dt: f32, boxes: &[Aabb]) -> MotionState {
+        super::step(state, input, dt, boxes, None)
+    }
 
     fn input(move_x: f32, move_z: f32, jump: bool) -> InputFrame {
         InputFrame {
@@ -157,6 +246,7 @@ mod tests {
             fire: false,
             reload: false,
             jump,
+            ability: false,
             view_tick: 0,
         }
     }
@@ -167,6 +257,32 @@ mod tests {
 
     fn close(a: f32, b: f32) {
         assert!((a - b).abs() < 1e-3, "{a} vs {b}");
+    }
+
+    #[test]
+    fn each_piece_has_its_trait() {
+        use PieceKind::*;
+        let traits = [Pawn, Knight, Bishop, Rook, Queen, King].map(trait_for);
+        assert_eq!(
+            traits,
+            [
+                Trait::Charge,
+                Trait::DoubleJump,
+                Trait::DiagonalDash,
+                Trait::Sprint,
+                Trait::Dash,
+                Trait::Blink
+            ]
+        );
+    }
+
+    #[test]
+    fn a_duelist_at_rest_has_its_trait_ready() {
+        assert_eq!(
+            MotionState::at_rest([1.0, 0.0, 2.0]).ability,
+            AbilityState::default()
+        );
+        assert_eq!(AbilityState::default().cooldown, 0);
     }
 
     #[test]
@@ -267,6 +383,7 @@ mod tests {
             on_ground: false,
             pos: [0.0, 5.0, 0.0],
             vel: [0.0, 0.0, -8.0],
+            ability: AbilityState::default(),
         };
         close(hspeed(&step(s, &input(0.0, 0.0, false), DT, &[])), 8.0);
     }
@@ -327,6 +444,7 @@ mod tests {
             pos: [19.6, 0.0, 0.0],
             vel: [8.0, 0.0, 8.0],
             on_ground: true,
+            ability: AbilityState::default(),
         };
         let s = step(s, &input(1.0, -1.0, false), DT, &boxes);
         near(s.pos[0], 19.6);

@@ -46,6 +46,7 @@ fn frame(seq: u32, move_z: f32, yaw: f32, fire: bool) -> InputFrame {
         fire,
         reload: false,
         jump: false,
+        ability: false,
         view_tick: 0,
     }
 }
@@ -289,6 +290,7 @@ fn each_side_sees_its_own_and_its_enemys_weapon() {
 fn jump(seq: u32) -> InputFrame {
     InputFrame {
         jump: true,
+        ability: false,
         ..frame(seq, 0.0, PI, false)
     }
 }

@@ -524,6 +524,7 @@ mod tests {
             fire,
             reload: false,
             jump: false,
+            ability: false,
             view_tick: 0,
         }
     }

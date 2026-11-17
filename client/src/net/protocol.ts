@@ -32,6 +32,8 @@ export interface InputFrame {
   fire: boolean;
   reload: boolean;
   jump: boolean;
+  /** The trait key (Shift) is held in this frame (plan traits D1). */
+  ability: boolean;
   /** The server tick the interpolated view showed when sampled; 0 = none (mirror of InputFrame). */
   view_tick: number;
 }
@@ -120,7 +122,18 @@ export interface EntityState {
   pos: Vec3;
   vel: Vec3;
   on_ground: boolean;
+  /** The trait's state, part of the motion state (plan traits D2). */
+  ability: AbilityWire;
   yaw: number;
+}
+
+/** Mirror of `shared::movement::AbilityState` on the wire. */
+export interface AbilityWire {
+  cooldown: number;
+  active: number;
+  dir: [number, number];
+  air_jump_used: boolean;
+  held: boolean;
 }
 
 export type PhaseView =

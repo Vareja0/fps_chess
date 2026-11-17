@@ -2,7 +2,7 @@
 // state step, so client prediction agrees with the server. JS computes in
 // doubles where the server uses f32; reconciliation absorbs the difference.
 // Plans: docs/plans/movement-feel.md, docs/plans/arena.md.
-import type { Aabb, InputFrame, Vec3 } from "../net/protocol";
+import type { AbilityWire, Aabb, InputFrame, PieceKind, Vec3 } from "../net/protocol";
 
 export const MAX_SPEED = 8;
 export const GROUND_ACCEL = 60;
@@ -14,22 +14,87 @@ export const GRAVITY = 20;
 export const BODY_HALF = 0.4;
 export const BODY_HEIGHT = 1.8;
 
+/** A piece's movement trait in duels (glossary: Trait; plan traits D3). */
+export type Trait = "charge" | "double_jump" | "diagonal_dash" | "sprint" | "dash" | "blink";
+
+const TRAIT_OF: Record<PieceKind, Trait> = {
+  pawn: "charge",
+  knight: "double_jump",
+  bishop: "diagonal_dash",
+  rook: "sprint",
+  queen: "dash",
+  king: "blink",
+};
+
+/** The trait a duelist playing `kind` has (mirror of `trait_for`). */
+export function traitFor(kind: PieceKind): Trait {
+  return TRAIT_OF[kind];
+}
+
+export const CHARGE_SPEED = 14;
+export const CHARGE_TICKS = 15;
+export const CHARGE_COOLDOWN = 150;
+export const DASH_SPEED = 20;
+export const DASH_TICKS = 6;
+export const DASH_COOLDOWN = 90;
+export const SPRINT_SPEED = 13;
+export const SPRINT_TURN = Math.PI / 2;
+export const BLINK_DISTANCE = 4;
+export const BLINK_COOLDOWN = 300;
+export const BLINK_STEP = 0.1;
+
+/** Frames after a start before the trait may start again (0: none); mirror of `trait_cooldown`. */
+export function traitCooldown(t: Trait): number {
+  switch (t) {
+    case "charge":
+      return CHARGE_COOLDOWN;
+    case "diagonal_dash":
+    case "dash":
+      return DASH_COOLDOWN;
+    case "blink":
+      return BLINK_COOLDOWN;
+    default:
+      return 0;
+  }
+}
+
+/** A trait's state inside the motion state (mirror of `AbilityState`), counted in input frames. */
+export interface AbilityState {
+  cooldown: number;
+  active: number;
+  /** The running dash's horizontal unit direction (x, z). */
+  dir: [number, number];
+  airJumpUsed: boolean;
+  held: boolean;
+}
+
+/** The trait ready, nothing running. */
+export function readyAbility(): AbilityState {
+  return { cooldown: 0, active: 0, dir: [0, 0], airJumpUsed: false, held: false };
+}
+
+/** The wire's ability state as the client's. */
+export function abilityFromWire(w: AbilityWire): AbilityState {
+  return { cooldown: w.cooldown, active: w.active, dir: [w.dir[0], w.dir[1]], airJumpUsed: w.air_jump_used, held: w.held };
+}
+
 /** A duelist's motion state (glossary: Motion state). */
 export interface MotionState {
   /** Feet position. */
   pos: Vec3;
   vel: Vec3;
   onGround: boolean;
+  ability: AbilityState;
 }
 
 /** An independent copy of a motion state. */
 export function cloneState(s: MotionState): MotionState {
-  return { pos: [...s.pos], vel: [...s.vel], onGround: s.onGround };
+  return { pos: [...s.pos], vel: [...s.vel], onGround: s.onGround, ability: { ...s.ability, dir: [...s.ability.dir] } };
 }
 
-/** Standing still on the ground at `pos`. */
+/** Standing still on the ground at `pos`, trait ready. */
 export function atRest(pos: Vec3): MotionState {
-  return { pos: [...pos], vel: [0, 0, 0], onGround: true };
+  return { pos: [...pos], vel: [0, 0, 0], onGround: true, ability: readyAbility() };
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -46,8 +111,19 @@ function overlaps(feet: Vec3, b: Aabb): boolean {
   );
 }
 
-/** Advance `state` by one input frame over `dt` seconds, colliding with `boxes` and the floor. */
-export function step(state: MotionState, input: InputFrame, dt: number, boxes: readonly Aabb[]): MotionState {
+/**
+ * Advance `state` by one input frame over `dt` seconds, colliding with
+ * `boxes` and the floor, with the duelist's trait (`null`: none).
+ */
+export function step(
+  state: MotionState,
+  input: InputFrame,
+  dt: number,
+  boxes: readonly Aabb[],
+  trait: Trait | null = null,
+): MotionState {
+  void trait;
+  const ability = { ...state.ability, dir: [...state.ability.dir] as [number, number] };
   let [vx, vy, vz] = state.vel;
   const onGround = state.onGround;
 
@@ -119,12 +195,12 @@ export function step(state: MotionState, input: InputFrame, dt: number, boxes: r
       vel[axis] = 0;
     }
   }
-  return { pos, vel, onGround: landed };
+  return { pos, vel, onGround: landed, ability };
 }
 
 /** A frame that moves nothing and asks for nothing, sent while the pointer is unlocked (plan D11). */
 export function neutralFrame(seq: number, yaw: number, pitch: number): InputFrame {
-  return { seq, move_x: 0, move_z: 0, yaw, pitch, fire: false, reload: false, jump: false, view_tick: 0 };
+  return { seq, move_x: 0, move_z: 0, yaw, pitch, fire: false, reload: false, jump: false, ability: false, view_tick: 0 };
 }
 
 /**

@@ -8,6 +8,7 @@ const entity = (id: number, x: number): EntityState => ({
   pos: [x, 0, 0],
   vel: [0, 0, 0],
   on_ground: true,
+  ability: { cooldown: 0, active: 0, dir: [0, 0], air_jump_used: false, held: false },
   yaw: 0,
 });
 

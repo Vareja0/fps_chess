@@ -10,7 +10,7 @@ import { ClientMatch, type Effect } from "./game/clientMatch";
 import { ownTracerLength } from "./game/arena";
 import { aimDir, cameraSpaceToWorld, EYE_HEIGHT } from "./game/aim";
 import { advance } from "./game/fixedStep";
-import { frameFor } from "./game/movement";
+import { abilityFromWire, frameFor } from "./game/movement";
 import { CameraFeel } from "./game/cameraFeel";
 import { diffMoves } from "./game/boardDiff";
 import { kingSquare } from "./game/board";
@@ -412,7 +412,10 @@ conn.onMessage((msg) => {
       serverTick = msg.tick;
       interp.push(msg.entities, msg.tick);
       const me = msg.entities.find((e) => e.id === match.myId);
-      if (me) predictor.reconcile({ pos: me.pos, vel: me.vel, onGround: me.on_ground }, msg.ack_input_seq);
+      if (me) predictor.reconcile(
+          { pos: me.pos, vel: me.vel, onGround: me.on_ground, ability: abilityFromWire(me.ability) },
+          msg.ack_input_seq,
+        );
       break;
     }
     case "pong":
