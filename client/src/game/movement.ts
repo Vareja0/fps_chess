@@ -111,6 +111,14 @@ function overlaps(feet: Vec3, b: Aabb): boolean {
   );
 }
 
+/** `from` turned towards `to` (`atan2(z, x)` headings) by at most `max`; a reversal turns the positive way. */
+function turnTowards(from: number, to: number, max: number): number {
+  const TAU = 2 * Math.PI;
+  let delta = (((to - from) % TAU) + TAU) % TAU;
+  if (delta > Math.PI) delta -= TAU;
+  return from + clamp(delta, -max, max);
+}
+
 /**
  * Where a blink from `from` along the unit horizontal `dir` ends: swept in
  * `BLINK_STEP` increments up to `BLINK_DISTANCE`, the last position whose
@@ -217,6 +225,22 @@ export function step(
     vx = ability.dir[0] * speed;
     vz = ability.dir[1] * speed;
     ability.active -= 1;
+  } else if (trait === "sprint" && input.ability && onGround && mz > 0) {
+    // The rook's sprint: faster, and its heading turns slowly (D8).
+    const speed = Math.hypot(vx, vz);
+    const wishHeading = Math.atan2(wz, wx);
+    const heading = speed >= 1 ? turnTowards(Math.atan2(vz, vx), wishHeading, SPRINT_TURN * dt) : wishHeading;
+    const dx = Math.cos(heading) * SPRINT_SPEED - vx;
+    const dz = Math.sin(heading) * SPRINT_SPEED - vz;
+    const gap = Math.hypot(dx, dz);
+    const maxStep = GROUND_ACCEL * dt;
+    if (gap <= maxStep) {
+      vx += dx;
+      vz += dz;
+    } else {
+      vx += (dx / gap) * maxStep;
+      vz += (dz / gap) * maxStep;
+    }
   } else if (onGround && !wishing) {
     const speed = Math.hypot(vx, vz);
     const slowed = Math.max(0, speed - GROUND_FRICTION * dt);

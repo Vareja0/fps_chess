@@ -388,3 +388,44 @@ describe("knight double jump (traits T10)", () => {
     expect(q.vel[1]).toBeCloseTo(qy - GRAVITY * DT, 4);
   });
 });
+
+describe("rook sprint (traits T11, T11b, T12)", () => {
+  const headingOff = (s: MotionState, x: number, z: number) =>
+    (Math.acos(Math.max(-1, Math.min(1, (s.vel[0] * x + s.vel[2] * z) / (hspeed(s) * Math.hypot(x, z))))) * 180) / Math.PI;
+
+  test("T11: the rook sprints to 13 m/s and eases back when it lets go", () => {
+    let s = atRest([0, 0, 0]);
+    for (const expected of [2, 4, 6, 8, 10, 12, 13, 13]) {
+      s = tstep(s, ab(0, 1, true), "sprint");
+      expect(hspeed(s)).toBeCloseTo(expected, 3);
+    }
+    for (const expected of [11, 9, 8]) {
+      s = tstep(s, ab(0, 1, false), "sprint");
+      expect(hspeed(s)).toBeCloseTo(expected, 3);
+    }
+  });
+
+  test("T11/T11b: a sprint turns at most 90 degrees a second", () => {
+    const running: MotionState = { ...atRest([0, 0, 0]), vel: [0, 0, -13] };
+    const turn: InputFrame = { ...ab(0, 1, true), yaw: -Math.PI / 2 };
+    expect(headingOff(tstep(running, turn, "sprint"), 0, -1)).toBeCloseTo(3, 1);
+    const back: InputFrame = { ...ab(0, 1, true), yaw: Math.PI };
+    expect(headingOff(tstep(running, back, "sprint"), 0, -1)).toBeCloseTo(3, 1);
+    expect(headingOff(tstep(atRest([0, 0, 0]), turn, "sprint"), 1, 0)).toBeLessThan(0.01);
+  });
+
+  test("T11: sprint needs forward input and the ground", () => {
+    let s = atRest([0, 0, 0]);
+    for (let i = 0; i < 10; i++) s = tstep(s, ab(1, 0, true), "sprint");
+    expect(hspeed(s)).toBeCloseTo(8, 3);
+    const flying: MotionState = { pos: [0, 3, 0], vel: [0, 0, -13], onGround: false, ability: readyAbility() };
+    expect(hspeed(tstep(flying, ab(0, 1, true), "sprint"))).toBeCloseTo(12.5, 3);
+  });
+
+  test("T12: traits without a cooldown never set one", () => {
+    for (const t of ["sprint", "double_jump"] as const) {
+      const s = tstep(atRest([0, 0, 0]), ab(0, 1, true), t);
+      expect([s.ability.cooldown, s.ability.active]).toEqual([0, 0]);
+    }
+  });
+});

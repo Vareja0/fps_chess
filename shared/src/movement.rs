@@ -156,6 +156,17 @@ fn nearest_diagonal(facing: [f32; 2], wish: [f32; 2], wishing: bool) -> [f32; 2]
     best
 }
 
+/// `from` turned towards `to` (radians, `atan2(z, x)` headings) by at most
+/// `max`; an exact reversal turns the positive way (plan traits D8).
+fn turn_towards(from: f32, to: f32, max: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    let mut delta = (to - from).rem_euclid(TAU);
+    if delta > PI {
+        delta -= TAU;
+    }
+    from + delta.clamp(-max, max)
+}
+
 /// Where a blink from `from` along the unit horizontal `dir` ends: swept in
 /// `BLINK_STEP` increments up to `BLINK_DISTANCE`, the last position whose
 /// body overlaps no box, so it never enters or crosses cover (plan traits D6).
@@ -246,6 +257,28 @@ pub fn step(
         vx = ability.dir[0] * speed;
         vz = ability.dir[1] * speed;
         ability.active -= 1;
+    } else if trait_ == Some(Trait::Sprint) && input.ability && on_ground && mz > 0.0 {
+        // The rook's sprint: faster, and its heading turns slowly (D8).
+        let speed = (vx * vx + vz * vz).sqrt();
+        let wish_heading = wz.atan2(wx);
+        let heading = if speed >= 1.0 {
+            turn_towards(vz.atan2(vx), wish_heading, SPRINT_TURN * dt)
+        } else {
+            wish_heading
+        };
+        let (dx, dz) = (
+            heading.cos() * SPRINT_SPEED - vx,
+            heading.sin() * SPRINT_SPEED - vz,
+        );
+        let gap = (dx * dx + dz * dz).sqrt();
+        let max_step = GROUND_ACCEL * dt;
+        if gap <= max_step {
+            vx += dx;
+            vz += dz;
+        } else {
+            vx += dx / gap * max_step;
+            vz += dz / gap * max_step;
+        }
     } else if on_ground && !wishing {
         let speed = (vx * vx + vz * vz).sqrt();
         let slowed = (speed - GROUND_FRICTION * dt).max(0.0);
@@ -588,6 +621,80 @@ mod tests {
         s = fall(s, Trait::Dash);
         let vy = s.vel[1];
         close(jump(s, Trait::Dash).vel[1], vy - GRAVITY * DT);
+    }
+
+    /// Angle in degrees between the horizontal velocity and (x, z).
+    fn heading_off(s: &MotionState, x: f32, z: f32) -> f32 {
+        let dot = (s.vel[0] * x + s.vel[2] * z) / (hspeed(s) * (x * x + z * z).sqrt());
+        dot.clamp(-1.0, 1.0).acos().to_degrees()
+    }
+
+    #[test]
+    fn the_rook_sprints_to_13_m_s_and_eases_back_when_it_lets_go() {
+        let mut s = MotionState::at_rest([0.0; 3]);
+        for expected in [2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 13.0, 13.0] {
+            s = tstep(s, ab(0.0, 1.0, true), Trait::Sprint);
+            close(hspeed(&s), expected);
+        }
+        for expected in [11.0, 9.0, 8.0] {
+            s = tstep(s, ab(0.0, 1.0, false), Trait::Sprint);
+            close(hspeed(&s), expected);
+        }
+    }
+
+    #[test]
+    fn a_sprint_turns_at_most_90_degrees_a_second() {
+        let running = MotionState {
+            vel: [0.0, 0.0, -13.0],
+            ..MotionState::at_rest([0.0; 3])
+        };
+        // Facing +x (yaw -90 degrees), forward held: the wish is 90 degrees off.
+        let turn = InputFrame {
+            yaw: -std::f32::consts::FRAC_PI_2,
+            ..ab(0.0, 1.0, true)
+        };
+        let s = tstep(running, turn.clone(), Trait::Sprint);
+        let off = heading_off(&s, 0.0, -1.0);
+        assert!((off - 3.0).abs() < 0.01, "{off}");
+        // A full reversal turns 3 degrees too.
+        let back = InputFrame {
+            yaw: std::f32::consts::PI,
+            ..ab(0.0, 1.0, true)
+        };
+        let off = heading_off(&tstep(running, back, Trait::Sprint), 0.0, -1.0);
+        assert!((off - 3.0).abs() < 0.01, "{off}");
+        // Below 1 m/s it takes the wish heading at once.
+        let s = tstep(MotionState::at_rest([0.0; 3]), turn, Trait::Sprint);
+        assert!(heading_off(&s, 1.0, 0.0) < 0.01);
+    }
+
+    #[test]
+    fn sprint_needs_forward_input_and_the_ground() {
+        // Strafing only: the normal 8 m/s cap.
+        let mut s = MotionState::at_rest([0.0; 3]);
+        for _ in 0..10 {
+            s = tstep(s, ab(1.0, 0.0, true), Trait::Sprint);
+        }
+        close(hspeed(&s), 8.0);
+        // In the air: air control pulls 13 m/s back towards 8.
+        let flying = MotionState {
+            pos: [0.0, 3.0, 0.0],
+            vel: [0.0, 0.0, -13.0],
+            on_ground: false,
+            ability: AbilityState::default(),
+        };
+        close(
+            hspeed(&tstep(flying, ab(0.0, 1.0, true), Trait::Sprint)),
+            12.5,
+        );
+    }
+
+    #[test]
+    fn traits_without_a_cooldown_never_set_one() {
+        for t in [Trait::Sprint, Trait::DoubleJump] {
+            let s = tstep(MotionState::at_rest([0.0; 3]), ab(0.0, 1.0, true), t);
+            assert_eq!((s.ability.cooldown, s.ability.active), (0, 0), "{t:?}");
+        }
     }
 
     #[test]
