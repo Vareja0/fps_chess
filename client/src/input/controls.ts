@@ -16,6 +16,8 @@ export class Controls {
   private reload = new Latch();
   /** Space: one jump per press (movement-feel D3). */
   private jump = new Latch();
+  /** Shift: a tap shorter than a tick still counts as one held frame (plan traits D1). */
+  private ability = new Latch();
   private seq = 0;
 
   constructor(private element: HTMLElement) {
@@ -23,6 +25,7 @@ export class Controls {
       this.keys.add(e.code);
       if (e.code === "KeyR" && !e.repeat && this.locked) this.reload.press();
       if (e.code === "Space" && !e.repeat && this.locked) this.jump.press();
+      if ((e.code === "ShiftLeft" || e.code === "ShiftRight") && !e.repeat && this.locked) this.ability.press();
     });
     addEventListener("keyup", (e) => this.keys.delete(e.code));
     addEventListener("blur", () => {
@@ -49,10 +52,11 @@ export class Controls {
     this.invertY = settings.invertY;
   }
 
-  /** Forget R and Space presses not yet sent (no real frames while paused or unlocked). */
+  /** Forget R, Space and Shift presses not yet sent (no real frames while paused or unlocked). */
   dropPresses(): void {
     this.reload.take();
     this.jump.take();
+    this.ability.take();
   }
 
   /** The next frame in sequence, moving nothing (plan D11: unlocked in a running duel). */
@@ -81,7 +85,8 @@ export class Controls {
       fire: this.firing,
       reload: this.reload.take(),
       jump: this.jump.take(),
-      ability: false,
+      // Taken first so a tap is consumed even while the key is still held.
+      ability: this.ability.take() || this.keys.has("ShiftLeft") || this.keys.has("ShiftRight"),
       view_tick: 0,
     };
   }

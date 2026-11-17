@@ -104,6 +104,7 @@ describe("ClientMatch", () => {
       spawnYaw: Math.PI,
       weapon: "pistol",
       opponent: { color: "black", kind: "pawn" },
+      myPiece: "bishop",
       prompt: "Click to fight — your bishop vs their pawn",
       arena: { name: "placeholder", boxes: [] },
     });

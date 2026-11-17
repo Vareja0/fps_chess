@@ -22,6 +22,45 @@ const forward = (seq: number): InputFrame => ({
 const near = (a: Vec3, b: Vec3) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i], 6));
 const server = (pos: Vec3, vel: Vec3, onGround = true): MotionState => ({ pos, vel, onGround, ability: readyAbility() });
 
+describe("Predictor with a trait (plan traits D11, C1)", () => {
+  const dash = (seq: number): InputFrame => ({ ...forward(seq), ability: true });
+
+  test("prediction uses the trait set for the duel", () => {
+    const p = new Predictor();
+    p.reset([0, 0, 0]);
+    p.setTrait("dash");
+    p.apply(dash(1));
+    expect(p.state.vel[2]).toBeCloseTo(-20, 3);
+    expect(p.state.ability.cooldown).toBe(90);
+  });
+
+  test("with no trait set, the key does nothing", () => {
+    const p = new Predictor();
+    p.reset([0, 0, 0]);
+    p.apply(dash(1));
+    expect(p.state.ability.cooldown).toBe(0);
+    expect(p.state.vel[2]).toBeCloseTo(-2, 3);
+  });
+
+  test("reconcile replays an unacked dash exactly", () => {
+    const p = new Predictor();
+    p.reset([0, 0, 0]);
+    p.setTrait("dash");
+    p.apply(dash(1));
+    p.apply(forward(2));
+    p.apply(forward(3));
+    const predicted = p.state;
+    // The server acked frame 1 with the same state the client computed for it.
+    const afterOne = new Predictor();
+    afterOne.reset([0, 0, 0]);
+    afterOne.setTrait("dash");
+    afterOne.apply(dash(1));
+    p.reconcile(afterOne.state, 1);
+    near(p.state.pos, predicted.pos);
+    expect(p.state.ability).toEqual(predicted.ability);
+  });
+});
+
 describe("Predictor on the motion state", () => {
   test("builds up speed like the server", () => {
     const p = new Predictor();

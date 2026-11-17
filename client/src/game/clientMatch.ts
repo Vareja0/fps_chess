@@ -50,6 +50,8 @@ export type Effect =
       spawnYaw: number;
       weapon: WeaponKind;
       opponent: Piece;
+      /** Our own piece: its trait drives prediction (plan traits D3). */
+      myPiece: PieceKind;
       prompt: string;
       /** The duel's arena: the predictor collides with it, the scene draws it. */
       arena: Arena;
@@ -275,6 +277,7 @@ export class ClientMatch {
       spawnYaw: p.spawn_yaw,
       weapon: p.weapon.kind,
       opponent: them,
+      myPiece: me.kind,
       prompt: fightPrompt(me.kind, them.kind),
       arena: p.arena,
     };

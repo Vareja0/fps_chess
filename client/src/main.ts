@@ -10,7 +10,7 @@ import { ClientMatch, type Effect } from "./game/clientMatch";
 import { ownTracerLength } from "./game/arena";
 import { aimDir, cameraSpaceToWorld, EYE_HEIGHT } from "./game/aim";
 import { advance } from "./game/fixedStep";
-import { abilityFromWire, frameFor } from "./game/movement";
+import { abilityFromWire, frameFor, traitFor } from "./game/movement";
 import { CameraFeel } from "./game/cameraFeel";
 import { diffMoves } from "./game/boardDiff";
 import { kingSquare } from "./game/board";
@@ -459,6 +459,7 @@ function apply(effect: Effect): void {
       scene.setWeapon(effect.weapon);
       scene.setArena(effect.arena);
       predictor.setArena(effect.arena.boxes);
+      predictor.setTrait(traitFor(effect.myPiece));
       duelBoxes = effect.arena.boxes;
       scene.enterFirstPerson();
       hud.setCrosshair(true);

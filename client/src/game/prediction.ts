@@ -5,7 +5,7 @@
 // tick (plan: docs/plans/smooth-own-movement.md).
 import type { Aabb, InputFrame, Vec3 } from "../net/protocol";
 import { TICK_DT } from "../net/protocol";
-import { atRest, cloneState as copy, step, type MotionState } from "./movement";
+import { atRest, cloneState as copy, step, type MotionState, type Trait } from "./movement";
 
 export class Predictor {
   private current: MotionState = atRest([0, 0, 0]);
@@ -14,6 +14,8 @@ export class Predictor {
   private pending: InputFrame[] = [];
   /** The duel's walls and cover (`setArena`; none until the first duel). */
   private boxes: readonly Aabb[] = [];
+  /** Our piece's trait (`setTrait`; none until the first duel: the key does nothing). */
+  private trait: Trait | null = null;
 
   /** The latest tick's motion state (a copy). */
   get state(): MotionState {
@@ -42,11 +44,16 @@ export class Predictor {
     this.boxes = boxes;
   }
 
+  /** Our piece's trait (plan traits D11); set with the arena, before any step or reconcile. */
+  setTrait(trait: Trait): void {
+    this.trait = trait;
+  }
+
   /** Apply a locally generated input and remember it for replay. */
   apply(input: InputFrame): void {
     this.pending.push(input);
     this.prev = this.current.pos;
-    this.current = step(this.current, input, TICK_DT, this.boxes);
+    this.current = step(this.current, input, TICK_DT, this.boxes, this.trait);
   }
 
   /** A tick with no input: nothing moves, so the blend settles. */
@@ -58,7 +65,7 @@ export class Predictor {
   reconcile(server: MotionState, ackSeq: number): void {
     this.pending = this.pending.filter((i) => i.seq > ackSeq);
     let s = copy(server);
-    for (const input of this.pending) s = step(s, input, TICK_DT, this.boxes);
+    for (const input of this.pending) s = step(s, input, TICK_DT, this.boxes, this.trait);
     this.prev = add(this.prev, sub(s.pos, this.current.pos));
     this.current = s;
   }
