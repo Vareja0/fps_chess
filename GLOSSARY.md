@@ -14,6 +14,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Phase**: the stage a match is in: chess phase, duel, or over (the match has ended).
 - **Draw offer**: a player's proposal to end the game as a draw; open until the opponent accepts, declines or makes a move.
 - **Capture**: a move that would take an enemy piece. Does not resolve immediately; starts a duel.
+- **Captured pieces**: the pieces one player has taken from the opponent; shown on that player's **Player card**. _Avoid:_ taken pieces, material diff.
 - **Duel**: real-time 1v1 first-person fight that decides a capture. _Avoid:_ fight, battle, round.
 - **Attacker**: in a duel, the player whose piece made the capturing move, and that piece.
 - **Defender**: in a duel, the owner of the piece being captured, and that piece.
@@ -59,11 +60,14 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Board view**: the client's chess-phase view: orbit camera over the board, click to select and move pieces.
 - **First-person view**: the client's duel view: you are the piece, WASD + mouse.
 - **Duel HUD**: the on-screen information during a duel: matchup, time left, both healths, weapon and ammo.
+- **Matchup banner**: the duel HUD banner naming the duel's pieces, e.g. ♝ vs ♟. _Avoid:_ versus screen, fight card.
+- **Player card**: the board-view panel for one player: **Display name**, side, **Captured pieces** and the **Chess clock**; highlights the side to move and carries the check badge. _Avoid:_ player panel, status card.
 - **Menu**: the screens around a match — main menu (title, name, Play, How to play, Settings), matchmaking and the match-found splash. _Avoid:_ lobby, frontend.
 - **Settings**: the player's local preferences, stored in the browser: mouse sensitivity, invert Y, field of view, volume.
 - **Outcome panel**: the screen after a duel saying who won it and what happened to the board. _Avoid:_ result screen (a **Result** is how the match ended).
 - **Game over screen**: the screen after the match ends: the result, the duel tally, and Play again / Main menu. _Avoid:_ end screen, result screen.
 - **Muzzle**: the point at the barrel end of the first-person weapon where the client's own shot effects (tracer, muzzle flash) start. _Avoid:_ barrel tip.
+- **Debug stats**: the readout of tick, round-trip time and connection state; hidden by default, F3 toggles it. _Avoid:_ debug block, net graph.
 
 ## Networking
 
