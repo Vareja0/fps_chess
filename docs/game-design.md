@@ -129,7 +129,7 @@ Every duelist moves the same way (#19); numbers are _tuning_ (`shared/src/moveme
 - The hitbox is the piece's shape (`shared/src/hitbox.rs`, stacked cylinders measured from the chess set): a shot hits
   what the shooter sees, so thin pieces (bishop, queen, king) are harder to hit than wide ones (rook, knight, a pawn's
   base). Spreads were tightened by about 0.6× with it, keeping average hit rates near the old uniform body's.
-- No sprint, crouch or dodge in the base movement: those belong to the piece [traits](#movement-traits) (#14).
+- No sprint, crouch or dodge in the base movement: those belong to the piece [traits](#movement-traits) (built, #14).
 
 ## Movement traits
 
@@ -137,14 +137,19 @@ Each piece has one movement ability in duels that echoes how it moves on the boa
 Health and base movement speed are the same for every piece; only the gun and the trait differ.
 Cooldowns, distances and speeds are _tuning_.
 
-| Piece | Trait |
-| --- | --- |
-| Pawn | **Forward charge**: short burst of speed, forward only |
-| Knight | **Double jump**: second jump in mid-air, hops over cover |
-| Bishop | **Diagonal dash**: quick dash at 45° to the facing direction |
-| Rook | **Sprint**: very fast in straight lines, slow to turn while sprinting |
-| Queen | **Dash**: quick dash in any direction (rook + bishop) |
-| King | **Blink**: short teleport (about one square's distance), long cooldown |
+Built (#14): the trait key is **Shift**; it runs in the shared movement step, so the server enforces cooldowns and
+the client predicts it. Numbers are _tuning_ (`shared/src/movement.rs`, plan [traits](plans/traits.md)).
+
+| Piece | Trait | Numbers |
+| --- | --- | --- |
+| Pawn | **Forward charge**: short burst of speed along the facing, forward only | 14 m/s for 0.5 s, 5 s cooldown |
+| Knight | **Double jump**: second jump in mid-air (Space), hops onto low cover | jump speed again, back on landing |
+| Bishop | **Diagonal dash**: quick dash along the facing-relative diagonal nearest your movement keys (none: forward-left) | 20 m/s for 0.2 s (4 m), 3 s cooldown |
+| Rook | **Sprint**: while Shift and forward are held, very fast; the run turns slowly (camera free) | 13 m/s, turns 90°/s, no cooldown |
+| Queen | **Dash**: quick dash along your movement keys, any direction (none: forward) | 20 m/s for 0.2 s (4 m), 3 s cooldown |
+| King | **Blink**: short teleport along your movement keys (none: forward), stops before cover | 4 m (one square), 10 s cooldown |
+
+Dashes and charges slide along walls and end when fully blocked; momentum after them fades normally.
 
 ## Arena
 
@@ -183,7 +188,7 @@ Decided to leave for later; not blocking current work.
 - Arena variety (see [Arena](#arena)).
 - Time-control options other than 10 min (e.g. blitz, increment), chosen per match.
 - Spectating, rematch, ranked rating.
-- Exact weapon stats, trait cooldowns and distances (playtest tuning).
+- Exact weapon stats, trait cooldowns and distances (playtest tuning; first values in place).
 
 ## Implications for the code
 
@@ -192,10 +197,9 @@ Built (#3–#9): queue-paired two-player matches; the server rules engine; the m
 duels on the fixed-tick FPS loop with health, a 60 s time limit, the grace period and rejoin. Every piece
 uses its tier's weapon (#8): server-side hitscan with spread, falloff, magazines and reloads. Duels run in
 the arena (#9): the server and the client's prediction collide with its walls and cover, and hitscan and
-tracers stop at them.
+tracers stop at them. Each piece has its movement trait (#14) in the shared movement step.
 
 Still to build:
-- **Duel view** polish (#10), **lag compensation** (#11), **traits** (#14). Traits must be part of the
-  shared movement step so client prediction stays correct.
+- **Duel view** polish (#10), **lag compensation** (#11).
 
 See [ADR-0004](adr/0004-captures-resolved-by-fps-duel.md).

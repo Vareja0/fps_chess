@@ -26,3 +26,7 @@ server's full state and replays its unacknowledged inputs exactly.
   so walking off cover falls. The old ±30 clamp (`ARENA_HALF_SIZE`) is gone; the floor and the boxes bound the
   duelist. The body vs hitbox shape mismatch (an AABB body, a cylinder hitbox, both from `BODY_HALF` /
   `BODY_HEIGHT` in `shared/src/arena.rs`) is accepted.
+- Piece traits (#14, plan [traits](../plans/traits.md)) extend both, as foreseen: the state gains the trait's
+  `ability` (cooldown, running dash, air jump, key held, counted in input frames) and the step takes the duelist's
+  trait, `step(state, input, dt, boxes, trait)`. Cooldowns are server state like positions, so the server enforces
+  them and prediction replays them exactly.
