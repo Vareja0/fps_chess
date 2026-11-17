@@ -4,7 +4,7 @@ Status: accepted (2026-11-15, #11)
 
 Shooters with latency aim at an interpolated view of the opponent, but the server decided hits against the present
 position, so a lagging player had to lead targets by their ping. The server now keeps a short per-duelist position
-history (1 s of ticks) and checks each shot against both duelists rewound to the shooter's reported view tick.
+history (1 s of ticks) and checks each shot against the target rewound to the shooter's reported view tick.
 Rewind is capped at 200 ms (6 ticks at 30 Hz): a request older than that clamps to the cap; the shot is never
 rejected, just rewound less. Garbage (a zero, missing or future `view_tick`, e.g. from an old client) clamps into
 `[present, 6 ticks back]` the same way.
@@ -22,7 +22,9 @@ rejected, just rewound less. Garbage (a zero, missing or future `view_tick`, e.g
 
 - `InputFrame` gains `view_tick` (the `Snapshot.tick` the client's interpolated view showed when the frame was
   sampled). It is client-supplied and untrusted: every value is clamped, never validated by rejection.
-- Both duelists rewind (shooter's eye and target's hitbox at the view tick), so the checked geometry is what the
+- Only the target rewinds; the shot starts at the shooter's present eye, because the client predicts its own
+  position (it never sees itself in the past). Rewinding the shooter too (the first version) shifted every shot
+  fired while moving by speed × rewind, up to 1.6 m, so moving shots missed. The checked geometry is what the
   shooter saw; cover and the floor are static and need no rewind.
 - 200 ms is a starting value (_tuning_): it is ~2× the 100 ms interpolation delay, so ordinary players almost
   never hit it. Raising the cap later needs no protocol change, only the constant — the 1 s history has headroom.

@@ -197,9 +197,10 @@ impl Combat {
 
     /// One duel tick, after movement: trigger pulls at the given positions
     /// (feet), stopped by `boxes` (cover) and the floor; all damage applied
-    /// together. `match_tick` is the tick the snapshots carry; each pull is
-    /// checked against both duelists rewound to the shooter's reported view
-    /// tick, capped (plan lag-compensation D1, D2).
+    /// together. `match_tick` is the tick the snapshots carry; each pull
+    /// starts at the shooter's present eye (its own position is predicted,
+    /// never interpolated) and is checked against the target rewound to the
+    /// shooter's reported view tick, capped (plan lag-compensation D1, D2).
     pub fn tick(
         &mut self,
         match_tick: u64,
@@ -282,9 +283,11 @@ impl Combat {
         }
     }
 
-    /// Both duelists' feet positions as shooter `shooter` saw them: rewound
-    /// from their reported view tick, clamped to the cap; a view tick older
-    /// than the history uses its oldest entry (plan lag-compensation D3).
+    /// Both duelists' feet positions as shooter `shooter` saw them: itself
+    /// in the present (the client predicts its own position), the target
+    /// rewound to the reported view tick, clamped to the cap; a view tick
+    /// older than the history uses its oldest entry (plan lag-compensation
+    /// D1, D3).
     fn rewound(
         &self,
         shooter: usize,
@@ -309,7 +312,7 @@ impl Combat {
                 .map(|&(_, pos)| pos)
                 .unwrap_or(present[i])
         };
-        (at(shooter), at(1 - shooter))
+        (present[shooter], at(1 - shooter))
     }
 
     /// The time limit ran out: more health wins, a tie goes to the defender.
@@ -547,6 +550,26 @@ mod tests {
         let mut d = Combat::with_seed(Pawn, Pawn, 7);
         run_until(&mut d, 10, &pos);
         assert!(!fire_at(&mut d, 10, 10, pos(10)).hit);
+    }
+
+    #[test]
+    fn the_shooter_fires_from_where_it_is_now_not_from_its_view_tick() {
+        // The shooter strafes onto the aim line at tick 8; the target stands
+        // still. Its own position is predicted (the present), never the
+        // interpolated past it sees the target in, so only the target rewinds.
+        let shooter = |t: u64| if t >= 8 { WHITE } else { [3.0, 0.0, -20.0] };
+        let mut d = Combat::with_seed(Pawn, Pawn, 7);
+        for t in 1..10 {
+            d.tick(t, shooter(t), BLACK, &[]);
+        }
+        d.aim(
+            DuelRole::Attacker,
+            &frame_at(PI, chest(40.0), true, 7),
+            false,
+        );
+        let shot = d.tick(10, shooter(10), BLACK, &[]).shots[0];
+        assert!(shot.hit, "fired from the present eye, on the line");
+        assert_eq!(shot.origin, [0.0, EYE_HEIGHT, -20.0]);
     }
 
     #[test]
