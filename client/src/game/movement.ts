@@ -112,6 +112,33 @@ function overlaps(feet: Vec3, b: Aabb): boolean {
 }
 
 /**
+ * The bishop's dash direction: of the four diagonals at 45° to `facing`, the
+ * one nearest the wish; ties forward first, then left; no input: forward-left.
+ */
+function nearestDiagonal(facing: [number, number], wish: [number, number], wishing: boolean): [number, number] {
+  const r = Math.SQRT1_2;
+  const [fx, fz] = facing;
+  const [rx, rz] = [-fz, fx]; // right of the facing
+  const diagonals: [number, number][] = [
+    [(fx - rx) * r, (fz - rz) * r], // forward-left
+    [(fx + rx) * r, (fz + rz) * r], // forward-right
+    [(-fx - rx) * r, (-fz - rz) * r], // back-left
+    [(-fx + rx) * r, (-fz + rz) * r], // back-right
+  ];
+  if (!wishing) return diagonals[0];
+  let best = diagonals[0];
+  let bestDot = -Infinity;
+  for (const d of diagonals) {
+    const dot = d[0] * wish[0] + d[1] * wish[1];
+    if (dot > bestDot + 1e-6) {
+      best = d;
+      bestDot = dot;
+    }
+  }
+  return best;
+}
+
+/**
  * Advance `state` by one input frame over `dt` seconds, colliding with
  * `boxes` and the floor, with the duelist's trait (`null`: none).
  */
@@ -152,6 +179,8 @@ export function step(
     const wishOrFacing: [number, number] = wishing ? [wx / l, wz / l] : facing;
     let dash: { dir: [number, number]; ticks: number } | null = null;
     if (trait === "dash") dash = { dir: wishOrFacing, ticks: DASH_TICKS };
+    if (trait === "diagonal_dash") dash = { dir: nearestDiagonal(facing, [wx, wz], wishing), ticks: DASH_TICKS };
+    if (trait === "charge") dash = { dir: facing, ticks: CHARGE_TICKS };
     if (dash) {
       ability.dir = dash.dir;
       ability.active = dash.ticks;

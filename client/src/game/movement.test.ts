@@ -299,3 +299,32 @@ describe("trait edge, cooldown and the queen's dash (traits T2-T5, T8)", () => {
     expect(s.vel[2]).toBeCloseTo(-10, 3);
   });
 });
+
+describe("bishop and pawn traits (traits T6, T7)", () => {
+  const r = Math.SQRT1_2;
+  const is = (d: [number, number], x: number, z: number) => {
+    expect(d[0]).toBeCloseTo(x, 4);
+    expect(d[1]).toBeCloseTo(z, 4);
+  };
+
+  test("T6: the bishop dashes along the diagonal nearest its input", () => {
+    const dir = (i: InputFrame) => tstep(atRest([0, 0, 0]), i, "diagonal_dash").ability.dir;
+    is(dir(ab(1, 1, true)), r, -r);
+    is(dir(ab(-1, 0, true)), -r, -r);
+    is(dir(ab(1, -1, true)), r, r);
+    is(dir(ab(0, 0, true)), -r, -r);
+    const s = tstep(atRest([0, 0, 0]), ab(1, 1, true), "diagonal_dash");
+    expect([s.ability.active, s.ability.cooldown]).toEqual([5, 90]);
+  });
+
+  test("T7: the pawn charges along its facing only", () => {
+    let s = tstep(atRest([0, 0, 0]), ab(1, 0, true), "charge");
+    expect([s.ability.active, s.ability.cooldown]).toEqual([14, 150]);
+    is(s.ability.dir, 0, -1);
+    for (let i = 0; i < 14; i++) s = tstep(s, ab(1, 0, false), "charge");
+    expect(s.ability.active).toBe(0);
+    expect(s.pos[0]).toBeCloseTo(0, 3);
+    expect(s.pos[2]).toBeCloseTo(-7, 3);
+    expect(hspeed(s)).toBeCloseTo(14, 3);
+  });
+});

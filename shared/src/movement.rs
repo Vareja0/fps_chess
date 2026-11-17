@@ -127,6 +127,35 @@ impl MotionState {
     }
 }
 
+/// The bishop's dash direction: of the four diagonals at 45 degrees to
+/// `facing` (forward-left, forward-right, back-left, back-right), the one
+/// nearest the wish direction; ties go forward first, then left. No input:
+/// forward-left (plan traits D6).
+fn nearest_diagonal(facing: [f32; 2], wish: [f32; 2], wishing: bool) -> [f32; 2] {
+    let r = std::f32::consts::FRAC_1_SQRT_2;
+    let [fx, fz] = facing;
+    let (rx, rz) = (-fz, fx); // right of the facing
+    let diagonals = [
+        [(fx - rx) * r, (fz - rz) * r],   // forward-left
+        [(fx + rx) * r, (fz + rz) * r],   // forward-right
+        [(-fx - rx) * r, (-fz - rz) * r], // back-left
+        [(-fx + rx) * r, (-fz + rz) * r], // back-right
+    ];
+    if !wishing {
+        return diagonals[0];
+    }
+    let mut best = diagonals[0];
+    let mut best_dot = f32::NEG_INFINITY;
+    for d in diagonals {
+        let dot = d[0] * wish[0] + d[1] * wish[1];
+        if dot > best_dot + 1e-6 {
+            best = d;
+            best_dot = dot;
+        }
+    }
+    best
+}
+
 /// Advance `state` by one input frame over `dt` seconds, colliding with
 /// `boxes` and the floor at y = 0, with the duelist's `trait_` (`None`: no
 /// trait) (plans: movement-feel D2, arena D3, traits D5).
@@ -173,6 +202,8 @@ pub fn step(
         };
         let dash = match t {
             Trait::Dash => Some((wish_or_facing, DASH_TICKS)),
+            Trait::DiagonalDash => Some((nearest_diagonal(facing, [wx, wz], wishing), DASH_TICKS)),
+            Trait::Charge => Some((facing, CHARGE_TICKS)),
             _ => None,
         };
         if let Some((dir, ticks)) = dash {
@@ -402,6 +433,48 @@ mod tests {
         near(s.pos[0], 19.6);
         assert_eq!(s.ability.active, 3, "still dashing");
         close(s.vel[2], -10.0);
+    }
+
+    #[test]
+    fn the_bishop_dashes_along_the_diagonal_nearest_its_input() {
+        let r = std::f32::consts::FRAC_1_SQRT_2;
+        let dir = |i: InputFrame| {
+            tstep(MotionState::at_rest([0.0; 3]), i, Trait::DiagonalDash)
+                .ability
+                .dir
+        };
+        let is = |d: [f32; 2], x: f32, z: f32| {
+            close(d[0], x);
+            close(d[1], z);
+        };
+        is(dir(ab(1.0, 1.0, true)), r, -r); // forward-right
+        is(dir(ab(-1.0, 0.0, true)), -r, -r); // left only: tie, forward first
+        is(dir(ab(1.0, -1.0, true)), r, r); // back-right
+        is(dir(ab(0.0, 0.0, true)), -r, -r); // no input: forward-left
+        let s = tstep(
+            MotionState::at_rest([0.0; 3]),
+            ab(1.0, 1.0, true),
+            Trait::DiagonalDash,
+        );
+        assert_eq!((s.ability.active, s.ability.cooldown), (5, 90));
+    }
+
+    #[test]
+    fn the_pawn_charges_along_its_facing_only() {
+        let mut s = tstep(
+            MotionState::at_rest([0.0; 3]),
+            ab(1.0, 0.0, true),
+            Trait::Charge,
+        );
+        assert_eq!((s.ability.active, s.ability.cooldown), (14, 150));
+        assert_eq!(s.ability.dir, [-0.0, -1.0]);
+        for _ in 0..14 {
+            s = tstep(s, ab(1.0, 0.0, false), Trait::Charge);
+        }
+        assert_eq!(s.ability.active, 0);
+        close(s.pos[0], 0.0);
+        close(s.pos[2], -7.0);
+        close(hspeed(&s), 14.0);
     }
 
     #[test]
