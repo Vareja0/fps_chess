@@ -122,10 +122,14 @@ export function step(
   boxes: readonly Aabb[],
   trait: Trait | null = null,
 ): MotionState {
-  void trait;
-  const ability = { ...state.ability, dir: [...state.ability.dir] as [number, number] };
+  const ability: AbilityState = { ...state.ability, dir: [...state.ability.dir] };
   let [vx, vy, vz] = state.vel;
   const onGround = state.onGround;
+
+  // (0) The trait key's press edge, and the cooldown counting down.
+  const edge = input.ability && !ability.held;
+  ability.held = input.ability;
+  ability.cooldown = Math.max(0, ability.cooldown - 1);
 
   // (1) Wish direction, length <= 1.
   const sin = Math.sin(input.yaw);
@@ -141,8 +145,28 @@ export function step(
   }
   const wishing = len >= 1e-6;
 
-  // (2) Horizontal velocity.
-  if (onGround && !wishing) {
+  // (T) A press starts the trait when its cooldown allows (plan traits D5, D6).
+  if (trait !== null && edge && ability.cooldown === 0) {
+    const facing: [number, number] = [-sin, -cos];
+    const l = Math.hypot(wx, wz);
+    const wishOrFacing: [number, number] = wishing ? [wx / l, wz / l] : facing;
+    let dash: { dir: [number, number]; ticks: number } | null = null;
+    if (trait === "dash") dash = { dir: wishOrFacing, ticks: DASH_TICKS };
+    if (dash) {
+      ability.dir = dash.dir;
+      ability.active = dash.ticks;
+      ability.cooldown = traitCooldown(trait);
+    }
+  }
+
+  // (2) Horizontal velocity: a running dash or charge overrides the input.
+  const dashing = ability.active > 0;
+  if (dashing) {
+    const speed = trait === "charge" ? CHARGE_SPEED : DASH_SPEED;
+    vx = ability.dir[0] * speed;
+    vz = ability.dir[1] * speed;
+    ability.active -= 1;
+  } else if (onGround && !wishing) {
     const speed = Math.hypot(vx, vz);
     const slowed = Math.max(0, speed - GROUND_FRICTION * dt);
     if (speed > 0) {
@@ -195,6 +219,8 @@ export function step(
       vel[axis] = 0;
     }
   }
+  // A dash slides along walls and ends only when fully blocked (D5).
+  if (dashing && Math.hypot(vel[0], vel[2]) < 1e-3) ability.active = 0;
   return { pos, vel, onGround: landed, ability };
 }
 

@@ -1,5 +1,6 @@
 // Mirror of the Rust movement tests (shared/src/movement.rs): same cases,
 // same numbers (plan: docs/plans/movement-feel.md, M1-M10).
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import type { InputFrame } from "../net/protocol";
 import {
@@ -11,8 +12,10 @@ import {
   MAX_SPEED,
   readyAbility,
   step,
+  traitCooldown,
   traitFor,
   type MotionState,
+  type Trait,
 } from "./movement";
 import type { Aabb } from "../net/protocol";
 
@@ -220,5 +223,79 @@ describe("traits (plan traits D2, D3)", () => {
       airJumpUsed: true,
       held: true,
     });
+  });
+});
+
+/** The server's placeholder arena boxes, from the shared fixture (plan arena-model D3). */
+const ARENA: Aabb[] = JSON.parse(
+  readFileSync(new URL("../../../shared/arenas/placeholder.json", import.meta.url), "utf8"),
+).boxes;
+
+/** A frame with movement input and the trait key held or not (yaw 0, facing -z). */
+const ab = (move_x: number, move_z: number, ability: boolean): InputFrame => ({ ...input(move_x, move_z), ability });
+const tstep = (s: MotionState, i: InputFrame, t: Trait, boxes: readonly Aabb[] = []) => step(s, i, DT, boxes, t);
+const started = (s: MotionState, t: Trait) => s.ability.cooldown === traitCooldown(t);
+
+describe("trait edge, cooldown and the queen's dash (traits T2-T5, T8)", () => {
+  test("T2: holding the key starts the trait once", () => {
+    let s = atRest([0, 0, 0]);
+    let starts = 0;
+    for (let i = 0; i < 10; i++) {
+      s = tstep(s, ab(0, 1, true), "dash");
+      if (started(s, "dash")) starts++;
+    }
+    expect(starts).toBe(1);
+    s = tstep(s, ab(0, 1, false), "dash");
+    s = tstep(s, ab(0, 1, true), "dash");
+    expect(started(s, "dash")).toBe(false);
+  });
+
+  test("T3: the cooldown allows the next start 90 frames after the press", () => {
+    const run = (again: number) => {
+      let s = atRest([0, 0, 0]);
+      for (let frame = 1; frame <= again; frame++) {
+        s = tstep(s, ab(0, 0, frame === 1 || frame === again), "dash");
+        if (frame === 1) expect(s.ability.cooldown).toBe(90);
+      }
+      return started(s, "dash");
+    };
+    expect(run(90)).toBe(false);
+    expect(run(91)).toBe(true);
+  });
+
+  test("T4: a dash runs six frames at 20 m/s, then normal movement resumes", () => {
+    let s = tstep(atRest([0, 0, 0]), ab(0, 1, true), "dash");
+    expect(s.ability.active).toBe(5);
+    for (let i = 0; i < 5; i++) s = tstep(s, ab(0, 1, false), "dash");
+    expect(s.ability.active).toBe(0);
+    expect(s.pos[2]).toBeCloseTo(-4, 3);
+    expect(s.vel[2]).toBeCloseTo(-20, 3);
+    expect(hspeed(tstep(s, ab(0, 1, false), "dash"))).toBeCloseTo(18, 3);
+    expect(hspeed(tstep(s, ab(0, 0, false), "dash"))).toBeCloseTo(20 - 50 / 30, 3);
+  });
+
+  test("T5: the queen dashes along the input or the facing", () => {
+    const dir = (i: InputFrame) => tstep(atRest([0, 0, 0]), i, "dash").ability.dir;
+    expect(dir(ab(0, 0, true))).toEqual([-0, -1]);
+    expect(dir(ab(1, 0, true))).toEqual([1, -0]);
+    const d = dir(ab(1, 1, true));
+    expect(d[0]).toBeCloseTo(Math.SQRT1_2, 4);
+    expect(d[1]).toBeCloseTo(-Math.SQRT1_2, 4);
+  });
+
+  test("T8: a dash head-on into a wall stops there", () => {
+    let s = tstep(atRest([0, 0, -26]), ab(0, 0, true), "dash", ARENA);
+    for (let i = 0; i < 2; i++) s = tstep(s, ab(0, 0, false), "dash", ARENA);
+    expect(s.pos[2]).toBeCloseTo(-27.6, 4);
+    expect(s.ability.active).toBe(0);
+  });
+
+  test("T8b: a glancing dash slides along a wall", () => {
+    const [c, h] = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)];
+    let s = tstep(atRest([19, 0, 0]), ab(c, h, true), "dash", ARENA);
+    for (let i = 0; i < 2; i++) s = tstep(s, ab(c, h, false), "dash", ARENA);
+    expect(s.pos[0]).toBeCloseTo(19.6, 4);
+    expect(s.ability.active).toBe(3);
+    expect(s.vel[2]).toBeCloseTo(-10, 3);
   });
 });

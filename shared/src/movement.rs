@@ -140,10 +140,14 @@ pub fn step(
     boxes: &[Aabb],
     trait_: Option<Trait>,
 ) -> MotionState {
-    let _ = trait_;
-    let ability = state.ability;
+    let mut ability = state.ability;
     let [mut vx, mut vy, mut vz] = state.vel;
     let on_ground = state.on_ground;
+
+    // (0) The trait key's press edge, and the cooldown counting down.
+    let edge = input.ability && !ability.held;
+    ability.held = input.ability;
+    ability.cooldown = ability.cooldown.saturating_sub(1);
 
     // (1) Wish direction, length <= 1.
     let (sin, cos) = input.yaw.sin_cos();
@@ -158,8 +162,37 @@ pub fn step(
     }
     let wishing = len >= 1e-6;
 
-    // (2) Horizontal velocity.
-    if on_ground && !wishing {
+    // (T) A press starts the trait when its cooldown allows (plan traits D5, D6).
+    if let Some(t) = trait_.filter(|_| edge && ability.cooldown == 0) {
+        let facing = [-sin, -cos];
+        let wish_or_facing = if wishing {
+            let l = (wx * wx + wz * wz).sqrt();
+            [wx / l, wz / l]
+        } else {
+            facing
+        };
+        let dash = match t {
+            Trait::Dash => Some((wish_or_facing, DASH_TICKS)),
+            _ => None,
+        };
+        if let Some((dir, ticks)) = dash {
+            ability.dir = dir;
+            ability.active = ticks;
+            ability.cooldown = trait_cooldown(t);
+        }
+    }
+
+    // (2) Horizontal velocity: a running dash or charge overrides the input.
+    let dashing = ability.active > 0;
+    if dashing {
+        let speed = match trait_ {
+            Some(Trait::Charge) => CHARGE_SPEED,
+            _ => DASH_SPEED,
+        };
+        vx = ability.dir[0] * speed;
+        vz = ability.dir[1] * speed;
+        ability.active -= 1;
+    } else if on_ground && !wishing {
         let speed = (vx * vx + vz * vz).sqrt();
         let slowed = (speed - GROUND_FRICTION * dt).max(0.0);
         if speed > 0.0 {
@@ -215,6 +248,10 @@ pub fn step(
             vel[axis] = 0.0;
         }
     }
+    // A dash slides along walls and ends only when fully blocked (D5).
+    if dashing && (vel[0] * vel[0] + vel[2] * vel[2]).sqrt() < 1e-3 {
+        ability.active = 0;
+    }
     let [vx, vy, vz] = vel;
     let on_ground = landed;
     MotionState {
@@ -257,6 +294,114 @@ mod tests {
 
     fn close(a: f32, b: f32) {
         assert!((a - b).abs() < 1e-3, "{a} vs {b}");
+    }
+
+    /// A frame with movement input and the trait key held or not (yaw 0, facing -z).
+    fn ab(move_x: f32, move_z: f32, ability: bool) -> InputFrame {
+        InputFrame {
+            ability,
+            ..input(move_x, move_z, false)
+        }
+    }
+
+    /// One step for a duelist with trait `t`, no boxes.
+    fn tstep(s: MotionState, i: InputFrame, t: Trait) -> MotionState {
+        super::step(s, &i, DT, &[], Some(t))
+    }
+
+    /// Did the frame that produced `s` start the trait (cooldown just set)?
+    fn started(s: &MotionState, t: Trait) -> bool {
+        s.ability.cooldown == trait_cooldown(t)
+    }
+
+    #[test]
+    fn holding_the_key_starts_the_trait_once() {
+        let mut s = MotionState::at_rest([0.0; 3]);
+        let mut starts = 0;
+        for _ in 0..10 {
+            s = tstep(s, ab(0.0, 1.0, true), Trait::Dash);
+            starts += started(&s, Trait::Dash) as u32;
+        }
+        assert_eq!(starts, 1);
+        s = tstep(s, ab(0.0, 1.0, false), Trait::Dash);
+        s = tstep(s, ab(0.0, 1.0, true), Trait::Dash);
+        assert!(!started(&s, Trait::Dash), "still cooling down");
+    }
+
+    #[test]
+    fn the_cooldown_allows_the_next_start_90_frames_after_the_press() {
+        // Press on frame 1, release, press again on frame `again`.
+        let run = |again: u32| {
+            let mut s = MotionState::at_rest([0.0; 3]);
+            for frame in 1..=again {
+                s = tstep(s, ab(0.0, 0.0, frame == 1 || frame == again), Trait::Dash);
+                if frame == 1 {
+                    assert_eq!(s.ability.cooldown, 90);
+                }
+            }
+            started(&s, Trait::Dash)
+        };
+        assert!(!run(90), "frame 90: cooldown 1");
+        assert!(run(91), "frame 91: ready");
+    }
+
+    #[test]
+    fn a_dash_runs_six_frames_at_20_m_s_then_normal_movement_resumes() {
+        let mut s = MotionState::at_rest([0.0; 3]);
+        s = tstep(s, ab(0.0, 1.0, true), Trait::Dash);
+        assert_eq!(s.ability.active, 5);
+        for _ in 0..5 {
+            s = tstep(s, ab(0.0, 1.0, false), Trait::Dash);
+        }
+        assert_eq!(s.ability.active, 0);
+        close(s.pos[2], -4.0);
+        close(s.vel[2], -20.0);
+        // Frame 7 obeys the normal rules: accel clamp with input, friction without.
+        close(hspeed(&tstep(s, ab(0.0, 1.0, false), Trait::Dash)), 18.0);
+        close(
+            hspeed(&tstep(s, ab(0.0, 0.0, false), Trait::Dash)),
+            20.0 - 50.0 / 30.0,
+        );
+    }
+
+    #[test]
+    fn the_queen_dashes_along_the_input_or_the_facing() {
+        let dir = |i: InputFrame| {
+            let s = tstep(MotionState::at_rest([0.0; 3]), i, Trait::Dash);
+            [s.ability.dir[0], s.ability.dir[1]]
+        };
+        assert_eq!(dir(ab(0.0, 0.0, true)), [0.0, -1.0], "no input: facing");
+        assert_eq!(dir(ab(1.0, 0.0, true)), [1.0, 0.0], "strafe right: +x");
+        let d = dir(ab(1.0, 1.0, true));
+        close(d[0], std::f32::consts::FRAC_1_SQRT_2);
+        close(d[1], -std::f32::consts::FRAC_1_SQRT_2);
+    }
+
+    #[test]
+    fn a_dash_head_on_into_a_wall_stops_there() {
+        let boxes = placeholder().boxes;
+        let mut s = MotionState::at_rest([0.0, 0.0, -26.0]);
+        s = super::step(s, &ab(0.0, 0.0, true), DT, &boxes, Some(Trait::Dash));
+        for _ in 0..2 {
+            s = super::step(s, &ab(0.0, 0.0, false), DT, &boxes, Some(Trait::Dash));
+        }
+        near(s.pos[2], -27.6);
+        assert_eq!(s.ability.active, 0, "ended at the wall");
+    }
+
+    #[test]
+    fn a_glancing_dash_slides_along_a_wall() {
+        let boxes = placeholder().boxes;
+        // Wish 30 degrees off +x towards -z.
+        let (c, h) = (30.0_f32.to_radians().cos(), 30.0_f32.to_radians().sin());
+        let mut s = MotionState::at_rest([19.0, 0.0, 0.0]);
+        s = super::step(s, &ab(c, h, true), DT, &boxes, Some(Trait::Dash));
+        for _ in 0..2 {
+            s = super::step(s, &ab(c, h, false), DT, &boxes, Some(Trait::Dash));
+        }
+        near(s.pos[0], 19.6);
+        assert_eq!(s.ability.active, 3, "still dashing");
+        close(s.vel[2], -10.0);
     }
 
     #[test]
