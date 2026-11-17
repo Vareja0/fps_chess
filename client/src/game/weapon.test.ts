@@ -69,6 +69,7 @@ describe("WeaponModel", () => {
 
   test("reloadProgress: null when not reloading, 0 at the start, climbs to the end", () => {
     const w = new WeaponModel(pistol); // reload_ticks 45
+    expect(w.reloadProgress).toBeNull();
     w.step(true, false); // tick 1: fires (ammo 7)
     w.step(false, true); // tick 2: reload until 47
     expect(w.reloadProgress).toBeCloseTo(0, 5);

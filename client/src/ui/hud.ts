@@ -345,7 +345,8 @@ export class Hud {
       .join("\n");
   }
 
-  /** F3 shows/hides the debug stats; a reload starts hidden (plan hud, D10). */  toggleStats(): void {
+  /** F3 shows/hides the debug stats; a reload starts hidden (plan hud, D10). */
+  toggleStats(): void {
     this.statsVisible = !this.statsVisible;
     this.hud.classList.toggle("hidden", !this.statsVisible);
     if (!this.statsVisible) this.hud.textContent = "";
