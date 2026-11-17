@@ -2,7 +2,7 @@
 // click-to-play overlay. Text is always set with textContent (names are user-supplied).
 import type { PieceKind } from "../net/protocol";
 import type { PlayerCardView } from "../game/clientMatch";
-import { ammoText, bannerText, clockText, pieceGlyph, recordText, type DrawButtons, type DuelHudView } from "./text";
+import { ammoText, bannerText, clockText, pieceGlyph, recordText, type DrawButtons, type DuelHudView, type TraitHudView } from "./text";
 
 const TOAST_MS = 2000;
 /** How long "Confirm resign?" waits for the second click (plan D10). */
@@ -171,6 +171,9 @@ export class Hud {
   private ammoCount = byId("ammo-count");
   private reloadRing = byId("reload-ring");
   private reloadLabel = byId("reload-label");
+  private traitRow = byId("trait-row");
+  private traitName = byId("trait-name");
+  private traitRing = byId("trait-ring");
   private cardsRoot = byId("cards");
   private cardWhite = byId("card-white");
   private cardBlack = byId("card-black");
@@ -212,6 +215,16 @@ export class Hud {
     this.reloadLabel.classList.toggle("hidden", !reloading);
     this.reloadRing.classList.toggle("hidden", !reloading);
     if (reloading) this.reloadRing.style.setProperty("--p", String(w.reloadProgress));
+  }
+
+  /** Our trait and its cooldown (plan traits D12); null outside a duel. Writes only on change. */
+  setTrait(view: TraitHudView | null): void {
+    if (!view) return; // the whole duel HUD is hidden outside a duel
+    if (this.traitName.textContent !== view.name) this.traitName.textContent = view.name;
+    this.traitRow.classList.toggle("ready", view.ready && !view.active);
+    this.traitRow.classList.toggle("active", view.active);
+    this.traitRing.classList.toggle("hidden", view.cooldown === null);
+    if (view.cooldown !== null) this.traitRing.style.setProperty("--p", String(view.cooldown));
   }
 
   private setBanner(view: DuelHudView): void {

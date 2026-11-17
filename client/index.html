@@ -82,6 +82,14 @@
       #reload-ring { width: 26px; height: 26px; border-radius: 50%; background: conic-gradient(var(--accent-2) calc(var(--p, 0) * 360deg), rgba(5, 4, 8, .7) 0); box-shadow: inset 0 0 0 2px var(--ink); }
       #reload-label { font: 700 12px system-ui, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--accent-2); }
       #reload-ring.hidden, #reload-label.hidden { display: none; }
+      /* Trait (plan traits D12): name lit when ready, cyan while running, a cooldown ring while it recharges. */
+      #trait-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+      #trait-key { font: 800 10px/1 system-ui, sans-serif; letter-spacing: .08em; color: var(--muted); border: 1px solid var(--muted); padding: 3px 5px; clip-path: var(--cut-sm); }
+      #trait-name { font: 800 clamp(12px, 1.1vw, 15px) system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+      #trait-row.ready #trait-name { color: var(--gold); }
+      #trait-row.active #trait-name { color: var(--accent-2); }
+      #trait-ring { width: 18px; height: 18px; border-radius: 50%; background: conic-gradient(rgba(5, 4, 8, .7) calc((1 - var(--p, 0)) * 360deg), var(--muted) 0); box-shadow: inset 0 0 0 2px var(--ink); }
+      #trait-ring.hidden { display: none; }
       /* Crosshair per weapon (plan hud, D8): dot for all but the shotgun's spread circle. */
       #crosshair.weapon-shotgun { width: 28px; height: 28px; margin: -14px 0 0 -14px; background: transparent; box-shadow: none; border: 2px solid rgba(230, 224, 238, .85); }
       #crosshair.weapon-shotgun.hit { background: transparent; border-color: var(--accent); }
@@ -149,6 +157,7 @@
       </div>
       <div id="my-health" class="bar"><div class="chip"></div><div class="fill"></div><div class="value"></div></div>
       <div id="duel-weapon">
+        <div id="trait-row"><span id="trait-key">SHIFT</span><span id="trait-name"></span><span id="trait-ring" class="hidden"></span></div>
         <div id="weapon-name"></div>
         <div id="ammo-row"><span id="ammo-count"></span><span id="reload-ring" class="hidden"></span></div>
         <div id="reload-label" class="hidden">Reloading…</div>

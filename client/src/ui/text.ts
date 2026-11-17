@@ -1,4 +1,5 @@
 // Player-facing text and button states. Pure: no DOM, no three.js.
+import { traitCooldown, type AbilityState, type Trait } from "../game/movement";
 import type {
   AccountSummary,
   Color,
@@ -183,6 +184,41 @@ export function weaponName(kind: WeaponKind): string {
 /** "7/8"; "–/8" when the server has not reported ammo yet. */
 export function ammoText(ammo: number | null, magazine: number): string {
   return `${ammo ?? "–"}/${magazine}`;
+}
+
+const TRAIT_NAME: Record<Trait, string> = {
+  charge: "Charge",
+  double_jump: "Double jump",
+  diagonal_dash: "Diagonal dash",
+  sprint: "Sprint",
+  dash: "Dash",
+  blink: "Blink",
+};
+
+/** The trait's name on the duel HUD (plan traits D12). */
+export function traitName(t: Trait): string {
+  return TRAIT_NAME[t];
+}
+
+/** What the duel HUD shows about our trait (plan traits D12). */
+export interface TraitHudView {
+  name: string;
+  /** It would start now. */
+  ready: boolean;
+  /** Cooldown left as a fraction 1..0, or null when not cooling down. */
+  cooldown: number | null;
+  /** A dash or charge running, or the rook holding its sprint. */
+  active: boolean;
+}
+
+export function traitHud(t: Trait, a: AbilityState): TraitHudView {
+  const cooldown = a.cooldown > 0 && traitCooldown(t) > 0 ? a.cooldown / traitCooldown(t) : null;
+  return {
+    name: traitName(t),
+    ready: cooldown === null && !(t === "double_jump" && a.airJumpUsed),
+    cooldown,
+    active: a.active > 0 || (t === "sprint" && a.held),
+  };
 }
 
 /** The click overlay at duel start (plan D7). */

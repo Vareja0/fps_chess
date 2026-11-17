@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { DuelEndReason, DuelRole, GameResult, PieceKind, ResultReason, WeaponKind } from "../net/protocol";
-import { accountText, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, weaponName } from "./text";
+import { accountText, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, traitHud, traitName, weaponName } from "./text";
+import { readyAbility, type AbilityState } from "../game/movement";
 
 const r = (winner: GameResult["winner"], reason: ResultReason): GameResult => ({ winner, reason });
 
@@ -188,5 +189,44 @@ describe("accountText", () => {
     expect(accountText({ username: "neo", matches_played: 1, matches_won: 1, rating: 1216 })).toBe(
       "Rating 1216 · 1 win in 1 match",
     );
+  });
+});
+
+describe("traitHud (plan traits D12, C2)", () => {
+  const ability = (over: Partial<AbilityState>): AbilityState => ({ ...readyAbility(), ...over });
+
+  test("names every trait", () => {
+    expect((["charge", "double_jump", "diagonal_dash", "sprint", "dash", "blink"] as const).map(traitName)).toEqual([
+      "Charge",
+      "Double jump",
+      "Diagonal dash",
+      "Sprint",
+      "Dash",
+      "Blink",
+    ]);
+  });
+
+  test("a running dash: not ready, full cooldown left, active", () => {
+    expect(traitHud("dash", ability({ cooldown: 90, active: 5 }))).toEqual({
+      name: "Dash",
+      ready: false,
+      cooldown: 1,
+      active: true,
+    });
+    const later = traitHud("dash", ability({ cooldown: 89 }));
+    expect(later.cooldown).toBeCloseTo(89 / 90, 6);
+    expect(later.active).toBe(false);
+  });
+
+  test("ready once the cooldown is over", () => {
+    expect(traitHud("blink", ability({}))).toEqual({ name: "Blink", ready: true, cooldown: null, active: false });
+  });
+
+  test("the knight's spent air jump is not ready, with no cooldown ring", () => {
+    expect(traitHud("double_jump", ability({ airJumpUsed: true }))).toMatchObject({ ready: false, cooldown: null });
+  });
+
+  test("the rook holding the key is sprinting", () => {
+    expect(traitHud("sprint", ability({ held: true }))).toMatchObject({ ready: true, active: true, cooldown: null });
   });
 });

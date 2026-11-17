@@ -10,7 +10,7 @@ import { ClientMatch, type Effect } from "./game/clientMatch";
 import { ownTracerLength } from "./game/arena";
 import { aimDir, cameraSpaceToWorld, EYE_HEIGHT } from "./game/aim";
 import { advance } from "./game/fixedStep";
-import { abilityFromWire, frameFor, traitFor } from "./game/movement";
+import { abilityFromWire, frameFor, traitFor, type Trait } from "./game/movement";
 import { CameraFeel } from "./game/cameraFeel";
 import { diffMoves } from "./game/boardDiff";
 import { kingSquare } from "./game/board";
@@ -27,7 +27,7 @@ import {
 import { GameScene } from "./render/scene";
 import { Hud } from "./ui/hud";
 import { Menu } from "./ui/menu";
-import { rejoinFailedText, sideName, type DrawButtons } from "./ui/text";
+import { rejoinFailedText, sideName, traitHud, type DrawButtons } from "./ui/text";
 import { nextRejoinAttempt } from "./net/rejoin";
 import { loadSettings, serializeSettings, SETTINGS_KEY, type Settings } from "./game/settings";
 import { validateName } from "./game/name";
@@ -459,7 +459,8 @@ function apply(effect: Effect): void {
       scene.setWeapon(effect.weapon);
       scene.setArena(effect.arena);
       predictor.setArena(effect.arena.boxes);
-      predictor.setTrait(traitFor(effect.myPiece));
+      myTrait = traitFor(effect.myPiece);
+      predictor.setTrait(myTrait);
       duelBoxes = effect.arena.boxes;
       scene.enterFirstPerson();
       hud.setCrosshair(true);
@@ -475,6 +476,7 @@ function apply(effect: Effect): void {
       predictor.dropPending();
       break;
     case "leaveDuel":
+      myTrait = null;
       leaveFirstPerson();
       break;
     case "outcome":
@@ -537,6 +539,8 @@ let duelBoxes: readonly Aabb[] = [];
 const fired: { yaw: number; pitch: number }[] = [];
 /** The previous frame's camera feel: the fire-effects block runs before it is recomputed (plan muzzle D4). */
 let lastFeel = { offsetY: 0, roll: 0, fovDelta: 0 };
+/** Our piece's trait in the current duel (plan traits D12); null outside one. */
+let myTrait: Trait | null = null;
 
 function frame(now: number): void {
   const frameStart = last;
@@ -599,6 +603,7 @@ function frame(now: number): void {
   hud.setStatus(view.status ?? "");
   hud.setCards(view.cards);
   hud.setDuelHud(view.duelHud);
+  hud.setTrait(view.duelHud && myTrait ? traitHud(myTrait, predictor.state.ability) : null);
   if (view.buttons !== shownButtons) hud.setButtons((shownButtons = view.buttons));
   hud.setStats({ tick: serverTick, rtt: `${rttMs.toFixed(0)}ms`, connected: conn.open ? "yes" : "no" });
   menu.tick(now);
