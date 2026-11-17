@@ -412,10 +412,10 @@ conn.onMessage((msg) => {
       serverTick = msg.tick;
       interp.push(msg.entities, msg.tick);
       const me = msg.entities.find((e) => e.id === match.myId);
-      if (me) predictor.reconcile(
-          { pos: me.pos, vel: me.vel, onGround: me.on_ground, ability: abilityFromWire(me.ability) },
-          msg.ack_input_seq,
-        );
+      if (me) {
+        const server = { pos: me.pos, vel: me.vel, onGround: me.on_ground, ability: abilityFromWire(me.ability) };
+        predictor.reconcile(server, msg.ack_input_seq);
+      }
       break;
     }
     case "pong":

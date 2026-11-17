@@ -429,3 +429,10 @@ describe("rook sprint (traits T11, T11b, T12)", () => {
     }
   });
 });
+
+test("T10: a knight that walked off a ledge still has its air jump", () => {
+  const falling: MotionState = { pos: [0, 1.2, 0], vel: [0, 0, 0], onGround: false, ability: readyAbility() };
+  const s = tstep(falling, input(0, 0, true), "double_jump");
+  expect(s.vel[1]).toBeCloseTo(6.5 - GRAVITY * DT, 4);
+  expect(s.ability.airJumpUsed).toBe(true);
+});

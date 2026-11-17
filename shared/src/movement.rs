@@ -235,16 +235,16 @@ pub fn step(
             Trait::Charge => Some((facing, CHARGE_TICKS)),
             Trait::Blink => {
                 start = blink(start, wish_or_facing, boxes);
-                ability.cooldown = trait_cooldown(t);
                 None
             }
-            _ => None,
+            Trait::Sprint | Trait::DoubleJump => None,
         };
         if let Some((dir, ticks)) = dash {
             ability.dir = dir;
             ability.active = ticks;
-            ability.cooldown = trait_cooldown(t);
         }
+        // Sprint and the double jump have none (0), so this only ever starts one.
+        ability.cooldown = trait_cooldown(t);
     }
 
     // (2) Horizontal velocity: a running dash or charge overrides the input.
@@ -695,6 +695,19 @@ mod tests {
             let s = tstep(MotionState::at_rest([0.0; 3]), ab(0.0, 1.0, true), t);
             assert_eq!((s.ability.cooldown, s.ability.active), (0, 0), "{t:?}");
         }
+    }
+
+    #[test]
+    fn a_knight_that_walked_off_a_ledge_still_has_its_air_jump() {
+        let falling = MotionState {
+            pos: [0.0, 1.2, 0.0],
+            vel: [0.0, 0.0, 0.0],
+            on_ground: false,
+            ability: AbilityState::default(),
+        };
+        let s = tstep(falling, input(0.0, 0.0, true), Trait::DoubleJump);
+        close(s.vel[1], JUMP_SPEED - GRAVITY * DT);
+        assert!(s.ability.air_jump_used);
     }
 
     #[test]

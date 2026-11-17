@@ -207,15 +207,13 @@ export function step(
     if (trait === "dash") dash = { dir: wishOrFacing, ticks: DASH_TICKS };
     if (trait === "diagonal_dash") dash = { dir: nearestDiagonal(facing, [wx, wz], wishing), ticks: DASH_TICKS };
     if (trait === "charge") dash = { dir: facing, ticks: CHARGE_TICKS };
-    if (trait === "blink") {
-      start = blink(start, wishOrFacing, boxes);
-      ability.cooldown = traitCooldown(trait);
-    }
+    if (trait === "blink") start = blink(start, wishOrFacing, boxes);
     if (dash) {
       ability.dir = dash.dir;
       ability.active = dash.ticks;
-      ability.cooldown = traitCooldown(trait);
     }
+    // Sprint and the double jump have none (0), so this only ever starts one.
+    ability.cooldown = traitCooldown(trait);
   }
 
   // (2) Horizontal velocity: a running dash or charge overrides the input.

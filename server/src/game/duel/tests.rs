@@ -399,3 +399,17 @@ fn each_seat_moves_with_its_own_pieces_trait() {
     assert!((z - (-16.0)).abs() < 1e-4, "blink: {z}");
     assert_eq!(cooldown, movement::BLINK_COOLDOWN);
 }
+
+#[test]
+fn a_non_finite_frame_never_starts_a_trait() {
+    let mut duel = start_with(Instant::now(), PieceKind::Queen, [0, 0]);
+    let bad = InputFrame {
+        move_z: f32::NAN,
+        ..press(1, true)
+    };
+    duel.input(Color::White, bad);
+    let (entities, _) = snapshot(duel.tick(1));
+    let me = body(&entities, 1);
+    assert_eq!(me.ability.cooldown, 0, "no dash from a bad frame");
+    assert!(!me.ability.held, "a neutral frame holds nothing");
+}
