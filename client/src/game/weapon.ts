@@ -18,6 +18,14 @@ export class WeaponModel {
     return this.reloadUntil !== null;
   }
 
+  /** Fraction of the running reload elapsed (0..1), or null when not reloading (plan hud, D5). */
+  get reloadProgress(): number | null {
+    if (this.reloadUntil === null) return null;
+    const left = this.reloadUntil - this.tick;
+    if (left <= 0) return 1;
+    return Math.min(1, Math.max(0, 1 - left / this.view.reload_ticks));
+  }
+
   /** One sampled input frame; true if it fires. */
   step(fire: boolean, reload: boolean): boolean {
     this.tick++;

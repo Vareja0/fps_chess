@@ -12,6 +12,20 @@ import type {
   WeaponKind,
 } from "../net/protocol";
 
+const PIECE_GLYPH: Record<PieceKind, string> = {
+  king: "♚",
+  queen: "♛",
+  rook: "♜",
+  bishop: "♝",
+  knight: "♞",
+  pawn: "♟",
+};
+
+/** Filled chess glyph for a kind; side colour is CSS, so one set serves both (plan hud, D4). */
+export function pieceGlyph(kind: PieceKind): string {
+  return PIECE_GLYPH[kind];
+}
+
 const REASON_TEXT: Record<ResultReason, string> = {
   checkmate: "checkmate",
   king_capture: "king captured",
@@ -136,9 +150,19 @@ const WEAPON_NAME: Record<WeaponKind, string> = {
   heavy: "LMG",
 };
 
+/** "Pistol" / "LMG"… */
+export function weaponName(kind: WeaponKind): string {
+  return WEAPON_NAME[kind];
+}
+
+/** "7/8"; "–/8" when the server has not reported ammo yet. */
+export function ammoText(ammo: number | null, magazine: number): string {
+  return `${ammo ?? "–"}/${magazine}`;
+}
+
 /** "Pistol 8/8" / "Pistol Reloading…" / "Pistol –/8" (ammo not known yet). */
 export function weaponHud(w: { kind: WeaponKind; ammo: number | null; magazine: number; reloading: boolean }): string {
-  return `${WEAPON_NAME[w.kind]} ${w.reloading ? "Reloading…" : `${w.ammo ?? "–"}/${w.magazine}`}`;
+  return `${weaponName(w.kind)} ${w.reloading ? "Reloading…" : ammoText(w.ammo, w.magazine)}`;
 }
 
 /** The click overlay at duel start (plan D7). */

@@ -66,5 +66,19 @@ describe("WeaponModel", () => {
     expect([w.ammo, w.reloading]).toEqual([8, false]);
     expect(w.step(true, false)).toBe(true);
   });
+
+  test("reloadProgress: null when not reloading, 0 at the start, climbs to the end", () => {
+    const w = new WeaponModel(pistol); // reload_ticks 45
+    w.step(true, false); // tick 1: fires (ammo 7)
+    w.step(false, true); // tick 2: reload until 47
+    expect(w.reloadProgress).toBeCloseTo(0, 5);
+    for (let i = 0; i < 43; i++) w.step(false, false); // tick 45
+    expect(w.reloadProgress).toBeCloseTo(43 / 45, 5);
+    w.step(false, false); // tick 46
+    expect(w.reloadProgress).toBeCloseTo(44 / 45, 5);
+    w.step(false, false); // tick 47: reload completes
+    expect(w.reloadProgress).toBeNull();
+    expect(w.ammo).toBe(pistol.magazine);
+  });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import type { DuelEndReason, DuelRole, GameResult, ResultReason } from "../net/protocol";
-import { accountText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, recordText, rejectText, rejoinFailedText, resultText, weaponHud } from "./text";
+import type { DuelEndReason, DuelRole, GameResult, PieceKind, ResultReason, WeaponKind } from "../net/protocol";
+import { accountText, ammoText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, weaponHud, weaponName } from "./text";
 
 const r = (winner: GameResult["winner"], reason: ResultReason): GameResult => ({ winner, reason });
 
@@ -35,6 +35,43 @@ test("rejectText", () => {
   expect(rejectText("illegal")).toBe("Illegal move");
   expect(rejectText("not_your_turn")).toBe("Not your turn");
   expect(rejectText("wrong_phase")).toBe("Wait for the duel to end");
+});
+
+describe("pieceGlyph", () => {
+  test("filled glyph per kind, both sides use the same set", () => {
+    const glyphs: Record<PieceKind, string> = {
+      king: "♚",
+      queen: "♛",
+      rook: "♜",
+      bishop: "♝",
+      knight: "♞",
+      pawn: "♟",
+    };
+    for (const [kind, glyph] of Object.entries(glyphs)) {
+      expect(pieceGlyph(kind as PieceKind)).toBe(glyph);
+    }
+  });
+});
+
+describe("weaponName and ammoText", () => {
+  test("weapon name per kind", () => {
+    const names: Record<WeaponKind, string> = {
+      pistol: "Pistol",
+      shotgun: "Shotgun",
+      smg: "SMG",
+      assault_rifle: "Assault rifle",
+      heavy: "LMG",
+    };
+    for (const [kind, name] of Object.entries(names)) {
+      expect(weaponName(kind as WeaponKind)).toBe(name);
+    }
+  });
+
+  test("ammoText keeps the dash convention for unknown ammo", () => {
+    expect(ammoText(7, 8)).toBe("7/8");
+    expect(ammoText(0, 8)).toBe("0/8");
+    expect(ammoText(null, 8)).toBe("–/8");
+  });
 });
 
 describe("drawButtons", () => {
