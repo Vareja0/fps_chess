@@ -239,7 +239,13 @@ export function step(
   }
 
   // (3) Jump, decided by the ground state at the start of the tick.
-  if (input.jump && onGround) vy = JUMP_SPEED;
+  if (input.jump && onGround) {
+    vy = JUMP_SPEED;
+  } else if (input.jump && trait === "double_jump" && !ability.airJumpUsed) {
+    // The knight's one jump in the air (plan traits D9).
+    vy = JUMP_SPEED;
+    ability.airJumpUsed = true;
+  }
   // (4) Gravity, always: walking off cover falls.
   vy -= GRAVITY * dt;
 
@@ -272,6 +278,7 @@ export function step(
   }
   // A dash slides along walls and ends only when fully blocked (D5).
   if (dashing && Math.hypot(vel[0], vel[2]) < 1e-3) ability.active = 0;
+  if (landed) ability.airJumpUsed = false;
   return { pos, vel, onGround: landed, ability };
 }
 

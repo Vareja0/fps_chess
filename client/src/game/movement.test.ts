@@ -364,3 +364,27 @@ describe("king blink (traits T9)", () => {
     expect(s.pos[1]).toBeGreaterThan(1.2);
   });
 });
+
+describe("knight double jump (traits T10)", () => {
+  test("T10: the knight jumps once more in the air until it lands", () => {
+    const jump = (s: MotionState, t: Trait) => tstep(s, input(0, 0, true), t);
+    const fall = (s: MotionState, t: Trait) => tstep(s, input(0, 0, false), t);
+    const afterJump = 6.5 - GRAVITY * DT;
+    let s = jump(atRest([0, 0, 0]), "double_jump");
+    expect(s.vel[1]).toBeCloseTo(afterJump, 4);
+    expect(s.ability.airJumpUsed).toBe(false);
+    for (let i = 0; i < 5; i++) s = fall(s, "double_jump");
+    s = jump(s, "double_jump");
+    expect(s.vel[1]).toBeCloseTo(afterJump, 4);
+    expect(s.ability.airJumpUsed).toBe(true);
+    const vy = s.vel[1];
+    s = jump(s, "double_jump");
+    expect(s.vel[1]).toBeCloseTo(vy - GRAVITY * DT, 4);
+    while (!s.onGround) s = fall(s, "double_jump");
+    expect(s.ability.airJumpUsed).toBe(false);
+    let q = fall(jump(atRest([0, 0, 0]), "dash"), "dash");
+    const qy = q.vel[1];
+    q = jump(q, "dash");
+    expect(q.vel[1]).toBeCloseTo(qy - GRAVITY * DT, 4);
+  });
+});

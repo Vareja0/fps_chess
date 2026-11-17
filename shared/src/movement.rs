@@ -270,6 +270,10 @@ pub fn step(
     // (3) Jump, decided by the ground state at the start of the tick.
     if input.jump && on_ground {
         vy = JUMP_SPEED;
+    } else if input.jump && trait_ == Some(Trait::DoubleJump) && !ability.air_jump_used {
+        // The knight's one jump in the air (plan traits D9).
+        vy = JUMP_SPEED;
+        ability.air_jump_used = true;
     }
     // (4) Gravity, always: walking off cover falls.
     vy -= GRAVITY * dt;
@@ -305,6 +309,9 @@ pub fn step(
     // A dash slides along walls and ends only when fully blocked (D5).
     if dashing && (vel[0] * vel[0] + vel[2] * vel[2]).sqrt() < 1e-3 {
         ability.active = 0;
+    }
+    if landed {
+        ability.air_jump_used = false;
     }
     let [vx, vy, vz] = vel;
     let on_ground = landed;
@@ -549,6 +556,38 @@ mod tests {
         close(s.pos[2], 15.0);
         assert!(clear(&s));
         assert!(s.pos[1] > 1.2);
+    }
+
+    #[test]
+    fn the_knight_jumps_once_more_in_the_air_until_it_lands() {
+        let jump = |s, t| tstep(s, input(0.0, 0.0, true), t);
+        let fall = |s, t| tstep(s, input(0.0, 0.0, false), t);
+        let after_jump = JUMP_SPEED - GRAVITY * DT;
+        // A ground jump never spends the air jump.
+        let mut s = jump(MotionState::at_rest([0.0; 3]), Trait::DoubleJump);
+        close(s.vel[1], after_jump);
+        assert!(!s.ability.air_jump_used);
+        for _ in 0..5 {
+            s = fall(s, Trait::DoubleJump);
+        }
+        // In the air: one more jump.
+        s = jump(s, Trait::DoubleJump);
+        close(s.vel[1], after_jump);
+        assert!(s.ability.air_jump_used);
+        // A third press does nothing.
+        let vy = s.vel[1];
+        s = jump(s, Trait::DoubleJump);
+        close(s.vel[1], vy - GRAVITY * DT);
+        // Landing gives it back.
+        while !s.on_ground {
+            s = fall(s, Trait::DoubleJump);
+        }
+        assert!(!s.ability.air_jump_used);
+        // Other pieces get no air jump.
+        let mut s = jump(MotionState::at_rest([0.0; 3]), Trait::Dash);
+        s = fall(s, Trait::Dash);
+        let vy = s.vel[1];
+        close(jump(s, Trait::Dash).vel[1], vy - GRAVITY * DT);
     }
 
     #[test]
