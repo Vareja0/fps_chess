@@ -10,12 +10,14 @@
         --bg: #0b0a10; --panel: #15121c; --panel-2: #1f1a29; --line: #3a3349; --ink: #050408;
         --text: #e6e0ee; --muted: #9a90ad; --accent: #ff2a4a; --accent-2: #2ad8ff; --gold: #ffa62b;
         --side-white: #d8cfbd; --side-black: #6e2a3a; /* palette whitePiece / blackPiece */
+        --hover: #2a1f2e; --input-bg: #0e0c14;
         --cut: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
         --cut-sm: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
       }
       html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; }
       #app { position: fixed; inset: 0; }
       #hud { position: fixed; top: 8px; left: 8px; font: 12px/1.4 monospace; color: var(--muted); pointer-events: none; white-space: pre; }
+      #hud.hidden { display: none; }
       #crosshair { position: fixed; top: 50%; left: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 1px var(--ink); pointer-events: none; }
       #status { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); font: 600 16px/1.4 system-ui, sans-serif; padding: 4px 14px; background: rgba(11, 10, 16, .82); border-bottom: 2px solid var(--accent); clip-path: var(--cut-sm); pointer-events: none; }
       #status:empty { display: none; }
@@ -48,7 +50,7 @@
       .modal .box { background: linear-gradient(160deg, var(--panel-2), var(--panel)); border: 1px solid var(--line); border-top: 2px solid var(--accent); padding: 18px 24px; clip-path: var(--cut); display: flex; gap: 10px; flex-direction: column; align-items: center; min-width: 240px; }
       .modal .row { display: flex; gap: 8px; }
       button { font: 600 15px system-ui, sans-serif; letter-spacing: .02em; padding: 7px 14px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); clip-path: var(--cut-sm); cursor: pointer; pointer-events: auto; }
-      button:hover:not(:disabled) { border-color: var(--accent); background: #2a1f2e; color: #fff; }
+      button:hover:not(:disabled) { border-color: var(--accent); background: var(--hover); color: #fff; }
       button:disabled { opacity: .5; cursor: default; }
       #overlay { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(5, 4, 8, .7); cursor: pointer; font: 600 20px system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; }
       #overlay.hidden { display: none; }
@@ -89,10 +91,10 @@
       .screen .panel { background: linear-gradient(160deg, var(--panel-2), var(--panel) 60%); color: var(--text); border: 1px solid var(--line); border-top: 3px solid var(--accent); clip-path: var(--cut); padding: 28px 36px; display: flex; flex-direction: column; gap: 14px; align-items: center; min-width: 300px; max-width: 520px; }
       .screen h1 { margin: 0; font: 900 42px/1.05 system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--text); text-shadow: 2px 2px 0 var(--accent), -1px -1px 0 var(--ink); }
       .screen button { background: var(--panel-2); color: var(--text); font: 700 16px system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; border: 1px solid var(--line); border-left: 3px solid var(--accent); padding: 10px 22px; min-width: 200px; }
-      .screen button:hover:not(:disabled) { background: #2a1f2e; border-color: var(--accent); box-shadow: inset 0 0 18px rgba(255, 42, 74, .25); }
+      .screen button:hover:not(:disabled) { background: var(--hover); border-color: var(--accent); box-shadow: inset 0 0 18px rgba(255, 42, 74, .25); }
       .screen button:active:not(:disabled) { transform: translateY(1px); }
       .screen button:disabled { opacity: .45; cursor: default; }
-      .screen input[type="text"], .screen input[type="password"] { font: 17px system-ui, sans-serif; padding: 8px 10px; border: 1px solid var(--line); border-bottom: 2px solid var(--accent-2); background: #0e0c14; color: var(--text); width: 230px; clip-path: var(--cut-sm); outline: none; }
+      .screen input[type="text"], .screen input[type="password"] { font: 17px system-ui, sans-serif; padding: 8px 10px; border: 1px solid var(--line); border-bottom: 2px solid var(--accent-2); background: var(--input-bg); color: var(--text); width: 230px; clip-path: var(--cut-sm); outline: none; }
       .screen input[type="text"]:focus, .screen input[type="password"]:focus { border-color: var(--accent-2); }
       .screen .group { display: flex; flex-direction: column; gap: 8px; align-items: center; }
       .screen .group.hidden, #menu-logout.hidden { display: none; }
@@ -115,7 +117,7 @@
   </head>
   <body>
     <div id="app"></div>
-    <div id="hud"></div>
+    <div id="hud" class="hidden"></div>
     <div id="status"></div>
     <div id="cards" class="hidden">
       <div class="card" id="card-white">

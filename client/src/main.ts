@@ -133,6 +133,14 @@ addEventListener("keydown", (e) => {
   else sel = escape(sel);
   refreshHighlights();
 });
+// Debug stats are hidden by default; F3 toggles them (plan hud, D10).
+addEventListener("keydown", (e) => {
+  if (e.key !== "F3") return;
+  const target = e.target as HTMLElement | null;
+  if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+  e.preventDefault();
+  hud.toggleStats();
+});
 let serverTick = 0;
 let rttMs = 0;
 

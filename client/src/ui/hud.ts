@@ -25,6 +25,7 @@ const PIECE_NAME: Record<PieceKind, string> = {
 
 export class Hud {
   private hud = document.getElementById("hud")!;
+  private statsVisible = false;
   private overlay = document.getElementById("overlay")!;
   private status = document.getElementById("status")!;
   private toast = document.getElementById("toast")!;
@@ -318,8 +319,16 @@ export class Hud {
   }
 
   setStats(stats: Record<string, string | number>): void {
+    if (!this.statsVisible) return; // hidden by default; F3 toggles (plan hud, D10)
     this.hud.textContent = Object.entries(stats)
       .map(([k, v]) => `${k}: ${v}`)
       .join("\n");
+  }
+
+  /** F3 shows/hides the debug stats; a reload starts hidden (plan hud, D10). */
+  toggleStats(): void {
+    this.statsVisible = !this.statsVisible;
+    this.hud.classList.toggle("hidden", !this.statsVisible);
+    if (!this.statsVisible) this.hud.textContent = "";
   }
 }
