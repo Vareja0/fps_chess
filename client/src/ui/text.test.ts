@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DuelEndReason, DuelRole, GameResult, PieceKind, ResultReason, WeaponKind } from "../net/protocol";
-import { accountText, ammoText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, weaponHud, weaponName } from "./text";
+import { accountText, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, weaponName } from "./text";
 
 const r = (winner: GameResult["winner"], reason: ResultReason): GameResult => ({ winner, reason });
 
@@ -88,6 +88,7 @@ describe("drawButtons", () => {
 });
 
 describe("duelHud", () => {
+  const weapon = { kind: "pistol", ammo: 7, magazine: 8, reloadProgress: null } as const;
   const base = {
     attacker: { color: "white", kind: "bishop" },
     defender: { color: "black", kind: "pawn" },
@@ -95,31 +96,45 @@ describe("duelHud", () => {
     enemyHealth: 60,
     timeLeftMs: 42_000,
     waitingGraceMs: null,
-    weapon: { kind: "pistol", ammo: 7, magazine: 8, reloading: false },
+    weapon,
   } as const;
 
-  test("matchup, time, healths and weapon", () => {
+  test("matchup pieces, time, healths and structured weapon", () => {
     expect(duelHud(base)).toEqual({
-      banner: "White bishop vs Black pawn",
+      banner: { attacker: { color: "white", kind: "bishop" }, defender: { color: "black", kind: "pawn" } },
       timer: "0:42",
+      urgent: false,
       myHealth: 80,
       enemyHealth: 60,
-      weapon: "Pistol 7/8",
+      weapon: { kind: "pistol", name: "Pistol", ammo: 7, magazine: 8, reloadProgress: null },
     });
   });
 
-  test("a paused duel shows the grace countdown", () => {
-    expect(duelHud({ ...base, waitingGraceMs: 12_000 }).timer).toBe("Waiting for opponent 0:12");
+  test("the banner's text form uses glyphs (plan hud, C6)", () => {
+    expect(bannerText(base.attacker, base.defender)).toBe("♝ vs ♟");
   });
 
-  test("reloading and out-of-range healths", () => {
+  test("a paused duel shows the grace countdown, never urgent", () => {
+    expect(duelHud({ ...base, waitingGraceMs: 12_000 })).toMatchObject({
+      timer: "Waiting for opponent 0:12",
+      urgent: false,
+    });
+  });
+
+  test("urgent only in the last 10 s of a running duel (C7)", () => {
+    expect(duelHud({ ...base, timeLeftMs: 10_000 }).urgent).toBe(true);
+    expect(duelHud({ ...base, timeLeftMs: 10_001 }).urgent).toBe(false);
+    expect(duelHud({ ...base, timeLeftMs: 0 }).urgent).toBe(true);
+  });
+
+  test("reloading reports progress; out-of-range healths clamp; time floors at 0:00", () => {
     const hud = duelHud({
       ...base,
       myHealth: -5,
       enemyHealth: 140,
-      weapon: { ...base.weapon, reloading: true },
+      weapon: { ...weapon, ammo: null, reloadProgress: 0.4 },
     });
-    expect(hud.weapon).toBe("Pistol Reloading…");
+    expect(hud.weapon).toEqual({ kind: "pistol", name: "Pistol", ammo: null, magazine: 8, reloadProgress: 0.4 });
     expect(duelHud({ ...base, timeLeftMs: -250 }).timer).toBe("0:00");
     expect([hud.myHealth, hud.enemyHealth]).toEqual([0, 100]);
   });
@@ -140,17 +155,6 @@ describe("duelEndedText", () => {
 describe("rejoinFailedText", () => {
   test("wording", () => {
     expect(rejoinFailedText()).toBe("Could not rejoin the match");
-  });
-});
-
-describe("weaponHud", () => {
-  test("weapon name and magazine, or reloading", () => {
-    expect(weaponHud({ kind: "pistol", ammo: 8, magazine: 8, reloading: false })).toBe("Pistol 8/8");
-    expect(weaponHud({ kind: "pistol", ammo: 0, magazine: 8, reloading: true })).toBe("Pistol Reloading…");
-    const names = (["shotgun", "smg", "assault_rifle", "heavy"] as const).map((kind) =>
-      weaponHud({ kind, ammo: 1, magazine: 1, reloading: false }),
-    );
-    expect(names).toEqual(["Shotgun 1/1", "SMG 1/1", "Assault rifle 1/1", "LMG 1/1"]);
   });
 });
 

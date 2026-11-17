@@ -10,6 +10,7 @@ import type {
   Color,
   NetId,
   Piece,
+  PieceKind,
   PhaseView,
   ServerMessage,
   Vec3,
@@ -17,16 +18,15 @@ import type {
 } from "../net/protocol";
 import { OutcomeQueue, type OutcomeLines } from "../ui/outcome";
 import {
-  clockText,
   drawButtons,
   duelHud,
   fightPrompt,
   rejectText,
   resultText,
-  sideName,
   type DrawButtons,
   type DuelHudView,
 } from "../ui/text";
+import { capturedBy } from "./captured";
 import { damageFlash } from "./damage";
 import { WeaponModel } from "./weapon";
 
@@ -66,9 +66,26 @@ export type Effect =
   | { type: "toast"; text: string }
   | { type: "gameOver"; text: string; record: { won: number; lost: number } };
 
+/** One player's board-view card (plan hud, D3). */
+export interface PlayerCardView {
+  name: string;
+  side: Color;
+  /** This side is to move. */
+  toMove: boolean;
+  /** This side's king is in check. */
+  checked: boolean;
+  /** The locally-counted chess clock is under 30 s. */
+  lowTime: boolean;
+  clockMs: number;
+  /** Pieces this side has captured, piece value descending. */
+  captured: PieceKind[];
+}
+
 export interface MatchView {
-  /** The board-view status line; "" in a duel; null = no match state, leave it alone. */
+  /** The rejoin line while rejoining; "" in a duel; null = clear the line (plan hud, D12). */
   status: string | null;
+  /** The board-view player cards; null outside the chess phase. */
+  cards: { white: PlayerCardView; black: PlayerCardView } | null;
   /** The duel HUD, or null outside a duel. */
   duelHud: DuelHudView | null;
   buttons: DrawButtons;
@@ -94,7 +111,11 @@ export class ClientMatch {
   private rejoining = false;
   private _mySide: Color | undefined;
   private opponentName = "";
-  private shown: { phase: PhaseView; toMove: Color; clocks: Clocks; drawOffer: Color | null; at: number } | undefined;
+  /** Own display name for the player card; set by the adapter on match start (plan hud, D3). */
+  private myName = "";
+  private shown:
+    | { phase: PhaseView; toMove: Color; clocks: Clocks; drawOffer: Color | null; check: Color | null; at: number }
+    | undefined;
   private lastBoard: Board | null = null;
   private outcomes = new OutcomeQueue();
   private weapon: WeaponModel | null = null;
@@ -175,6 +196,7 @@ export class ClientMatch {
     this.rejoining = false;
     this._mySide = undefined;
     this.opponentName = "";
+    this.myName = "";
     this.shown = undefined;
     this.lastBoard = null;
     this.outcomes.clear();
@@ -182,29 +204,44 @@ export class ClientMatch {
     this.record = { won: 0, lost: 0 };
   }
 
+  /** Own display name, wired by the adapter where the match starts (plan hud, D3). */
+  setName(name: string): void {
+    this.myName = name;
+  }
+
   /** What to show at `now` (clocks and timers count down locally). */
   view(now: number): MatchView {
     const s = this.shown;
-    if (this.rejoining) return { status: "Connection lost, rejoining…", duelHud: null, buttons: "hidden" };
-    if (!s || !this._mySide) return { status: null, duelHud: null, buttons: "hidden" };
+    if (this.rejoining) return { status: "Connection lost, rejoining…", cards: null, duelHud: null, buttons: "hidden" };
+    if (!s || !this._mySide) return { status: null, cards: null, duelHud: null, buttons: "hidden" };
     const elapsed = now - s.at;
     const buttons = drawButtons({ inMatch: true, phase: s.phase.type, drawOffer: s.drawOffer, mySide: this._mySide });
-    if (s.phase.type === "duel") return { status: "", duelHud: this.hud(s.phase, elapsed), buttons };
+    if (s.phase.type === "duel") return { status: "", cards: null, duelHud: this.hud(s.phase, elapsed), buttons };
     const left = (c: Color) => {
       const base = c === "white" ? s.clocks.white_ms : s.clocks.black_ms;
       return s.clocks.running === c ? base - elapsed : base;
     };
-    return {
-      status: `You are ${sideName(this._mySide)} vs ${this.opponentName} · ${sideName(s.toMove)} to move · W ${clockText(left("white"))} | B ${clockText(left("black"))}`,
-      duelHud: null,
-      buttons,
+    // Player cards carry the old status line's information (plan hud, D1/D12).
+    const captured = capturedBy(this.lastBoard ?? []);
+    const card = (side: Color): PlayerCardView => {
+      const clockMs = Math.max(0, left(side));
+      return {
+        name: side === this._mySide ? this.myName : this.opponentName,
+        side,
+        toMove: s.toMove === side,
+        checked: s.check === side,
+        lowTime: clockMs < 30_000,
+        clockMs,
+        captured: captured[side],
+      };
     };
+    return { status: null, cards: { white: card("white"), black: card("black") }, duelHud: null, buttons };
   }
 
   private onState(msg: Extract<ServerMessage, { type: "match_state" }>, now: number): Effect[] {
     const fx: Effect[] = [{ type: "board", board: msg.board, previous: this.lastBoard }];
     this.lastBoard = msg.board;
-    this.shown = { phase: msg.phase, toMove: msg.side_to_move, clocks: msg.clocks, drawOffer: msg.draw_offer, at: now };
+    this.shown = { phase: msg.phase, toMove: msg.side_to_move, clocks: msg.clocks, drawOffer: msg.draw_offer, check: msg.check, at: now };
     // Before any duel-start reset: the post-duel state shows the stored outcome.
     const outcome = this.outcomes.state(msg.phase.type, msg.clocks.running, msg.last_move);
     const p = msg.phase;
@@ -285,7 +322,7 @@ export class ClientMatch {
         kind: p.weapon.kind,
         ammo: this.ammo === null ? null : this.weapon.ammo,
         magazine: p.weapon.magazine,
-        reloading: this.weapon.reloading,
+        reloadProgress: this.weapon.reloadProgress,
       },
     });
   }

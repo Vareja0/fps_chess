@@ -427,6 +427,7 @@ function apply(effect: Effect): void {
       clearTimeout(retryTimer);
       setToken(effect.rejoinToken);
       inQueue = false;
+      match.setName(auth ? auth.account.username : storedName);
       // The splash stands for SPLASH_MS, then the board view starts (D4).
       menu.showSplash(`You are ${sideName(effect.side)} vs ${effect.opponentName}`);
       splashTimer = window.setTimeout(() => {
@@ -582,7 +583,8 @@ function frame(now: number): void {
   }
   scene.render(now);
   const view = match.view(now);
-  if (view.status !== null) hud.setStatus(view.status);
+  // Null clears the line: the player cards replaced it, so it is not rewritten every frame (plan hud, D12).
+  hud.setStatus(view.status ?? "");
   hud.setDuelHud(view.duelHud);
   if (view.buttons !== shownButtons) hud.setButtons((shownButtons = view.buttons));
   hud.setStats({ tick: serverTick, rtt: `${rttMs.toFixed(0)}ms`, connected: conn.open ? "yes" : "no" });

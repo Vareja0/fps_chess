@@ -93,16 +93,29 @@ const sideWord = (c: Color) => (c === "white" ? "White" : "Black");
 /** "White" / "Black" for any UI text. */
 export const sideName = sideWord;
 
+export interface DuelWeaponView {
+  kind: WeaponKind;
+  name: string;
+  /** null until the duel's first snapshot (shown as a dash). */
+  ammo: number | null;
+  magazine: number;
+  /** Fraction of the running reload elapsed (0..1); null when not reloading (drives the ring). */
+  reloadProgress: number | null;
+}
+
 export interface DuelHudView {
-  banner: string;
+  /** The duel's pieces; the banner renders them as side-tinted glyphs (plan hud, D3/D8). */
+  banner: { attacker: Piece; defender: Piece };
   timer: string;
+  /** True in the last 10 s of a running duel (pulse); never during the waiting-grace line. */
+  urgent: boolean;
   /** null = not known yet (shown as a dash). */
   myHealth: number | null;
   enemyHealth: number | null;
-  weapon: string;
+  weapon: DuelWeaponView;
 }
 
-/** What the duel HUD shows (plan: docs/plans/duel-view.md, D2). */
+/** What the duel HUD shows (plan: docs/plans/duel-view.md, D2; shape: docs/plans/hud.md, D3). */
 export function duelHud(input: {
   attacker: Piece;
   defender: Piece;
@@ -111,20 +124,32 @@ export function duelHud(input: {
   enemyHealth: number | null;
   timeLeftMs: number;
   waitingGraceMs: number | null;
-  weapon: { kind: WeaponKind; ammo: number | null; magazine: number; reloading: boolean };
+  weapon: { kind: WeaponKind; ammo: number | null; magazine: number; reloadProgress: number | null };
 }): DuelHudView {
   const health = (h: number | null) => (h === null ? null : Math.max(0, Math.min(100, h)));
   const { attacker: a, defender: d } = input;
   return {
-    banner: `${sideWord(a.color)} ${a.kind} vs ${sideWord(d.color)} ${d.kind}`,
+    banner: { attacker: a, defender: d },
     timer:
       input.waitingGraceMs === null
         ? clockText(input.timeLeftMs)
         : `Waiting for opponent ${clockText(input.waitingGraceMs)}`,
+    urgent: input.waitingGraceMs === null && input.timeLeftMs <= 10_000,
     myHealth: health(input.myHealth),
     enemyHealth: health(input.enemyHealth),
-    weapon: weaponHud(input.weapon),
+    weapon: {
+      kind: input.weapon.kind,
+      name: weaponName(input.weapon.kind),
+      ammo: input.weapon.ammo,
+      magazine: input.weapon.magazine,
+      reloadProgress: input.weapon.reloadProgress,
+    },
   };
+}
+
+/** "♝ vs ♟" — the matchup banner's text form; the visible banner is tinted glyph spans (plan hud, D4). */
+export function bannerText(attacker: Piece, defender: Piece): string {
+  return `${pieceGlyph(attacker.kind)} vs ${pieceGlyph(defender.kind)}`;
 }
 
 const DUEL_REASON_TEXT: Record<DuelEndReason, string> = {
@@ -158,11 +183,6 @@ export function weaponName(kind: WeaponKind): string {
 /** "7/8"; "–/8" when the server has not reported ammo yet. */
 export function ammoText(ammo: number | null, magazine: number): string {
   return `${ammo ?? "–"}/${magazine}`;
-}
-
-/** "Pistol 8/8" / "Pistol Reloading…" / "Pistol –/8" (ammo not known yet). */
-export function weaponHud(w: { kind: WeaponKind; ammo: number | null; magazine: number; reloading: boolean }): string {
-  return `${weaponName(w.kind)} ${w.reloading ? "Reloading…" : ammoText(w.ammo, w.magazine)}`;
 }
 
 /** The click overlay at duel start (plan D7). */

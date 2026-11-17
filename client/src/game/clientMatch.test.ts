@@ -1,11 +1,25 @@
 import { describe, expect, test } from "vitest";
-import type { Board, ChessMove, Clocks, EntityState, PhaseView, ServerMessage, ShotEvent } from "../net/protocol";
+import type { Board, ChessMove, Clocks, Color, EntityState, PhaseView, PieceKind, ServerMessage, ShotEvent } from "../net/protocol";
 import { ClientMatch, type Effect } from "./clientMatch";
 
 const empty: Board = Array.from({ length: 8 }, () => Array(8).fill(null));
 const pistol = { kind: "pistol", interval_ticks: 12, magazine: 8, reload_ticks: 45 } as const;
 const clocks = (running: Clocks["running"]): Clocks => ({ white_ms: 600_000, black_ms: 600_000, running });
 const d5capture: ChessMove = { from: { file: 4, rank: 3 }, to: { file: 3, rank: 4 }, promotion: null };
+
+const BACK: PieceKind[] = ["rook", "knight", "bishop", "queen", "king", "bishop", "knight", "rook"];
+
+/** The standard starting position (player-card fixtures). */
+function initial(): Board {
+  const b: Board = empty.map((row) => [...row]);
+  for (let f = 0; f < 8; f++) {
+    b[0][f] = { color: "white", kind: BACK[f] };
+    b[1][f] = { color: "white", kind: "pawn" };
+    b[6][f] = { color: "black", kind: "pawn" };
+    b[7][f] = { color: "black", kind: BACK[f] };
+  }
+  return b;
+}
 
 function duelPhase(over: Partial<Extract<PhaseView, { type: "duel" }>> = {}): PhaseView {
   return {
@@ -25,17 +39,24 @@ function duelPhase(over: Partial<Extract<PhaseView, { type: "duel" }>> = {}): Ph
   };
 }
 
-function state(phase: PhaseView, running: Clocks["running"] = null, lastMove: ChessMove | null = null): ServerMessage {
+function state(
+  phase: PhaseView,
+  running: Clocks["running"] = null,
+  lastMove: ChessMove | null = null,
+  board: Board = empty,
+  over: Partial<Extract<ServerMessage, { type: "match_state" }>> = {},
+): ServerMessage {
   return {
     type: "match_state",
     phase,
-    board: empty,
+    board,
     side_to_move: "black",
     clocks: clocks(running),
     legal_moves: [],
     draw_offer: null,
     check: null,
     last_move: lastMove,
+    ...over,
   };
 }
 
@@ -64,8 +85,12 @@ describe("ClientMatch", () => {
     const fx = m.receive({ type: "match_started", match_id: "m", side: "black", opponent_name: "al", rejoin_token: "tok" }, 0);
     expect(fx).toContainEqual({ type: "matchStarted", side: "black", rejoinToken: "tok", opponentName: "al" });
     expect(m.view(0).status).toBeNull();
+    m.setName("me");
     m.receive(state({ type: "chess" }, "white"), 0);
-    expect(m.view(2_000).status).toBe("You are Black vs al · Black to move · W 9:58 | B 10:00");
+    // The player cards carry the old status line's information (plan hud, D12).
+    expect(m.view(2_000).status).toBeNull();
+    expect(m.view(2_000).cards?.black).toMatchObject({ name: "me", toMove: true });
+    expect(m.view(2_000).cards?.white).toMatchObject({ name: "al", toMove: false, clockMs: 598_000 });
   });
 
   test("a duel start enters first person with everything it needs", () => {
@@ -84,14 +109,25 @@ describe("ClientMatch", () => {
     });
     expect(m.myId).toBe(1);
     expect(m.view(0).status).toBe("");
-    expect(m.view(0).duelHud?.banner).toBe("White bishop vs Black pawn");
+    expect(m.view(0).duelHud?.banner).toEqual({
+      attacker: { color: "white", kind: "bishop" },
+      defender: { color: "black", kind: "pawn" },
+    });
   });
 
   test("health and ammo show a dash until the duel's first snapshot", () => {
     const m = inDuel();
-    expect(m.view(0).duelHud).toMatchObject({ myHealth: null, enemyHealth: null, weapon: "Pistol –/8" });
+    expect(m.view(0).duelHud).toMatchObject({
+      myHealth: null,
+      enemyHealth: null,
+      weapon: { kind: "pistol", name: "Pistol", ammo: null, magazine: 8, reloadProgress: null },
+    });
     m.receive(snapshot([player(1, 92, 7), player(2, 60)]), 0);
-    expect(m.view(0).duelHud).toMatchObject({ myHealth: 92, enemyHealth: 60, weapon: "Pistol 7/8" });
+    expect(m.view(0).duelHud).toMatchObject({
+      myHealth: 92,
+      enemyHealth: 60,
+      weapon: { kind: "pistol", name: "Pistol", ammo: 7, magazine: 8 },
+    });
   });
 
   test("a rejoin restarts the duel view without flashing full health", () => {
@@ -102,13 +138,17 @@ describe("ClientMatch", () => {
     m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
     const fx = m.receive(state(duelPhase()), 0);
     expect(types(fx)).toContain("enterDuel");
-    expect(m.view(0).duelHud).toMatchObject({ myHealth: null, weapon: "Pistol –/8" });
+    expect(m.view(0).duelHud).toMatchObject({
+      myHealth: null,
+      weapon: { kind: "pistol", name: "Pistol", ammo: null, magazine: 8, reloadProgress: null },
+    });
   });
 
   test("while rejoining, the status line says so until the match is back", () => {
     const m = inDuel();
     m.socketClosed();
     expect(m.view(0).status).toBe("Connection lost, rejoining…");
+    expect(m.view(0).cards).toBeNull();
     m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
     m.receive(state(duelPhase()), 0);
     expect(m.view(0).status).toBe("");
@@ -246,10 +286,88 @@ describe("ClientMatch", () => {
     expect(m.receive({ type: "move_rejected", reason: "not_your_turn" }, 0)).toContainEqual({ type: "toast", text: "Not your turn" });
   });
 
+  describe("player cards (plan hud)", () => {
+    /** White (named me) vs bob, in the chess phase on `board`. */
+    function chessMatch(board: Board = initial(), side: Color = "white"): ClientMatch {
+      const m = new ClientMatch();
+      m.setName("me");
+      m.receive({ type: "match_started", match_id: "m", side, opponent_name: "bob", rejoin_token: "t" }, 0);
+      m.receive(state({ type: "chess" }, "white", null, board), 0);
+      return m;
+    }
+
+    test("V1: both cards carry names, to-move, clocks and captured lists; status is null", () => {
+      const board = initial();
+      board[0][1] = null; // my knight was taken
+      board[6][3] = null; // my bishop took a pawn
+      const view = chessMatch(board).view(2_000);
+      expect(view.status).toBeNull();
+      expect(view.cards?.white).toEqual({
+        name: "me",
+        side: "white",
+        toMove: false,
+        checked: false,
+        lowTime: false,
+        clockMs: 598_000,
+        captured: ["pawn"],
+      });
+      expect(view.cards?.black).toEqual({
+        name: "bob",
+        side: "black",
+        toMove: true,
+        checked: false,
+        lowTime: false,
+        clockMs: 600_000,
+        captured: ["knight"],
+      });
+    });
+
+    test("names sit by side, not by seat", () => {
+      const view = chessMatch(initial(), "black").view(0);
+      expect(view.cards?.white.name).toBe("bob");
+      expect(view.cards?.black.name).toBe("me");
+    });
+
+    test("lowTime is false at exactly 30 s and true just below", () => {
+      const m = chessMatch();
+      m.receive(state({ type: "chess" }, "white", null, initial(), { clocks: { white_ms: 30_000, black_ms: 600_000, running: "white" } }), 0);
+      expect(m.view(0).cards?.white.lowTime).toBe(false);
+      expect(m.view(1).cards?.white.lowTime).toBe(true);
+      expect(m.view(1).cards?.black.lowTime).toBe(false);
+    });
+
+    test("the checked card follows match_state.check", () => {
+      const m = chessMatch();
+      m.receive(state({ type: "chess" }, "white", null, initial(), { check: "black" }), 0);
+      expect(m.view(0).cards?.black.checked).toBe(true);
+      expect(m.view(0).cards?.white.checked).toBe(false);
+    });
+
+    test("V3: no cards in a duel; the duel HUD carries urgent and reload progress", () => {
+      const m = chessMatch();
+      expect(m.view(0).cards).not.toBeNull();
+      m.receive(state(duelPhase()), 0);
+      const view = m.view(0);
+      expect(view.cards).toBeNull();
+      expect(view.duelHud?.urgent).toBe(false);
+      m.pull(false, true); // start a reload locally
+      expect(m.view(0).duelHud?.weapon.reloadProgress).toBeCloseTo(0, 5);
+    });
+
+    test("urgent only in the last 10 s of a running duel", () => {
+      const m = inDuel();
+      expect(m.view(0).duelHud?.urgent).toBe(false);
+      m.receive(state(duelPhase({ time_left_ms: 10_000 })), 0);
+      expect(m.view(0).duelHud?.urgent).toBe(true);
+      m.receive(state(duelPhase({ time_left_ms: 9_000, waiting_for: "black", grace_ms: 15_000 })), 0);
+      expect(m.view(0).duelHud?.urgent).toBe(false);
+    });
+  });
+
   test("reset forgets the match", () => {
     const m = inDuel();
     m.reset();
     expect(m.myId).toBeUndefined();
-    expect(m.view(0)).toEqual({ status: null, duelHud: null, buttons: "hidden" });
+    expect(m.view(0)).toEqual({ status: null, cards: null, duelHud: null, buttons: "hidden" });
   });
 });

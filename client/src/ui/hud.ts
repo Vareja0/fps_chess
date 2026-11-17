@@ -1,7 +1,7 @@
 // Debug HUD, match status line, toast, promotion panel and click-to-play
 // overlay. Text is always set with textContent (names are user-supplied).
 import type { PieceKind } from "../net/protocol";
-import { recordText, type DrawButtons, type DuelHudView } from "./text";
+import { ammoText, bannerText, recordText, type DrawButtons, type DuelHudView } from "./text";
 
 const TOAST_MS = 2000;
 /** How long "Confirm resign?" waits for the second click (plan D10). */
@@ -169,11 +169,15 @@ export class Hud {
   setDuelHud(view: DuelHudView | null): void {
     this.duel.classList.toggle("hidden", view === null);
     if (!view) return;
-    this.duelBanner.textContent = view.banner;
+    const banner = bannerText(view.banner.attacker, view.banner.defender);
+    this.duelBanner.textContent = banner;
+    this.duelBanner.title = banner;
     this.duelTimer.textContent = view.timer;
+    this.duelTimer.classList.toggle("urgent", view.urgent);
     setBar(this.enemyBar, view.enemyHealth);
     setBar(this.myBar, view.myHealth);
-    this.weaponText.textContent = view.weapon;
+    const w = view.weapon;
+    this.weaponText.textContent = `${w.name} ${w.reloadProgress !== null ? "Reloading…" : ammoText(w.ammo, w.magazine)}`;
   }
 
   /** Short message for 2 s (plan D9). */
