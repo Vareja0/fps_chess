@@ -9,6 +9,7 @@
       :root {
         --bg: #0b0a10; --panel: #15121c; --panel-2: #1f1a29; --line: #3a3349; --ink: #050408;
         --text: #e6e0ee; --muted: #9a90ad; --accent: #ff2a4a; --accent-2: #2ad8ff; --gold: #ffa62b;
+        --side-white: #d8cfbd; --side-black: #6e2a3a; /* palette whitePiece / blackPiece */
         --cut: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
         --cut-sm: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
       }
@@ -18,9 +19,27 @@
       #crosshair { position: fixed; top: 50%; left: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 1px var(--ink); pointer-events: none; }
       #status { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); font: 600 16px/1.4 system-ui, sans-serif; padding: 4px 14px; background: rgba(11, 10, 16, .82); border-bottom: 2px solid var(--accent); clip-path: var(--cut-sm); pointer-events: none; }
       #status:empty { display: none; }
+      /* Player cards (plan hud, D1/D7): one per side, corners, to-move highlight and check badge. */
+      #cards { position: fixed; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; pointer-events: none; z-index: 5; }
+      #cards.hidden { display: none; }
+      .card { width: clamp(170px, 17vw, 240px); padding: 8px 12px 9px; background: linear-gradient(160deg, rgba(31, 26, 41, .92), rgba(21, 18, 28, .92)); border: 1px solid var(--line); border-top: 2px solid var(--line); clip-path: var(--cut-sm); display: flex; flex-direction: column; gap: 3px; font: 600 clamp(12px, 1.05vw, 14px) system-ui, sans-serif; }
+      .card .row1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+      .card .side-dot { width: 10px; height: 10px; flex: none; border: 1px solid var(--line); clip-path: var(--cut-sm); background: var(--side-white); }
+      #card-black .side-dot { background: var(--side-black); }
+      .card .name { font-weight: 800; letter-spacing: .05em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .card .check-badge { display: none; margin-left: auto; padding: 1px 7px; font-size: .78em; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); border: 1px solid var(--accent); clip-path: var(--cut-sm); }
+      .card.checked .check-badge { display: inline-block; }
+      .card .captured { min-height: 1.25em; font-size: 1.1em; letter-spacing: .12em; line-height: 1.1; overflow-wrap: anywhere; }
+      #card-white .captured { color: var(--side-black); }
+      #card-black .captured { color: var(--side-white); }
+      .card .clock { font-size: 1.5em; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; margin-top: 1px; }
+      .card.to-move { border-top-color: var(--accent-2); }
+      .card.to-move .clock { color: var(--accent-2); }
+      .card.low .clock { color: var(--accent); animation: lowtime 1s ease-in-out infinite; }
+      @keyframes lowtime { 50% { opacity: .5; } }
       #crosshair.hidden { display: none; }
       #crosshair.hit { background: var(--accent); transform: scale(2.5); }
-      #buttons { position: fixed; top: 50px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
+      #buttons { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
       #buttons.hidden, #buttons [hidden] { display: none; }
       #toast { position: fixed; top: 92px; left: 50%; transform: translateX(-50%); padding: 4px 14px; background: rgba(120, 14, 32, .9); border-left: 3px solid var(--accent); clip-path: var(--cut-sm); pointer-events: none; }
       #toast:empty { display: none; }
@@ -84,6 +103,18 @@
     <div id="app"></div>
     <div id="hud"></div>
     <div id="status"></div>
+    <div id="cards" class="hidden">
+      <div class="card" id="card-white">
+        <div class="row1"><span class="side-dot"></span><span class="name"></span><span class="check-badge">Check</span></div>
+        <div class="captured"></div>
+        <div class="clock"></div>
+      </div>
+      <div class="card" id="card-black">
+        <div class="row1"><span class="side-dot"></span><span class="name"></span><span class="check-badge">Check</span></div>
+        <div class="captured"></div>
+        <div class="clock"></div>
+      </div>
+    </div>
     <div id="buttons" class="hidden">
       <button id="resign">Resign</button>
       <button id="offer-draw">Offer draw</button>

@@ -1,7 +1,8 @@
-// Debug HUD, match status line, toast, promotion panel and click-to-play
-// overlay. Text is always set with textContent (names are user-supplied).
+// Debug HUD, match status line, player cards, toast, promotion panel and
+// click-to-play overlay. Text is always set with textContent (names are user-supplied).
 import type { PieceKind } from "../net/protocol";
-import { ammoText, bannerText, recordText, type DrawButtons, type DuelHudView } from "./text";
+import type { PlayerCardView } from "../game/clientMatch";
+import { ammoText, bannerText, clockText, pieceGlyph, recordText, type DrawButtons, type DuelHudView } from "./text";
 
 const TOAST_MS = 2000;
 /** How long "Confirm resign?" waits for the second click (plan D10). */
@@ -164,6 +165,33 @@ export class Hud {
   private enemyBar = byId("enemy-health");
   private myBar = byId("my-health");
   private weaponText = byId("duel-weapon");
+  private cardsRoot = byId("cards");
+  private cardWhite = byId("card-white");
+  private cardBlack = byId("card-black");
+
+  /** The two board-view player cards (plan hud, D1), or hide them with null. */
+  setCards(cards: { white: PlayerCardView; black: PlayerCardView } | null): void {
+    this.cardsRoot.classList.toggle("hidden", cards === null);
+    if (!cards) return;
+    this.setCard(this.cardWhite, cards.white);
+    this.setCard(this.cardBlack, cards.black);
+  }
+
+  private setCard(el: HTMLElement, v: PlayerCardView): void {
+    el.classList.toggle("to-move", v.toMove);
+    el.classList.toggle("checked", v.checked);
+    el.classList.toggle("low", v.lowTime);
+    (el.querySelector(".name") as HTMLElement).textContent = v.name;
+    (el.querySelector(".clock") as HTMLElement).textContent = clockText(v.clockMs);
+    // Captured row: glyphs of the opponent's lost pieces, tinted by their side (CSS).
+    (el.querySelector(".captured") as HTMLElement).replaceChildren(
+      ...v.captured.map((kind) => {
+        const s = document.createElement("span");
+        s.textContent = pieceGlyph(kind);
+        return s;
+      }),
+    );
+  }
 
   /** The duel HUD (plan D2), or hide it with null. */
   setDuelHud(view: DuelHudView | null): void {

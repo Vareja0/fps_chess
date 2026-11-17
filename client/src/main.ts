@@ -585,6 +585,7 @@ function frame(now: number): void {
   const view = match.view(now);
   // Null clears the line: the player cards replaced it, so it is not rewritten every frame (plan hud, D12).
   hud.setStatus(view.status ?? "");
+  hud.setCards(view.cards);
   hud.setDuelHud(view.duelHud);
   if (view.buttons !== shownButtons) hud.setButtons((shownButtons = view.buttons));
   hud.setStats({ tick: serverTick, rtt: `${rttMs.toFixed(0)}ms`, connected: conn.open ? "yes" : "no" });
