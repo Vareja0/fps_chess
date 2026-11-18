@@ -762,6 +762,105 @@ mod tests {
         assert_eq!(shot.origin, [0.0, EYE_HEIGHT, -20.0]);
     }
 
+    // ---- per input frame (plan per-frame-fire) ----------------------------
+
+    /// A frame aimed from `WHITE` at `BLACK`'s chest, applied at `WHITE`.
+    fn at_black(fire: bool) -> Fired {
+        as_fired(&frame(PI, chest(40.0), fire), false, WHITE)
+    }
+
+    #[test]
+    fn c1_a_fire_on_any_applied_frame_pulls_not_only_on_the_last() {
+        let mut d = Combat::with_seed(Pawn, Pawn, 7);
+        let frames = [at_black(true), at_black(false)];
+        let step = d.tick(1, [WHITE, BLACK], [&frames, &[]], &[], &[]);
+        assert_eq!(step.shots.len(), 1);
+        assert!(step.shots[0].hit);
+    }
+
+    #[test]
+    fn c2_a_pull_follows_its_own_frames_aim() {
+        let mut d = Combat::with_seed(Pawn, Pawn, 7);
+        let (a, b) = ((PI, chest(40.0)), (PI + 0.5, chest(40.0)));
+        let frames = [
+            as_fired(&frame(a.0, a.1, true), false, WHITE),
+            as_fired(&frame(b.0, b.1, false), false, WHITE),
+        ];
+        let shot = d.tick(1, [WHITE, BLACK], [&frames, &[]], &[], &[]).shots[0];
+        assert!(angle(shot.dir, aim_dir(a.0, a.1)) < 0.5_f32.to_radians());
+        assert!(angle(shot.dir, aim_dir(b.0, b.1)) > 5.0_f32.to_radians());
+    }
+
+    #[test]
+    fn c3_a_pull_starts_where_its_frame_left_the_shooter() {
+        let mut d = Combat::with_seed(Pawn, Pawn, 7);
+        let later = [2.0, 0.0, -20.0];
+        let frames = [
+            at_black(true),
+            as_fired(&frame(PI, 0.0, false), false, later),
+        ];
+        let shot = d.tick(1, [later, BLACK], [&frames, &[]], &[], &[]).shots[0];
+        assert_eq!(shot.origin, [0.0, EYE_HEIGHT, -20.0]);
+        assert!(shot.hit, "aimed from where it fired");
+    }
+
+    #[test]
+    fn c4_no_frame_no_pull() {
+        let mut d = Combat::with_seed(Rook, Pawn, 7);
+        let one = [at_black(true)];
+        assert_eq!(
+            d.tick(1, [WHITE, BLACK], [&one, &[]], &[], &[]).shots.len(),
+            1
+        );
+        for t in 2..=10 {
+            let step = d.tick(t, [WHITE, BLACK], [&[], &[]], &[], &[]);
+            assert!(step.shots.is_empty(), "tick {t}: the trigger is not held");
+        }
+    }
+
+    #[test]
+    fn c5_the_fire_interval_counts_frames_not_ticks() {
+        // Pistol, interval 12: frames 1 and 13 pull, however they are batched.
+        let held = [at_black(true); 13];
+        let mut burst = Combat::with_seed(Pawn, Pawn, 7);
+        let step = burst.tick(1, [WHITE, BLACK], [&held, &[]], &[], &[]);
+        assert_eq!(step.shots.len(), 2, "13 frames in one tick");
+        let mut paced = Combat::with_seed(Pawn, Pawn, 7);
+        let pulls: Vec<u64> = (1..=13)
+            .filter(|&t| {
+                !paced
+                    .tick(t, [WHITE, BLACK], [&held[..1], &[]], &[], &[])
+                    .shots
+                    .is_empty()
+            })
+            .collect();
+        assert_eq!(pulls, vec![1, 13], "one frame per tick");
+    }
+
+    #[test]
+    fn c6_each_pull_rewinds_to_its_own_frames_view_tick() {
+        // On the aim line at tick 7 only; tick 12 applies 13 frames: a pull
+        // reporting view tick 7 (rewind 5: hit), 11 idle, a pull reporting
+        // view tick 10 (rewind 2: off the line, miss).
+        let pos = |t: u64| if t == 7 { BLACK } else { [3.0, 0.0, 20.0] };
+        let mut d = Combat::with_seed(Pawn, Pawn, 7);
+        for t in 1..12 {
+            d.tick(t, [WHITE, pos(t)], [&[], &[]], &[], &[]);
+        }
+        let at = |view_tick: u64, fire: bool| Fired {
+            view_tick,
+            ..at_black(fire)
+        };
+        let mut frames = vec![at(7, true)];
+        frames.extend([at(0, false); 11]);
+        frames.push(at(10, true));
+        let shots = d.tick(12, [WHITE, pos(12)], [&frames, &[]], &[], &[]).shots;
+        assert_eq!(
+            shots.iter().map(|s| s.hit).collect::<Vec<_>>(),
+            vec![true, false]
+        );
+    }
+
     fn duel(attacker: PieceKind, defender: PieceKind) -> Sim {
         Sim::new(attacker, defender)
     }

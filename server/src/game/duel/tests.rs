@@ -375,6 +375,19 @@ fn a_returning_seat_gets_a_full_budget_and_the_other_keeps_its_own() {
 }
 
 #[test]
+fn a_fire_on_an_earlier_frame_of_a_tick_still_fires() {
+    // Plan per-frame-fire C7: 8 frames apply on tick 1, only frame 3 fires.
+    let mut duel = start(Instant::now());
+    for seq in 1..=8 {
+        duel.input(Color::White, frame(seq, 0.0, PI, seq == 3));
+    }
+    let (_, shots) = snapshot(duel.tick(1));
+    assert_eq!(shots.len(), 1);
+    assert_eq!(shots[0].shooter, 1);
+    assert_eq!(shots[0].origin, [0.0, 1.7, -20.0]);
+}
+
+#[test]
 fn a_fire_frame_over_the_budget_fires_on_a_later_tick() {
     // B7: frame 9 is applied, and fires, on tick 2.
     let mut duel = start(Instant::now());
