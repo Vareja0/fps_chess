@@ -388,6 +388,49 @@ fn a_fire_on_an_earlier_frame_of_a_tick_still_fires() {
 }
 
 #[test]
+fn a_non_finite_frame_never_fires_but_still_steps_the_weapon() {
+    // Pistol, interval 12: frame 1 pulls; frames 2..=12 are broken (NaN yaw)
+    // with fire held; frame 13 pulls only if the broken frames counted.
+    let mut duel = start(Instant::now());
+    let mut pulls = Vec::new();
+    for seq in 1..=13u32 {
+        let mut f = frame(seq, 0.0, PI, true);
+        if (2..=12).contains(&seq) {
+            f.yaw = f32::NAN;
+        }
+        duel.input(Color::White, f);
+        let (_, shots) = snapshot(duel.tick(u64::from(seq)));
+        if !shots.is_empty() {
+            pulls.push(seq);
+        }
+    }
+    assert_eq!(pulls, vec![1, 13]);
+}
+
+#[test]
+fn a_pull_starts_where_its_frame_left_the_shooter() {
+    // White walks on frames 1 and 2 (one tick) and fires on frame 1: the
+    // shot starts over its feet after frame 1, not after frame 2.
+    let after = |frames: u32| {
+        let mut duel = start(Instant::now());
+        for seq in 1..=frames {
+            duel.input(Color::White, frame(seq, 1.0, PI, seq == 1));
+        }
+        snapshot(duel.tick(1))
+    };
+    let (one, _) = after(1);
+    let (two, shots) = after(2);
+    let (z1, z2) = (pos_of(&one, 1)[2], pos_of(&two, 1)[2]);
+    assert!(z2 > z1, "frame 2 moved on");
+    assert_eq!(shots.len(), 1);
+    assert!(
+        (shots[0].origin[2] - z1).abs() < 1e-6,
+        "{:?}",
+        shots[0].origin
+    );
+}
+
+#[test]
 fn a_fire_frame_over_the_budget_fires_on_a_later_tick() {
     // B7: frame 9 is applied, and fires, on tick 2.
     let mut duel = start(Instant::now());

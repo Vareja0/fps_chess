@@ -219,11 +219,11 @@ impl Combat {
         let mut shots = Vec::new();
         for (shooter, frames) in frames.into_iter().enumerate() {
             let target = 1 - shooter;
+            let w = self.duelists[shooter].stats();
             for f in frames {
                 if !self.duelists[shooter].step_weapon(f.fire, f.reload) {
                     continue;
                 }
-                let w = self.duelists[shooter].stats();
                 let at = self.rewound(target, match_tick, f.view_tick, pos[target]);
                 let origin = eye(f.feet);
                 let distance = dist(origin, eye(at));
@@ -538,14 +538,14 @@ mod tests {
 
     impl Sim {
         fn new(attacker: PieceKind, defender: PieceKind) -> Self {
-            Self::from(Combat::new(attacker, defender))
+            Self::with(Combat::new(attacker, defender))
         }
 
         fn seeded(attacker: PieceKind, defender: PieceKind, seed: u64) -> Self {
-            Self::from(Combat::with_seed(attacker, defender, seed))
+            Self::with(Combat::with_seed(attacker, defender, seed))
         }
 
-        fn from(combat: Combat) -> Self {
+        fn with(combat: Combat) -> Self {
             Self {
                 combat,
                 held: [None, None],
