@@ -73,7 +73,6 @@ mod tests {
     #[tokio::test]
     async fn accepted_sockets_send_without_nagle_delay() {
         // Plan tcp-nodelay N1.
-        use axum::serve::Listener;
         let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = tcp.local_addr().unwrap();
         let mut listener = super::listener(tcp);
