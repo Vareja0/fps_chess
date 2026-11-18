@@ -30,3 +30,7 @@ server's full state and replays its unacknowledged inputs exactly.
   `ability` (cooldown, running dash, air jump, key held, counted in input frames) and the step takes the duelist's
   trait, `step(state, input, dt, boxes, trait)`. Cooldowns are server state like positions, so the server enforces
   them and prediction replays them exactly.
+- Ramps (#37, plan [ramps](../plans/ramps.md)) extend the step again: `step(state, input, dt, boxes, trait, ramps)`
+  lifts a body up a ramp (at most `STEP_UP` per move), snaps a walking body down onto a ramp or the floor, and
+  treats a ramp's high end and high sides as walls; the blink sweep follows ramp surfaces. Ramps are checked before
+  boxes in each axis, so a body leaving a ramp's top is level with the platform it leads to.

@@ -164,8 +164,10 @@ Dashes and charges slide along walls and end when fully blocked; momentum after 
   (2.9 m) on the long sides, iron fences with a gothic gate on the short sides, gothic pillars in the corners,
   a chess-tile floor; point-symmetric cover of rook and pawn statues, gothic pillars, high and low covers,
   chain barriers (too high to jump except for the knight) and spectral braziers, plus four raised platforms
-  (0.9 m, jumpable) in the flanks. Spawns and the clear centre line are unchanged. Every placed piece is one
-  collision box from its bounds and stops movement and shots; invisible 30 m bounds keep a knight from
+  (0.9 m) in the flanks, each reached by a stone ramp from the inner side or by a jump. Spawns and the clear centre line are unchanged. Every placed piece is one
+  collision box from its bounds and stops movement and shots (a ramp is a sloped wedge instead: walked up
+  and down without jumping, a wall at its high end and its high sides, it stops shots at its slope — plan
+  [ramps](plans/ramps.md)); invisible 30 m bounds keep a knight from
   double-jumping out over the walls. The layout is data (`client/assets-src/arenas/crypt.layout.json`); its
   boxes are generated into `shared/arenas/crypt.json` (plan [crypt-arena](plans/crypt-arena.md)).
 

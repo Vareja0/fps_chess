@@ -41,7 +41,7 @@ for the crypt arena (`arenas/crypt.layout.json` → `public/models/arenas/crypt.
 | `Corrente_4m.glb` | chain barrier, 4 m |
 | `Braseiro_Espectral.glb` | spectral brazier |
 | `Piso_Xadrez_4m.glb` | chess floor tile, 4 m |
-| `Rampa_Pedra_4m.glb` | stone ramp, 4 m (not placed yet: movement has no slopes) |
+| `Rampa_Pedra_4m.glb` | stone ramp, 4 m (leads up to the platforms; walkable since #37) |
 
 ## Chess set
 
