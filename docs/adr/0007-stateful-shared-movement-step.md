@@ -31,6 +31,6 @@ server's full state and replays its unacknowledged inputs exactly.
   trait, `step(state, input, dt, boxes, trait)`. Cooldowns are server state like positions, so the server enforces
   them and prediction replays them exactly.
 - Ramps (#37, plan [ramps](../plans/ramps.md)) extend the step again: `step(state, input, dt, boxes, trait, ramps)`
-  lifts a body up a ramp (at most `STEP_UP` per move), snaps a walking body down onto a ramp or the floor, and
+  lifts a body up a ramp (at most `STEP_UP` per move), snaps a walking body down onto a ramp or the floor (so stepping off anything up to `STEP_UP` tall lands at once), and
   treats a ramp's high end and high sides as walls; the blink sweep follows ramp surfaces. Ramps are checked before
   boxes in each axis, so a body leaving a ramp's top is level with the platform it leads to.

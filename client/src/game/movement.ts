@@ -338,8 +338,8 @@ export function step(
           vel[1] = 0;
           landed = true;
         }
-      } else {
-        // Its high end or a high side: a wall.
+      } else if (vel[axis] !== 0) {
+        // Its high end or a high side: a wall (only pushed back against the way the body moved on this axis).
         pos[axis] = vel[axis] > 0 ? r.min[axis] - BODY_HALF : r.max[axis] + BODY_HALF;
         vel[axis] = 0;
       }

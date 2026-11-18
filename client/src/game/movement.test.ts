@@ -548,3 +548,39 @@ describe("traits on ramps (plan ramps M8, M9)", () => {
     expect(s.pos[1]).toBeCloseTo(0, 3);
   });
 });
+
+describe("ramps: more shapes (review)", () => {
+  const RAMP: Ramp = { min: [-1, 0, -2], max: [1, 0.9, 2], rise: "neg_z" };
+  const under = (z: number) => rampSurface(RAMP, 0, Math.max(z - BODY_HALF, -2));
+
+  test("walking off a low box lands on the floor, off a tall one falls", () => {
+    const off = (top: number) => {
+      const b: Aabb = { min: [-1, 0, -1], max: [1, top, 1] };
+      let s = atRest([0, top, 0]);
+      while (s.pos[2] > -1.4) s = step(s, input(0, 1), DT, [b]);
+      return s;
+    };
+    const low = off(0.3);
+    expect(low.onGround).toBe(true);
+    expect(low.pos[1]).toBeCloseTo(0, 3);
+    expect(off(0.5).onGround).toBe(false);
+  });
+
+  test("a ramp rising along x is walked up too", () => {
+    const ramp: Ramp = { min: [-2, 0, -1], max: [2, 0.9, 1], rise: "pos_x" };
+    const fwd: InputFrame = { ...input(0, 1), yaw: -Math.PI / 2 };
+    let s = atRest([-3, 0, 0]);
+    while (s.pos[0] < 1) {
+      s = step(s, fwd, DT, [], null, [ramp]);
+      expect(s.onGround).toBe(true);
+    }
+    expect(s.pos[1]).toBeCloseTo(rampSurface(ramp, Math.min(s.pos[0] + BODY_HALF, 2), 0), 3);
+  });
+
+  test("over two ramps the higher one holds the body", () => {
+    const low: Ramp = { min: [-1, 0, -2], max: [0, 0.3, 2], rise: "neg_z" };
+    let s: MotionState = { ...atRest([0, 2, 0]), onGround: false };
+    for (let i = 0; i < 30; i++) s = step(s, input(0, 0), DT, [], null, [low, RAMP]);
+    expect(s.pos[1]).toBeCloseTo(under(0), 3);
+  });
+});

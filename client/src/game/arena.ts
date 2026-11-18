@@ -62,9 +62,11 @@ export function rayRamp(origin: Vec3, dir: Vec3, r: Ramp): number | null {
  */
 export function ownTracerLength(origin: Vec3, dir: Vec3, boxes: readonly Aabb[], ramps: readonly Ramp[] = []): number {
   let nearest: number | null = null;
-  for (const d of [...boxes.map((b) => rayBox(origin, dir, b)), ...ramps.map((r) => rayRamp(origin, dir, r))]) {
+  const take = (d: number | null) => {
     if (d !== null && (nearest === null || d < nearest)) nearest = d;
-  }
+  };
+  for (const b of boxes) take(rayBox(origin, dir, b));
+  for (const r of ramps) take(rayRamp(origin, dir, r));
   if (dir[1] < 0) {
     const floor = origin[1] / -dir[1];
     if (nearest === null || floor < nearest) nearest = floor;

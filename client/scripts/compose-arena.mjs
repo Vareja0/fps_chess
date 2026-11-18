@@ -112,7 +112,8 @@ const boxes = [];
 const ramps = [];
 /** A ramp piece rises toward -z in its own frame; its rise after a placement's rotation (plan ramps D9). */
 function rise(at) {
-  const [x, z] = [-at[8], -at[10]]; // the rotated (0, -1)
+  // at[8], at[10]: the x and z of the matrix's third column (where local +z goes); negated = the rotated -z.
+  const [x, z] = [-at[8], -at[10]];
   if (x > 0.5) return "pos_x";
   if (x < -0.5) return "neg_x";
   return z > 0.5 ? "pos_z" : "neg_z";

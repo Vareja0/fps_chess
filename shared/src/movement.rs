@@ -385,8 +385,9 @@ pub fn step(
                     vel[1] = 0.0;
                     landed = true;
                 }
-            } else {
-                // Its high end or a high side: a wall.
+            } else if vel[axis] != 0.0 {
+                // Its high end or a high side: a wall (only pushed back
+                // against the way the body moved on this axis).
                 pos[axis] = if vel[axis] > 0.0 {
                     r.min[axis] - BODY_HALF
                 } else {
@@ -418,9 +419,7 @@ pub fn step(
             .filter_map(|r| ramp_height(pos, r))
             .chain(std::iter::once(0.0)) // the floor, so leaving a ramp's low end lands
             .filter(|&h| h <= pos[1] && h >= pos[1] - STEP_UP)
-            .fold(None, |best: Option<f32>, h| {
-                Some(best.map_or(h, |b| b.max(h)))
-            });
+            .max_by(f32::total_cmp);
         if let Some(h) = below {
             pos[1] = h;
             vel[1] = 0.0;
@@ -954,6 +953,67 @@ mod tests {
     }
 
     #[test]
+    fn walking_off_a_low_box_lands_on_the_floor_and_off_a_tall_one_falls() {
+        let low = Aabb {
+            min: [-1.0, 0.0, -1.0],
+            max: [1.0, 0.3, 1.0],
+        };
+        let tall = Aabb {
+            max: [1.0, 0.5, 1.0],
+            ..low
+        };
+        let off = |b: Aabb| {
+            let mut s = standing([0.0, b.max[1], 0.0]);
+            while s.pos[2] > -1.4 {
+                s = super::step(s, &input(0.0, 1.0, false), DT, &[b], None, &[]);
+            }
+            s
+        };
+        let s = off(low);
+        assert!(s.on_ground);
+        near(s.pos[1], 0.0);
+        let s = off(tall);
+        assert!(!s.on_ground, "0.5 m is more than STEP_UP: a fall");
+    }
+
+    #[test]
+    fn a_ramp_rising_along_x_is_walked_up_too() {
+        let ramp = Ramp {
+            min: [-2.0, 0.0, -1.0],
+            max: [2.0, 0.9, 1.0],
+            rise: Rise::PosX,
+        };
+        // Facing +x (yaw -90 degrees), walking forward from the low end.
+        let fwd = InputFrame {
+            yaw: -std::f32::consts::FRAC_PI_2,
+            ..input(0.0, 1.0, false)
+        };
+        let mut s = standing([-3.0, 0.0, 0.0]);
+        while s.pos[0] < 1.0 {
+            s = super::step(s, &fwd, DT, &[], None, &[ramp]);
+            assert!(s.on_ground);
+        }
+        near(s.pos[1], ramp.surface((s.pos[0] + BODY_HALF).min(2.0), 0.0));
+    }
+
+    #[test]
+    fn over_two_ramps_the_higher_one_holds_the_body() {
+        let low = Ramp {
+            min: [-1.0, 0.0, -2.0],
+            max: [0.0, 0.3, 2.0],
+            rise: Rise::NegZ,
+        };
+        let mut s = MotionState {
+            on_ground: false,
+            ..standing([0.0, 2.0, 0.0])
+        };
+        for _ in 0..30 {
+            s = super::step(s, &input(0.0, 0.0, false), DT, &[], None, &[low, RAMP]);
+        }
+        near(s.pos[1], under(0.0));
+    }
+
+    #[test]
     fn m10_the_low_part_of_a_side_can_be_stepped_onto() {
         let mut s = standing([3.0, 0.0, 1.5]);
         while s.pos[0] > 0.0 {
@@ -972,7 +1032,8 @@ mod tests {
         }
         s = rstep(s, &input(1.0, 0.0, false), &[], None);
         assert!(!s.on_ground);
-        assert!(s.pos[1] < under(-1.5));
+        assert!(s.vel[1] < 0.0, "falling, no snap 0.88 m down");
+        assert!(s.pos[1] < under(-1.5) && s.pos[1] > 0.5);
     }
 
     #[test]
