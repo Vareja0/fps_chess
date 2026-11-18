@@ -162,12 +162,12 @@ Dashes and charges slide along walls and end when fully blocked; momentum after 
   and shots. Kept for tests; duels no longer use it.
 - **Crypt** (the duel arena): the same 40 × 56 m room built from the project's modular kit — brick walls
   (2.9 m) on the long sides, iron fences with a gothic gate on the short sides, gothic pillars in the corners,
-  a chess-tile floor. Inside, point-symmetric (plan [crypt-layout](plans/crypt-layout.md)): three lanes — a
-  centre lane and two flanks — split by broken dividers (fences, high covers, chains only the knight hops,
-  pillars, a low cover) with gaps to rotate through; a contested centre court of four gothic pillars and two
-  rook statues flanking the spawn-to-spawn line; low covers and pawn statues alternating along the lanes; two
-  raised platforms (0.9 m) mid-flank, one per side, each with a stone ramp facing its own spawn; a clear run
-  along each long wall for the rook's sprint; spectral braziers framing the spawns and the court. Spawns and the clear centre line are unchanged. Every placed piece is one
+  a chess-tile floor. Inside, kept simple and point-symmetric (plan [crypt-layout](plans/crypt-layout.md),
+  24 pieces): three lanes — a centre lane and two flanks — split by fence walls in each half, open in the
+  centre and at the spawn ends; a small court of two rook statues flanking the spawn-to-spawn line and two
+  pillars; a low cover in the centre lane on each side; in the flanks two raised platforms (0.9 m), one per
+  side with a stone ramp facing its own spawn, a high cover near each spawn and a pawn statue mid-flank; a
+  clear run along each long wall for the rook's sprint; spectral braziers by the spawns. Spawns and the clear centre line are unchanged. Every placed piece is one
   collision box from its bounds and stops movement and shots (a ramp is a sloped wedge instead: walked up
   and down without jumping, a wall at its high end and its high sides, it stops shots at its slope — plan
   [ramps](plans/ramps.md)); invisible 30 m bounds keep a knight from

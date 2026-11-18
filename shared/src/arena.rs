@@ -370,8 +370,8 @@ mod tests {
             .copied()
             .collect();
         assert!(
-            inner.len() > 40,
-            "the interior should hold the layout's ~50 pieces"
+            inner.len() >= 15,
+            "the interior should hold the layout's pieces"
         );
         inner
     }
@@ -381,31 +381,38 @@ mod tests {
     }
 
     #[test]
-    fn l2_dividers_split_the_lanes_with_gaps_to_rotate_through() {
+    fn l2_fence_walls_split_the_lanes_with_the_centre_and_spawn_ends_open() {
         let boxes = interior(&crypt().boxes);
         for x in [7.5, -7.5_f32] {
-            let mut line: Vec<_> = boxes
+            let walls: Vec<_> = boxes
                 .iter()
                 .filter(|b| {
-                    let (cx, cz) = ((b.min[0] + b.max[0]) / 2.0, (b.min[2] + b.max[2]) / 2.0);
-                    (cx - x).abs() <= 0.3 && (-24.0..=24.0).contains(&cz) && b.max[1] >= 1.0
+                    let cx = (b.min[0] + b.max[0]) / 2.0;
+                    (cx - x).abs() <= 0.3 && b.max[1] >= 3.0
                 })
                 .collect();
-            assert!(line.len() >= 7, "divider at x {x}: {} pieces", line.len());
-            line.sort_by(|a, b| a.min[2].total_cmp(&b.min[2]));
-            for pair in line.windows(2) {
-                let gap = pair[1].min[2] - pair[0].max[2];
+            for half in [1.0_f32, -1.0] {
+                // One continuous wall per half, from |z| 8.5 to 17.2.
+                let mut side: Vec<_> = walls.iter().filter(|b| b.min[2] * half > 0.0).collect();
+                side.sort_by(|a, b| a.min[2].total_cmp(&b.min[2]));
+                assert_eq!(side.len(), 2, "x {x}, half {half}");
                 assert!(
-                    gap >= 1.5,
-                    "divider at x {x}: gap {gap} at z {}",
-                    pair[0].max[2]
+                    side[1].min[2] <= side[0].max[2] + 0.05,
+                    "a gap in the wall at x {x}"
                 );
+                let (near, far) = if half > 0.0 {
+                    (side[0].min[2], side[1].max[2])
+                } else {
+                    (-side[1].max[2], -side[0].min[2])
+                };
+                assert!((8.0..9.0).contains(&near), "centre opening edge {near}");
+                assert!((16.5..17.5).contains(&far), "spawn-end opening edge {far}");
             }
         }
     }
 
     #[test]
-    fn l3_a_court_of_tall_cover_holds_the_centre() {
+    fn l3_a_small_court_of_tall_cover_holds_the_centre() {
         let court = interior(&crypt().boxes)
             .iter()
             .filter(|b| {
@@ -413,7 +420,13 @@ mod tests {
                 cx.abs() <= 5.0 && cz.abs() <= 5.0 && b.max[1] >= 2.3
             })
             .count();
-        assert!(court >= 6, "{court} tall pieces in the court");
+        assert_eq!(court, 4, "two rook statues and two pillars");
+    }
+
+    #[test]
+    fn the_interior_stays_simple() {
+        let n = interior(&crypt().boxes).len() + crypt().ramps.len();
+        assert!(n <= 30, "{n} interior pieces: keep the crypt uncluttered");
     }
 
     #[test]

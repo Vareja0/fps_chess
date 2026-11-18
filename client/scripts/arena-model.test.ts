@@ -222,6 +222,6 @@ describe("arena-map.mjs (plan crypt-layout D8)", () => {
     expect(rows[4].slice(5)[20]).toBe("S"); // z = 20
     expect(rows[24].slice(5)[20]).toBe("S"); // z = -20
     const map = rows.join("\n");
-    for (const glyph of ["P", "/", "=", "o", "_"]) expect(map).toContain(glyph); // platforms, ramps, chains, tall and low cover
+    for (const glyph of ["P", "/", "#", "o", "_"]) expect(map).toContain(glyph); // platforms, ramps, fences, tall and low cover
   });
 });

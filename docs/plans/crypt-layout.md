@@ -23,6 +23,20 @@ Every piece listed is placed together with its mirror at (−x, −z), rot + 180
 Room x ∈ [−20, 20], z ∈ [−28, 28]; spawns (0, 0, ±20); point symmetry (every piece at (x, z) rot r has a partner at
 (−x, −z) rot r + 180); kit pieces only, 90° rotations; the line x = 0 between the spawns clear at eye height.
 
+## Simplified (follow-up, after the user found the first version too messy)
+
+The first version (50 interior pieces) read as cluttered. Same idea, fewer and bigger blocks — 24 interior pieces,
+these replace D1, D3, D5–D7 below (D2's statues and low covers, D4's platforms and ramps are kept, reduced):
+
+| # | Decision |
+| --- | --- |
+| S1 | **Dividers**: one solid fence wall per lane edge per half: fences rot 90 at x = ±7.5, z = ±10.7 and ±15 (two end to end, \|z\| 8.5–17.2); the centre (\|z\| < 8.5) and the spawn ends (\|z\| > 17.2) are open. No chains. |
+| S2 | **Court**: the rook statues at (±1.5, 0, 0) and one diagonal pair of pillars, (3.8, 0, 3.8) / (−3.8, 0, −3.8). |
+| S3 | **Centre lane**: one low cover per side, (3, 0, −14) / (−3, 0, 14). |
+| S4 | **Flanks**: the platform (14, 0, −7) and its ramp (14, 0, −11) rot 180 (mirrors kept); a high cover near each spawn, (12, 0, −20) / (−12, 0, 20); a pawn statue mid-flank, (12, 0, 6) / (−12, 0, −6). |
+| S5 | **Braziers**: only the two by the spawns, (4, 0, −23.5) / (−4, 0, 23.5). |
+| S6 | **Tests**: L2 becomes "two fences end to end per half on x = ±7.5, centre opening edge at \|z\| ≈ 8.5, spawn-end edge at ≈ 17.2"; L3 becomes "exactly 4 tall pieces in the court"; a new guard keeps the interior at ≤ 30 pieces (boxes + ramps). L1, L4, L5 unchanged. |
+
 ## The layout
 
 `node client/scripts/arena-map.mjs shared/arenas/crypt.json` (White's spawn at the bottom, z = −20):
@@ -31,29 +45,29 @@ Room x ∈ [−20, 20], z ∈ [−28, 28]; spawns (0, 0, ±20); point symmetry (
   28 #########################################
   26 #                                       #
   24 #              oo                       #
-  22 #    oo     #              #            #
-  20 #           #       S      #            #
-  18 #       ___                      o      #
-  16 #           oo  ___        oo           #
-  14 #                                       #
-  12 #    ///    =        oo    =            #
-  10 #    ///    =              =            #
-   8 #   PPPPP   =              =            #
-   6 #   PPPPP               oo              #
-   4 #               #      ##       o       #
+  22 #                                       #
+  20 #      oo           S                   #
+  18 #                                       #
+  16 #           #              #            #
+  14 #           #   ___        #            #
+  12 #    ///    #              #            #
+  10 #    ///    #              #            #
+   8 #   PPPPP                               #
+   6 #   PPPPP                      oo       #
+   4 #                      ##               #
    2 #                                       #
-   0 #        o  _     ## ##    _            #
-  -2 #                              o        #
-  -4 #               #      ##               #
-  -6 #       o     oo                PPPPP   #
-  -8 #           =              =    PPPPP   #
- -10 #           =              =     ///    #
- -12 #           =    oo        =     ///    #
- -14 #                                       #
- -16 #           oo        ___  oo           #
- -18 #                             ___       #
- -20 #      o    #       S      #            #
- -22 #           #              #      oo    #
+   0 #                 ## ##                 #
+  -2 #                                       #
+  -4 #               #                       #
+  -6 #      oo                       PPPPP   #
+  -8 #                               PPPPP   #
+ -10 #           #              #     ///    #
+ -12 #           #              #     ///    #
+ -14 #           #         ___  #            #
+ -16 #           #              #            #
+ -18 #                                       #
+ -20 #                   S          oo       #
+ -22 #                                       #
  -24 #                      oo               #
  -26 #                                       #
  -28 #########################################

@@ -670,14 +670,15 @@ fn a_non_finite_frame_never_starts_a_trait() {
 fn a_duelist_walks_up_a_crypt_ramp_onto_its_platform() {
     // White spawns at (0, 0, -20) facing +z. Its platform is at (14, 0, -7)
     // with a ramp rising +z from z -13 (plan crypt-layout D4): walk to
-    // z ≈ -17, strafe through the divider gap to x 14, then up the ramp.
+    // z ≈ -18, strafe round the divider wall's end to x 14, then up the ramp.
     let mut duel = start(Instant::now());
     let mut me = [0.0, 0.0, -20.0];
     for seq in 1..=150 {
-        // Forward is let go early: the ~0.6 m slide ends near z -17.
-        let (move_x, move_z) = if me[2] < -17.7 && me[0] < 1.0 {
+        // Forward is let go early: the ~0.6 m slide ends near z -18, past
+        // the divider wall's spawn end (z -17.2).
+        let (move_x, move_z) = if me[2] < -18.7 && me[0] < 1.0 {
             (0.0, 1.0)
-        } else if me[0] < 14.0 && me[2] < -16.5 {
+        } else if me[0] < 14.0 && me[2] < -17.5 {
             (-1.0, 0.0) // strafe left = +x when facing +z
         } else {
             (0.0, 1.0)
