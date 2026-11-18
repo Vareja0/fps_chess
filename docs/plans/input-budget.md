@@ -38,7 +38,8 @@ Client changes, protocol changes, counting cooldowns in ticks, other abuse (#34,
   Expected 1 ≤ starts ≤ 2 (the lower bound stays 1: which frames survive the cap decides the second start): the budget allows ≤ 8 + 119 = 127 applied steps and a dash needs 90 steps of cooldown, so
   at most 2 (steps 1 and ≥ 91). Without the budget all 480 frames apply and edges come every 8 steps, giving ≥ 5. The
   honest 1-frame test `the_server_enforces_trait_cooldowns…` stays unchanged and green.
-- B4 (Q5c): after 10 ticks with no input (budget full), 8 frames queued at once are all applied in the next tick
+- B4 (Q5c): after spending the budget and 3 empty ticks, the next tick applies 4 (each empty tick banks one); and
+  after 10 ticks with no input (budget full), 8 frames queued at once are all applied in the next tick
   (ack += 8); a 9th queued with them is applied the tick after.
 - B5 (Q5d): after the budget is spent (8 frames applied on tick 1 from a 12-frame queue), ticks 2..=5 apply one
   each, ack 9, 10, 11, 12.
@@ -47,7 +48,11 @@ Client changes, protocol changes, counting cooldowns in ticks, other abuse (#34,
   Black that tick apply only 1 (Black's ack 8 → 9).
 - B7 (D2): frames 1..=8 with `fire` false and frame 9 with `fire` true and `view_tick` 2 (struct update on `frame(…)`), queued on a fresh duel is not fired on tick 1 and is fired on tick 2 (`combat.aim` sees only the tick's last applied frame, so no shot on tick 1;
   a shot with `shooter` 1 on tick 2; all frames aimed at Black's chest, `move_z` 0).
-- Existing tests that queue one frame per tick stay green unchanged.
+- B8 (D3, code review): a takeover (`back` on a present seat) after spending the budget applies 8 the next tick.
+- B9 (D2, code review): 9 non-finite frames on a fresh duel: tick 1 applies (acks) 8.
+- Existing tests that queue one frame per tick stay green unchanged. `the_server_holds_each_weapon_to_its_fire_rate`
+  (match tests) queued 120 frames in 12 ticks and waited for each batch's ack; it now reads one snapshot per batch of
+  10 for 12 ticks (one pistol shot) and checks the frames arrived.
 
 ## Edge cases
 

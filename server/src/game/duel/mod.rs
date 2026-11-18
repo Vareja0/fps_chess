@@ -221,7 +221,8 @@ impl Duel {
 
     /// A new session plays `side` (rejoin, or takeover of a seated one): its
     /// grace is charged for the time away, its inputs count from 1 again, its
-    /// input budget is full and its trigger is released. The duel resumes once nobody is away.
+    /// input budget is full and its trigger is released. The duel resumes
+    /// once nobody is away.
     pub fn back(&mut self, side: Color, now: Instant) {
         let role = role_of(side, &self.attacker);
         self.combat.release(role);
@@ -280,8 +281,9 @@ impl Duel {
     }
 
     /// One fixed tick (only while running): move both duelists by their
-    /// queued inputs, as many as each one's input budget allows, shoot, and report. `match_tick` is the tick the
-    /// snapshots carry; hit detection rewinds to it (plan lag-compensation).
+    /// queued inputs, as many as each one's input budget allows, shoot, and
+    /// report. `match_tick` is the tick the snapshots carry; hit detection
+    /// rewinds to it (plan lag-compensation).
     pub fn tick(&mut self, match_tick: u64) -> Tick {
         let mut pos = [[0.0; 3]; 2];
         for (i, seat) in self.seats.iter_mut().enumerate() {

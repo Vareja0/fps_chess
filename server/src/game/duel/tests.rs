@@ -216,8 +216,22 @@ fn at_most_32_inputs_wait_and_the_budget_applies_8_then_one_per_tick() {
 }
 
 #[test]
-fn a_quiet_stretch_banks_up_to_8_frames_for_one_tick() {
-    // B4: after 10 empty ticks, 8 queued frames apply at once; a 9th waits a tick.
+fn each_empty_tick_banks_one_frame_up_to_8() {
+    // B4: spend the budget, idle 3 ticks: the next tick applies 4 (3 banked + its own).
+    let mut duel = start(Instant::now());
+    for seq in 1..=8 {
+        duel.input(Color::White, frame(seq, 0.0, PI, false));
+    }
+    snapshot(duel.tick(1));
+    for tick in 2..=4 {
+        snapshot(duel.tick(tick));
+    }
+    for seq in 9..=20 {
+        duel.input(Color::White, frame(seq, 0.0, PI, false));
+    }
+    snapshot(duel.tick(5));
+    assert_eq!(duel.ack(Color::White), 12, "3 banked + 1");
+    // After 10 empty ticks the bank is capped: 8 apply at once, a 9th waits.
     let mut duel = start(Instant::now());
     for tick in 1..=10 {
         snapshot(duel.tick(tick));
@@ -229,6 +243,34 @@ fn a_quiet_stretch_banks_up_to_8_frames_for_one_tick() {
     assert_eq!(duel.ack(Color::White), 8);
     snapshot(duel.tick(12));
     assert_eq!(duel.ack(Color::White), 9);
+}
+
+#[test]
+fn a_takeover_of_a_present_seat_refills_its_budget() {
+    // Plan D3: `back` on a present seat (a takeover) refills it too.
+    let t0 = Instant::now();
+    let mut duel = start(t0);
+    for seq in 1..=8 {
+        duel.input(Color::White, frame(seq, 0.0, PI, false));
+    }
+    snapshot(duel.tick(1));
+    duel.back(Color::White, t0);
+    for seq in 1..=8 {
+        duel.input(Color::White, frame(seq, 0.0, PI, false));
+    }
+    snapshot(duel.tick(2));
+    assert_eq!(duel.ack(Color::White), 8);
+}
+
+#[test]
+fn a_non_finite_frame_spends_the_budget_like_any_frame() {
+    // Plan D2: 8 broken frames use the whole bank; the 9th waits a tick.
+    let mut duel = start(Instant::now());
+    for seq in 1..=9 {
+        duel.input(Color::White, frame(seq, f32::NAN, PI, false));
+    }
+    snapshot(duel.tick(1));
+    assert_eq!(duel.ack(Color::White), 8);
 }
 
 #[test]
