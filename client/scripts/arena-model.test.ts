@@ -212,3 +212,14 @@ describe("compose: ramp placements become ramps (plan ramps D9)", () => {
     expect(out.ramps[1].max[0] - out.ramps[1].min[0]).toBeCloseTo(4, 1);
   });
 });
+
+describe("arena-map.mjs (plan crypt-layout D8)", () => {
+  test("draws the crypt top-down: 29 rows, walls on the outer rows, both spawns", () => {
+    const out = execFileSync("node", [path("./arena-map.mjs"), path("../../shared/arenas/crypt.json")], { encoding: "utf8" });
+    const rows = out.split("\n").filter((l) => /^\s*-?\d+ /.test(l));
+    expect(rows).toHaveLength(29);
+    for (const row of [rows[0], rows[28]]) expect(row.slice(5)).toMatch(/^#{41}$/);
+    expect(rows[4].slice(5)[20]).toBe("S"); // z = 20
+    expect(rows[24].slice(5)[20]).toBe("S"); // z = -20
+  });
+});
