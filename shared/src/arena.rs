@@ -266,6 +266,64 @@ mod tests {
     }
 
     #[test]
+    fn the_crypt_has_four_ramps_each_leading_onto_a_platform() {
+        let arena = crypt();
+        assert_eq!(arena.ramps.len(), 4);
+        let platforms: Vec<_> = arena
+            .boxes
+            .iter()
+            .filter(|b| {
+                (b.max[1] - 0.9).abs() < 1e-3
+                    && b.max[0] - b.min[0] > 3.9
+                    && b.max[2] - b.min[2] > 3.9
+            })
+            .collect();
+        assert_eq!(platforms.len(), 4);
+        for r in &arena.ramps {
+            // The high end's face meets a platform's near face at its top height.
+            let meets = platforms.iter().any(|p| {
+                let face = match r.rise {
+                    Rise::PosX => (r.max[0] - p.min[0]).abs(),
+                    Rise::NegX => (r.min[0] - p.max[0]).abs(),
+                    Rise::PosZ => (r.max[2] - p.min[2]).abs(),
+                    Rise::NegZ => (r.min[2] - p.max[2]).abs(),
+                };
+                face < 0.05 && (r.max[1] - p.max[1]).abs() < 1e-3
+            });
+            assert!(meets, "{r:?} leads onto no platform");
+            // No other box intrudes on the ramp by more than 5 cm.
+            for b in &arena.boxes {
+                if platforms.contains(&b) {
+                    continue;
+                }
+                let depth = (0..3)
+                    .step_by(2)
+                    .map(|i| r.max[i].min(b.max[i]) - r.min[i].max(b.min[i]));
+                assert!(
+                    depth.into_iter().any(|d| d <= 0.05),
+                    "{b:?} intrudes on {r:?}"
+                );
+            }
+        }
+        // Point-symmetric: each ramp has a mirror with the opposite rise.
+        for r in &arena.ramps {
+            let flipped = match r.rise {
+                Rise::PosX => Rise::NegX,
+                Rise::NegX => Rise::PosX,
+                Rise::PosZ => Rise::NegZ,
+                Rise::NegZ => Rise::PosZ,
+            };
+            let mirrored = arena.ramps.iter().any(|o| {
+                o.rise == flipped
+                    && (o.min[0] + r.max[0]).abs() < 1e-3
+                    && (o.min[2] + r.max[2]).abs() < 1e-3
+                    && (o.max[1] - r.max[1]).abs() < 1e-3
+            });
+            assert!(mirrored, "{r:?} has no mirror");
+        }
+    }
+
+    #[test]
     fn the_crypt_is_enclosed_higher_than_any_jump() {
         let boxes = crypt().boxes;
         let tall = |b: &&Aabb| b.min[1] <= 0.0 && b.max[1] >= 30.0;

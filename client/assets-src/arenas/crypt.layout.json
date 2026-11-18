@@ -1,6 +1,6 @@
 {
  "name": "crypt",
- "_comment": "Arena layout (plan crypt-arena): kit pieces from client/assets-src placed at pos (feet, metres) with a Y rotation in degrees (multiples of 90). Each placement is one collision box from its bounds; 'floor' tiles are visual only; 'bounds' are invisible collision boxes that keep duelists (a knight on a platform) inside. Point-symmetric: (x, z) -> (-x, -z) with rot + 180.",
+ "_comment": "Arena layout (plan crypt-arena): kit pieces from client/assets-src placed at pos (feet, metres) with a Y rotation in degrees (multiples of 90). Each placement is one collision box from its bounds; 'floor' tiles are visual only; 'bounds' are invisible collision boxes that keep duelists (a knight on a platform) inside. Point-symmetric: (x, z) -> (-x, -z) with rot + 180. A piece with 'ramp': { top } is a walkable ramp (plan ramps D3, D9), not a box.",
  "floor": {
   "piece": "Piso_Xadrez_4m",
   "from": [
@@ -716,6 +716,54 @@
     -14.0
    ],
    "rot": 180
+  },
+  {
+   "piece": "Rampa_Pedra_4m",
+   "pos": [
+    10.0,
+    0.0,
+    20.0
+   ],
+   "rot": 270,
+   "ramp": {
+    "top": 0.9
+   }
+  },
+  {
+   "piece": "Rampa_Pedra_4m",
+   "pos": [
+    -10.0,
+    0.0,
+    -20.0
+   ],
+   "rot": 90,
+   "ramp": {
+    "top": 0.9
+   }
+  },
+  {
+   "piece": "Rampa_Pedra_4m",
+   "pos": [
+    -10.0,
+    0.0,
+    20.0
+   ],
+   "rot": 90,
+   "ramp": {
+    "top": 0.9
+   }
+  },
+  {
+   "piece": "Rampa_Pedra_4m",
+   "pos": [
+    10.0,
+    0.0,
+    -20.0
+   ],
+   "rot": 270,
+   "ramp": {
+    "top": 0.9
+   }
   }
  ],
  "bounds": [

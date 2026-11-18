@@ -131,7 +131,14 @@ test("M8: the committed source is exactly what the generator makes from the fixt
 
 describe("crypt: the shipped model fits its generated boxes", () => {
   const layout = JSON.parse(readFileSync(path("../assets-src/arenas/crypt.layout.json"), "utf8"));
-  const cryptBoxes: Box[] = JSON.parse(readFileSync(path("../../shared/arenas/crypt.json"), "utf8")).boxes;
+  const crypt = JSON.parse(readFileSync(path("../../shared/arenas/crypt.json"), "utf8"));
+  const cryptBoxes: Box[] = crypt.boxes;
+  const cryptRamps: Box[] = crypt.ramps;
+  /** Each placed piece's collision shape: the next box, or the next ramp for a ramp piece (plan ramps D9). */
+  const shapes = (() => {
+    let [b, r] = [0, 0];
+    return layout.pieces.map((p: { ramp?: unknown }) => (p.ramp ? { ramp: cryptRamps[r++] } : { box: cryptBoxes[b++] }));
+  })();
   let roots: Node[];
   const root = (name: string) => roots.find((n) => n.getName() === name)!;
   beforeAll(async () => {
@@ -139,8 +146,10 @@ describe("crypt: the shipped model fits its generated boxes", () => {
     roots = doc.getRoot().getDefaultScene()!.listChildren();
   });
 
-  test("one box per placed piece, then the invisible bounds", () => {
-    expect(cryptBoxes).toHaveLength(layout.pieces.length + layout.bounds.length);
+  test("one box per placed piece (ramps aside), then the invisible bounds; one ramp per ramp piece", () => {
+    const ramps = layout.pieces.filter((p: { ramp?: unknown }) => p.ramp).length;
+    expect(cryptRamps).toHaveLength(ramps);
+    expect(cryptBoxes).toHaveLength(layout.pieces.length - ramps + layout.bounds.length);
   });
 
   test("a floor and exactly one solid per placed piece at the scene root", () => {
@@ -148,8 +157,19 @@ describe("crypt: the shipped model fits its generated boxes", () => {
     expect(roots.map((n) => n.getName()).sort()).toEqual(expected.sort());
   });
 
-  test("each solid's bounds are its box within 2 cm", () => {
-    layout.pieces.forEach((_: unknown, i: number) => expectBounds(root(solidName(i)), cryptBoxes[i]));
+  test("each solid's bounds are its box within 2 cm; a ramp's footprint too, its top within 10 cm (ramps D3)", () => {
+    shapes.forEach((shape: { box?: Box; ramp?: Box }, i: number) => {
+      const node = root(solidName(i));
+      if (shape.box) return expectBounds(node, shape.box);
+      const { min, max } = getBounds(node);
+      const r = shape.ramp!;
+      for (const a of [0, 2]) {
+        expect(Math.abs(min[a] - r.min[a])).toBeLessThanOrEqual(TOLERANCE);
+        expect(Math.abs(max[a] - r.max[a])).toBeLessThanOrEqual(TOLERANCE);
+      }
+      expect(Math.abs(min[1] - r.min[1])).toBeLessThanOrEqual(TOLERANCE);
+      expect(Math.abs(max[1] - r.max[1])).toBeLessThanOrEqual(0.1);
+    });
   });
 
   test("the floor tops out at y = 0 and covers the room", () => {

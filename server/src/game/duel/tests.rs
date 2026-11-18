@@ -413,3 +413,26 @@ fn a_non_finite_frame_never_starts_a_trait() {
     assert_eq!(me.ability.cooldown, 0, "no dash from a bad frame");
     assert!(!me.ability.held, "a neutral frame holds nothing");
 }
+
+#[test]
+fn a_duelist_walks_up_a_crypt_ramp_onto_its_platform() {
+    // White spawns at (0, 0, -20) facing +z; strafing left goes +x, up the
+    // ramp at x 8..12 into the platform at x 12..16 (plan ramps D10, S1).
+    let mut duel = start(Instant::now());
+    let mut last = [0.0; 3];
+    for seq in 1..=60 {
+        duel.input(
+            Color::White,
+            InputFrame {
+                move_x: -1.0,
+                ..frame(seq, 0.0, PI, false)
+            },
+        );
+        let (entities, _) = snapshot(duel.tick(u64::from(seq)));
+        let me = body(&entities, 1);
+        assert!(me.on_ground, "tick {seq} at {:?}", me.pos);
+        last = me.pos;
+    }
+    assert!(last[0] > 12.5, "{last:?}");
+    assert!((last[1] - 0.9).abs() < 1e-3, "{last:?}");
+}
