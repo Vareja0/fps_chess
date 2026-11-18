@@ -5,7 +5,7 @@
 
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use shared::{
-    arena::Aabb,
+    arena::{Aabb, Ramp},
     chess::PieceKind,
     hitbox::{hitbox, Segment},
     protocol::{DuelEndReason, DuelRole, InputFrame},
@@ -208,6 +208,7 @@ impl Combat {
         attacker_pos: [f32; 3],
         defender_pos: [f32; 3],
         boxes: &[Aabb],
+        ramps: &[Ramp],
     ) -> DuelStep {
         self.duel_tick += 1;
         let pos = [attacker_pos, defender_pos];
@@ -248,7 +249,7 @@ impl Combat {
             let dirs = spread(t.yaw, t.pitch, w, &mut self.rng);
             for dir in dirs {
                 // What the shot meets first: cover, the floor, or the target.
-                let blocked = obstacle_distance(origin, dir, boxes);
+                let blocked = obstacle_distance(origin, dir, boxes, ramps);
                 let to_target = hit_distance(from, dir, at, target_box);
                 let hit = to_target.is_some_and(|t| blocked.is_none_or(|b| t < b));
                 let length = match (hit, to_target, blocked) {
@@ -414,18 +415,45 @@ pub fn hits(from: [f32; 3], d: [f32; 3], target: [f32; 3]) -> bool {
 /// How far a shot travels before it can reach anything (plan arena D5).
 pub const MAX_SHOT_RANGE: f32 = 100.0;
 
-/// Distance along the ray from `origin` to the first box or the floor (y = 0).
-fn obstacle_distance(origin: [f32; 3], d: [f32; 3], boxes: &[Aabb]) -> Option<f32> {
+/// Distance along the ray from `origin` to the first box, ramp or the floor (y = 0).
+fn obstacle_distance(origin: [f32; 3], d: [f32; 3], boxes: &[Aabb], ramps: &[Ramp]) -> Option<f32> {
     let floor = (d[1] < 0.0).then(|| origin[1] / -d[1]);
     boxes
         .iter()
         .filter_map(|b| ray_box(origin, d, b))
+        .chain(ramps.iter().filter_map(|r| ray_ramp(origin, d, r)))
         .chain(floor)
         .min_by(f32::total_cmp)
 }
 
-/// Distance along the ray from `origin` (direction `d`) to where it enters `b`.
-pub fn ray_box(origin: [f32; 3], d: [f32; 3], b: &Aabb) -> Option<f32> {
+/// Distance along the ray from `origin` (direction `d`) to where it enters
+/// the ramp: its box's slabs, plus the half-space below the slope plane
+/// (plan ramps D7). A ray starting inside enters at 0.
+pub fn ray_ramp(origin: [f32; 3], d: [f32; 3], r: &Ramp) -> Option<f32> {
+    let b = Aabb {
+        min: r.min,
+        max: r.max,
+    };
+    let (mut lo, mut hi) = slabs(origin, d, &b)?;
+    // g(p) = p.y - plane(p) <= 0 below the slope; along the ray g = g0 + t k.
+    let plane = |p: [f32; 3]| r.min[1] + (r.max[1] - r.min[1]) * r.slope_fraction(p[0], p[2]);
+    let g0 = origin[1] - plane(origin);
+    let ahead = [origin[0] + d[0], origin[1] + d[1], origin[2] + d[2]];
+    let k = (ahead[1] - plane(ahead)) - g0;
+    if k.abs() < 1e-9 {
+        if g0 > 0.0 {
+            return None;
+        }
+    } else if k > 0.0 {
+        hi = hi.min(-g0 / k);
+    } else {
+        lo = lo.max(-g0 / k);
+    }
+    (lo <= hi).then_some(lo)
+}
+
+/// The ray parameter range `[lo, hi]` (from 0) inside the box, if any.
+fn slabs(origin: [f32; 3], d: [f32; 3], b: &Aabb) -> Option<(f32, f32)> {
     let (mut lo, mut hi) = (0.0_f32, f32::INFINITY);
     for i in 0..3 {
         if d[i].abs() < 1e-9 {
@@ -439,7 +467,12 @@ pub fn ray_box(origin: [f32; 3], d: [f32; 3], b: &Aabb) -> Option<f32> {
             hi = hi.min(t0.max(t1));
         }
     }
-    (lo <= hi).then_some(lo)
+    (lo <= hi).then_some((lo, hi))
+}
+
+/// Distance along the ray from `origin` (direction `d`) to where it enters `b`.
+pub fn ray_box(origin: [f32; 3], d: [f32; 3], b: &Aabb) -> Option<f32> {
+    slabs(origin, d, b).map(|(lo, _)| lo)
 }
 
 /// Distance along the shot from the shooter's eye to the target's hitbox
@@ -508,6 +541,7 @@ fn cylinder_entry(o: [f32; 3], d: [f32; 3], s: &Segment) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shared::arena::{Ramp, Rise};
     use shared::chess::PieceKind::{self, *};
     use std::f32::consts::PI;
 
@@ -551,7 +585,7 @@ mod tests {
     /// Runs ticks 1..=`until` with the target at `pos(t)` and no triggers.
     fn run_until(d: &mut Combat, until: u64, pos: &dyn Fn(u64) -> [f32; 3]) {
         for t in 1..until {
-            d.tick(t, WHITE, pos(t), &[]);
+            d.tick(t, WHITE, pos(t), &[], &[]);
         }
     }
 
@@ -562,7 +596,7 @@ mod tests {
             &frame_at(PI, chest(40.0), true, view_tick),
             false,
         );
-        d.tick(match_tick, WHITE, pos, &[]).shots[0]
+        d.tick(match_tick, WHITE, pos, &[], &[]).shots[0]
     }
 
     #[test]
@@ -589,14 +623,14 @@ mod tests {
         let shooter = |t: u64| if t >= 8 { WHITE } else { [3.0, 0.0, -20.0] };
         let mut d = Combat::with_seed(Pawn, Pawn, 7);
         for t in 1..10 {
-            d.tick(t, shooter(t), BLACK, &[]);
+            d.tick(t, shooter(t), BLACK, &[], &[]);
         }
         d.aim(
             DuelRole::Attacker,
             &frame_at(PI, chest(40.0), true, 7),
             false,
         );
-        let shot = d.tick(10, shooter(10), BLACK, &[]).shots[0];
+        let shot = d.tick(10, shooter(10), BLACK, &[], &[]).shots[0];
         assert!(shot.hit, "fired from the present eye, on the line");
         assert_eq!(shot.origin, [0.0, EYE_HEIGHT, -20.0]);
     }
@@ -607,7 +641,7 @@ mod tests {
     fn pull_beside(kind: PieceKind, offset: f32) -> Shot {
         let mut d = Combat::with_seed(Pawn, kind, 7);
         d.aim(DuelRole::Attacker, &frame(PI, chest(3.0), true), false);
-        d.tick(1, WHITE, [offset, 0.0, -17.0], &[]).shots[0]
+        d.tick(1, WHITE, [offset, 0.0, -17.0], &[], &[]).shots[0]
     }
 
     #[test]
@@ -740,7 +774,61 @@ mod tests {
     fn pistol_shot(boxes: &[Aabb], pitch: f32) -> Shot {
         let mut c = duel(Pawn, Pawn);
         c.aim(DuelRole::Attacker, &frame(PI, pitch, true), false);
-        c.tick(1, WHITE, BLACK, boxes).shots[0]
+        c.tick(1, WHITE, BLACK, boxes, &[]).shots[0]
+    }
+
+    /// The plan's test ramp: x -1..1, z -2..2, rising to 0.9 at z = -2.
+    const RAMP: Ramp = Ramp {
+        min: [-1.0, 0.0, -2.0],
+        max: [1.0, 0.9, 2.0],
+        rise: Rise::NegZ,
+    };
+
+    #[test]
+    fn h1_a_ray_enters_a_ramp_at_its_slope_or_its_faces() {
+        let d = ray_ramp([0.0, 0.3, 5.0], [0.0, 0.0, -1.0], &RAMP).expect("slope");
+        assert!((d - (5.0 - 2.0 / 3.0)).abs() < 1e-3, "{d}");
+        assert_eq!(
+            ray_ramp([0.0, 1.0, 5.0], [0.0, 0.0, -1.0], &RAMP),
+            None,
+            "over it"
+        );
+        assert_eq!(
+            ray_ramp([0.0, 0.1, 0.0], [0.0, 0.0, -1.0], &RAMP),
+            Some(0.0),
+            "inside"
+        );
+        let d = ray_ramp([0.0, 0.5, -5.0], [0.0, 0.0, 1.0], &RAMP).expect("high end face");
+        assert!((d - 3.0).abs() < 1e-3, "{d}");
+        let d = ray_ramp([0.0, 2.0, 0.0], [0.0, -1.0, 0.0], &RAMP).expect("from above");
+        assert!((d - 1.55).abs() < 1e-3, "{d}");
+        assert_eq!(
+            ray_ramp([3.0, 0.3, 5.0], [0.0, 0.0, -1.0], &RAMP),
+            None,
+            "beside"
+        );
+    }
+
+    #[test]
+    fn h2_a_ramp_between_the_duelists_stops_shots_below_its_slope() {
+        let shot = |ramp: Ramp| {
+            let mut c = duel(Pawn, Pawn);
+            c.aim(DuelRole::Attacker, &frame(PI, chest(40.0), true), false);
+            c.tick(1, WHITE, BLACK, &[], &[ramp]).shots[0]
+        };
+        let tall = Ramp {
+            min: [-2.0, 0.0, -2.0],
+            max: [2.0, 3.0, 2.0],
+            rise: Rise::NegZ,
+        };
+        let blocked = shot(tall);
+        assert!(!blocked.hit);
+        assert!((blocked.length - 18.0).abs() < 0.1, "{}", blocked.length);
+        let low = Ramp {
+            max: [2.0, 1.0, 2.0],
+            ..tall
+        };
+        assert!(shot(low).hit, "the shot passes over a low ramp");
     }
 
     #[test]
@@ -794,7 +882,7 @@ mod tests {
         d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true), false);
         let mut pulls = Vec::new();
         for t in 1..=25 {
-            if !d.tick(1, a, b, &[]).shots.is_empty() {
+            if !d.tick(1, a, b, &[], &[]).shots.is_empty() {
                 pulls.push(t);
             }
         }
@@ -807,7 +895,7 @@ mod tests {
         let (a, b) = close(5.0);
         let mut d = duel(Rook, Pawn);
         d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true), false);
-        let step = d.tick(1, a, b, &[]);
+        let step = d.tick(1, a, b, &[], &[]);
         assert_eq!(d.health(DuelRole::Defender), 86);
         assert_eq!(step.shots.len(), 1);
         let shot = step.shots[0];
@@ -821,7 +909,7 @@ mod tests {
         // From the spawns, 40 m: a pistol shot is worth 8.
         let mut d = duel(Pawn, Pawn);
         d.aim(DuelRole::Attacker, &frame(PI, chest(40.0), true), false);
-        d.tick(1, WHITE, BLACK, &[]);
+        d.tick(1, WHITE, BLACK, &[], &[]);
         assert_eq!(d.health(DuelRole::Defender), 92);
     }
 
@@ -829,7 +917,7 @@ mod tests {
     fn a_miss_is_reported_with_no_damage() {
         let mut d = duel(Pawn, Pawn);
         d.aim(DuelRole::Attacker, &frame(0.0, 0.0, true), false); // facing away
-        let shot = d.tick(1, WHITE, BLACK, &[]).shots[0];
+        let shot = d.tick(1, WHITE, BLACK, &[], &[]).shots[0];
         assert!(!shot.hit);
         assert_eq!(shot.damage, 0);
         assert_eq!(d.health(DuelRole::Defender), 100);
@@ -840,7 +928,7 @@ mod tests {
         let (a, b) = close(3.0);
         let mut d = duel(Knight, Pawn);
         d.aim(DuelRole::Attacker, &frame(0.0, chest(3.0), true), false);
-        assert_eq!(d.tick(1, a, b, &[]).shots.len(), 8);
+        assert_eq!(d.tick(1, a, b, &[], &[]).shots.len(), 8);
     }
 
     fn angle(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -851,7 +939,7 @@ mod tests {
     fn shotgun_dirs(yaw: f32, pitch: f32) -> Vec<[f32; 3]> {
         let mut d = duel(Knight, Pawn);
         d.aim(DuelRole::Attacker, &frame(yaw, pitch, true), false);
-        d.tick(1, WHITE, BLACK, &[])
+        d.tick(1, WHITE, BLACK, &[], &[])
             .shots
             .iter()
             .map(|s| s.dir)
@@ -865,7 +953,7 @@ mod tests {
         let (a, b) = close(3.0);
         let mut d = duel(Knight, Knight);
         d.aim(DuelRole::Attacker, &frame(0.0, chest(3.0), true), false);
-        let step = d.tick(1, a, b, &[]);
+        let step = d.tick(1, a, b, &[], &[]);
         assert!(step.shots.iter().all(|s| s.hit));
         assert_eq!(d.health(DuelRole::Defender), 100 - 64);
     }
@@ -875,7 +963,7 @@ mod tests {
         let mut d = duel(Knight, Pawn);
         d.aim(DuelRole::Attacker, &frame(PI, chest(40.0), true), false);
         let hits: Vec<u32> = d
-            .tick(1, WHITE, BLACK, &[])
+            .tick(1, WHITE, BLACK, &[], &[])
             .shots
             .iter()
             .filter(|s| s.hit)
@@ -912,7 +1000,7 @@ mod tests {
         let mut d = Combat::with_seed(Pawn, Pawn, seed);
         d.aim(DuelRole::Attacker, &frame(PI, chest(40.0), true), false);
         (0..pulls * 12)
-            .flat_map(|_| d.tick(1, WHITE, BLACK, &[]).shots)
+            .flat_map(|_| d.tick(1, WHITE, BLACK, &[], &[]).shots)
             .map(|s| s.dir)
             .collect()
     }
@@ -935,7 +1023,7 @@ mod tests {
             let mut d = Combat::with_seed(Pawn, Pawn, seed);
             d.aim(DuelRole::Attacker, &frame(PI, chest(40.0), true), false);
             assert!(
-                d.tick(1, WHITE, BLACK, &[]).shots[0].hit,
+                d.tick(1, WHITE, BLACK, &[], &[]).shots[0].hit,
                 "seed {seed} missed"
             );
         }
@@ -951,7 +1039,7 @@ mod tests {
     }
 
     fn fired(d: &mut Combat, a: [f32; 3], b: [f32; 3]) -> bool {
-        !d.tick(1, a, b, &[]).shots.is_empty()
+        !d.tick(1, a, b, &[], &[]).shots.is_empty()
     }
 
     #[test]
@@ -1018,7 +1106,7 @@ mod tests {
         fired(&mut d, a, b);
         d.aim(DuelRole::Attacker, &frame(PI, 0.0, false), true);
         d.release(DuelRole::Attacker);
-        d.tick(1, a, b, &[]);
+        d.tick(1, a, b, &[], &[]);
         assert!(!d.view(DuelRole::Attacker).reloading);
         assert_eq!(d.view(DuelRole::Attacker).ammo, 24);
     }
@@ -1027,7 +1115,7 @@ mod tests {
     fn a_reload_request_with_a_full_magazine_is_ignored() {
         let (mut d, a, b) = firing_away(Pawn, true);
         d.aim(DuelRole::Attacker, &frame(PI, 0.0, false), true);
-        d.tick(1, a, b, &[]);
+        d.tick(1, a, b, &[], &[]);
         assert!(!d.view(DuelRole::Attacker).reloading);
         assert_eq!(d.view(DuelRole::Attacker).ammo, 8);
     }
@@ -1037,7 +1125,7 @@ mod tests {
         let (a, b) = close(5.0);
         let mut d = duel(Queen, Pawn);
         d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true), false);
-        let ended = (1..=40).find_map(|t| d.tick(1, a, b, &[]).outcome.map(|o| (t, o)));
+        let ended = (1..=40).find_map(|t| d.tick(1, a, b, &[], &[]).outcome.map(|o| (t, o)));
         assert_eq!(
             ended,
             Some((
@@ -1056,14 +1144,14 @@ mod tests {
     fn nobody_fires_before_their_first_frame_and_a_held_trigger_keeps_firing() {
         let (a, b) = close(5.0);
         let mut d = duel(Rook, Pawn);
-        assert!(d.tick(1, a, b, &[]).shots.is_empty());
+        assert!(d.tick(1, a, b, &[], &[]).shots.is_empty());
         d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true), false);
         let fired = (0..8)
-            .filter(|_| !d.tick(1, a, b, &[]).shots.is_empty())
+            .filter(|_| !d.tick(1, a, b, &[], &[]).shots.is_empty())
             .count();
         assert_eq!(fired, 2);
         d.release(DuelRole::Attacker);
-        assert!((0..20).all(|_| d.tick(1, a, b, &[]).shots.is_empty()));
+        assert!((0..20).all(|_| d.tick(1, a, b, &[], &[]).shots.is_empty()));
     }
 
     #[test]
@@ -1072,7 +1160,7 @@ mod tests {
         let mut d = duel(Queen, Queen);
         d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true), false);
         d.aim(DuelRole::Defender, &frame(PI, chest(5.0), true), false);
-        let outcome = (0..40).find_map(|_| d.tick(1, a, b, &[]).outcome);
+        let outcome = (0..40).find_map(|_| d.tick(1, a, b, &[], &[]).outcome);
         assert_eq!(
             outcome.map(|o| (o.winner, o.attacker_health, o.defender_health)),
             Some((DuelRole::Defender, 0, 0))
@@ -1091,7 +1179,7 @@ mod tests {
             if defender_shoots {
                 d.aim(DuelRole::Defender, &frame(PI, chest(5.0), true), false);
             }
-            d.tick(1, a, b, &[]);
+            d.tick(1, a, b, &[], &[]);
             d.timeout()
         };
         let o = after(true, false);

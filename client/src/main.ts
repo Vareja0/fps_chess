@@ -2,7 +2,7 @@
 // network, input, prediction, interpolation, scene and HUD, applies the
 // match's effects and draws its view each frame.
 import { Connection } from "./net/connection";
-import { type Aabb, type Color, type ChessMove, type Square, type Vec3 } from "./net/protocol";
+import { type Aabb, type Color, type Ramp, type ChessMove, type Square, type Vec3 } from "./net/protocol";
 import { Controls } from "./input/controls";
 import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
@@ -462,6 +462,7 @@ function apply(effect: Effect): void {
       myTrait = traitFor(effect.myPiece);
       predictor.setTrait(myTrait);
       duelBoxes = effect.arena.boxes;
+      duelRamps = effect.arena.ramps;
       scene.enterFirstPerson();
       hud.setCrosshair(true);
       predictor.reset(effect.spawnPos);
@@ -520,6 +521,7 @@ function leaveFirstPerson(): void {
   lastFeel = { offsetY: 0, roll: 0, fovDelta: 0 };
   interp.clear();
   duelBoxes = [];
+  duelRamps = [];
   scene.sync([]);
   scene.leaveFirstPerson();
   hud.setCrosshair(false);
@@ -535,6 +537,8 @@ let last = performance.now();
 let shownButtons: DrawButtons | null = null;
 /** The duel arena's walls and cover: own tracers end at the first of them (arena D5). */
 let duelBoxes: readonly Aabb[] = [];
+/** The duel arena's ramps: own tracers stop at them too (plan ramps D7). */
+let duelRamps: readonly Ramp[] = [];
 /** Own shots fired in this frame's ticks, drawn after the tick loop. */
 const fired: { yaw: number; pitch: number }[] = [];
 /** The previous frame's camera feel: the fire-effects block runs before it is recomputed (plan muzzle D4). */
@@ -584,7 +588,7 @@ function frame(now: number): void {
       // The direction is the aim from the eye, so the tracer converges on the
       // crosshair; its length ends at the first wall, cover or the floor (arena D5).
       const dir = aimDir(yaw, pitch);
-      scene.tracer(muzzle, dir, ownTracerLength(muzzle, dir, duelBoxes));
+      scene.tracer(muzzle, dir, ownTracerLength(muzzle, dir, duelBoxes, duelRamps));
     }
     fired.length = 0;
   }

@@ -292,9 +292,13 @@ impl Duel {
                 pos[i] = t.motion.pos;
             }
         }
-        let step = self
-            .combat
-            .tick(match_tick, pos[0], pos[1], &self.arena.boxes);
+        let step = self.combat.tick(
+            match_tick,
+            pos[0],
+            pos[1],
+            &self.arena.boxes,
+            &self.arena.ramps,
+        );
         if let Some(outcome) = step.outcome {
             return Tick::Over(outcome);
         }

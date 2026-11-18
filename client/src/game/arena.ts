@@ -1,7 +1,7 @@
 // Client-side arena maths for own tracers (plan: docs/plans/arena.md, D5):
 // where a shot would meet the walls and cover, ignoring the enemy — the
 // server decides hits. Mirror of `ray_box` and `obstacle_distance` in
-// `server/src/game/duel/combat.rs`. Pure.
+// `server/src/game/duel/combat.rs` (and `ray_ramp`, plan ramps D7). Pure.
 import type { Aabb, Ramp, Vec3 } from "../net/protocol";
 
 /** A shot that meets nothing flies this far (mirror of `MAX_SHOT_RANGE`). */
@@ -12,6 +12,11 @@ export const MAX_SHOT_RANGE = 100;
  * `b`, or null if it misses (the slab test, as on the server).
  */
 export function rayBox(origin: Vec3, dir: Vec3, b: Aabb): number | null {
+  return slabs(origin, dir, b)?.[0] ?? null;
+}
+
+/** The ray parameter range [lo, hi] (from 0) inside the box, or null (mirror of `slabs`). */
+function slabs(origin: Vec3, dir: Vec3, b: Aabb): [number, number] | null {
   let lo = 0;
   let hi = Infinity;
   for (let i = 0; i < 3; i++) {
@@ -24,19 +29,40 @@ export function rayBox(origin: Vec3, dir: Vec3, b: Aabb): number | null {
       hi = Math.min(hi, Math.max(t0, t1));
     }
   }
+  return lo <= hi ? [lo, hi] : null;
+}
+
+/**
+ * Distance along the ray to where it enters the ramp: its box's slabs plus the
+ * half-space below the slope (mirror of `ray_ramp`, plan ramps D7); 0 from inside.
+ */
+export function rayRamp(origin: Vec3, dir: Vec3, r: Ramp): number | null {
+  const range = slabs(origin, dir, r);
+  if (!range) return null;
+  let [lo, hi] = range;
+  const plane = (p: Vec3) => r.min[1] + (r.max[1] - r.min[1]) * rampFraction(r, p[0], p[2]);
+  const g0 = origin[1] - plane(origin);
+  const ahead: Vec3 = [origin[0] + dir[0], origin[1] + dir[1], origin[2] + dir[2]];
+  const k = ahead[1] - plane(ahead) - g0;
+  if (Math.abs(k) < 1e-9) {
+    if (g0 > 0) return null;
+  } else if (k > 0) {
+    hi = Math.min(hi, -g0 / k);
+  } else {
+    lo = Math.max(lo, -g0 / k);
+  }
   return lo <= hi ? lo : null;
 }
 
 /**
- * How far an own tracer flies: to the first box or the floor (y = 0), or
+ * How far an own tracer flies: to the first box, ramp or the floor (y = 0), or
  * `MAX_SHOT_RANGE` over the walls (plan D5). `origin` is where the tracer is
  * drawn from — the muzzle since #26. A muzzle already
  * inside a box (gun pushed into a wall) gives 0: no tracer, accepted as cosmetic.
  */
-export function ownTracerLength(origin: Vec3, dir: Vec3, boxes: readonly Aabb[]): number {
+export function ownTracerLength(origin: Vec3, dir: Vec3, boxes: readonly Aabb[], ramps: readonly Ramp[] = []): number {
   let nearest: number | null = null;
-  for (const b of boxes) {
-    const d = rayBox(origin, dir, b);
+  for (const d of [...boxes.map((b) => rayBox(origin, dir, b)), ...ramps.map((r) => rayRamp(origin, dir, r))]) {
     if (d !== null && (nearest === null || d < nearest)) nearest = d;
   }
   if (dir[1] < 0) {

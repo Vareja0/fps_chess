@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Aabb, Ramp } from "../net/protocol";
-import { MAX_SHOT_RANGE, ownTracerLength, rampSurface, rayBox } from "./arena";
+import { MAX_SHOT_RANGE, ownTracerLength, rampSurface, rayBox, rayRamp } from "./arena";
 
 // Cases as H2/H3 in `server/src/game/duel/combat.rs`, without the target.
 const blocker: Aabb = { min: [-1, 0, -1], max: [1, 3, 1] };
@@ -58,5 +58,22 @@ describe("ramp surface (plan ramps A1, mirror of Ramp::surface)", () => {
     expect(rampSurface(R, 0, 9)).toBeCloseTo(0, 6);
     expect(rampSurface(R, 0, -9)).toBeCloseTo(0.9, 6);
     expect(rampSurface({ min: [0, 0, 0], max: [4, 1, 2], rise: "pos_x" }, 1, 1)).toBeCloseTo(0.25, 6);
+  });
+});
+
+describe("shots against ramps (plan ramps H1, H3)", () => {
+  const R: Ramp = { min: [-1, 0, -2], max: [1, 0.9, 2], rise: "neg_z" };
+  test("H1: a ray enters a ramp at its slope or its faces", () => {
+    expect(rayRamp([0, 0.3, 5], [0, 0, -1], R)).toBeCloseTo(5 - 2 / 3, 3);
+    expect(rayRamp([0, 1, 5], [0, 0, -1], R)).toBeNull();
+    expect(rayRamp([0, 0.1, 0], [0, 0, -1], R)).toBe(0);
+    expect(rayRamp([0, 0.5, -5], [0, 0, 1], R)).toBeCloseTo(3, 3);
+    expect(rayRamp([0, 2, 0], [0, -1, 0], R)).toBeCloseTo(1.55, 3);
+    expect(rayRamp([3, 0.3, 5], [0, 0, -1], R)).toBeNull();
+  });
+
+  test("H3: an own tracer stops at a ramp", () => {
+    expect(ownTracerLength([0, 0.3, 5], [0, 0, -1], [], [R])).toBeCloseTo(5 - 2 / 3, 3);
+    expect(ownTracerLength([0, 1, 5], [0, 0, -1], [], [R])).toBe(MAX_SHOT_RANGE);
   });
 });
