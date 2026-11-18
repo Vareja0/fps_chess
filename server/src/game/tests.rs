@@ -1013,18 +1013,15 @@ async fn the_server_holds_each_weapon_to_its_fire_rate() {
     to_duel(&h, &mut rw, &mut rb).await;
     let mut seq = 0;
     let mut fired = 0;
+    // 10 trigger frames per tick for 12 ticks: the input budget spreads them
+    // (plan input-budget), and the pistol fires once per 12 ticks anyway.
     for _ in 0..12 {
         for _ in 0..10 {
             seq += 1;
             h.send(trigger("w", seq, true)).await.unwrap();
         }
-        loop {
-            let (ack, _, shots) = next_snapshot_with_shots(&mut rw).await;
-            fired += shots.len();
-            if ack == seq {
-                break;
-            }
-        }
+        let (_, _, shots) = next_snapshot_with_shots(&mut rw).await;
+        fired += shots.len();
     }
     assert_eq!(fired, 1, "pistol: one pull per 12 ticks");
 }

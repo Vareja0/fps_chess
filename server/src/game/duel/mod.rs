@@ -8,7 +8,7 @@
 use std::{collections::VecDeque, f32::consts::PI};
 
 use shared::{
-    arena::{self, Aabb, Arena, Ramp},
+    arena::{self, Arena},
     chess::{Color, Piece},
     movement::{self, MotionState, Trait},
     protocol::{DuelRole, EntityKind, EntityState, InputFrame, ShotEvent},
@@ -31,6 +31,11 @@ pub const DUEL_TIME_LIMIT: Duration = Duration::from_secs(60);
 pub const GRACE_PERIOD: Duration = Duration::from_secs(15);
 /// Max queued inputs per duelist; later ones are dropped.
 const MAX_PENDING_INPUTS: usize = 32;
+/// Most queued inputs one duelist may apply in a tick (plan input-budget D1):
+/// the input budget grows by one per tick up to this cap. It covers the
+/// client's longest catch-up burst (`MAX_FRAME_S` 0.25 s at `TICK_DT`, up to
+/// 8 frames); revisit it if either changes.
+const INPUT_BUDGET_CAP: u8 = 8;
 
 /// White starts at -z facing +z (yaw PI), black at +z facing -z (yaw 0).
 const WHITE_SPAWN: ([f32; 3], f32) = ([0.0, 0.0, -20.0], PI);
@@ -90,6 +95,8 @@ struct Seat {
     net_id: u64,
     pending: VecDeque<InputFrame>,
     ack: u32,
+    /// How many queued inputs the next tick may apply (plan input-budget).
+    budget: u8,
     away_since: Option<Instant>,
     grace_left: Duration,
     /// The movement trait of the piece this seat plays (plan traits D3).
@@ -144,6 +151,7 @@ impl Duel {
                     net_id: e.net_id,
                     pending: VecDeque::new(),
                     ack: e.ack,
+                    budget: INPUT_BUDGET_CAP,
                     away_since: None,
                     grace_left: GRACE_PERIOD,
                     trait_: movement::trait_for(piece.kind),
@@ -212,8 +220,8 @@ impl Duel {
     }
 
     /// A new session plays `side` (rejoin, or takeover of a seated one): its
-    /// grace is charged for the time away, its inputs count from 1 again and
-    /// its trigger is released. The duel resumes once nobody is away.
+    /// grace is charged for the time away, its inputs count from 1 again, its
+    /// input budget is full and its trigger is released. The duel resumes once nobody is away.
     pub fn back(&mut self, side: Color, now: Instant) {
         let role = role_of(side, &self.attacker);
         self.combat.release(role);
@@ -222,6 +230,7 @@ impl Duel {
             seat.grace_left = seat.grace_left.saturating_sub(now - since);
         }
         seat.ack = 0;
+        seat.budget = INPUT_BUDGET_CAP;
         seat.pending.clear();
         if !self.paused() && self.ends_at.is_none() {
             self.ends_at = Some(now + self.time_left);
@@ -271,20 +280,13 @@ impl Duel {
     }
 
     /// One fixed tick (only while running): move both duelists by their
-    /// queued inputs, shoot, and report. `match_tick` is the tick the
+    /// queued inputs, as many as each one's input budget allows, shoot, and report. `match_tick` is the tick the
     /// snapshots carry; hit detection rewinds to it (plan lag-compensation).
     pub fn tick(&mut self, match_tick: u64) -> Tick {
         let mut pos = [[0.0; 3]; 2];
         for (i, seat) in self.seats.iter_mut().enumerate() {
-            let applied = apply_inputs(
-                &mut self.world,
-                seat.entity,
-                &mut seat.pending,
-                &mut seat.ack,
-                &self.arena.boxes,
-                &self.arena.ramps,
-                seat.trait_,
-            );
+            seat.budget = (seat.budget + 1).min(INPUT_BUDGET_CAP);
+            let applied = apply_inputs(&mut self.world, seat, &self.arena);
             if let Some(frame) = applied.last {
                 self.combat.aim(ROLES[i], &frame, applied.reload);
             }
@@ -397,26 +399,24 @@ struct Applied {
     reload: bool,
 }
 
-/// Apply every queued input of one duelist, in order, one movement step
-/// each. A frame with a non-finite value is acknowledged and stepped as a
+/// Apply one seat's queued inputs, in order, one movement step each, at most
+/// its input budget of them (spent as they apply); the rest wait for later
+/// ticks. A frame with a non-finite value is acknowledged and stepped as a
 /// neutral input (no movement, jump, aim change or reload), so it can never
 /// put a NaN into the world and gravity never skips a tick (plan D6).
-fn apply_inputs(
-    world: &mut hecs::World,
-    entity: hecs::Entity,
-    pending: &mut VecDeque<InputFrame>,
-    ack: &mut u32,
-    boxes: &[Aabb],
-    ramps: &[Ramp],
-    trait_: Trait,
-) -> Applied {
-    let Ok(mut t) = world.get::<&mut Transform>(entity) else {
-        pending.clear();
+fn apply_inputs(world: &mut hecs::World, seat: &mut Seat, arena: &Arena) -> Applied {
+    let (boxes, ramps, trait_) = (&arena.boxes, &arena.ramps, seat.trait_);
+    let Ok(mut t) = world.get::<&mut Transform>(seat.entity) else {
+        seat.pending.clear();
         return Applied::default();
     };
     let mut applied = Applied::default();
-    while let Some(input) = pending.pop_front() {
-        *ack = input.seq;
+    while seat.budget > 0 {
+        let Some(input) = seat.pending.pop_front() else {
+            break;
+        };
+        seat.budget -= 1;
+        seat.ack = input.seq;
         let values = [input.move_x, input.move_z, input.yaw, input.pitch];
         if !values.iter().all(|v| v.is_finite()) {
             let neutral = InputFrame::neutral(input.seq, t.yaw, 0.0);

@@ -196,14 +196,161 @@ fn while_a_duelist_is_away_only_its_grace_can_run_out() {
 }
 
 #[test]
-fn at_most_32_inputs_wait_for_a_tick() {
+fn at_most_32_inputs_wait_and_the_budget_applies_8_then_one_per_tick() {
+    // Plan input-budget B1: seqs 33..=40 are dropped by the queue cap at once.
     let t0 = Instant::now();
     let mut duel = start(t0);
     for seq in 1..=40 {
         duel.input(Color::White, frame(seq, 0.0, PI, false));
     }
     snapshot(duel.tick(1));
+    assert_eq!(duel.ack(Color::White), 8, "a full budget applies 8");
+    snapshot(duel.tick(2));
+    assert_eq!(duel.ack(Color::White), 9, "then one per tick");
+    for tick in 3..=25 {
+        snapshot(duel.tick(tick));
+    }
+    assert_eq!(duel.ack(Color::White), 32);
+    snapshot(duel.tick(26));
     assert_eq!(duel.ack(Color::White), 32, "later inputs were dropped");
+}
+
+#[test]
+fn a_quiet_stretch_banks_up_to_8_frames_for_one_tick() {
+    // B4: after 10 empty ticks, 8 queued frames apply at once; a 9th waits a tick.
+    let mut duel = start(Instant::now());
+    for tick in 1..=10 {
+        snapshot(duel.tick(tick));
+    }
+    for seq in 1..=9 {
+        duel.input(Color::White, frame(seq, 0.0, PI, false));
+    }
+    snapshot(duel.tick(11));
+    assert_eq!(duel.ack(Color::White), 8);
+    snapshot(duel.tick(12));
+    assert_eq!(duel.ack(Color::White), 9);
+}
+
+#[test]
+fn frames_over_the_budget_are_applied_on_later_ticks() {
+    // B5: 12 queued, 8 on tick 1, then 9, 10, 11, 12.
+    let mut duel = start(Instant::now());
+    for seq in 1..=12 {
+        duel.input(Color::White, frame(seq, 0.0, PI, false));
+    }
+    snapshot(duel.tick(1));
+    assert_eq!(duel.ack(Color::White), 8);
+    for tick in 2..=5u32 {
+        snapshot(duel.tick(u64::from(tick)));
+        assert_eq!(duel.ack(Color::White), 7 + tick);
+    }
+}
+
+/// White's z after `ticks` ticks of `per_tick` forward frames each.
+fn z_after_flooding(per_tick: u32, ticks: u32) -> f32 {
+    let mut duel = start(Instant::now());
+    let mut seq = 0;
+    let mut z = -20.0;
+    for tick in 1..=ticks {
+        for _ in 0..per_tick {
+            seq += 1;
+            duel.input(Color::White, frame(seq, 1.0, PI, false));
+        }
+        let (entities, _) = snapshot(duel.tick(u64::from(tick)));
+        z = pos_of(&entities, 1)[2];
+    }
+    z
+}
+
+#[test]
+fn flooding_frames_does_not_move_a_duelist_faster_than_the_tick_rate() {
+    // B2: 4 frames per tick for 30 ticks apply at most 8 + 29 = 37 steps.
+    let flooded = z_after_flooding(4, 30);
+    assert!(
+        flooded <= z_after_flooding(1, 37) + 1e-4,
+        "flooded z {flooded}"
+    );
+    assert!(
+        flooded >= z_after_flooding(1, 30) - 1e-4,
+        "flooded z {flooded}"
+    );
+}
+
+#[test]
+fn flooding_frames_does_not_recharge_a_trait_faster() {
+    // B3: a queen sending 4 frames per tick, Shift on during odd ticks, for 120
+    // ticks gets at most 127 steps, so at most 2 dashes (90-step cooldown).
+    // The lower bound stays 1: which frames survive the queue cap decides
+    // whether the second press lands.
+    let mut duel = start_with(Instant::now(), PieceKind::Queen, [0, 0]);
+    let mut seq = 0;
+    let mut before = 0;
+    let mut starts = 0;
+    for tick in 1..=120u32 {
+        for _ in 0..4 {
+            seq += 1;
+            duel.input(Color::White, press(seq, tick % 2 == 1));
+        }
+        let (entities, _) = snapshot(duel.tick(u64::from(tick)));
+        let cooldown = body(&entities, 1).ability.cooldown;
+        if cooldown > before {
+            starts += 1;
+        }
+        before = cooldown;
+    }
+    assert!((1..=2).contains(&starts), "dash starts: {starts}");
+}
+
+#[test]
+fn a_returning_seat_gets_a_full_budget_and_the_other_keeps_its_own() {
+    // B6.
+    let t0 = Instant::now();
+    let mut duel = start(t0);
+    for seq in 1..=8 {
+        duel.input(Color::White, frame(seq, 0.0, PI, false));
+        duel.input(Color::Black, frame(seq, 0.0, 0.0, false));
+    }
+    snapshot(duel.tick(1));
+    assert_eq!(duel.ack(Color::Black), 8);
+    duel.away(Color::White, t0);
+    duel.back(Color::White, t0 + secs(1));
+    for seq in 1..=8 {
+        duel.input(Color::White, frame(seq, 0.0, PI, false));
+    }
+    duel.input(Color::Black, frame(9, 0.0, 0.0, false));
+    duel.input(Color::Black, frame(10, 0.0, 0.0, false));
+    snapshot(duel.tick(2));
+    assert_eq!(
+        duel.ack(Color::White),
+        8,
+        "the returning seat's budget is full"
+    );
+    assert_eq!(
+        duel.ack(Color::Black),
+        9,
+        "the other seat's budget grew by one"
+    );
+}
+
+#[test]
+fn a_fire_frame_over_the_budget_fires_on_a_later_tick() {
+    // B7: the tick's trigger is its last applied frame.
+    let mut duel = start(Instant::now());
+    for seq in 1..=8 {
+        duel.input(Color::White, frame(seq, 0.0, PI, false));
+    }
+    duel.input(
+        Color::White,
+        InputFrame {
+            view_tick: 2,
+            ..frame(9, 0.0, PI, true)
+        },
+    );
+    let (_, shots) = snapshot(duel.tick(1));
+    assert!(shots.is_empty(), "frame 9 waits");
+    let (_, shots) = snapshot(duel.tick(2));
+    assert_eq!(shots.len(), 1);
+    assert_eq!(shots[0].shooter, 1);
 }
 
 #[test]
