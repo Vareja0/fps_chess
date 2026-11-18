@@ -362,12 +362,18 @@ mod tests {
     // ---- the designed layout (plan crypt-layout L2-L5) ----
 
     /// Interior boxes: not the invisible bounds, not the perimeter (touching the room edge within 0.5 m).
+    /// Limit: an interior piece reaching within 0.5 m of the room edge would count as perimeter.
     fn interior(boxes: &[Aabb]) -> Vec<Aabb> {
-        boxes
+        let inner: Vec<_> = boxes
             .iter()
             .filter(|b| b.max[1] < 30.0 && !perimeter(b))
             .copied()
-            .collect()
+            .collect();
+        assert!(
+            inner.len() > 40,
+            "the interior should hold the layout's ~50 pieces"
+        );
+        inner
     }
 
     fn perimeter(b: &Aabb) -> bool {
@@ -425,7 +431,8 @@ mod tests {
     fn l5_every_open_floor_cell_is_reachable_from_both_spawns() {
         let boxes = crypt().boxes;
         const STEP: f32 = 0.25;
-        let (nx, nz) = (161, 225); // x -20..20, z -28..28
+        // The room, x -20..20 and z -28..28, sampled every STEP including both edges.
+        let (nx, nz) = ((40.0 / STEP) as usize + 1, (56.0 / STEP) as usize + 1);
         let at = |i: usize, j: usize| [-20.0 + i as f32 * STEP, 0.0, -28.0 + j as f32 * STEP];
         let free = |p: [f32; 3]| {
             let body = Aabb::centred(

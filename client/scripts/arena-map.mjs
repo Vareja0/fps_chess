@@ -30,7 +30,8 @@ const rows = [];
 for (let z = 28; z >= -28; z -= 2) {
   let line = "";
   for (let x = -20; x <= 20; x += 1) {
-    // Sample the cell's centre and the point itself, so thin pieces still show.
+    // Sample the point and two half-metre offsets, so thin pieces still show. The sampling is one-sided, so a
+    // point-symmetric layout prints slightly asymmetric (a piece and its mirror can land a column apart).
     const hit = (s) => s.find((b) => inside(b, x, z) || inside(b, x + 0.5, z) || inside(b, x, z + 0.5));
     let c = " ";
     const box = hit(boxes);
