@@ -1,20 +1,39 @@
 //! Gateway: HTTP routes and WebSocket upgrade (axum). Owns no game state;
 //! hands each socket to a session task.
 
-use std::{path::PathBuf, sync::Arc};
+use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 
 use axum::{
     extract::{State, WebSocketUpgrade},
     response::IntoResponse,
     routing::get,
+    serve::{Listener, ListenerExt},
     Router,
 };
+use tokio::net::{TcpListener, TcpStream};
 use tower_http::{cors::CorsLayer, services::ServeDir, trace::TraceLayer};
 
 use crate::AppState;
 
 mod auth;
 mod session;
+
+/// `tcp` with Nagle's algorithm off on every accepted socket, so small
+/// WebSocket messages (snapshots, state) leave at once instead of waiting for
+/// the peer's ACK (plan tcp-nodelay D1). A socket that refuses is kept, with
+/// a warning (D2).
+pub fn listener(tcp: TcpListener) -> impl Listener<Io = TcpStream, Addr = SocketAddr> {
+    tcp.tap_io(|stream| {
+        if let Err(err) = stream.set_nodelay(true) {
+            tracing::warn!("failed to set TCP_NODELAY on an accepted socket: {err}");
+        }
+    })
+}
+
+/// Serve `app` on `tcp` through [`listener`]: what `main` runs.
+pub async fn serve(tcp: TcpListener, app: Router) -> std::io::Result<()> {
+    axum::serve(listener(tcp), app).await
+}
 
 /// The server's routes. With `static_dir` (the built client, `STATIC_DIR`),
 /// every other path is served from it, so one process serves the game and
@@ -46,13 +65,23 @@ mod tests {
     use crate::{services::matchmaking::Matchmaker, storage::Storage};
     use futures_util::{SinkExt, StreamExt};
     use serde_json::{json, Value};
-    use tokio::{
-        net::{TcpListener, TcpStream},
-        time::{timeout, Duration},
-    };
+    use tokio::time::{timeout, Duration};
     use tokio_tungstenite::{connect_async, tungstenite::Message, MaybeTlsStream, WebSocketStream};
 
     type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+    #[tokio::test]
+    async fn accepted_sockets_send_without_nagle_delay() {
+        // Plan tcp-nodelay N1.
+        use axum::serve::Listener;
+        let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = tcp.local_addr().unwrap();
+        let mut listener = super::listener(tcp);
+        let client = tokio::spawn(TcpStream::connect(addr));
+        let (io, _) = listener.accept().await;
+        assert!(io.nodelay().unwrap());
+        client.await.unwrap().unwrap();
+    }
 
     /// Serve the real router on a free local port; returns the WebSocket URL.
     async fn serve() -> String {
@@ -71,7 +100,7 @@ mod tests {
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, router(state, None)).await.unwrap() });
+        tokio::spawn(async move { super::serve(listener, router(state, None)).await.unwrap() });
         format!("ws://{addr}/ws")
     }
 
@@ -101,7 +130,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let app = router(state, Some(dir.clone()));
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        tokio::spawn(async move { super::serve(listener, app).await.unwrap() });
 
         let index = http_get(addr, "/").await;
         assert!(index.starts_with("HTTP/1.1 200"), "{index}");

@@ -52,6 +52,6 @@ async fn main() -> anyhow::Result<()> {
         .await
         .with_context(|| format!("bind {}", config.bind_addr))?;
     tracing::info!("listening on {}", config.bind_addr);
-    axum::serve(listener, app).await?;
+    gateway::serve(listener, app).await?;
     Ok(())
 }

@@ -17,3 +17,4 @@ WebSocket works everywhere and is trivial with axum.
 
 - Head-of-line blocking under packet loss. Acceptable for prototyping.
 - Bandwidth grows with entity count. Switch to binary (e.g. bincode/postcard) and delta snapshots when it matters; then consider WebTransport datagrams.
+- Every accepted socket has TCP_NODELAY on (plan [tcp-nodelay](../plans/tcp-nodelay.md)), so small messages are not held back by Nagle's algorithm.
