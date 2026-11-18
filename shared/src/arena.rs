@@ -28,11 +28,55 @@ impl Aabb {
     }
 }
 
-/// A duel's map: walls and cover; the floor is the plane y = 0.
+/// Which way a ramp's surface goes up (plan ramps D1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rise {
+    PosX,
+    NegX,
+    PosZ,
+    NegZ,
+}
+
+/// A ramp (glossary: **Ramp**): the part of its box below a plane that is
+/// at `min.y` along the low end and `max.y` along the high end; the high
+/// end is the `max` side of the rise axis for `Pos*`, the `min` side for
+/// `Neg*` (plan ramps D1).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Ramp {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    pub rise: Rise,
+}
+
+impl Ramp {
+    /// How far up the slope (x, z) is: 0 at the low end, 1 at the high end, unclamped.
+    pub fn slope_fraction(&self, x: f32, z: f32) -> f32 {
+        let (axis, v) = match self.rise {
+            Rise::PosX | Rise::NegX => (0, x),
+            Rise::PosZ | Rise::NegZ => (2, z),
+        };
+        let len = self.max[axis] - self.min[axis];
+        match self.rise {
+            Rise::PosX | Rise::PosZ => (v - self.min[axis]) / len,
+            Rise::NegX | Rise::NegZ => (self.max[axis] - v) / len,
+        }
+    }
+
+    /// The surface height at (x, z), clamped to the ramp's length.
+    pub fn surface(&self, x: f32, z: f32) -> f32 {
+        let t = self.slope_fraction(x, z).clamp(0.0, 1.0);
+        self.min[1] + (self.max[1] - self.min[1]) * t
+    }
+}
+
+/// A duel's map: walls and cover, and ramps; the floor is the plane y = 0.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Arena {
     pub name: String,
     pub boxes: Vec<Aabb>,
+    #[serde(default)]
+    pub ramps: Vec<Ramp>,
 }
 
 /// The only arena for now (plan D1): a 40 × 56 m walled room with
@@ -59,6 +103,7 @@ pub fn placeholder() -> Arena {
     Arena {
         name: "placeholder".into(),
         boxes,
+        ramps: Vec::new(),
     }
 }
 
@@ -73,6 +118,45 @@ pub fn crypt() -> Arena {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The plan's test ramp: x -1..1, z -2..2, rising to 0.9 at z = -2.
+    fn test_ramp() -> Ramp {
+        Ramp {
+            min: [-1.0, 0.0, -2.0],
+            max: [1.0, 0.9, 2.0],
+            rise: Rise::NegZ,
+        }
+    }
+
+    #[test]
+    fn a_ramp_surface_rises_linearly_from_its_low_end() {
+        let r = test_ramp();
+        assert!((r.surface(0.0, 2.0) - 0.0).abs() < 1e-6);
+        assert!((r.surface(0.0, -2.0) - 0.9).abs() < 1e-6);
+        assert!((r.surface(0.0, 0.0) - 0.45).abs() < 1e-6);
+        assert!((r.surface(0.0, 9.0) - 0.0).abs() < 1e-6, "clamped low");
+        assert!((r.surface(0.0, -9.0) - 0.9).abs() < 1e-6, "clamped high");
+        let x = Ramp {
+            min: [0.0, 0.0, 0.0],
+            max: [4.0, 1.0, 2.0],
+            rise: Rise::PosX,
+        };
+        assert!((x.surface(1.0, 1.0) - 0.25).abs() < 1e-6);
+    }
+
+    #[test]
+    fn an_arena_without_ramps_parses_and_ramps_round_trip() {
+        let a: Arena = serde_json::from_str(r#"{"name":"a","boxes":[]}"#).unwrap();
+        assert!(a.ramps.is_empty());
+        let with = Arena {
+            name: "b".into(),
+            boxes: vec![],
+            ramps: vec![test_ramp()],
+        };
+        let json = serde_json::to_string(&with).unwrap();
+        assert!(json.contains(r#""rise":"neg_z""#), "{json}");
+        assert_eq!(serde_json::from_str::<Arena>(&json).unwrap(), with);
+    }
 
     /// Does the segment from `a` to `b` pass through `bx`?
     fn segment_hits(a: [f32; 3], b: [f32; 3], bx: &Aabb) -> bool {

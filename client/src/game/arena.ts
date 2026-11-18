@@ -2,7 +2,7 @@
 // where a shot would meet the walls and cover, ignoring the enemy — the
 // server decides hits. Mirror of `ray_box` and `obstacle_distance` in
 // `server/src/game/duel/combat.rs`. Pure.
-import type { Aabb, Vec3 } from "../net/protocol";
+import type { Aabb, Ramp, Vec3 } from "../net/protocol";
 
 /** A shot that meets nothing flies this far (mirror of `MAX_SHOT_RANGE`). */
 export const MAX_SHOT_RANGE = 100;
@@ -44,4 +44,18 @@ export function ownTracerLength(origin: Vec3, dir: Vec3, boxes: readonly Aabb[])
     if (nearest === null || floor < nearest) nearest = floor;
   }
   return nearest ?? MAX_SHOT_RANGE;
+}
+
+/** How far up the slope (x, z) is: 0 at the low end, 1 at the high end, unclamped (mirror of `Ramp::slope_fraction`). */
+export function rampFraction(r: Ramp, x: number, z: number): number {
+  const axis = r.rise === "pos_x" || r.rise === "neg_x" ? 0 : 2;
+  const v = axis === 0 ? x : z;
+  const len = r.max[axis] - r.min[axis];
+  return r.rise === "pos_x" || r.rise === "pos_z" ? (v - r.min[axis]) / len : (r.max[axis] - v) / len;
+}
+
+/** The ramp's surface height at (x, z), clamped to its length (mirror of `Ramp::surface`). */
+export function rampSurface(r: Ramp, x: number, z: number): number {
+  const t = Math.min(1, Math.max(0, rampFraction(r, x, z)));
+  return r.min[1] + (r.max[1] - r.min[1]) * t;
 }

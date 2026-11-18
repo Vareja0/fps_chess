@@ -127,6 +127,7 @@ describe("buildArena (plan arena D7)", () => {
       { min: [-21, 0, 28], max: [21, 4, 29] },
       { min: [11, 0, 15], max: [13, 1.2, 17] },
     ],
+    ramps: [],
   };
   const built = buildArena(arena);
   built.updateMatrixWorld(true);
@@ -235,7 +236,7 @@ describe("arena model (plan arena-model D7, D9, D10)", () => {
       disposeBlockout(root);
       return count;
     };
-    expect(disposed(buildArena({ name: "t", boxes: [{ min: [0, 0, 0], max: [1, 1, 1] }] }))).toBeGreaterThanOrEqual(2);
+    expect(disposed(buildArena({ name: "t", boxes: [{ min: [0, 0, 0], max: [1, 1, 1] }], ramps: [] }))).toBeGreaterThanOrEqual(2);
     expect(disposed(buildArenaModel(loaded()))).toBe(0);
   });
 });

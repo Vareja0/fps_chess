@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import type { Aabb } from "../net/protocol";
-import { MAX_SHOT_RANGE, ownTracerLength, rayBox } from "./arena";
+import type { Aabb, Ramp } from "../net/protocol";
+import { MAX_SHOT_RANGE, ownTracerLength, rampSurface, rayBox } from "./arena";
 
 // Cases as H2/H3 in `server/src/game/duel/combat.rs`, without the target.
 const blocker: Aabb = { min: [-1, 0, -1], max: [1, 3, 1] };
@@ -46,5 +46,17 @@ describe("ownTracerLength", () => {
     expect(ownTracerLength(eye, down, [farBox])).toBeCloseTo(3.4, 4);
     // And a box at 19 m beats "no floor" on a horizontal ray.
     expect(ownTracerLength(eye, [0, 0, 1], [blocker])).toBeCloseTo(19, 4);
+  });
+});
+
+describe("ramp surface (plan ramps A1, mirror of Ramp::surface)", () => {
+  const R: Ramp = { min: [-1, 0, -2], max: [1, 0.9, 2], rise: "neg_z" };
+  test("rises linearly from the low end, clamped", () => {
+    expect(rampSurface(R, 0, 2)).toBeCloseTo(0, 6);
+    expect(rampSurface(R, 0, -2)).toBeCloseTo(0.9, 6);
+    expect(rampSurface(R, 0, 0)).toBeCloseTo(0.45, 6);
+    expect(rampSurface(R, 0, 9)).toBeCloseTo(0, 6);
+    expect(rampSurface(R, 0, -9)).toBeCloseTo(0.9, 6);
+    expect(rampSurface({ min: [0, 0, 0], max: [4, 1, 2], rise: "pos_x" }, 1, 1)).toBeCloseTo(0.25, 6);
   });
 });

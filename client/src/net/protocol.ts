@@ -18,9 +18,20 @@ export interface Aabb {
 }
 
 /** A duel's map: walls and cover; the floor is the plane y = 0. */
+/** Mirror of `shared::arena::Rise`: which way a ramp goes up. */
+export type Rise = "pos_x" | "neg_x" | "pos_z" | "neg_z";
+
+/** Mirror of `shared::arena::Ramp` (plan ramps D1). */
+export interface Ramp {
+  min: Vec3;
+  max: Vec3;
+  rise: Rise;
+}
+
 export interface Arena {
   name: string;
   boxes: Aabb[];
+  ramps: Ramp[];
 }
 
 export interface InputFrame {

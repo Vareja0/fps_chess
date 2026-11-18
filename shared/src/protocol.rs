@@ -633,6 +633,7 @@ mod tests {
                     min: [0.0, 0.0, 0.0],
                     max: [1.0, 2.0, 3.0],
                 }],
+                ramps: vec![],
             },
             entity_id: 7,
             spawn_pos: [0.0, 0.0, -20.0],
@@ -652,7 +653,7 @@ mod tests {
             json(
                 r#"{"type":"duel","attacker":{"color":"white","kind":"pawn"},
                     "defender":{"color":"black","kind":"pawn"},
-                    "arena":{"name":"placeholder","boxes":[{"min":[0.0,0.0,0.0],"max":[1.0,2.0,3.0]}]},
+                    "arena":{"name":"placeholder","boxes":[{"min":[0.0,0.0,0.0],"max":[1.0,2.0,3.0]}],"ramps":[]},
                     "entity_id":7,"spawn_pos":[0.0,0.0,-20.0],"spawn_yaw":0.5,
                     "time_left_ms":60000,"waiting_for":null,"grace_ms":null,
                     "weapon":{"kind":"pistol","interval_ticks":12,"magazine":8,"reload_ticks":45},
