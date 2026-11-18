@@ -23,7 +23,7 @@ mod combat;
 mod components;
 
 pub use combat::Outcome;
-use combat::{Combat, ROLES};
+use combat::{Combat, Fired};
 
 /// A duel's time limit (capture-duel D6).
 pub const DUEL_TIME_LIMIT: Duration = Duration::from_secs(60);
@@ -221,11 +221,9 @@ impl Duel {
 
     /// A new session plays `side` (rejoin, or takeover of a seated one): its
     /// grace is charged for the time away, its inputs count from 1 again, its
-    /// input budget is full and its trigger is released. The duel resumes
+    /// input budget is full (its weapon keeps its state). The duel resumes
     /// once nobody is away.
     pub fn back(&mut self, side: Color, now: Instant) {
-        let role = role_of(side, &self.attacker);
-        self.combat.release(role);
         let seat = self.seat_mut(side);
         if let Some(since) = seat.away_since.take() {
             seat.grace_left = seat.grace_left.saturating_sub(now - since);
@@ -286,20 +284,18 @@ impl Duel {
     /// rewinds to it (plan lag-compensation).
     pub fn tick(&mut self, match_tick: u64) -> Tick {
         let mut pos = [[0.0; 3]; 2];
+        let mut frames: [Vec<Fired>; 2] = Default::default();
         for (i, seat) in self.seats.iter_mut().enumerate() {
             seat.budget = (seat.budget + 1).min(INPUT_BUDGET_CAP);
-            let applied = apply_inputs(&mut self.world, seat, &self.arena);
-            if let Some(frame) = applied.last {
-                self.combat.aim(ROLES[i], &frame, applied.reload);
-            }
+            frames[i] = apply_inputs(&mut self.world, seat, &self.arena);
             if let Ok(t) = self.world.get::<&Transform>(seat.entity) {
                 pos[i] = t.motion.pos;
             }
         }
         let step = self.combat.tick(
             match_tick,
-            pos[0],
-            pos[1],
+            pos,
+            [&frames[0], &frames[1]],
             &self.arena.boxes,
             &self.arena.ramps,
         );
@@ -394,25 +390,20 @@ fn spawn(side: Color) -> ([f32; 3], f32) {
     }
 }
 
-/// What one duelist's queued inputs did this tick.
-#[derive(Default)]
-struct Applied {
-    last: Option<InputFrame>,
-    reload: bool,
-}
-
 /// Apply one seat's queued inputs, in order, one movement step each, at most
 /// its input budget of them (spent as they apply); the rest wait for later
-/// ticks. A frame with a non-finite value is acknowledged and stepped as a
-/// neutral input (no movement, jump, aim change or reload), so it can never
-/// put a NaN into the world and gravity never skips a tick (plan D6).
-fn apply_inputs(world: &mut hecs::World, seat: &mut Seat, arena: &Arena) -> Applied {
+/// ticks. Returns each applied frame for combat, with the feet after its step
+/// (plan per-frame-fire D5). A frame with a non-finite value is acknowledged
+/// and stepped as a neutral input (no movement, jump, aim change, fire or
+/// reload), so it can never put a NaN into the world and gravity never skips
+/// a tick (plan D6); it still steps the weapon, as on the client.
+fn apply_inputs(world: &mut hecs::World, seat: &mut Seat, arena: &Arena) -> Vec<Fired> {
     let (boxes, ramps, trait_) = (&arena.boxes, &arena.ramps, seat.trait_);
     let Ok(mut t) = world.get::<&mut Transform>(seat.entity) else {
         seat.pending.clear();
-        return Applied::default();
+        return Vec::new();
     };
-    let mut applied = Applied::default();
+    let mut applied = Vec::new();
     while seat.budget > 0 {
         let Some(input) = seat.pending.pop_front() else {
             break;
@@ -420,15 +411,21 @@ fn apply_inputs(world: &mut hecs::World, seat: &mut Seat, arena: &Arena) -> Appl
         seat.budget -= 1;
         seat.ack = input.seq;
         let values = [input.move_x, input.move_z, input.yaw, input.pitch];
-        if !values.iter().all(|v| v.is_finite()) {
-            let neutral = InputFrame::neutral(input.seq, t.yaw, 0.0);
-            t.motion = movement::step(t.motion, &neutral, TICK_DT, boxes, Some(trait_), ramps);
-            continue;
-        }
+        let input = if values.iter().all(|v| v.is_finite()) {
+            input
+        } else {
+            InputFrame::neutral(input.seq, t.yaw, 0.0)
+        };
         t.motion = movement::step(t.motion, &input, TICK_DT, boxes, Some(trait_), ramps);
         t.yaw = input.yaw;
-        applied.reload |= input.reload;
-        applied.last = Some(input);
+        applied.push(Fired {
+            yaw: input.yaw,
+            pitch: input.pitch,
+            fire: input.fire,
+            reload: input.reload,
+            view_tick: input.view_tick,
+            feet: t.motion.pos,
+        });
     }
     applied
 }

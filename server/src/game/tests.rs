@@ -684,9 +684,46 @@ fn trigger(session: &str, seq: u32, fire: bool) -> MatchCommand {
     }
 }
 
+/// `session` holds the trigger at the opponent, like a client: one fire
+/// frame per tick from `seq` on, for at most a duel's length (the server
+/// fires only on frames it applies, plan per-frame-fire D2). Abort the task
+/// to release the trigger.
+fn hold_fire(h: &MatchHandle, session: &str, seq: u32) -> tokio::task::JoinHandle<()> {
+    let (h, session) = (h.clone(), session.to_string());
+    tokio::spawn(async move {
+        let frames = shared::TICK_RATE_HZ * 60;
+        for seq in seq..seq + frames {
+            if h.send(trigger(&session, seq, true)).await.is_err() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_secs_f32(shared::TICK_DT)).await;
+        }
+    })
+}
+
 /// `session` holds the trigger at the opponent until the duel ends.
 async fn win_duel(h: &MatchHandle, session: &str, seq: u32) {
-    h.send(trigger(session, seq, true)).await.unwrap();
+    hold_fire(h, session, seq);
+}
+
+/// Sends `cmd` (input `seq`) and waits for the snapshot that applied it:
+/// one frame per tick, the honest client's rate. The shots of every snapshot
+/// read, and the last one's entities.
+async fn send_applied(
+    h: &MatchHandle,
+    rx: &mut Rx,
+    cmd: MatchCommand,
+    seq: u32,
+) -> (Vec<EntityState>, Vec<ShotEvent>) {
+    h.send(cmd).await.unwrap();
+    let mut all = Vec::new();
+    loop {
+        let (ack, entities, shots) = next_snapshot_with_shots(rx).await;
+        all.extend(shots);
+        if ack == seq {
+            return (entities, all);
+        }
+    }
 }
 
 /// Health of `name`'s player in a snapshot.
@@ -775,8 +812,8 @@ async fn the_defender_eliminating_the_attacker_removes_the_attacking_piece() {
 async fn eliminating_each_other_at_once_goes_to_the_defender() {
     let (h, mut rw, mut rb) = start_both().await;
     to_duel(&h, &mut rw, &mut rb).await;
-    h.send(trigger("w", 1, true)).await.unwrap();
-    h.send(trigger("b", 1, true)).await.unwrap();
+    hold_fire(&h, "w", 1);
+    hold_fire(&h, "b", 1);
     assert_eq!(
         expect_duel_ended(&mut rw).await,
         (DuelRole::Defender, DuelEndReason::Eliminated, 0, 0)
@@ -857,12 +894,12 @@ async fn every_duel_starts_at_full_health() {
             break;
         }
     }
-    h.send(trigger("b", 2, false)).await.unwrap();
-    win_duel(&h, "w", 1).await;
+    let firing = hold_fire(&h, "w", 1);
     assert_eq!(
         expect_duel_ended(&mut rw).await,
         (DuelRole::Attacker, DuelEndReason::Eliminated, 92, 0)
     );
+    firing.abort();
     next_state(&mut rw).await;
     until_chess_state(&mut rb).await;
     // Black's queen takes back on d5: a second duel.
@@ -1011,36 +1048,27 @@ async fn snapshots_report_each_shot_and_its_hit() {
 async fn the_server_holds_each_weapon_to_its_fire_rate() {
     let (h, mut rw, mut rb) = start_both().await;
     to_duel(&h, &mut rw, &mut rb).await;
-    let mut seq = 0;
-    let mut fired = 0;
-    let mut last_ack = 0;
-    // 10 trigger frames per tick for 12 ticks: the input budget spreads them
-    // (plan input-budget), and the pistol fires once per 12 ticks anyway.
-    for _ in 0..12 {
-        for _ in 0..10 {
-            seq += 1;
-            h.send(trigger("w", seq, true)).await.unwrap();
+    // A held trigger, one frame per tick: the pistol pulls on frames 1 and
+    // 13 of 24 (interval 12, counted in applied frames).
+    let mut pulls = Vec::new();
+    for seq in 1..=24 {
+        let (_, shots) = send_applied(&h, &mut rw, trigger("w", seq, true), seq).await;
+        if !shots.is_empty() {
+            pulls.push(seq);
         }
-        let (ack, _, shots) = next_snapshot_with_shots(&mut rw).await;
-        fired += shots.len();
-        last_ack = ack;
     }
-    assert!(last_ack > 0, "the trigger frames reached the duel");
-    assert_eq!(fired, 1, "pistol: one pull per 12 ticks");
+    assert_eq!(pulls, vec![1, 13], "pistol: one pull per 12 frames");
 }
 
 #[tokio::test(start_paused = true)]
 async fn the_server_empties_the_magazine_then_reloads() {
     let (h, mut rw, mut rb) = start_both().await;
     to_duel(&h, &mut rw, &mut rb).await;
-    h.send(trigger("w", 1, true)).await.unwrap();
-    // (shots fired, ammo, reloading) per snapshot from the first pull on.
+    // (shots fired, ammo, reloading) after each of 130 held fire frames,
+    // one per tick.
     let mut seen = Vec::new();
-    while seen.len() < 130 {
-        let (ack, entities, shots) = next_snapshot_with_shots(&mut rw).await;
-        if ack == 0 && seen.is_empty() {
-            continue;
-        }
+    for seq in 1..=130 {
+        let (entities, shots) = send_applied(&h, &mut rw, trigger("w", seq, true), seq).await;
         let (ammo, reloading) = magazine(&entities, "alice");
         seen.push((shots.len(), ammo, reloading));
     }
@@ -1158,21 +1186,24 @@ async fn a_reload_survives_a_pause_and_a_rejoin_and_only_its_remaining_ticks_run
     })
     .await
     .unwrap();
-    // Snapshots showing the reload, before and after a 5 s absence.
-    let mut reloading = 0;
+    // The reload started on frame 2 (weapon clock 2) and ends at clock
+    // 2 + 45 = 47. The weapon clock counts applied frames, so neither the
+    // ticks before leaving nor the 5 s absence use up reload time.
     loop {
-        let (_, entities, _) = next_snapshot_with_shots(&mut rw).await;
-        if magazine(&entities, "alice").1 {
-            reloading += 1;
+        let (ack, entities, _) = next_snapshot_with_shots(&mut rw).await;
+        if ack == 2 {
+            assert!(magazine(&entities, "alice").1, "reloading");
             break;
         }
     }
-    h.send(leave("w")).await.unwrap();
-    while let Ok(event) = rw.try_recv() {
-        if let SessionEvent::ToClient(ServerMessage::Snapshot { entities, .. }) = event {
-            reloading += usize::from(magazine(&entities, "alice").1);
-        }
+    for _ in 0..10 {
+        let (_, entities, _) = next_snapshot_with_shots(&mut rw).await;
+        assert!(
+            magazine(&entities, "alice").1,
+            "no frames, no reload progress"
+        );
     }
+    h.send(leave("w")).await.unwrap();
     advance(Duration::from_secs(5)).await;
     let mut rw2 = rejoin(&h, "token-w", "w2").await;
     let resumed = rejoined(&mut rw2, Color::White, "bob", "token-w").await;
@@ -1180,16 +1211,12 @@ async fn a_reload_survives_a_pause_and_a_rejoin_and_only_its_remaining_ticks_run
         weapons_of(&resumed),
         (WeaponKind::Pistol, WeaponKind::Pistol)
     );
-    let after = loop {
-        let (_, entities, _) = next_snapshot_with_shots(&mut rw2).await;
-        let (ammo, r) = magazine(&entities, "alice");
-        if !r {
-            break ammo;
-        }
-        reloading += 1;
-    };
-    assert_eq!(after, 8);
-    assert_eq!(reloading, 45, "the pause does not use up reload time");
+    // Clocks 3..=46 still reload; clock 47 (the 45th frame) completes it.
+    for seq in 1..=45 {
+        let (entities, _) = send_applied(&h, &mut rw2, trigger("w2", seq, false), seq).await;
+        let expected = if seq < 45 { (7, true) } else { (8, false) };
+        assert_eq!(magazine(&entities, "alice"), expected, "frame {seq}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

@@ -376,7 +376,7 @@ fn a_returning_seat_gets_a_full_budget_and_the_other_keeps_its_own() {
 
 #[test]
 fn a_fire_frame_over_the_budget_fires_on_a_later_tick() {
-    // B7: the tick's trigger is its last applied frame.
+    // B7: frame 9 is applied, and fires, on tick 2.
     let mut duel = start(Instant::now());
     for seq in 1..=8 {
         duel.input(Color::White, frame(seq, 0.0, PI, false));
@@ -445,14 +445,21 @@ fn shots_are_reported_by_net_id_and_a_kill_ends_the_duel() {
     let mut fire = frame(131, 0.0, PI, true);
     fire.pitch = -(0.7_f32 / 5.33).atan();
     fire.view_tick = 131; // the processing tick: rewind 0, today's geometry (plan G2)
-    duel.input(Color::White, fire);
+    duel.input(Color::White, fire.clone());
     let first = duel.tick(131);
     let (_, shots) = snapshot(first);
     assert_eq!(shots.len(), 1);
     assert_eq!((shots[0].shooter, shots[0].hit), (1, Some(2)));
-    let over = (0..40u64).find_map(|i| match duel.tick(132 + i) {
-        Tick::Over(o) => Some(o),
-        Tick::Snapshot { .. } => None,
+    // The client keeps sending its held fire frame, one per tick.
+    let over = (0..40u32).find_map(|i| {
+        let mut held = frame(132 + i, 0.0, PI, true);
+        held.pitch = fire.pitch;
+        held.view_tick = 132 + u64::from(i);
+        duel.input(Color::White, held);
+        match duel.tick(132 + u64::from(i)) {
+            Tick::Over(o) => Some(o),
+            Tick::Snapshot { .. } => None,
+        }
     });
     assert_eq!(
         over.map(|o| (o.winner, o.reason, o.defender_health)),
