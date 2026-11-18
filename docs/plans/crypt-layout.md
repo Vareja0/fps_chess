@@ -23,6 +23,43 @@ Every piece listed is placed together with its mirror at (−x, −z), rot + 180
 Room x ∈ [−20, 20], z ∈ [−28, 28]; spawns (0, 0, ±20); point symmetry (every piece at (x, z) rot r has a partner at
 (−x, −z) rot r + 180); kit pieces only, 90° rotations; the line x = 0 between the spawns clear at eye height.
 
+## The layout
+
+`node client/scripts/arena-map.mjs shared/arenas/crypt.json` (White's spawn at the bottom, z = −20):
+
+```
+  28 #########################################
+  26 #                                       #
+  24 #              oo                       #
+  22 #    oo     #              #            #
+  20 #           #       S      #            #
+  18 #       ___                      o      #
+  16 #           oo  ___        oo           #
+  14 #                                       #
+  12 #    ///    =        oo    =            #
+  10 #    ///    =              =            #
+   8 #   PPPPP   =              =            #
+   6 #   PPPPP               oo              #
+   4 #               #      ##       o       #
+   2 #                                       #
+   0 #        o  _     ## ##    _            #
+  -2 #                              o        #
+  -4 #               #      ##               #
+  -6 #       o     oo                PPPPP   #
+  -8 #           =              =    PPPPP   #
+ -10 #           =              =     ///    #
+ -12 #           =    oo        =     ///    #
+ -14 #                                       #
+ -16 #           oo        ___  oo           #
+ -18 #                             ___       #
+ -20 #      o    #       S      #            #
+ -22 #           #              #      oo    #
+ -24 #                      oo               #
+ -26 #                                       #
+ -28 #########################################
+     # wall/full cover  o 2-2.85 m  = 1.2-2 m  _ low  P platform  / ramp  S spawn
+```
+
 ## Decisions
 
 | # | Decision |

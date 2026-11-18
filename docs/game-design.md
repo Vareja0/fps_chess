@@ -162,9 +162,12 @@ Dashes and charges slide along walls and end when fully blocked; momentum after 
   and shots. Kept for tests; duels no longer use it.
 - **Crypt** (the duel arena): the same 40 × 56 m room built from the project's modular kit — brick walls
   (2.9 m) on the long sides, iron fences with a gothic gate on the short sides, gothic pillars in the corners,
-  a chess-tile floor; point-symmetric cover of rook and pawn statues, gothic pillars, high and low covers,
-  chain barriers (too high to jump except for the knight) and spectral braziers, plus four raised platforms
-  (0.9 m) in the flanks, each reached by a stone ramp from the inner side or by a jump. Spawns and the clear centre line are unchanged. Every placed piece is one
+  a chess-tile floor. Inside, point-symmetric (plan [crypt-layout](plans/crypt-layout.md)): three lanes — a
+  centre lane and two flanks — split by broken dividers (fences, high covers, chains only the knight hops,
+  pillars, a low cover) with gaps to rotate through; a contested centre court of four gothic pillars and two
+  rook statues flanking the spawn-to-spawn line; low covers and pawn statues alternating along the lanes; two
+  raised platforms (0.9 m) mid-flank, one per side, each with a stone ramp facing its own spawn; a clear run
+  along each long wall for the rook's sprint; spectral braziers framing the spawns and the court. Spawns and the clear centre line are unchanged. Every placed piece is one
   collision box from its bounds and stops movement and shots (a ramp is a sloped wedge instead: walked up
   and down without jumping, a wall at its high end and its high sides, it stops shots at its slope — plan
   [ramps](plans/ramps.md)); invisible 30 m bounds keep a knight from

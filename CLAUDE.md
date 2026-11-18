@@ -20,7 +20,7 @@ Current code: queued players are paired into matches that run server-side chess 
 - Client unit tests (Vitest, pure modules in `client/src/game`, `client/src/ui/text.ts`, `client/src/render` palette / toon materials / meshes without WebGL, shipped-model and arena-model-fits-boxes checks in `client/scripts`): `cd client && npm test`
 - Client typecheck + build: `cd client && npm run build`
 - Hitboxes (after changing the chess set): `cd client && node scripts/measure-hitboxes.mjs`, then retune `shared/src/hitbox.rs`
-- Kit arenas (after changing a layout in `client/assets-src/arenas/` or a kit piece): `cd client && npm run optimize:models` (composes the model and regenerates `shared/arenas/<name>.json`)
+- Kit arenas (after changing a layout in `client/assets-src/arenas/` or a kit piece): `cd client && npm run optimize:models` (composes the model and regenerates `shared/arenas/<name>.json`); top-down map: `node scripts/arena-map.mjs ../shared/arenas/<name>.json`
 - Placeholder arena model (after changing `shared::arena::placeholder()`): `cargo test -p shared write_placeholder_fixture -- --ignored`, then `cd client && npm run build:arena && npm run optimize:models`
 - Infra: `docker compose up -d` (Postgres, Redis)
 - Whole app in Docker (server serves the built client via `STATIC_DIR`): `docker compose --profile app up --build`
