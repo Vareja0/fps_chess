@@ -3,7 +3,7 @@
 // to that box, detail in the right role materials, a floor slab at y = 0.
 // Checked on the generated source and on the shipped (meshopt) model.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -162,5 +162,33 @@ describe("crypt: the shipped model fits its generated boxes", () => {
     const dir = mkdtempSync(join(tmpdir(), "crypt-"));
     execFileSync("node", [path("./compose-arena.mjs"), path("../assets-src/arenas/crypt.layout.json"), join(dir, "a.glb"), join(dir, "boxes.json")]);
     expect(readFileSync(join(dir, "boxes.json"), "utf8")).toBe(readFileSync(path("../../shared/arenas/crypt.json"), "utf8"));
+  });
+});
+
+describe("compose: ramp placements become ramps (plan ramps D9)", () => {
+  test("a ramp's rise follows its rotation; its top is the layout's, its bottom the floor", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ramps-"));
+    const layout = {
+      name: "t",
+      floor: { piece: "Piso_Xadrez_4m", from: [-2, -2], to: [2, 2], tile: 4, top: 0 },
+      pieces: [0, 90, 180, 270].map((rot, i) => ({
+        piece: "Rampa_Pedra_4m",
+        pos: [i * 10, 0, 0],
+        rot,
+        ramp: { top: 0.9 },
+      })),
+      bounds: [],
+    };
+    writeFileSync(join(dir, "t.layout.json"), JSON.stringify(layout));
+    execFileSync("node", [path("./compose-arena.mjs"), join(dir, "t.layout.json"), join(dir, "t.glb"), join(dir, "t.json")]);
+    const out = JSON.parse(readFileSync(join(dir, "t.json"), "utf8"));
+    expect(out.boxes).toEqual([]);
+    expect(out.ramps.map((r: { rise: string }) => r.rise)).toEqual(["neg_z", "neg_x", "pos_z", "pos_x"]);
+    for (const r of out.ramps) {
+      expect(r.min[1]).toBe(0);
+      expect(r.max[1]).toBe(0.9);
+    }
+    // Rotated a quarter turn, the 2 x 4 m ramp is 4 m along x.
+    expect(out.ramps[1].max[0] - out.ramps[1].min[0]).toBeCloseTo(4, 1);
   });
 });

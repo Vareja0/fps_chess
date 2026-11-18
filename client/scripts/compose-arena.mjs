@@ -3,7 +3,7 @@
 // from client/assets-src/<piece>.glb at a position with a Y rotation (a
 // multiple of 90°). Each placement becomes a root node `solid_NN` (layout
 // order) sharing its piece's meshes, and one axis-aligned box from the
-// piece's bounds; `bounds` add invisible boxes; floor tiles are baked into
+// piece's bounds (or, with `ramp: { top }`, one ramp: plan ramps D9); `bounds` add invisible boxes; floor tiles are baked into
 // one `floor` node (top at `floor.top`), visual only.
 // Usage: node scripts/compose-arena.mjs <layout.json> <out.glb> <boxes.json>
 import { readFileSync, writeFileSync } from "node:fs";
@@ -109,6 +109,14 @@ doc.getRoot().setDefaultScene(scene);
 
 // Solids: one root node per placement, sharing its piece's meshes, and its box.
 const boxes = [];
+const ramps = [];
+/** A ramp piece rises toward -z in its own frame; its rise after a placement's rotation (plan ramps D9). */
+function rise(at) {
+  const [x, z] = [-at[8], -at[10]]; // the rotated (0, -1)
+  if (x > 0.5) return "pos_x";
+  if (x < -0.5) return "neg_x";
+  return z > 0.5 ? "pos_z" : "neg_z";
+}
 for (const [i, p] of layout.pieces.entries()) {
   const kit = await piece(p.piece);
   const at = placement(p.pos, p.rot);
@@ -118,10 +126,16 @@ for (const [i, p] of layout.pieces.entries()) {
   const { min, max } = kit.bounds;
   const corners = [];
   for (const x of [min[0], max[0]]) for (const y of [min[1], max[1]]) for (const z of [min[2], max[2]]) corners.push(point(at, [x, y, z]));
-  boxes.push({
+  const box = {
     min: [0, 1, 2].map((a) => round(Math.min(...corners.map((c) => c[a])))),
     max: [0, 1, 2].map((a) => round(Math.max(...corners.map((c) => c[a])))),
-  });
+  };
+  if (p.ramp) {
+    // A ramp (plan ramps D3, D9): from the floor up to the height it leads to, not a box.
+    ramps.push({ min: [box.min[0], 0, box.min[2]], max: [box.max[0], p.ramp.top, box.max[2]], rise: rise(at) });
+  } else {
+    boxes.push(box);
+  }
 }
 for (const b of layout.bounds) boxes.push({ min: b.min.map(round), max: b.max.map(round) });
 
@@ -129,5 +143,5 @@ for (const b of layout.bounds) boxes.push({ min: b.min.map(round), max: b.max.ma
 for (const s of doc.getRoot().listScenes()) if (s !== scene) s.dispose();
 await doc.transform(prune(), unpartition());
 await io.write(outGlb, doc);
-writeFileSync(outBoxes, JSON.stringify({ name: layout.name, boxes }, null, 2) + "\n");
-console.log(`arena ${layout.name}: ${layout.pieces.length} solids, ${boxes.length} boxes -> ${outGlb}, ${outBoxes}`);
+writeFileSync(outBoxes, JSON.stringify({ name: layout.name, boxes, ramps }, null, 2) + "\n");
+console.log(`arena ${layout.name}: ${layout.pieces.length} solids, ${boxes.length} boxes, ${ramps.length} ramps -> ${outGlb}, ${outBoxes}`);
