@@ -77,6 +77,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Session**: one WebSocket connection on the server, identified by a `session_id`. _Avoid:_ connection (client-side only).
 - **Tick**: one fixed step of the server simulation (`TICK_RATE_HZ` per second). Drives the duel phase.
 - **Input frame**: a client's FPS controls for one tick (`InputFrame`), numbered by `seq`.
+- **Input budget**: how many of a duelist's queued input frames the server may apply; it grows by one each tick up to a small cap, so no client can move or recharge faster than the tick rate. Frames over it wait for later ticks. _Avoid:_ rate limit (that suggests dropping).
 - **Ack**: the last input `seq` the server applied for a given player (`ack_input_seq`).
 - **Snapshot**: server state of every networked entity after a tick, sent to each client.
 - **NetId**: stable network id of an entity within a match.

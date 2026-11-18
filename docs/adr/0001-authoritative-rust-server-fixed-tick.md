@@ -21,3 +21,4 @@ Chess state also needs a single authority.
 - Clients need prediction + reconciliation for responsive movement (implemented).
 - Hit detection will need lag compensation (rewind) later.
 - One match per task scales across cores; crossing processes needs Redis pub/sub.
+- Since #33 each duelist's applied input frames are capped by an **input budget** (+1 per tick, at most 8), so a client sending frames faster than the tick rate gains no movement or trait recharge (plan [input-budget](../plans/input-budget.md)).
