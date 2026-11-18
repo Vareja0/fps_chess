@@ -22,7 +22,8 @@ rejected, just rewound less. Garbage (a zero, missing or future `view_tick`, e.g
 
 - `InputFrame` gains `view_tick` (the `Snapshot.tick` the client's interpolated view showed when the frame was
   sampled). It is client-supplied and untrusted: every value is clamped, never validated by rejection.
-- Only the target rewinds; the shot starts at the shooter's present eye, because the client predicts its own
+- Only the target rewinds; the shot starts at the shooter's present eye (since plan
+  [per-frame-fire](../plans/per-frame-fire.md): its eye after the firing frame's movement step), because the client predicts its own
   position (it never sees itself in the past). Rewinding the shooter too (the first version) shifted every shot
   fired while moving by speed × rewind, up to 1.6 m, so moving shots missed. The checked geometry is what the
   shooter saw; cover and the floor are static and need no rewind.
@@ -32,3 +33,5 @@ rejected, just rewound less. Garbage (a zero, missing or future `view_tick`, e.g
   into the past.
 - Client-side hit prediction (drawing a hit before the server confirms) stays out of scope: the client still only
   learns outcomes from snapshots.
+- Since plan [per-frame-fire](../plans/per-frame-fire.md) every applied input frame steps the shooter's weapon, and
+  each pull rewinds the target to its own frame's view tick, so a catch-up burst loses no shot and no aim.

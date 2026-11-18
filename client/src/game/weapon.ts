@@ -1,6 +1,8 @@
 // Local model of the own weapon, so muzzle flash and tracers show at once.
-// Same rules as the server (plan: docs/plans/weapons.md, D3, D4, D14); the
-// server decides every hit, and `sync` corrects ammo and reloading. Pure.
+// Same rules as the server (plan: docs/plans/weapons.md, D3, D4, D14): one
+// `step` per input frame, mirrored by hand in `Duelist::step_weapon`
+// (server/src/game/duel/combat.rs, plan per-frame-fire D1); the server
+// decides every hit, and `sync` corrects ammo and reloading. Pure.
 import type { WeaponView } from "../net/protocol";
 
 export class WeaponModel {

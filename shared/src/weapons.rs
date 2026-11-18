@@ -17,7 +17,8 @@ pub enum WeaponKind {
     Heavy,
 }
 
-/// One weapon's stats. Ticks are server ticks (30 Hz), distances metres.
+/// One weapon's stats. Ticks are applied input frames (one per server tick,
+/// 30 Hz, at the honest rate: plan per-frame-fire D1), distances metres.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WeaponStats {
     /// 1 (weakest) .. 4, following piece value.
@@ -26,7 +27,7 @@ pub struct WeaponStats {
     pub damage: u32,
     /// Shots released by one trigger pull (shotgun pellets).
     pub pellets: u32,
-    /// Ticks between two trigger pulls.
+    /// Frames between two trigger pulls.
     pub interval_ticks: u32,
     /// Half-angle of the spread cone, degrees.
     pub spread_deg: f32,

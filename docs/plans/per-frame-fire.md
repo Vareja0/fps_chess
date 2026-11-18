@@ -9,14 +9,14 @@ Qn = the grilling questions (all answered "yes" to the recommendation).
 ## Problem
 
 `Duel::tick` hands combat only the **last** applied frame of each duelist (`Combat::aim`), and that frame's trigger
-stays held on later ticks with no frame. The client's `Weapon.step` (`client/src/game/weapon.ts`) runs once per
+stays held on later ticks with no frame. The client's `WeaponModel.step` (`client/src/game/weapon.ts`) runs once per
 frame. So when a tick applies several frames (catch-up bursts), a `fire` on any frame but the last is lost on the
 server while the client predicted and drew it; a shot is aimed with the tick's last yaw/pitch, not the firing
 frame's; and its origin is the shooter's end-of-tick position.
 
 ## Goal
 
-Every applied input frame steps the shooter's weapon on the server exactly as `Weapon.step` does on the client, and
+Every applied input frame steps the shooter's weapon on the server exactly as `WeaponModel.step` does on the client, and
 a shot uses its own frame's aim, view tick and shooter position.
 
 ## Out of scope
@@ -27,12 +27,12 @@ Client changes (the client already steps per frame), TCP_NODELAY, interpolation 
 
 | # | Decision |
 | --- | --- |
-| D1 | **Per-frame weapon** (Q1): each duelist gets a weapon clock (`clock: u64`, frames stepped). For every applied frame, in order: `clock += 1`; a reload due at `clock` completes (magazine full); the frame's `reload` starts one if none runs and the magazine is not full; then, if `fire` and not reloading and ammo > 0 and `clock >= ready_at`: one pull (`ready_at = clock + interval_ticks`, ammo − 1, an empty magazine starts a reload at `clock + reload_ticks`). This is `Weapon.step` line for line; the server weapon step and `weapon.ts` become a hand-mirrored pair (CLAUDE.md rule list). `ready_at` starts at 1 as today. Interval and reload counts stay in the existing `interval_ticks` / `reload_ticks` fields (one frame = one tick at the honest rate). |
+| D1 | **Per-frame weapon** (Q1): each duelist gets a weapon clock (`clock: u64`, frames stepped). For every applied frame, in order: `clock += 1`; a reload due at `clock` completes (magazine full); the frame's `reload` starts one if none runs and the magazine is not full; then, if `fire` and not reloading and ammo > 0 and `clock >= ready_at`: one pull (`ready_at = clock + interval_ticks`, ammo − 1, an empty magazine starts a reload at `clock + reload_ticks`). This is `WeaponModel.step` line for line; the server weapon step and `weapon.ts` become a hand-mirrored pair (CLAUDE.md rule list). `ready_at` starts at 1 as today. Interval and reload counts stay in the existing `interval_ticks` / `reload_ticks` fields (one frame = one tick at the honest rate). |
 | D2 | **No frame, no fire** (Q2): nothing persists between ticks: no held trigger, no pending reload request. `Combat::aim`, `Combat::release`, `Trigger`, `reload_requested` and the duel-tick weapon clock (`duel_tick`) are removed; `Duel::back` no longer calls `release`. |
 | D3 | **Several pulls per tick** (Q3): a tick may resolve several pulls of one shooter; each is checked against the target rewound to its own frame's `view_tick` (capped as today), spread rolled per pull in order (attacker's frames first, then the defender's). All damage of the tick is summed and applied together after every pull, as today. |
 | D4 | **Positions** (Q4): the shot's origin is the shooter's eye at its feet **after that frame's movement step**. The target's history stays one end-of-tick entry per tick, pushed before any pull resolves (unchanged). |
 | D5 | **Interface**: `Combat::tick(match_tick, pos: [[f32; 3]; 2], frames: [&[Fired]; 2], boxes, ramps) -> DuelStep`, where `pos` are the end-of-tick feet (history) and `pub struct Fired { yaw, pitch, fire, reload, view_tick, feet: [f32; 3] }` is one applied frame as combat sees it (`feet` = shooter feet after the frame's step). `apply_inputs` returns a `Vec<Fired>` (one per applied frame, in order; a non-finite frame gives a neutral one: fire false, reload false, its current yaw, pitch 0, view tick 0, so it still advances the clock like on the client). Per pull, the origin (eye), `hit_distance`'s `from` and the falloff distance all use that pull's `Fired.feet`; the target comes from its history at `match_tick − min(match_tick − view_tick, 6)` (`rewound` takes the pull's view tick instead of the stored trigger's). |
-| D6 | **Docs**: ADR-0008's sentence "the shot starts at the shooter's present eye" is amended to "the shooter's eye after the firing frame's movement step", plus one line that every frame steps the weapon. CLAUDE.md's mirror list gains the weapon step in `combat.rs` ↔ `Weapon.step` in `weapon.ts`; both header comments point at this plan. Glossary gains **Pull** (done with the plan). |
+| D6 | **Docs**: ADR-0008's sentence "the shot starts at the shooter's present eye" is amended to "the shooter's eye after the firing frame's movement step", plus one line that every frame steps the weapon. CLAUDE.md's mirror list gains the weapon step in `combat.rs` ↔ `WeaponModel.step` in `weapon.ts`; both header comments point at this plan. Glossary gains **Pull** (done with the plan). |
 | D7 | **Accepted consequences**: a starved client's weapon clock stalls (no reload progress, `ammo`/`reloading` in snapshots freeze) until frames arrive, as on the client. Frames the server drops (stale seq, full queue) step the client's weapon but not the server's; snapshots' `ammo`/`reloading` (`Weapon.sync`) correct it, as today — out of scope. The spread RNG is consumed per pull in frame order; seeded tests with one pull per tick see the same rolls as before. |
 
 ## Expected behaviours (tests)
