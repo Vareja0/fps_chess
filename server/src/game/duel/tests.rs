@@ -416,23 +416,36 @@ fn a_non_finite_frame_never_starts_a_trait() {
 
 #[test]
 fn a_duelist_walks_up_a_crypt_ramp_onto_its_platform() {
-    // White spawns at (0, 0, -20) facing +z; strafing left goes +x, up the
-    // ramp at x 8..12 into the platform at x 12..16 (plan ramps D10, S1).
+    // White spawns at (0, 0, -20) facing +z. Its platform is at (14, 0, -7)
+    // with a ramp rising +z from z -13 (plan crypt-layout D4): walk to
+    // z ≈ -17, strafe through the divider gap to x 14, then up the ramp.
     let mut duel = start(Instant::now());
-    let mut last = [0.0; 3];
-    for seq in 1..=60 {
+    let mut me = [0.0, 0.0, -20.0];
+    for seq in 1..=150 {
+        // Forward is let go early: the ~0.6 m slide ends near z -17.
+        let (move_x, move_z) = if me[2] < -17.7 && me[0] < 1.0 {
+            (0.0, 1.0)
+        } else if me[0] < 14.0 && me[2] < -16.5 {
+            (-1.0, 0.0) // strafe left = +x when facing +z
+        } else {
+            (0.0, 1.0)
+        };
         duel.input(
             Color::White,
             InputFrame {
-                move_x: -1.0,
+                move_x,
+                move_z,
                 ..frame(seq, 0.0, PI, false)
             },
         );
         let (entities, _) = snapshot(duel.tick(u64::from(seq)));
-        let me = body(&entities, 1);
-        assert!(me.on_ground, "tick {seq} at {:?}", me.pos);
-        last = me.pos;
+        let body = body(&entities, 1);
+        assert!(body.on_ground, "tick {seq} at {:?}", body.pos);
+        me = body.pos;
+        if me[2] > -6.0 {
+            break;
+        }
     }
-    assert!(last[0] > 12.5, "{last:?}");
-    assert!((last[1] - 0.9).abs() < 1e-3, "{last:?}");
+    assert!(me[2] > -9.0 && (13.0..15.0).contains(&me[0]), "{me:?}");
+    assert!((me[1] - 0.9).abs() < 1e-3, "on the platform: {me:?}");
 }

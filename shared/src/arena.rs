@@ -266,9 +266,9 @@ mod tests {
     }
 
     #[test]
-    fn the_crypt_has_four_ramps_each_leading_onto_a_platform() {
+    fn l1_the_crypt_has_two_ramps_each_leading_onto_a_platform() {
         let arena = crypt();
-        assert_eq!(arena.ramps.len(), 4);
+        assert_eq!(arena.ramps.len(), 2);
         let platforms: Vec<_> = arena
             .boxes
             .iter()
@@ -278,7 +278,7 @@ mod tests {
                     && b.max[2] - b.min[2] > 3.9
             })
             .collect();
-        assert_eq!(platforms.len(), 4);
+        assert_eq!(platforms.len(), 2);
         for r in &arena.ramps {
             // The high end's face meets a platform's near face at its top height.
             let meets = platforms.iter().any(|p| {
@@ -357,5 +357,150 @@ mod tests {
         assert!(boxes
             .iter()
             .all(|bx| !segment_hits([0.0, 1.7, -20.0], [0.0, 1.7, 20.0], bx)));
+    }
+
+    // ---- the designed layout (plan crypt-layout L2-L5) ----
+
+    /// Interior boxes: not the invisible bounds, not the perimeter (touching the room edge within 0.5 m).
+    fn interior(boxes: &[Aabb]) -> Vec<Aabb> {
+        boxes
+            .iter()
+            .filter(|b| b.max[1] < 30.0 && !perimeter(b))
+            .copied()
+            .collect()
+    }
+
+    fn perimeter(b: &Aabb) -> bool {
+        b.max[0] >= 19.5 || b.min[0] <= -19.5 || b.max[2] >= 27.5 || b.min[2] <= -27.5
+    }
+
+    #[test]
+    fn l2_dividers_split_the_lanes_with_gaps_to_rotate_through() {
+        let boxes = interior(&crypt().boxes);
+        for x in [7.5, -7.5_f32] {
+            let mut line: Vec<_> = boxes
+                .iter()
+                .filter(|b| {
+                    let (cx, cz) = ((b.min[0] + b.max[0]) / 2.0, (b.min[2] + b.max[2]) / 2.0);
+                    (cx - x).abs() <= 0.3 && (-24.0..=24.0).contains(&cz) && b.max[1] >= 1.0
+                })
+                .collect();
+            assert!(line.len() >= 7, "divider at x {x}: {} pieces", line.len());
+            line.sort_by(|a, b| a.min[2].total_cmp(&b.min[2]));
+            for pair in line.windows(2) {
+                let gap = pair[1].min[2] - pair[0].max[2];
+                assert!(
+                    gap >= 1.5,
+                    "divider at x {x}: gap {gap} at z {}",
+                    pair[0].max[2]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn l3_a_court_of_tall_cover_holds_the_centre() {
+        let court = interior(&crypt().boxes)
+            .iter()
+            .filter(|b| {
+                let (cx, cz) = ((b.min[0] + b.max[0]) / 2.0, (b.min[2] + b.max[2]) / 2.0);
+                cx.abs() <= 5.0 && cz.abs() <= 5.0 && b.max[1] >= 2.3
+            })
+            .count();
+        assert!(court >= 6, "{court} tall pieces in the court");
+    }
+
+    #[test]
+    fn l4_each_long_wall_keeps_a_clear_run_for_the_rook() {
+        for b in interior(&crypt().boxes) {
+            for (x0, x1) in [(16.5, 19.5), (-19.5, -16.5)] {
+                let intrudes =
+                    b.max[0] > x0 && b.min[0] < x1 && b.max[2] > -24.0 && b.min[2] < 24.0;
+                assert!(!intrudes, "{b:?} blocks the run x {x0}..{x1}");
+            }
+        }
+    }
+
+    #[test]
+    fn l5_every_open_floor_cell_is_reachable_from_both_spawns() {
+        let boxes = crypt().boxes;
+        const STEP: f32 = 0.25;
+        let (nx, nz) = (161, 225); // x -20..20, z -28..28
+        let at = |i: usize, j: usize| [-20.0 + i as f32 * STEP, 0.0, -28.0 + j as f32 * STEP];
+        let free = |p: [f32; 3]| {
+            let body = Aabb::centred(
+                [p[0], BODY_HEIGHT / 2.0, p[2]],
+                [2.0 * BODY_HALF, BODY_HEIGHT, 2.0 * BODY_HALF],
+            );
+            boxes
+                .iter()
+                .all(|b| (0..3).any(|k| body.max[k] <= b.min[k] || body.min[k] >= b.max[k]))
+        };
+        let open: Vec<Vec<bool>> = (0..nx)
+            .map(|i| (0..nz).map(|j| free(at(i, j))).collect())
+            .collect();
+        let cell = |x: f32, z: f32| {
+            (
+                ((x + 20.0) / STEP).round() as usize,
+                ((z + 28.0) / STEP).round() as usize,
+            )
+        };
+        let (si, sj) = cell(0.0, -20.0);
+        assert!(open[si][sj]);
+        let mut seen = vec![vec![false; nz]; nx];
+        let mut stack = vec![(si, sj)];
+        seen[si][sj] = true;
+        while let Some((i, j)) = stack.pop() {
+            for (di, dj) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)] {
+                let (a, b) = (i as i32 + di, j as i32 + dj);
+                if a < 0 || b < 0 || a >= nx as i32 || b >= nz as i32 {
+                    continue;
+                }
+                let (a, b) = (a as usize, b as usize);
+                if open[a][b] && !seen[a][b] {
+                    seen[a][b] = true;
+                    stack.push((a, b));
+                }
+            }
+        }
+        let (bi, bj) = cell(0.0, 20.0);
+        assert!(seen[bi][bj], "Black's spawn is unreachable from White's");
+        for i in 0..nx {
+            for j in 0..nz {
+                assert!(
+                    !open[i][j] || seen[i][j],
+                    "a sealed pocket at {:?}",
+                    at(i, j)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn l5_no_slivers_between_pieces() {
+        let boxes: Vec<_> = crypt()
+            .boxes
+            .into_iter()
+            .filter(|b| b.max[1] < 30.0)
+            .collect();
+        for (n, a) in boxes.iter().enumerate() {
+            for b in &boxes[n + 1..] {
+                if perimeter(a) && perimeter(b) {
+                    continue;
+                }
+                for (along, across) in [(0, 2), (2, 0)] {
+                    let overlap =
+                        a.max[across].min(b.max[across]) - a.min[across].max(b.min[across]);
+                    if overlap <= 0.0 {
+                        continue;
+                    }
+                    let gap = (b.min[along] - a.max[along]).max(a.min[along] - b.max[along]);
+                    assert!(
+                        !(gap > 0.05 && gap < 0.8),
+                        "a {gap} m sliver between {a:?} and {b:?}"
+                    );
+                }
+            }
+        }
     }
 }

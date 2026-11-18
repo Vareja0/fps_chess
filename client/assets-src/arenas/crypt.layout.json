@@ -466,117 +466,207 @@
    "rot": 180
   },
   {
+   "piece": "Cerca_Metal_Alta_Game",
+   "pos": [
+    7.5,
+    0.0,
+    -21.0
+   ],
+   "rot": 90
+  },
+  {
+   "piece": "Cerca_Metal_Alta_Game",
+   "pos": [
+    -7.5,
+    0.0,
+    21.0
+   ],
+   "rot": 270
+  },
+  {
+   "piece": "Cobertura_Alta_2m",
+   "pos": [
+    7.5,
+    0.0,
+    -15.5
+   ],
+   "rot": 90
+  },
+  {
+   "piece": "Cobertura_Alta_2m",
+   "pos": [
+    -7.5,
+    0.0,
+    15.5
+   ],
+   "rot": 270
+  },
+  {
+   "piece": "Corrente_4m",
+   "pos": [
+    7.5,
+    0.0,
+    -10.0
+   ],
+   "rot": 90
+  },
+  {
+   "piece": "Corrente_4m",
+   "pos": [
+    -7.5,
+    0.0,
+    10.0
+   ],
+   "rot": 270
+  },
+  {
+   "piece": "Pilar_Gotico_4m",
+   "pos": [
+    7.5,
+    0.0,
+    -4.5
+   ],
+   "rot": 0
+  },
+  {
+   "piece": "Pilar_Gotico_4m",
+   "pos": [
+    -7.5,
+    0.0,
+    4.5
+   ],
+   "rot": 180
+  },
+  {
+   "piece": "Cobertura_Baixa_2m",
+   "pos": [
+    7.5,
+    0.0,
+    0.0
+   ],
+   "rot": 90
+  },
+  {
+   "piece": "Cobertura_Baixa_2m",
+   "pos": [
+    -7.5,
+    0.0,
+    0.0
+   ],
+   "rot": 270
+  },
+  {
+   "piece": "Pilar_Gotico_4m",
+   "pos": [
+    7.5,
+    0.0,
+    4.5
+   ],
+   "rot": 0
+  },
+  {
+   "piece": "Pilar_Gotico_4m",
+   "pos": [
+    -7.5,
+    0.0,
+    -4.5
+   ],
+   "rot": 180
+  },
+  {
+   "piece": "Corrente_4m",
+   "pos": [
+    7.5,
+    0.0,
+    10.0
+   ],
+   "rot": 90
+  },
+  {
+   "piece": "Corrente_4m",
+   "pos": [
+    -7.5,
+    0.0,
+    -10.0
+   ],
+   "rot": 270
+  },
+  {
+   "piece": "Cobertura_Alta_2m",
+   "pos": [
+    7.5,
+    0.0,
+    15.5
+   ],
+   "rot": 90
+  },
+  {
+   "piece": "Cobertura_Alta_2m",
+   "pos": [
+    -7.5,
+    0.0,
+    -15.5
+   ],
+   "rot": 270
+  },
+  {
+   "piece": "Cerca_Metal_Alta_Game",
+   "pos": [
+    7.5,
+    0.0,
+    21.0
+   ],
+   "rot": 90
+  },
+  {
+   "piece": "Cerca_Metal_Alta_Game",
+   "pos": [
+    -7.5,
+    0.0,
+    -21.0
+   ],
+   "rot": 270
+  },
+  {
    "piece": "Estatua_Torre",
    "pos": [
-    -6.0,
+    1.5,
     0.0,
-    2.0
+    0.0
    ],
    "rot": 0
   },
   {
    "piece": "Estatua_Torre",
    "pos": [
-    6.0,
+    -1.5,
     0.0,
-    -2.0
+    0.0
    ],
    "rot": 180
   },
   {
    "piece": "Estatua_Peao",
    "pos": [
-    10.0,
-    0.0,
-    9.0
-   ],
-   "rot": 270
-  },
-  {
-   "piece": "Estatua_Peao",
-   "pos": [
-    -10.0,
-    0.0,
-    -9.0
-   ],
-   "rot": 90
-  },
-  {
-   "piece": "Pilar_Gotico_4m",
-   "pos": [
-    -5.0,
+    2.2,
     0.0,
     12.0
    ],
    "rot": 0
   },
   {
-   "piece": "Pilar_Gotico_4m",
+   "piece": "Estatua_Peao",
    "pos": [
-    5.0,
+    -2.2,
     0.0,
     -12.0
    ],
    "rot": 180
   },
   {
-   "piece": "Pilar_Gotico_4m",
-   "pos": [
-    -15.0,
-    0.0,
-    3.0
-   ],
-   "rot": 0
-  },
-  {
-   "piece": "Pilar_Gotico_4m",
-   "pos": [
-    15.0,
-    0.0,
-    -3.0
-   ],
-   "rot": 180
-  },
-  {
-   "piece": "Cobertura_Alta_2m",
-   "pos": [
-    3.5,
-    0.0,
-    6.0
-   ],
-   "rot": 0
-  },
-  {
-   "piece": "Cobertura_Alta_2m",
-   "pos": [
-    -3.5,
-    0.0,
-    -6.0
-   ],
-   "rot": 180
-  },
-  {
-   "piece": "Cobertura_Alta_2m",
-   "pos": [
-    13.0,
-    0.0,
-    -14.0
-   ],
-   "rot": 90
-  },
-  {
-   "piece": "Cobertura_Alta_2m",
-   "pos": [
-    -13.0,
-    0.0,
-    14.0
-   ],
-   "rot": 270
-  },
-  {
    "piece": "Cobertura_Baixa_2m",
    "pos": [
-    4.0,
+    3.0,
     0.0,
     -16.0
    ],
@@ -585,7 +675,7 @@
   {
    "piece": "Cobertura_Baixa_2m",
    "pos": [
-    -4.0,
+    -3.0,
     0.0,
     16.0
    ],
@@ -594,176 +684,242 @@
   {
    "piece": "Cobertura_Baixa_2m",
    "pos": [
-    9.0,
+    3.0,
     0.0,
-    1.0
+    -9.0
+   ],
+   "rot": 0
+  },
+  {
+   "piece": "Cobertura_Baixa_2m",
+   "pos": [
+    -3.0,
+    0.0,
+    9.0
+   ],
+   "rot": 180
+  },
+  {
+   "piece": "Pilar_Gotico_4m",
+   "pos": [
+    3.8,
+    0.0,
+    3.8
+   ],
+   "rot": 0
+  },
+  {
+   "piece": "Pilar_Gotico_4m",
+   "pos": [
+    -3.8,
+    0.0,
+    -3.8
+   ],
+   "rot": 180
+  },
+  {
+   "piece": "Pilar_Gotico_4m",
+   "pos": [
+    3.8,
+    0.0,
+    -3.8
+   ],
+   "rot": 0
+  },
+  {
+   "piece": "Pilar_Gotico_4m",
+   "pos": [
+    -3.8,
+    0.0,
+    3.8
+   ],
+   "rot": 180
+  },
+  {
+   "piece": "Braseiro_Espectral",
+   "pos": [
+    5.0,
+    0.0,
+    6.5
+   ],
+   "rot": 0
+  },
+  {
+   "piece": "Braseiro_Espectral",
+   "pos": [
+    -5.0,
+    0.0,
+    -6.5
+   ],
+   "rot": 180
+  },
+  {
+   "piece": "Plataforma_Elevada_4m",
+   "pos": [
+    14.0,
+    0.0,
+    -7.0
+   ],
+   "rot": 0
+  },
+  {
+   "piece": "Plataforma_Elevada_4m",
+   "pos": [
+    -14.0,
+    0.0,
+    7.0
+   ],
+   "rot": 180
+  },
+  {
+   "piece": "Rampa_Pedra_4m",
+   "pos": [
+    14.0,
+    0.0,
+    -11.0
+   ],
+   "rot": 180,
+   "ramp": {
+    "top": 0.9
+   }
+  },
+  {
+   "piece": "Rampa_Pedra_4m",
+   "pos": [
+    -14.0,
+    0.0,
+    11.0
+   ],
+   "rot": 0,
+   "ramp": {
+    "top": 0.9
+   }
+  },
+  {
+   "piece": "Cobertura_Baixa_2m",
+   "pos": [
+    11.0,
+    0.0,
+    -18.0
+   ],
+   "rot": 0
+  },
+  {
+   "piece": "Cobertura_Baixa_2m",
+   "pos": [
+    -11.0,
+    0.0,
+    18.0
+   ],
+   "rot": 180
+  },
+  {
+   "piece": "Cobertura_Alta_2m",
+   "pos": [
+    14.5,
+    0.0,
+    -22.0
    ],
    "rot": 90
   },
   {
-   "piece": "Cobertura_Baixa_2m",
+   "piece": "Cobertura_Alta_2m",
    "pos": [
-    -9.0,
+    -14.5,
     0.0,
-    -1.0
+    22.0
    ],
    "rot": 270
   },
   {
+   "piece": "Cobertura_Alta_2m",
+   "pos": [
+    11.0,
+    0.0,
+    -1.0
+   ],
+   "rot": 90
+  },
+  {
+   "piece": "Cobertura_Alta_2m",
+   "pos": [
+    -11.0,
+    0.0,
+    1.0
+   ],
+   "rot": 270
+  },
+  {
+   "piece": "Estatua_Peao",
+   "pos": [
+    12.0,
+    0.0,
+    5.0
+   ],
+   "rot": 0
+  },
+  {
+   "piece": "Estatua_Peao",
+   "pos": [
+    -12.0,
+    0.0,
+    -5.0
+   ],
+   "rot": 180
+  },
+  {
    "piece": "Cobertura_Baixa_2m",
    "pos": [
-    16.0,
+    11.5,
     0.0,
-    10.0
+    13.0
    ],
    "rot": 0
   },
   {
    "piece": "Cobertura_Baixa_2m",
    "pos": [
-    -16.0,
+    -11.5,
     0.0,
-    -10.0
+    -13.0
    ],
    "rot": 180
   },
   {
-   "piece": "Plataforma_Elevada_4m",
+   "piece": "Cobertura_Alta_2m",
    "pos": [
-    14.0,
+    13.0,
     0.0,
-    20.0
+    19.0
    ],
    "rot": 0
   },
   {
-   "piece": "Plataforma_Elevada_4m",
+   "piece": "Cobertura_Alta_2m",
    "pos": [
-    -14.0,
+    -13.0,
     0.0,
-    -20.0
-   ],
-   "rot": 180
-  },
-  {
-   "piece": "Plataforma_Elevada_4m",
-   "pos": [
-    -14.0,
-    0.0,
-    20.0
-   ],
-   "rot": 0
-  },
-  {
-   "piece": "Plataforma_Elevada_4m",
-   "pos": [
-    14.0,
-    0.0,
-    -20.0
-   ],
-   "rot": 180
-  },
-  {
-   "piece": "Corrente_4m",
-   "pos": [
-    9.0,
-    0.0,
-    24.0
-   ],
-   "rot": 0
-  },
-  {
-   "piece": "Corrente_4m",
-   "pos": [
-    -9.0,
-    0.0,
-    -24.0
+    -19.0
    ],
    "rot": 180
   },
   {
    "piece": "Braseiro_Espectral",
    "pos": [
-    6.0,
+    4.0,
     0.0,
-    20.0
+    -23.5
    ],
    "rot": 0
   },
   {
    "piece": "Braseiro_Espectral",
    "pos": [
-    -6.0,
+    -4.0,
     0.0,
-    -20.0
+    23.5
    ],
    "rot": 180
-  },
-  {
-   "piece": "Braseiro_Espectral",
-   "pos": [
-    18.0,
-    0.0,
-    14.0
-   ],
-   "rot": 0
-  },
-  {
-   "piece": "Braseiro_Espectral",
-   "pos": [
-    -18.0,
-    0.0,
-    -14.0
-   ],
-   "rot": 180
-  },
-  {
-   "piece": "Rampa_Pedra_4m",
-   "pos": [
-    10.0,
-    0.0,
-    20.0
-   ],
-   "rot": 270,
-   "ramp": {
-    "top": 0.9
-   }
-  },
-  {
-   "piece": "Rampa_Pedra_4m",
-   "pos": [
-    -10.0,
-    0.0,
-    -20.0
-   ],
-   "rot": 90,
-   "ramp": {
-    "top": 0.9
-   }
-  },
-  {
-   "piece": "Rampa_Pedra_4m",
-   "pos": [
-    -10.0,
-    0.0,
-    20.0
-   ],
-   "rot": 90,
-   "ramp": {
-    "top": 0.9
-   }
-  },
-  {
-   "piece": "Rampa_Pedra_4m",
-   "pos": [
-    10.0,
-    0.0,
-    -20.0
-   ],
-   "rot": 270,
-   "ramp": {
-    "top": 0.9
-   }
   }
  ],
  "bounds": [
