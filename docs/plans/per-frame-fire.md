@@ -46,10 +46,10 @@ Client changes (the client already steps per frame), TCP_NODELAY, interpolation 
 - C4 (Q5d): a tick with a fire frame then a tick with no frames: 1 shot, then none.
 - C5 (Q5e): pistol (interval 12): 13 held fire frames in one tick fire on frames 1 and 13 → 2 shots in that tick;
   the same 13 frames one per tick fire on ticks 1 and 13.
-- C6 (D3): Rook (interval 4) vs Pawn. Ticks 1..=11 run with no frames and the target at `BLACK` on tick 7 only,
-  `[3, 0, 20]` on every other tick; tick 12 (target `[3, 0, 20]`) gets the attacker's frames `[fire view 7, idle,
-  idle, idle, fire view 10]`, all aimed at `BLACK`'s chest from `WHITE`. Clock 1 fires (rewind 5 → tick 7, on the line:
-  hit), clock 5 fires (rewind 2 → tick 10, off: miss). 2 shots, first hit, second miss.
+- C6 (D3): Pawn (pistol, interval 12, spread 0.25° — the rewind tests' weapon at 40 m) vs Pawn, seed 7. Ticks 1..=11 run with no frames and the target at `BLACK` on tick 7 only,
+  `[3, 0, 20]` on every other tick; tick 12 (target `[3, 0, 20]`) gets the attacker's 13 frames `[fire view 7, 11 × idle,
+  fire view 10]`, all aimed at `BLACK`'s chest from `WHITE`, feet `WHITE`. Clock 1 fires (rewind 5 → tick 7, on the line:
+  hit), clock 13 fires (rewind 2 → tick 10, off: miss). 2 shots, first hit, second miss.
 - Existing combat tests adapted to send their held frame on every tick (a test helper), with unchanged expected
   numbers (fire-rate pulls 1, 5, 9…, reload at 130, reload requests, elimination at tick 21, same-tick kills). The
   `release` test and the "held trigger keeps firing" half of `nobody_fires_before…` are replaced by C4.
@@ -57,8 +57,8 @@ Client changes (the client already steps per frame), TCP_NODELAY, interpolation 
   now three frames in one tick).
 
 `server/src/game/duel/tests.rs` (through `Duel`):
-- C7: 8 frames queued on a fresh duel (budget cap 8, all apply on tick 1), `fire` on frame 3 only, aimed at the
-  other spawn's chest: a shot from White on tick 1 (today none: the last applied frame does not fire). The input-budget
+- C7: 8 frames queued on a fresh duel (budget cap 8, all apply on tick 1), `fire` on frame 3 only, every frame aimed
+  at the other spawn's chest (the `frame` helper's pitch; `view_tick` 0 clamps to the only history entry): a shot from White on tick 1 (today none: the last applied frame does not fire), origin White's eye `[0, EYE_HEIGHT, -20]`. The input-budget
   B7 test (`a_fire_frame_over_the_budget_fires_on_a_later_tick`) stays; its comment "the tick's trigger is its last
   applied frame" becomes "frame 9 is applied, and fires, on tick 2".
 
@@ -73,11 +73,18 @@ a helper; expected counts unchanged.
 - The duel ends on the tick's summed damage, as today; later frames in the same tick still resolve (as today with
   both duelists).
 - Non-finite frames: neutral `Fired` (D5); never a shot.
+- Rejoin/takeover (`back`): the weapon clock, `ready_at`, ammo and a running reload persist; only the queue is
+  cleared (nothing else is pending any more). `back` must not reset the clock.
+- A seat whose entity has no `Transform`: `apply_inputs` returns no frames.
+- Damage past 0 health is clamped (`saturating_sub`); both dead on one tick still goes to the defender.
+- Fire rate under a flood is bounded by the input budget (plan input-budget), not by the weapon.
 
 ## Affected files
 
 `server/src/game/duel/combat.rs`, `server/src/game/duel/mod.rs`, `server/src/game/duel/tests.rs`,
-`server/src/game/tests.rs`, `docs/adr/0008-…`, `CLAUDE.md`, this plan.
+`server/src/game/tests.rs`, `shared/src/weapons.rs` (doc comments: interval/reload counted in input frames, one per tick at the honest rate),
+`client/src/game/weapon.ts` (header comment), `docs/game-design.md` (if it ties fire rate to server ticks),
+`docs/adr/0008-…`, `CLAUDE.md`, this plan.
 
 ## Slices
 
@@ -85,7 +92,7 @@ a helper; expected counts unchanged.
    (D1, D2, D4, D5), `apply_inputs` returns the frames; existing combat/duel/match tests moved to "one held frame per
    tick" helpers with unchanged expected numbers; `aim`, `release`, `Trigger`, `duel_tick` removed (the `release`
    test and the held-trigger half of `nobody_fires_before…` dropped, covered by C4 next). Green.
-2. **Per-frame behaviour**: C1–C7 written red (C1, C2, C3, C5's 2-in-one-tick, C6, C7 fail if the step only used
-   the last frame — checked by running them before the per-frame loop lands, or noted if slice 1 already made them
-   pass) → green.
+2. **Per-frame behaviour tests**: slice 1 already loops over frames, so C1–C7 are verified by a mutation check
+   instead of red-first: temporarily make combat use only each shooter's last frame and confirm C1, C2, C3, C5, C6
+   and C7 fail; revert → green.
 3. **Docs** (D6).
