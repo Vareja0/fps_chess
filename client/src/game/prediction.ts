@@ -3,7 +3,7 @@
 // server's state and replay inputs the server has not yet acknowledged.
 // Smoothing: the player is drawn between the start and end of the latest
 // tick (plan: docs/plans/smooth-own-movement.md).
-import type { Aabb, InputFrame, Vec3 } from "../net/protocol";
+import type { Aabb, InputFrame, Ramp, Vec3 } from "../net/protocol";
 import { TICK_DT } from "../net/protocol";
 import { atRest, cloneState as copy, step, type MotionState, type Trait } from "./movement";
 
@@ -14,6 +14,8 @@ export class Predictor {
   private pending: InputFrame[] = [];
   /** The duel's walls and cover (`setArena`; none until the first duel). */
   private boxes: readonly Aabb[] = [];
+  /** The duel's ramps (`setArena`). */
+  private ramps: readonly Ramp[] = [];
   /** Our piece's trait (`setTrait`; none until the first duel: the key does nothing). */
   private trait: Trait | null = null;
 
@@ -40,8 +42,9 @@ export class Predictor {
    * Idempotent; set before the duel's first step or reconcile, re-sent duel
    * states (pause, resume, rejoin) call it again with the same boxes.
    */
-  setArena(boxes: readonly Aabb[]): void {
+  setArena(boxes: readonly Aabb[], ramps: readonly Ramp[] = []): void {
     this.boxes = boxes;
+    this.ramps = ramps;
   }
 
   /** Our piece's trait (plan traits D11); set with the arena, before any step or reconcile. */
@@ -53,7 +56,7 @@ export class Predictor {
   apply(input: InputFrame): void {
     this.pending.push(input);
     this.prev = this.current.pos;
-    this.current = step(this.current, input, TICK_DT, this.boxes, this.trait);
+    this.current = step(this.current, input, TICK_DT, this.boxes, this.trait, this.ramps);
   }
 
   /** A tick with no input: nothing moves, so the blend settles. */
@@ -65,7 +68,7 @@ export class Predictor {
   reconcile(server: MotionState, ackSeq: number): void {
     this.pending = this.pending.filter((i) => i.seq > ackSeq);
     let s = copy(server);
-    for (const input of this.pending) s = step(s, input, TICK_DT, this.boxes, this.trait);
+    for (const input of this.pending) s = step(s, input, TICK_DT, this.boxes, this.trait, this.ramps);
     this.prev = add(this.prev, sub(s.pos, this.current.pos));
     this.current = s;
   }

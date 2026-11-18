@@ -458,7 +458,7 @@ function apply(effect: Effect): void {
       scene.setDuelOpponent(effect.opponent);
       scene.setWeapon(effect.weapon);
       scene.setArena(effect.arena);
-      predictor.setArena(effect.arena.boxes);
+      predictor.setArena(effect.arena.boxes, effect.arena.ramps);
       myTrait = traitFor(effect.myPiece);
       predictor.setTrait(myTrait);
       duelBoxes = effect.arena.boxes;

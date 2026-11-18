@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    arena::{Aabb, BODY_HALF, BODY_HEIGHT},
+    arena::{Aabb, Ramp, Rise, BODY_HALF, BODY_HEIGHT},
     chess::PieceKind,
     protocol::InputFrame,
 };
@@ -32,6 +32,41 @@ fn overlaps(feet: [f32; 3], b: &Aabb) -> bool {
         && feet[2] + BODY_HALF > b.min[2]
         && feet[1] < b.max[1]
         && feet[1] + BODY_HEIGHT > b.min[1]
+}
+
+/// The most a ramp lifts a body in one move, and the furthest below the
+/// feet a walking body snaps down onto one (plan ramps D4), metres.
+pub const STEP_UP: f32 = 0.35;
+/// Footprint overlaps thinner than this are touching, not overlapping.
+const OVERLAP_EPS: f32 = 1e-4;
+
+/// The ramp's highest surface point under a body standing at `feet`: over
+/// the overlap of the body's x/z footprint with the ramp's (strict), the
+/// edge nearest the high end; `None` when the footprints don't overlap
+/// (plan ramps D2).
+pub fn ramp_height(feet: [f32; 3], r: &Ramp) -> Option<f32> {
+    let lo = [feet[0] - BODY_HALF, feet[2] - BODY_HALF];
+    let hi = [feet[0] + BODY_HALF, feet[2] + BODY_HALF];
+    let (x0, x1) = (lo[0].max(r.min[0]), hi[0].min(r.max[0]));
+    let (z0, z1) = (lo[1].max(r.min[2]), hi[1].min(r.max[2]));
+    // Footprints touching (a body pushed flush against a side) don't overlap,
+    // even when the push-back's rounding leaves a sliver.
+    if x1 - x0 <= OVERLAP_EPS || z1 - z0 <= OVERLAP_EPS {
+        return None;
+    }
+    let (x, z) = match r.rise {
+        Rise::PosX => (x1, z0),
+        Rise::NegX => (x0, z0),
+        Rise::PosZ => (x0, z1),
+        Rise::NegZ => (x0, z0),
+    };
+    Some(r.surface(x, z))
+}
+
+/// The ramp height when a body at `feet` is inside the ramp (below its
+/// surface, above its bottom), else `None`.
+fn in_ramp(feet: [f32; 3], r: &Ramp) -> Option<f32> {
+    ramp_height(feet, r).filter(|&h| feet[1] < h && feet[1] + BODY_HEIGHT > r.min[1])
 }
 
 /// A piece's movement trait in duels (glossary: **Trait**; plan traits D3).
@@ -196,6 +231,7 @@ pub fn step(
     dt: f32,
     boxes: &[Aabb],
     trait_: Option<Trait>,
+    ramps: &[Ramp],
 ) -> MotionState {
     let mut ability = state.ability;
     let [mut vx, mut vy, mut vz] = state.vel;
@@ -323,6 +359,33 @@ pub fn step(
             vel[1] = 0.0;
             landed = true;
         }
+        // Ramps first, so a body reaching a ramp's top is already level
+        // with the platform it leads to when the boxes are checked (D4).
+        for r in ramps {
+            let Some(h) = in_ramp(pos, r) else { continue };
+            if axis == 1 {
+                if vel[1] <= 0.0 {
+                    pos[1] = h;
+                    vel[1] = 0.0;
+                    landed = true;
+                }
+            } else if h - pos[1] <= STEP_UP {
+                // Walking up: lifted, and on the ground unless rising.
+                pos[1] = h;
+                if vel[1] <= 0.0 {
+                    vel[1] = 0.0;
+                    landed = true;
+                }
+            } else {
+                // Its high end or a high side: a wall.
+                pos[axis] = if vel[axis] > 0.0 {
+                    r.min[axis] - BODY_HALF
+                } else {
+                    r.max[axis] + BODY_HALF
+                };
+                vel[axis] = 0.0;
+            }
+        }
         for b in boxes {
             if !overlaps(pos, b) {
                 continue;
@@ -337,6 +400,22 @@ pub fn step(
                 _ => pos[axis] = b.max[axis] + BODY_HALF,
             }
             vel[axis] = 0.0;
+        }
+    }
+    // Walking down a ramp: snap onto it rather than launch off (D4).
+    if on_ground && !input.jump && !landed && vel[1] <= 0.0 {
+        let below = ramps
+            .iter()
+            .filter_map(|r| ramp_height(pos, r))
+            .chain(std::iter::once(0.0)) // the floor, so leaving a ramp's low end lands
+            .filter(|&h| h <= pos[1] && h >= pos[1] - STEP_UP)
+            .fold(None, |best: Option<f32>, h| {
+                Some(best.map_or(h, |b| b.max(h)))
+            });
+        if let Some(h) = below {
+            pos[1] = h;
+            vel[1] = 0.0;
+            landed = true;
         }
     }
     // A dash slides along walls and ends only when fully blocked (D5).
@@ -362,9 +441,9 @@ mod tests {
 
     const DT: f32 = 1.0 / 30.0;
 
-    /// The step for a duelist with no trait (every pre-trait test).
+    /// The step for a duelist with no trait and no ramps (every pre-trait test).
     fn step(state: MotionState, input: &InputFrame, dt: f32, boxes: &[Aabb]) -> MotionState {
-        super::step(state, input, dt, boxes, None)
+        super::step(state, input, dt, boxes, None, &[])
     }
 
     fn input(move_x: f32, move_z: f32, jump: bool) -> InputFrame {
@@ -400,7 +479,7 @@ mod tests {
 
     /// One step for a duelist with trait `t`, no boxes.
     fn tstep(s: MotionState, i: InputFrame, t: Trait) -> MotionState {
-        super::step(s, &i, DT, &[], Some(t))
+        super::step(s, &i, DT, &[], Some(t), &[])
     }
 
     /// Did the frame that produced `s` start the trait (cooldown just set)?
@@ -475,9 +554,9 @@ mod tests {
     fn a_dash_head_on_into_a_wall_stops_there() {
         let boxes = placeholder().boxes;
         let mut s = MotionState::at_rest([0.0, 0.0, -26.0]);
-        s = super::step(s, &ab(0.0, 0.0, true), DT, &boxes, Some(Trait::Dash));
+        s = super::step(s, &ab(0.0, 0.0, true), DT, &boxes, Some(Trait::Dash), &[]);
         for _ in 0..2 {
-            s = super::step(s, &ab(0.0, 0.0, false), DT, &boxes, Some(Trait::Dash));
+            s = super::step(s, &ab(0.0, 0.0, false), DT, &boxes, Some(Trait::Dash), &[]);
         }
         near(s.pos[2], -27.6);
         assert_eq!(s.ability.active, 0, "ended at the wall");
@@ -489,9 +568,9 @@ mod tests {
         // Wish 30 degrees off +x towards -z.
         let (c, h) = (30.0_f32.to_radians().cos(), 30.0_f32.to_radians().sin());
         let mut s = MotionState::at_rest([19.0, 0.0, 0.0]);
-        s = super::step(s, &ab(c, h, true), DT, &boxes, Some(Trait::Dash));
+        s = super::step(s, &ab(c, h, true), DT, &boxes, Some(Trait::Dash), &[]);
         for _ in 0..2 {
-            s = super::step(s, &ab(c, h, false), DT, &boxes, Some(Trait::Dash));
+            s = super::step(s, &ab(c, h, false), DT, &boxes, Some(Trait::Dash), &[]);
         }
         near(s.pos[0], 19.6);
         assert_eq!(s.ability.active, 3, "still dashing");
@@ -569,7 +648,7 @@ mod tests {
                 on_ground: from[1] == 0.0,
                 ..MotionState::at_rest(from)
             };
-            super::step(s, &ab(0.0, 0.0, true), DT, &boxes, Some(Trait::Blink))
+            super::step(s, &ab(0.0, 0.0, true), DT, &boxes, Some(Trait::Blink), &[])
         };
         let clear = |s: &MotionState| boxes.iter().all(|b| !overlaps(s.pos, b));
         // A wall 2 m ahead: stops flush or just short of it.
@@ -708,6 +787,160 @@ mod tests {
         let s = tstep(falling, input(0.0, 0.0, true), Trait::DoubleJump);
         close(s.vel[1], JUMP_SPEED - GRAVITY * DT);
         assert!(s.ability.air_jump_used);
+    }
+
+    // ---- ramps (plan ramps M1-M12) ----
+
+    /// The plan's test ramp: x -1..1, z -2..2, rising to 0.9 at z = -2.
+    const RAMP: Ramp = Ramp {
+        min: [-1.0, 0.0, -2.0],
+        max: [1.0, 0.9, 2.0],
+        rise: Rise::NegZ,
+    };
+    /// A platform continuing the ramp's high end.
+    const PLATFORM: Aabb = Aabb {
+        min: [-1.0, 0.0, -6.0],
+        max: [1.0, 0.9, -2.0],
+    };
+
+    fn rstep(s: MotionState, i: &InputFrame, boxes: &[Aabb], t: Option<Trait>) -> MotionState {
+        super::step(s, i, DT, boxes, t, &[RAMP])
+    }
+
+    /// The ramp's height under a body at `z` (its footprint's high edge).
+    fn under(z: f32) -> f32 {
+        RAMP.surface(0.0, (z - BODY_HALF).max(-2.0))
+    }
+
+    fn standing(pos: [f32; 3]) -> MotionState {
+        MotionState::at_rest(pos)
+    }
+
+    #[test]
+    fn m1_walking_up_a_ramp_onto_a_platform() {
+        let mut s = standing([0.0, 0.0, 3.0]);
+        while s.pos[2] > -4.0 {
+            s = rstep(s, &input(0.0, 1.0, false), &[PLATFORM], None);
+            assert!(s.on_ground, "on the ground at z {}", s.pos[2]);
+            if s.pos[2] - BODY_HALF < 2.0 && s.pos[2] > -2.4 {
+                near(s.pos[1], under(s.pos[2]));
+            }
+        }
+        assert!(s.pos[2] < -2.4);
+        near(s.pos[1], 0.9);
+    }
+
+    #[test]
+    fn m2_walking_down_a_ramp_stays_on_the_ground() {
+        let mut s = standing([0.0, 0.9, -2.5]);
+        for _ in 0..40 {
+            s = rstep(s, &input(0.0, -1.0, false), &[PLATFORM], None);
+            assert!(s.on_ground, "on the ground at z {}", s.pos[2]);
+            if s.pos[2] > -2.4 && s.pos[2] - BODY_HALF < 2.0 {
+                near(s.pos[1], under(s.pos[2]));
+            }
+        }
+        assert!(s.pos[2] > 2.4);
+        near(s.pos[1], 0.0);
+    }
+
+    #[test]
+    fn m3_the_high_end_blocks_like_a_wall() {
+        let mut s = standing([0.0, 0.0, -3.0]);
+        for _ in 0..20 {
+            s = rstep(s, &input(0.0, -1.0, false), &[], None);
+        }
+        assert!((s.pos[2] - (-2.4)).abs() < 1e-3, "{}", s.pos[2]);
+        assert_eq!(s.vel[2], 0.0);
+        near(s.pos[1], 0.0);
+    }
+
+    #[test]
+    fn m4_a_high_side_blocks_like_a_wall() {
+        let mut s = standing([3.0, 0.0, -1.5]);
+        for _ in 0..20 {
+            s = rstep(s, &input(-1.0, 0.0, false), &[], None);
+        }
+        assert!((s.pos[0] - 1.4).abs() < 1e-3, "{}", s.pos[0]);
+        near(s.pos[1], 0.0);
+    }
+
+    #[test]
+    fn m5_falling_onto_a_ramp_lands_on_its_surface() {
+        let mut s = MotionState {
+            on_ground: false,
+            ..standing([0.0, 2.0, 0.0])
+        };
+        for _ in 0..30 {
+            s = rstep(s, &input(0.0, 0.0, false), &[], None);
+        }
+        assert!(s.on_ground);
+        near(s.pos[1], 0.54);
+    }
+
+    #[test]
+    fn m6_a_jump_leaves_the_ramp() {
+        let s = rstep(
+            standing([0.0, 0.45, 0.4]),
+            &input(0.0, 0.0, true),
+            &[],
+            None,
+        );
+        assert!(!s.on_ground);
+        assert!(s.pos[1] > 0.45);
+    }
+
+    #[test]
+    fn m7_boxes_still_need_a_jump() {
+        let step_box = Aabb {
+            min: [-1.0, 0.0, -2.0],
+            max: [1.0, 0.3, 2.0],
+        };
+        let mut s = standing([0.0, 0.0, 3.0]);
+        for _ in 0..20 {
+            s = super::step(s, &input(0.0, 1.0, false), DT, &[step_box], None, &[]);
+        }
+        near(s.pos[2], 2.4);
+        near(s.pos[1], 0.0);
+    }
+
+    #[test]
+    fn m10_the_low_part_of_a_side_can_be_stepped_onto() {
+        let mut s = standing([3.0, 0.0, 1.5]);
+        while s.pos[0] > 0.0 {
+            s = rstep(s, &input(-1.0, 0.0, false), &[], None);
+        }
+        assert!(s.pos[0] < 1.0, "{}", s.pos[0]);
+        assert!(s.on_ground);
+        near(s.pos[1], RAMP.surface(0.0, 1.1));
+    }
+
+    #[test]
+    fn m11_walking_off_a_high_side_falls() {
+        let mut s = standing([0.5, under(-1.5), -1.5]);
+        while s.pos[0] < 1.45 {
+            s = rstep(s, &input(1.0, 0.0, false), &[], None);
+        }
+        s = rstep(s, &input(1.0, 0.0, false), &[], None);
+        assert!(!s.on_ground);
+        assert!(s.pos[1] < under(-1.5));
+    }
+
+    #[test]
+    fn m12_a_rising_body_lifted_by_a_ramp_does_not_land() {
+        let s = MotionState {
+            pos: [0.0, 0.1, 1.0],
+            vel: [0.0, 3.0, -8.0],
+            on_ground: false,
+            ability: AbilityState {
+                air_jump_used: true,
+                ..AbilityState::default()
+            },
+        };
+        let s = rstep(s, &input(0.0, 1.0, false), &[], Some(Trait::DoubleJump));
+        assert!(!s.on_ground);
+        assert!(s.ability.air_jump_used);
+        assert!(s.pos[1] >= RAMP.surface(0.0, 0.33) - 1e-3);
     }
 
     #[test]

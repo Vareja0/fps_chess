@@ -8,7 +8,7 @@
 use std::{collections::VecDeque, f32::consts::PI};
 
 use shared::{
-    arena::{self, Aabb, Arena},
+    arena::{self, Aabb, Arena, Ramp},
     chess::{Color, Piece},
     movement::{self, MotionState, Trait},
     protocol::{DuelRole, EntityKind, EntityState, InputFrame, ShotEvent},
@@ -282,6 +282,7 @@ impl Duel {
                 &mut seat.pending,
                 &mut seat.ack,
                 &self.arena.boxes,
+                &self.arena.ramps,
                 seat.trait_,
             );
             if let Some(frame) = applied.last {
@@ -402,6 +403,7 @@ fn apply_inputs(
     pending: &mut VecDeque<InputFrame>,
     ack: &mut u32,
     boxes: &[Aabb],
+    ramps: &[Ramp],
     trait_: Trait,
 ) -> Applied {
     let Ok(mut t) = world.get::<&mut Transform>(entity) else {
@@ -414,10 +416,10 @@ fn apply_inputs(
         let values = [input.move_x, input.move_z, input.yaw, input.pitch];
         if !values.iter().all(|v| v.is_finite()) {
             let neutral = InputFrame::neutral(input.seq, t.yaw, 0.0);
-            t.motion = movement::step(t.motion, &neutral, TICK_DT, boxes, Some(trait_));
+            t.motion = movement::step(t.motion, &neutral, TICK_DT, boxes, Some(trait_), ramps);
             continue;
         }
-        t.motion = movement::step(t.motion, &input, TICK_DT, boxes, Some(trait_));
+        t.motion = movement::step(t.motion, &input, TICK_DT, boxes, Some(trait_), ramps);
         t.yaw = input.yaw;
         applied.reload |= input.reload;
         applied.last = Some(input);

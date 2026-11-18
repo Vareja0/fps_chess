@@ -17,7 +17,8 @@ import {
   type MotionState,
   type Trait,
 } from "./movement";
-import type { Aabb } from "../net/protocol";
+import type { Aabb, Ramp } from "../net/protocol";
+import { rampSurface } from "./arena";
 
 const DT = 1 / 30;
 
@@ -435,4 +436,92 @@ test("T10: a knight that walked off a ledge still has its air jump", () => {
   const s = tstep(falling, input(0, 0, true), "double_jump");
   expect(s.vel[1]).toBeCloseTo(6.5 - GRAVITY * DT, 4);
   expect(s.ability.airJumpUsed).toBe(true);
+});
+
+describe("ramps (plan ramps M1-M12)", () => {
+  const RAMP: Ramp = { min: [-1, 0, -2], max: [1, 0.9, 2], rise: "neg_z" };
+  const PLATFORM: Aabb = { min: [-1, 0, -6], max: [1, 0.9, -2] };
+  const rstep = (s: MotionState, i: InputFrame, boxes: Aabb[] = [], t: Trait | null = null) =>
+    step(s, i, DT, boxes, t, [RAMP]);
+  const under = (z: number) => rampSurface(RAMP, 0, Math.max(z - BODY_HALF, -2));
+
+  test("M1: walking up a ramp onto a platform", () => {
+    let s = atRest([0, 0, 3]);
+    while (s.pos[2] > -4) {
+      s = rstep(s, input(0, 1), [PLATFORM]);
+      expect(s.onGround).toBe(true);
+      if (s.pos[2] - BODY_HALF < 2 && s.pos[2] > -2.4) expect(s.pos[1]).toBeCloseTo(under(s.pos[2]), 3);
+    }
+    expect(s.pos[1]).toBeCloseTo(0.9, 3);
+  });
+
+  test("M2: walking down a ramp stays on the ground", () => {
+    let s = atRest([0, 0.9, -2.5]);
+    for (let i = 0; i < 40; i++) {
+      s = rstep(s, input(0, -1), [PLATFORM]);
+      expect(s.onGround).toBe(true);
+      if (s.pos[2] > -2.4 && s.pos[2] - BODY_HALF < 2) expect(s.pos[1]).toBeCloseTo(under(s.pos[2]), 3);
+    }
+    expect(s.pos[2]).toBeGreaterThan(2.4);
+    expect(s.pos[1]).toBeCloseTo(0, 3);
+  });
+
+  test("M3/M4: the high end and a high side block like walls", () => {
+    let s = atRest([0, 0, -3]);
+    for (let i = 0; i < 20; i++) s = rstep(s, input(0, -1));
+    expect(s.pos[2]).toBeCloseTo(-2.4, 3);
+    expect(s.vel[2]).toBe(0);
+    s = atRest([3, 0, -1.5]);
+    for (let i = 0; i < 20; i++) s = rstep(s, input(-1, 0));
+    expect(s.pos[0]).toBeCloseTo(1.4, 3);
+    expect(s.pos[1]).toBeCloseTo(0, 3);
+  });
+
+  test("M5: falling onto a ramp lands on its surface", () => {
+    let s: MotionState = { ...atRest([0, 2, 0]), onGround: false };
+    for (let i = 0; i < 30; i++) s = rstep(s, input(0, 0));
+    expect(s.onGround).toBe(true);
+    expect(s.pos[1]).toBeCloseTo(0.54, 3);
+  });
+
+  test("M6: a jump leaves the ramp", () => {
+    const s = rstep(atRest([0, 0.45, 0.4]), input(0, 0, true));
+    expect(s.onGround).toBe(false);
+    expect(s.pos[1]).toBeGreaterThan(0.45);
+  });
+
+  test("M7: boxes still need a jump", () => {
+    const stepBox: Aabb = { min: [-1, 0, -2], max: [1, 0.3, 2] };
+    let s = atRest([0, 0, 3]);
+    for (let i = 0; i < 20; i++) s = step(s, input(0, 1), DT, [stepBox]);
+    expect(s.pos[2]).toBeCloseTo(2.4, 3);
+    expect(s.pos[1]).toBeCloseTo(0, 3);
+  });
+
+  test("M10: the low part of a side can be stepped onto", () => {
+    let s = atRest([3, 0, 1.5]);
+    while (s.pos[0] > 0) s = rstep(s, input(-1, 0));
+    expect(s.onGround).toBe(true);
+    expect(s.pos[1]).toBeCloseTo(rampSurface(RAMP, 0, 1.1), 3);
+  });
+
+  test("M11: walking off a high side falls", () => {
+    let s = atRest([0.5, under(-1.5), -1.5]);
+    while (s.pos[0] < 1.45) s = rstep(s, input(1, 0));
+    s = rstep(s, input(1, 0));
+    expect(s.onGround).toBe(false);
+    expect(s.pos[1]).toBeLessThan(under(-1.5));
+  });
+
+  test("M12: a rising body lifted by a ramp does not land", () => {
+    const s = rstep(
+      { pos: [0, 0.1, 1], vel: [0, 3, -8], onGround: false, ability: { ...readyAbility(), airJumpUsed: true } },
+      input(0, 1),
+      [],
+      "double_jump",
+    );
+    expect(s.onGround).toBe(false);
+    expect(s.ability.airJumpUsed).toBe(true);
+    expect(s.pos[1]).toBeGreaterThanOrEqual(rampSurface(RAMP, 0, 0.33) - 1e-3);
+  });
 });

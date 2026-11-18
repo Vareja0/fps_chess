@@ -2,7 +2,8 @@
 // state step, so client prediction agrees with the server. JS computes in
 // doubles where the server uses f32; reconciliation absorbs the difference.
 // Plans: docs/plans/movement-feel.md, docs/plans/arena.md.
-import type { AbilityWire, Aabb, InputFrame, PieceKind, Vec3 } from "../net/protocol";
+import type { AbilityWire, Aabb, InputFrame, PieceKind, Ramp, Vec3 } from "../net/protocol";
+import { rampSurface } from "./arena";
 
 export const MAX_SPEED = 8;
 export const GROUND_ACCEL = 60;
@@ -13,6 +14,34 @@ export const GRAVITY = 20;
 /** A duelist's collision body (mirror of `shared/src/arena.rs`). */
 export const BODY_HALF = 0.4;
 export const BODY_HEIGHT = 1.8;
+
+/** The most a ramp lifts a body in one move, and how far below the feet a walking body snaps down (ramps D4). */
+export const STEP_UP = 0.35;
+/** Footprint overlaps thinner than this are touching, not overlapping. */
+const OVERLAP_EPS = 1e-4;
+
+/**
+ * The ramp's highest surface point under a body at `feet`: over the strict
+ * overlap of the footprints, the edge nearest the high end; null when they
+ * don't overlap (mirror of `ramp_height`, plan ramps D2).
+ */
+export function rampHeight(feet: Vec3, r: Ramp): number | null {
+  const x0 = Math.max(feet[0] - BODY_HALF, r.min[0]);
+  const x1 = Math.min(feet[0] + BODY_HALF, r.max[0]);
+  const z0 = Math.max(feet[2] - BODY_HALF, r.min[2]);
+  const z1 = Math.min(feet[2] + BODY_HALF, r.max[2]);
+  // Footprints touching (a body pushed flush against a side) don't overlap, even with rounding.
+  if (x1 - x0 <= OVERLAP_EPS || z1 - z0 <= OVERLAP_EPS) return null;
+  const x = r.rise === "pos_x" ? x1 : x0;
+  const z = r.rise === "pos_z" ? z1 : z0;
+  return rampSurface(r, x, z);
+}
+
+/** The ramp height when a body at `feet` is inside the ramp, else null. */
+function inRamp(feet: Vec3, r: Ramp): number | null {
+  const h = rampHeight(feet, r);
+  return h !== null && feet[1] < h && feet[1] + BODY_HEIGHT > r.min[1] ? h : null;
+}
 
 /** A piece's movement trait in duels (glossary: Trait; plan traits D3). */
 export type Trait = "charge" | "double_jump" | "diagonal_dash" | "sprint" | "dash" | "blink";
@@ -173,6 +202,7 @@ export function step(
   dt: number,
   boxes: readonly Aabb[],
   trait: Trait | null = null,
+  ramps: readonly Ramp[] = [],
 ): MotionState {
   const ability: AbilityState = { ...state.ability, dir: [...state.ability.dir] };
   let [vx, vy, vz] = state.vel;
@@ -283,6 +313,29 @@ export function step(
       vel[1] = 0;
       landed = true;
     }
+    // Ramps first, so a body reaching a ramp's top is level with the platform it leads to (D4).
+    for (const r of ramps) {
+      const h = inRamp(pos, r);
+      if (h === null) continue;
+      if (axis === 1) {
+        if (vel[1] <= 0) {
+          pos[1] = h;
+          vel[1] = 0;
+          landed = true;
+        }
+      } else if (h - pos[1] <= STEP_UP) {
+        // Walking up: lifted, and on the ground unless rising.
+        pos[1] = h;
+        if (vel[1] <= 0) {
+          vel[1] = 0;
+          landed = true;
+        }
+      } else {
+        // Its high end or a high side: a wall.
+        pos[axis] = vel[axis] > 0 ? r.min[axis] - BODY_HALF : r.max[axis] + BODY_HALF;
+        vel[axis] = 0;
+      }
+    }
     for (const b of boxes) {
       if (!overlaps(pos, b)) continue;
       if (axis === 1) {
@@ -296,6 +349,18 @@ export function step(
         pos[axis] = vel[axis] > 0 ? b.min[axis] - BODY_HALF : b.max[axis] + BODY_HALF;
       }
       vel[axis] = 0;
+    }
+  }
+  // Walking down a ramp: snap onto it (or the floor) rather than launch off (D4).
+  if (onGround && !input.jump && !landed && vel[1] <= 0) {
+    let best: number | null = null;
+    for (const h of [...ramps.map((r) => rampHeight(pos, r)), 0]) {
+      if (h !== null && h <= pos[1] && h >= pos[1] - STEP_UP && (best === null || h > best)) best = h;
+    }
+    if (best !== null) {
+      pos[1] = best;
+      vel[1] = 0;
+      landed = true;
     }
   }
   // A dash slides along walls and ends only when fully blocked (D5).
