@@ -151,14 +151,22 @@ function turnTowards(from: number, to: number, max: number): number {
 /**
  * Where a blink from `from` along the unit horizontal `dir` ends: swept in
  * `BLINK_STEP` increments up to `BLINK_DISTANCE`, the last position whose
- * body overlaps no box (plan traits D6).
+ * body overlaps no box (plan traits D6); on a ramp it follows the surface
+ * up, off one it keeps its height (plan ramps D6).
  */
-function blink(from: Vec3, dir: [number, number], boxes: readonly Aabb[]): Vec3 {
+function blink(from: Vec3, dir: [number, number], boxes: readonly Aabb[], ramps: readonly Ramp[]): Vec3 {
   const steps = Math.round(BLINK_DISTANCE / BLINK_STEP);
   let last: Vec3 = [...from];
   for (let i = 1; i <= steps; i++) {
     const d = i * BLINK_STEP;
-    const p: Vec3 = [from[0] + dir[0] * d, from[1], from[2] + dir[1] * d];
+    const p: Vec3 = [from[0] + dir[0] * d, last[1], from[2] + dir[1] * d];
+    // On a ramp: follow the surface up while each sample rises at most STEP_UP (ramps D6).
+    const heights = ramps.map((r) => inRamp(p, r)).filter((h): h is number => h !== null);
+    if (heights.length > 0) {
+      const h = Math.max(...heights);
+      if (h - p[1] > STEP_UP) break;
+      p[1] = h;
+    }
     if (boxes.some((b) => overlaps(p, b))) break;
     last = p;
   }
@@ -237,7 +245,7 @@ export function step(
     if (trait === "dash") dash = { dir: wishOrFacing, ticks: DASH_TICKS };
     if (trait === "diagonal_dash") dash = { dir: nearestDiagonal(facing, [wx, wz], wishing), ticks: DASH_TICKS };
     if (trait === "charge") dash = { dir: facing, ticks: CHARGE_TICKS };
-    if (trait === "blink") start = blink(start, wishOrFacing, boxes);
+    if (trait === "blink") start = blink(start, wishOrFacing, boxes, ramps);
     if (dash) {
       ability.dir = dash.dir;
       ability.active = dash.ticks;

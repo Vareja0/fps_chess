@@ -204,13 +204,22 @@ fn turn_towards(from: f32, to: f32, max: f32) -> f32 {
 
 /// Where a blink from `from` along the unit horizontal `dir` ends: swept in
 /// `BLINK_STEP` increments up to `BLINK_DISTANCE`, the last position whose
-/// body overlaps no box, so it never enters or crosses cover (plan traits D6).
-fn blink(from: [f32; 3], dir: [f32; 2], boxes: &[Aabb]) -> [f32; 3] {
+/// body overlaps no box, so it never enters or crosses cover (plan traits
+/// D6). On a ramp it follows the surface up while each sample rises at most
+/// `STEP_UP`, and stops at a steeper rise; off a ramp it keeps its height
+/// (plan ramps D6).
+fn blink(from: [f32; 3], dir: [f32; 2], boxes: &[Aabb], ramps: &[Ramp]) -> [f32; 3] {
     let steps = (BLINK_DISTANCE / BLINK_STEP).round() as u32;
     let mut last = from;
     for i in 1..=steps {
         let d = i as f32 * BLINK_STEP;
-        let p = [from[0] + dir[0] * d, from[1], from[2] + dir[1] * d];
+        let mut p = [from[0] + dir[0] * d, last[1], from[2] + dir[1] * d];
+        if let Some(h) = ramps.iter().filter_map(|r| in_ramp(p, r)).reduce(f32::max) {
+            if h - p[1] > STEP_UP {
+                break;
+            }
+            p[1] = h;
+        }
         if boxes.iter().any(|b| overlaps(p, b)) {
             break;
         }
@@ -270,7 +279,7 @@ pub fn step(
             Trait::DiagonalDash => Some((nearest_diagonal(facing, [wx, wz], wishing), DASH_TICKS)),
             Trait::Charge => Some((facing, CHARGE_TICKS)),
             Trait::Blink => {
-                start = blink(start, wish_or_facing, boxes);
+                start = blink(start, wish_or_facing, boxes, ramps);
                 None
             }
             Trait::Sprint | Trait::DoubleJump => None,
@@ -901,6 +910,46 @@ mod tests {
             s = super::step(s, &input(0.0, 1.0, false), DT, &[step_box], None, &[]);
         }
         near(s.pos[2], 2.4);
+        near(s.pos[1], 0.0);
+    }
+
+    #[test]
+    fn m8_a_dash_climbs_a_ramp() {
+        let mut s = rstep(
+            standing([0.0, 0.0, 3.0]),
+            &ab(0.0, 0.0, true),
+            &[],
+            Some(Trait::Dash),
+        );
+        for _ in 0..5 {
+            s = rstep(s, &ab(0.0, 0.0, false), &[], Some(Trait::Dash));
+        }
+        close(s.pos[2], -1.0);
+        near(s.pos[1], under(-1.0));
+        assert!(s.on_ground);
+    }
+
+    #[test]
+    fn m9_a_blink_follows_a_ramp_up_and_stops_at_its_high_end() {
+        let s = rstep(
+            standing([0.0, 0.0, 2.5]),
+            &ab(0.0, 0.0, true),
+            &[],
+            Some(Trait::Blink),
+        );
+        close(s.pos[2], -1.5);
+        near(s.pos[1], 0.8775);
+        // From behind the high end (no platform): stops before it, on the floor.
+        let s = rstep(
+            standing([0.0, 0.0, -5.0]),
+            &InputFrame {
+                yaw: std::f32::consts::PI,
+                ..ab(0.0, 0.0, true)
+            },
+            &[],
+            Some(Trait::Blink),
+        );
+        assert!(s.pos[2] <= -2.4 + 1e-3, "{}", s.pos[2]);
         near(s.pos[1], 0.0);
     }
 

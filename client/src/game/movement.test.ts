@@ -525,3 +525,26 @@ describe("ramps (plan ramps M1-M12)", () => {
     expect(s.pos[1]).toBeGreaterThanOrEqual(rampSurface(RAMP, 0, 0.33) - 1e-3);
   });
 });
+
+describe("traits on ramps (plan ramps M8, M9)", () => {
+  const RAMP: Ramp = { min: [-1, 0, -2], max: [1, 0.9, 2], rise: "neg_z" };
+  const under = (z: number) => rampSurface(RAMP, 0, Math.max(z - BODY_HALF, -2));
+  const rt = (s: MotionState, i: InputFrame, t: Trait) => step(s, i, DT, [], t, [RAMP]);
+
+  test("M8: a dash climbs a ramp", () => {
+    let s = rt(atRest([0, 0, 3]), ab(0, 0, true), "dash");
+    for (let i = 0; i < 5; i++) s = rt(s, ab(0, 0, false), "dash");
+    expect(s.pos[2]).toBeCloseTo(-1, 3);
+    expect(s.pos[1]).toBeCloseTo(under(-1), 3);
+    expect(s.onGround).toBe(true);
+  });
+
+  test("M9: a blink follows a ramp up and stops at its high end", () => {
+    let s = rt(atRest([0, 0, 2.5]), ab(0, 0, true), "blink");
+    expect(s.pos[2]).toBeCloseTo(-1.5, 3);
+    expect(s.pos[1]).toBeCloseTo(0.8775, 3);
+    s = rt(atRest([0, 0, -5]), { ...ab(0, 0, true), yaw: Math.PI }, "blink");
+    expect(s.pos[2]).toBeLessThanOrEqual(-2.4 + 1e-3);
+    expect(s.pos[1]).toBeCloseTo(0, 3);
+  });
+});
