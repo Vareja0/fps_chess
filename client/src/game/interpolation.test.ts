@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { EntityState } from "../net/protocol";
-import { TICK_DT } from "../net/protocol";
+import { TICK_DT, TICK_RATE_HZ } from "../net/protocol";
 import { INITIAL_DELAY_MS, Interpolator, MAX_DELAY_MS, MIN_DELAY_MS, SLEW_MS_PER_S } from "./interpolation";
 
 const TICK_MS = TICK_DT * 1000;
@@ -14,6 +14,9 @@ const entity = (id: number, x: number): EntityState => ({
   ability: { cooldown: 0, active: 0, dir: [0, 0], air_jump_used: false, held: false },
   yaw: 0,
 });
+
+/** The tick at `sec` seconds: the tests count in time (plan tick-60 D4). */
+const at = (sec: number) => Math.round(sec * TICK_RATE_HZ);
 
 /** Snapshot `tick` arriving on time: 1000 ms + the tick's place on the timeline. */
 const onTime = (tick: number) => 1000 + tick * TICK_MS;
@@ -121,12 +124,12 @@ function arrivals(last: number, lateness: (n: number) => number, first = 1): { t
 /** I2's arrivals: on time for 3 s, then jitter uniform in [0, 60] ms for 10 s. */
 function jittery(): { tick: number; at: number }[] {
   const rand = mulberry32(7);
-  return arrivals(390, (n) => (n <= 90 ? 0 : rand() * 60));
+  return arrivals(at(13), (n) => (n <= at(3) ? 0 : rand() * 60));
 }
 
 describe("Interpolator timeline (plan adaptive-interpolation I3)", () => {
   test("a constant-speed entity is drawn at a constant speed despite jittery arrivals", () => {
-    const frames = drive(new Interpolator(), jittery(), onTime(390));
+    const frames = drive(new Interpolator(), jittery(), onTime(at(13)));
     const from = onTime(1) + 1000;
     const step = 16 / TICK_MS;
     let checked = 0;
@@ -151,7 +154,7 @@ describe("Interpolator adaptive delay (plan adaptive-interpolation I1, I2, I4, I
     Math.max(...frames.slice(1).map((f, k) => Math.abs(f.renderOffsetMs - frames[k].renderOffsetMs)));
 
   test("I1: on-time arrivals settle at the 50 ms floor, eased by time", () => {
-    const frames = drive(new Interpolator(), arrivals(180, () => 0), onTime(180));
+    const frames = drive(new Interpolator(), arrivals(at(6), () => 0), onTime(at(6)));
     const from = onTime(1) + 4000;
     for (const f of frames.filter((f) => f.now >= from)) {
       expect(Math.abs(f.delayMs - MIN_DELAY_MS)).toBeLessThanOrEqual(0.5 + 1e-9);
@@ -160,7 +163,7 @@ describe("Interpolator adaptive delay (plan adaptive-interpolation I1, I2, I4, I
   });
 
   test("I2: jitter raises the delay off the floor, within the clamp", () => {
-    const frames = drive(new Interpolator(), jittery(), onTime(390));
+    const frames = drive(new Interpolator(), jittery(), onTime(at(13)));
     const from = onTime(1) + 8000;
     for (const f of frames.filter((f) => f.now >= from)) {
       expect(f.delayMs).toBeGreaterThanOrEqual(70);
@@ -171,18 +174,18 @@ describe("Interpolator adaptive delay (plan adaptive-interpolation I1, I2, I4, I
 
   test("I8: after a stall, the backlog's burst snaps the delay back within the clamp", () => {
     const stalled = [
-      ...arrivals(60, () => 0),
-      ...Array.from({ length: 150 }, (_, k) => ({ tick: 61 + k, at: onTime(210) + 5000 })),
+      ...arrivals(at(2), () => 0),
+      ...Array.from({ length: at(5) }, (_, k) => ({ tick: at(2) + 1 + k, at: onTime(at(7)) + 5000 })),
     ];
-    const frames = drive(new Interpolator(), stalled, onTime(210) + 5000 + 3 * 16);
-    const after = frames.filter((f) => f.now >= onTime(210) + 5000);
+    const frames = drive(new Interpolator(), stalled, onTime(at(7)) + 5000 + 3 * 16);
+    const after = frames.filter((f) => f.now >= onTime(at(7)) + 5000);
     expect(after.length).toBeGreaterThan(0);
     expect(after.at(-1)!.delayMs).toBeLessThanOrEqual(MAX_DELAY_MS);
   });
 
   test("I9: the time step is never negative and at most 100 ms", () => {
     const i = new Interpolator();
-    const frames = drive(i, arrivals(15, () => 0), onTime(15));
+    const frames = drive(i, arrivals(at(0.5), () => 0), onTime(at(0.5)));
     const now = frames.at(-1)!.now;
     expect(i.delayMs).toBeGreaterThan(MIN_DELAY_MS + 5); // still easing 100 → 50
     const before = i.renderOffsetMs;
@@ -195,10 +198,10 @@ describe("Interpolator adaptive delay (plan adaptive-interpolation I1, I2, I4, I
 
 describe("Interpolator reset (plan adaptive-interpolation I5, I7)", () => {
   test("I5: a 5 s pause restarts the timeline and drawing follows it", () => {
-    const paused = [...arrivals(60, () => 0), ...arrivals(120, () => 5000, 61)];
+    const paused = [...arrivals(at(2), () => 0), ...arrivals(at(4), () => 5000, at(2) + 1)];
     const i = new Interpolator();
-    const frames = drive(i, paused, onTime(120) + 5000);
-    const resumed = frames.find((f) => f.newest >= 61)!;
+    const frames = drive(i, paused, onTime(at(4)) + 5000);
+    const resumed = frames.find((f) => f.newest >= at(2) + 1)!;
     expect(resumed.delayMs).toBe(INITIAL_DELAY_MS);
     const later = frames.find((f) => f.now >= resumed.now + 1000)!;
     expect(later.tick).toBeGreaterThanOrEqual(later.newest - 6);
@@ -218,7 +221,7 @@ describe("Interpolator review guards", () => {
     // On time for 6 s (settles at 50), then 3 ms late for good: once the window
     // rolls, base rises by 3 ms; the render offset must not hunt after it.
     const i = new Interpolator();
-    const frames = drive(i, arrivals(360, (n) => (n <= 180 ? 0 : 3)), onTime(360));
+    const frames = drive(i, arrivals(at(12), (n) => (n <= at(6) ? 0 : 3)), onTime(at(12)));
     const settled = frames.filter((f) => f.now >= onTime(1) + 4000);
     expect(new Set(settled.map((f) => f.renderOffsetMs)).size).toBe(1);
   });
@@ -227,11 +230,12 @@ describe("Interpolator review guards", () => {
     // The target is clamped; the delay in use eases after `base` drops, so it
     // may sit briefly above it. Over the last 5 s it holds at the clamp.
     const rand = mulberry32(11);
-    const frames = drive(new Interpolator(), arrivals(300, () => rand() * 200), onTime(300));
-    const last = frames.filter((f) => f.now >= onTime(300) - 5000).map((f) => f.delayMs);
+    const frames = drive(new Interpolator(), arrivals(at(10), () => rand() * 200), onTime(at(10)));
+    const last = frames.filter((f) => f.now >= onTime(at(10)) - 5000).map((f) => f.delayMs);
     const median = [...last].sort((a, b) => a - b)[Math.floor(last.length / 2)];
     expect(Math.abs(median - MAX_DELAY_MS)).toBeLessThanOrEqual(5);
-    expect(Math.max(...last)).toBeLessThanOrEqual(MAX_DELAY_MS + TICK_MS);
+    // Brief excursions above the clamp, while a base drop eases out, stay small.
+    expect(Math.max(...last)).toBeLessThanOrEqual(MAX_DELAY_MS + 30);
     for (let k = 1; k < frames.length; k++) {
       expect(frames[k].x).toBeGreaterThanOrEqual(frames[k - 1].x);
       expect(frames[k].tick).toBeLessThanOrEqual(frames[k].newest);
@@ -239,12 +243,14 @@ describe("Interpolator review guards", () => {
   });
 
   test("a reset keeps the snapshots: right after a pause the drawing resumes from before it", () => {
-    const paused = [...arrivals(60, () => 0), { tick: 61, at: onTime(61) + 5000 }];
-    const frames = drive(new Interpolator(), paused, onTime(61) + 5000 + 16);
+    const resume = at(2) + 1;
+    const paused = [...arrivals(at(2), () => 0), { tick: resume, at: onTime(resume) + 5000 }];
+    const frames = drive(new Interpolator(), paused, onTime(resume) + 5000 + 16);
     const resumed = frames.at(-1)!;
-    expect(resumed.newest).toBe(61);
-    // 100 ms behind tick 61 is ≈ tick 58: still the pre-pause snapshots.
-    expect(resumed.x).toBeGreaterThan(57);
-    expect(resumed.x).toBeLessThan(59);
+    expect(resumed.newest).toBe(resume);
+    // 100 ms behind the resumed tick: still the pre-pause snapshots.
+    const behind = resume - 100 / TICK_MS;
+    expect(resumed.x).toBeGreaterThan(behind - 1);
+    expect(resumed.x).toBeLessThan(behind + 1);
   });
 });

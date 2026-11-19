@@ -5,7 +5,7 @@
 // adaptive-interpolation D1). The sample also reports which server tick the
 // view corresponds to, so inputs can carry it for lag compensation (plan
 // lag-compensation D4).
-import { TICK_DT, type EntityState, type NetId } from "../net/protocol";
+import { TICK_DT, ticks, type EntityState, type NetId } from "../net/protocol";
 
 /** One server tick, ms. */
 const TICK_MS = TICK_DT * 1000;
@@ -25,9 +25,10 @@ const SLEW_START_MS = 5;
 const SLEW_STOP_MS = 0.5;
 /** Longest time step one sample may ease by, ms (D3). */
 const MAX_DT_MS = 100;
-const MAX_BUFFER = 32;
-/** Arrivals remembered for the timeline (2 s at 30 Hz, D1). */
-const WINDOW = 60;
+/** Snapshots kept (≈ 1 s, plan tick-60 D2). */
+const MAX_BUFFER = ticks(1067);
+/** Arrivals remembered for the timeline (2 s, D1; plan tick-60 D2). */
+const WINDOW = ticks(2000);
 /** An arrival this much later than the timeline expects restarts it (D4). */
 const RESET_LATE_MS = 500;
 

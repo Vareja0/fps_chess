@@ -621,10 +621,11 @@ async fn inputs_move_the_senders_player_during_a_duel() {
             break entities;
         }
     };
-    // White faces +z (yaw PI); one tick forward from rest reaches 2 m/s
-    // (acceleration 60 m/s², movement-feel D1), so it moves 2/30 m.
+    // White faces +z (yaw PI); one tick forward from rest reaches 60 m/s² ×
+    // dt (movement-feel D1) and moves that speed × dt.
+    let dt = shared::TICK_DT;
     let z = find(&entities, duel_entity(&white)).pos[2];
-    assert!((z - (-20.0 + 2.0 / 30.0)).abs() < 1e-4, "got {z}");
+    assert!((z - (-20.0 + 60.0 * dt * dt)).abs() < 1e-4, "got {z}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -1048,39 +1049,45 @@ async fn snapshots_report_each_shot_and_its_hit() {
 async fn the_server_holds_each_weapon_to_its_fire_rate() {
     let (h, mut rw, mut rb) = start_both().await;
     to_duel(&h, &mut rw, &mut rb).await;
-    // A held trigger, one frame per tick: the pistol pulls on frames 1 and
-    // 13 of 24 (interval 12, counted in applied frames).
+    // A held trigger, one frame per tick: the pistol pulls on frame 1 and one
+    // interval (0.4 s, counted in applied frames) later.
+    let p = shared::ticks(400);
     let mut pulls = Vec::new();
-    for seq in 1..=24 {
+    for seq in 1..=2 * p {
         let (_, shots) = send_applied(&h, &mut rw, trigger("w", seq, true), seq).await;
         if !shots.is_empty() {
             pulls.push(seq);
         }
     }
-    assert_eq!(pulls, vec![1, 13], "pistol: one pull per 12 frames");
+    assert_eq!(pulls, vec![1, p + 1], "pistol: one pull per interval");
 }
 
 #[tokio::test(start_paused = true)]
 async fn the_server_empties_the_magazine_then_reloads() {
     let (h, mut rw, mut rb) = start_both().await;
     to_duel(&h, &mut rw, &mut rb).await;
-    // (shots fired, ammo, reloading) after each of 130 held fire frames,
-    // one per tick.
+    // (shots fired, ammo, reloading) after each held fire frame, one per tick:
+    // 8 pulls 0.4 s apart, a 1.5 s reload, the next pull.
+    let (p, r) = (shared::ticks(400) as usize, shared::ticks(1500) as usize);
+    let last = 7 * p;
     let mut seen = Vec::new();
-    for seq in 1..=130 {
+    for seq in 1..=(last + r + 1) as u32 {
         let (entities, shots) = send_applied(&h, &mut rw, trigger("w", seq, true), seq).await;
         let (ammo, reloading) = magazine(&entities, "alice");
         seen.push((shots.len(), ammo, reloading));
     }
     let pulls: Vec<usize> = (0..seen.len()).filter(|&i| seen[i].0 > 0).collect();
-    assert_eq!(&pulls[..9], &[0, 12, 24, 36, 48, 60, 72, 84, 129]);
+    let expected: Vec<usize> = (0..8).map(|k| k * p).chain([last + r]).collect();
+    assert_eq!(&pulls[..9], &expected[..]);
     assert_eq!(
-        seen[84],
+        seen[last],
         (1, 0, true),
         "the 8th pull empties it and starts the reload"
     );
-    assert!(seen[85..129].iter().all(|&(n, _, r)| n == 0 && r));
-    assert_eq!(seen[129], (1, 7, false));
+    assert!(seen[last + 1..last + r]
+        .iter()
+        .all(|&(n, _, reloading)| n == 0 && reloading));
+    assert_eq!(seen[last + r], (1, 7, false));
 }
 
 #[tokio::test(start_paused = true)]
@@ -1187,7 +1194,7 @@ async fn a_reload_survives_a_pause_and_a_rejoin_and_only_its_remaining_ticks_run
     .await
     .unwrap();
     // The reload started on frame 2 (weapon clock 2) and ends at clock
-    // 2 + 45 = 47. The weapon clock counts applied frames, so neither the
+    // 2 + the 1.5 s reload. The weapon clock counts applied frames, so neither the
     // ticks before leaving nor the 5 s absence use up reload time.
     loop {
         let (ack, entities, _) = next_snapshot_with_shots(&mut rw).await;
@@ -1211,10 +1218,11 @@ async fn a_reload_survives_a_pause_and_a_rejoin_and_only_its_remaining_ticks_run
         weapons_of(&resumed),
         (WeaponKind::Pistol, WeaponKind::Pistol)
     );
-    // Clocks 3..=46 still reload; clock 47 (the 45th frame) completes it.
-    for seq in 1..=45 {
+    // The reload's last frame completes it.
+    let reload = shared::ticks(1500);
+    for seq in 1..=reload {
         let (entities, _) = send_applied(&h, &mut rw2, trigger("w2", seq, false), seq).await;
-        let expected = if seq < 45 { (7, true) } else { (8, false) };
+        let expected = if seq < reload { (7, true) } else { (8, false) };
         assert_eq!(magazine(&entities, "alice"), expected, "frame {seq}");
     }
 }
@@ -1271,7 +1279,7 @@ async fn the_arena_walls_stop_a_duelist() {
     let (_, black) = to_duel(&h, &mut rw, &mut rb).await;
     // Black (z = 20, facing -z) backs into the north wall (interior face z = 28).
     let mut last_z = 0.0;
-    for seq in 1..=60 {
+    for seq in 1..=shared::ticks(2000) {
         h.send(MatchCommand::Input {
             session_id: "b".into(),
             frame: InputFrame {

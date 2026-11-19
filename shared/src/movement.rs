@@ -9,6 +9,7 @@ use crate::{
     arena::{Aabb, Ramp, Rise, BODY_HALF, BODY_HEIGHT},
     chess::PieceKind,
     protocol::InputFrame,
+    ticks,
 };
 
 /// Top ground speed, m/s.
@@ -110,18 +111,21 @@ pub fn trait_cooldown(t: Trait) -> u16 {
 
 /// Pawn charge: speed, frames, cooldown (_tuning_).
 pub const CHARGE_SPEED: f32 = 14.0;
-pub const CHARGE_TICKS: u8 = 15;
-pub const CHARGE_COOLDOWN: u16 = 150;
+pub const CHARGE_TICKS: u8 = ticks(500) as u8;
+pub const CHARGE_COOLDOWN: u16 = ticks(5000) as u16;
 /// Bishop and queen dashes: speed, frames (4 m), cooldown.
 pub const DASH_SPEED: f32 = 20.0;
-pub const DASH_TICKS: u8 = 6;
-pub const DASH_COOLDOWN: u16 = 90;
+pub const DASH_TICKS: u8 = ticks(200) as u8;
+pub const DASH_COOLDOWN: u16 = ticks(3000) as u16;
 /// Rook sprint: top speed and how fast its heading may turn, rad/s.
 pub const SPRINT_SPEED: f32 = 13.0;
 pub const SPRINT_TURN: f32 = std::f32::consts::FRAC_PI_2;
 /// King blink: distance (one square), cooldown, sweep step.
 pub const BLINK_DISTANCE: f32 = 4.0;
-pub const BLINK_COOLDOWN: u16 = 300;
+pub const BLINK_COOLDOWN: u16 = ticks(10_000) as u16;
+// The narrowing casts above must not truncate (plan tick-60 D1).
+const _: () = assert!(ticks(500) <= u8::MAX as u32 && ticks(200) <= u8::MAX as u32);
+const _: () = assert!(ticks(10_000) <= u16::MAX as u32);
 pub const BLINK_STEP: f32 = 0.1;
 
 /// A trait's state inside the motion state (plan traits D2): counted in
@@ -447,6 +451,25 @@ pub fn step(
 mod tests {
     use super::*;
 
+    #[test]
+    fn k2_trait_timings_hold_in_real_time() {
+        // Seconds per spec (plan tick-60 D2), within half a tick at any rate.
+        let half_tick = 0.5 / crate::TICK_RATE_HZ as f32;
+        let secs = |n: u32| n as f32 / crate::TICK_RATE_HZ as f32;
+        for (count, spec) in [
+            (u32::from(CHARGE_TICKS), 0.5),
+            (u32::from(CHARGE_COOLDOWN), 5.0),
+            (u32::from(DASH_TICKS), 0.2),
+            (u32::from(DASH_COOLDOWN), 3.0),
+            (u32::from(BLINK_COOLDOWN), 10.0),
+        ] {
+            assert!(
+                (secs(count) - spec).abs() <= half_tick,
+                "{count} ticks vs {spec} s"
+            );
+        }
+    }
+
     const DT: f32 = 1.0 / 30.0;
 
     /// The step for a duelist with no trait and no ramps (every pre-trait test).
@@ -485,9 +508,19 @@ mod tests {
         }
     }
 
-    /// One step for a duelist with trait `t`, no boxes.
+    /// One tick for traits: their timings are counted in ticks, so trait
+    /// tests step at the real tick rate (plan tick-60 D4).
+    const T: f32 = crate::TICK_DT;
+
+    /// One step for a duelist with trait `t`, no boxes (the physics tests' `DT`).
     fn tstep(s: MotionState, i: InputFrame, t: Trait) -> MotionState {
         super::step(s, &i, DT, &[], Some(t), &[])
+    }
+
+    /// One real tick for a duelist with trait `t`: for tests of tick-counted
+    /// timings (dash, charge, cooldowns).
+    fn ttick(s: MotionState, i: InputFrame, t: Trait) -> MotionState {
+        super::step(s, &i, T, &[], Some(t), &[])
     }
 
     /// Did the frame that produced `s` start the trait (cooldown just set)?
@@ -510,38 +543,42 @@ mod tests {
     }
 
     #[test]
-    fn the_cooldown_allows_the_next_start_90_frames_after_the_press() {
+    fn the_cooldown_allows_the_next_start_a_cooldown_after_the_press() {
         // Press on frame 1, release, press again on frame `again`.
         let run = |again: u32| {
             let mut s = MotionState::at_rest([0.0; 3]);
             for frame in 1..=again {
-                s = tstep(s, ab(0.0, 0.0, frame == 1 || frame == again), Trait::Dash);
+                s = ttick(s, ab(0.0, 0.0, frame == 1 || frame == again), Trait::Dash);
                 if frame == 1 {
-                    assert_eq!(s.ability.cooldown, 90);
+                    assert_eq!(s.ability.cooldown, DASH_COOLDOWN);
                 }
             }
             started(&s, Trait::Dash)
         };
-        assert!(!run(90), "frame 90: cooldown 1");
-        assert!(run(91), "frame 91: ready");
+        let cooldown = u32::from(DASH_COOLDOWN);
+        assert!(!run(cooldown), "one frame short: cooldown 1");
+        assert!(run(cooldown + 1), "ready");
     }
 
     #[test]
-    fn a_dash_runs_six_frames_at_20_m_s_then_normal_movement_resumes() {
+    fn a_dash_runs_0_2_s_at_20_m_s_then_normal_movement_resumes() {
         let mut s = MotionState::at_rest([0.0; 3]);
-        s = tstep(s, ab(0.0, 1.0, true), Trait::Dash);
-        assert_eq!(s.ability.active, 5);
-        for _ in 0..5 {
-            s = tstep(s, ab(0.0, 1.0, false), Trait::Dash);
+        s = ttick(s, ab(0.0, 1.0, true), Trait::Dash);
+        assert_eq!(s.ability.active, DASH_TICKS - 1);
+        for _ in 1..DASH_TICKS {
+            s = ttick(s, ab(0.0, 1.0, false), Trait::Dash);
         }
         assert_eq!(s.ability.active, 0);
         close(s.pos[2], -4.0);
         close(s.vel[2], -20.0);
-        // Frame 7 obeys the normal rules: accel clamp with input, friction without.
-        close(hspeed(&tstep(s, ab(0.0, 1.0, false), Trait::Dash)), 18.0);
+        // The next frame obeys the normal rules: accel clamp with input, friction without.
         close(
-            hspeed(&tstep(s, ab(0.0, 0.0, false), Trait::Dash)),
-            20.0 - 50.0 / 30.0,
+            hspeed(&ttick(s, ab(0.0, 1.0, false), Trait::Dash)),
+            20.0 - GROUND_ACCEL * T,
+        );
+        close(
+            hspeed(&ttick(s, ab(0.0, 0.0, false), Trait::Dash)),
+            20.0 - GROUND_FRICTION * T,
         );
     }
 
@@ -576,12 +613,14 @@ mod tests {
         // Wish 30 degrees off +x towards -z.
         let (c, h) = (30.0_f32.to_radians().cos(), 30.0_f32.to_radians().sin());
         let mut s = MotionState::at_rest([19.0, 0.0, 0.0]);
-        s = super::step(s, &ab(c, h, true), DT, &boxes, Some(Trait::Dash), &[]);
-        for _ in 0..2 {
-            s = super::step(s, &ab(c, h, false), DT, &boxes, Some(Trait::Dash), &[]);
+        // 0.1 s of dashing: half of it.
+        let frames = crate::ticks(100) as u8;
+        s = super::step(s, &ab(c, h, true), T, &boxes, Some(Trait::Dash), &[]);
+        for _ in 1..frames {
+            s = super::step(s, &ab(c, h, false), T, &boxes, Some(Trait::Dash), &[]);
         }
         near(s.pos[0], 19.6);
-        assert_eq!(s.ability.active, 3, "still dashing");
+        assert_eq!(s.ability.active, DASH_TICKS - frames, "still dashing");
         close(s.vel[2], -10.0);
     }
 
@@ -589,7 +628,7 @@ mod tests {
     fn the_bishop_dashes_along_the_diagonal_nearest_its_input() {
         let r = std::f32::consts::FRAC_1_SQRT_2;
         let dir = |i: InputFrame| {
-            tstep(MotionState::at_rest([0.0; 3]), i, Trait::DiagonalDash)
+            ttick(MotionState::at_rest([0.0; 3]), i, Trait::DiagonalDash)
                 .ability
                 .dir
         };
@@ -601,25 +640,31 @@ mod tests {
         is(dir(ab(-1.0, 0.0, true)), -r, -r); // left only: tie, forward first
         is(dir(ab(1.0, -1.0, true)), r, r); // back-right
         is(dir(ab(0.0, 0.0, true)), -r, -r); // no input: forward-left
-        let s = tstep(
+        let s = ttick(
             MotionState::at_rest([0.0; 3]),
             ab(1.0, 1.0, true),
             Trait::DiagonalDash,
         );
-        assert_eq!((s.ability.active, s.ability.cooldown), (5, 90));
+        assert_eq!(
+            (s.ability.active, s.ability.cooldown),
+            (DASH_TICKS - 1, DASH_COOLDOWN)
+        );
     }
 
     #[test]
     fn the_pawn_charges_along_its_facing_only() {
-        let mut s = tstep(
+        let mut s = ttick(
             MotionState::at_rest([0.0; 3]),
             ab(1.0, 0.0, true),
             Trait::Charge,
         );
-        assert_eq!((s.ability.active, s.ability.cooldown), (14, 150));
+        assert_eq!(
+            (s.ability.active, s.ability.cooldown),
+            (CHARGE_TICKS - 1, CHARGE_COOLDOWN)
+        );
         assert_eq!(s.ability.dir, [-0.0, -1.0]);
-        for _ in 0..14 {
-            s = tstep(s, ab(1.0, 0.0, false), Trait::Charge);
+        for _ in 1..CHARGE_TICKS {
+            s = ttick(s, ab(1.0, 0.0, false), Trait::Charge);
         }
         assert_eq!(s.ability.active, 0);
         close(s.pos[0], 0.0);
@@ -629,7 +674,7 @@ mod tests {
 
     #[test]
     fn the_king_blinks_one_square_along_its_input() {
-        let s = tstep(
+        let s = ttick(
             MotionState::at_rest([0.0; 3]),
             ab(0.0, 0.0, true),
             Trait::Blink,
@@ -637,15 +682,15 @@ mod tests {
         close(s.pos[2], -4.0);
         close(s.pos[0], 0.0);
         assert_eq!(s.vel, [0.0; 3]);
-        assert_eq!((s.ability.cooldown, s.ability.active), (300, 0));
+        assert_eq!((s.ability.cooldown, s.ability.active), (BLINK_COOLDOWN, 0));
         // Strafing right: blinks along +x, and the tick's normal acceleration
-        // (2 m/s) adds its own 2/30 m.
-        let s = tstep(
+        // (GROUND_ACCEL × T m/s) adds its own distance over the tick.
+        let s = ttick(
             MotionState::at_rest([0.0; 3]),
             ab(1.0, 0.0, true),
             Trait::Blink,
         );
-        close(s.pos[0], 4.0 + 2.0 / 30.0);
+        close(s.pos[0], 4.0 + GROUND_ACCEL * T * T);
     }
 
     #[test]

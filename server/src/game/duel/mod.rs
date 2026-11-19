@@ -12,6 +12,7 @@ use shared::{
     chess::{Color, Piece},
     movement::{self, MotionState, Trait},
     protocol::{DuelRole, EntityKind, EntityState, InputFrame, ShotEvent},
+    ticks,
     weapons::WeaponKind,
     TICK_DT,
 };
@@ -29,13 +30,15 @@ use combat::{Combat, Fired};
 pub const DUEL_TIME_LIMIT: Duration = Duration::from_secs(60);
 /// Grace per duelist per duel (capture-duel D15).
 pub const GRACE_PERIOD: Duration = Duration::from_secs(15);
-/// Max queued inputs per duelist; later ones are dropped.
-const MAX_PENDING_INPUTS: usize = 32;
+/// Max queued inputs per duelist (≈ 1 s); later ones are dropped.
+pub(crate) const MAX_PENDING_INPUTS: usize = ticks(1067) as usize;
 /// Most queued inputs one duelist may apply in a tick (plan input-budget D1):
 /// the input budget grows by one per tick up to this cap. It covers the
-/// client's longest catch-up burst (`MAX_FRAME_S` 0.25 s at `TICK_DT`, up to
-/// 8 frames); revisit it if either changes.
-const INPUT_BUDGET_CAP: u8 = 8;
+/// client's longest catch-up burst (`MAX_FRAME_S` 0.25 s: 8 frames at 30 Hz,
+/// 15 at 60 Hz) with a frame to spare (plan tick-60 D2); revisit it if either
+/// changes.
+pub(crate) const INPUT_BUDGET_CAP: u8 = ticks(267) as u8;
+const _: () = assert!(ticks(267) <= u8::MAX as u32);
 
 /// White starts at -z facing +z (yaw PI), black at +z facing -z (yaw 0).
 const WHITE_SPAWN: ([f32; 3], f32) = ([0.0, 0.0, -20.0], PI);

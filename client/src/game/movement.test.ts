@@ -2,12 +2,17 @@
 // same numbers (plan: docs/plans/movement-feel.md, M1-M10).
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import type { InputFrame } from "../net/protocol";
+import { TICK_DT, ticks, type InputFrame } from "../net/protocol";
 import {
   abilityFromWire,
   atRest,
   BODY_HALF,
+  BLINK_COOLDOWN,
   BODY_HEIGHT,
+  CHARGE_COOLDOWN,
+  CHARGE_TICKS,
+  DASH_COOLDOWN,
+  DASH_TICKS,
   GRAVITY,
   MAX_SPEED,
   readyAbility,
@@ -235,6 +240,8 @@ const ARENA: Aabb[] = JSON.parse(
 /** A frame with movement input and the trait key held or not (yaw 0, facing -z). */
 const ab = (move_x: number, move_z: number, ability: boolean): InputFrame => ({ ...input(move_x, move_z), ability });
 const tstep = (s: MotionState, i: InputFrame, t: Trait, boxes: readonly Aabb[] = []) => step(s, i, DT, boxes, t);
+/** One real tick: for tick-counted trait timings (plan tick-60 D4). */
+const ttick = (s: MotionState, i: InputFrame, t: Trait, boxes: readonly Aabb[] = []) => step(s, i, TICK_DT, boxes, t);
 const started = (s: MotionState, t: Trait) => s.ability.cooldown === traitCooldown(t);
 
 describe("trait edge, cooldown and the queen's dash (traits T2-T5, T8)", () => {
@@ -251,28 +258,28 @@ describe("trait edge, cooldown and the queen's dash (traits T2-T5, T8)", () => {
     expect(started(s, "dash")).toBe(false);
   });
 
-  test("T3: the cooldown allows the next start 90 frames after the press", () => {
+  test("T3: the cooldown allows the next start a cooldown after the press", () => {
     const run = (again: number) => {
       let s = atRest([0, 0, 0]);
       for (let frame = 1; frame <= again; frame++) {
-        s = tstep(s, ab(0, 0, frame === 1 || frame === again), "dash");
-        if (frame === 1) expect(s.ability.cooldown).toBe(90);
+        s = ttick(s, ab(0, 0, frame === 1 || frame === again), "dash");
+        if (frame === 1) expect(s.ability.cooldown).toBe(DASH_COOLDOWN);
       }
       return started(s, "dash");
     };
-    expect(run(90)).toBe(false);
-    expect(run(91)).toBe(true);
+    expect(run(DASH_COOLDOWN)).toBe(false);
+    expect(run(DASH_COOLDOWN + 1)).toBe(true);
   });
 
-  test("T4: a dash runs six frames at 20 m/s, then normal movement resumes", () => {
-    let s = tstep(atRest([0, 0, 0]), ab(0, 1, true), "dash");
-    expect(s.ability.active).toBe(5);
-    for (let i = 0; i < 5; i++) s = tstep(s, ab(0, 1, false), "dash");
+  test("T4: a dash runs 0.2 s at 20 m/s, then normal movement resumes", () => {
+    let s = ttick(atRest([0, 0, 0]), ab(0, 1, true), "dash");
+    expect(s.ability.active).toBe(DASH_TICKS - 1);
+    for (let i = 1; i < DASH_TICKS; i++) s = ttick(s, ab(0, 1, false), "dash");
     expect(s.ability.active).toBe(0);
     expect(s.pos[2]).toBeCloseTo(-4, 3);
     expect(s.vel[2]).toBeCloseTo(-20, 3);
-    expect(hspeed(tstep(s, ab(0, 1, false), "dash"))).toBeCloseTo(18, 3);
-    expect(hspeed(tstep(s, ab(0, 0, false), "dash"))).toBeCloseTo(20 - 50 / 30, 3);
+    expect(hspeed(ttick(s, ab(0, 1, false), "dash"))).toBeCloseTo(20 - 60 * TICK_DT, 3);
+    expect(hspeed(ttick(s, ab(0, 0, false), "dash"))).toBeCloseTo(20 - 50 * TICK_DT, 3);
   });
 
   test("T5: the queen dashes along the input or the facing", () => {
@@ -293,10 +300,12 @@ describe("trait edge, cooldown and the queen's dash (traits T2-T5, T8)", () => {
 
   test("T8b: a glancing dash slides along a wall", () => {
     const [c, h] = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)];
-    let s = tstep(atRest([19, 0, 0]), ab(c, h, true), "dash", ARENA);
-    for (let i = 0; i < 2; i++) s = tstep(s, ab(c, h, false), "dash", ARENA);
+    // 0.1 s of dashing: half of it.
+    const frames = ticks(100);
+    let s = ttick(atRest([19, 0, 0]), ab(c, h, true), "dash", ARENA);
+    for (let i = 1; i < frames; i++) s = ttick(s, ab(c, h, false), "dash", ARENA);
     expect(s.pos[0]).toBeCloseTo(19.6, 4);
-    expect(s.ability.active).toBe(3);
+    expect(s.ability.active).toBe(DASH_TICKS - frames);
     expect(s.vel[2]).toBeCloseTo(-10, 3);
   });
 });
@@ -314,15 +323,15 @@ describe("bishop and pawn traits (traits T6, T7)", () => {
     is(dir(ab(-1, 0, true)), -r, -r);
     is(dir(ab(1, -1, true)), r, r);
     is(dir(ab(0, 0, true)), -r, -r);
-    const s = tstep(atRest([0, 0, 0]), ab(1, 1, true), "diagonal_dash");
-    expect([s.ability.active, s.ability.cooldown]).toEqual([5, 90]);
+    const s = ttick(atRest([0, 0, 0]), ab(1, 1, true), "diagonal_dash");
+    expect([s.ability.active, s.ability.cooldown]).toEqual([DASH_TICKS - 1, DASH_COOLDOWN]);
   });
 
   test("T7: the pawn charges along its facing only", () => {
-    let s = tstep(atRest([0, 0, 0]), ab(1, 0, true), "charge");
-    expect([s.ability.active, s.ability.cooldown]).toEqual([14, 150]);
+    let s = ttick(atRest([0, 0, 0]), ab(1, 0, true), "charge");
+    expect([s.ability.active, s.ability.cooldown]).toEqual([CHARGE_TICKS - 1, CHARGE_COOLDOWN]);
     is(s.ability.dir, 0, -1);
-    for (let i = 0; i < 14; i++) s = tstep(s, ab(1, 0, false), "charge");
+    for (let i = 1; i < CHARGE_TICKS; i++) s = ttick(s, ab(1, 0, false), "charge");
     expect(s.ability.active).toBe(0);
     expect(s.pos[0]).toBeCloseTo(0, 3);
     expect(s.pos[2]).toBeCloseTo(-7, 3);
@@ -332,13 +341,13 @@ describe("bishop and pawn traits (traits T6, T7)", () => {
 
 describe("king blink (traits T9)", () => {
   test("T9: the king blinks one square along its input", () => {
-    let s = tstep(atRest([0, 0, 0]), ab(0, 0, true), "blink");
+    let s = ttick(atRest([0, 0, 0]), ab(0, 0, true), "blink");
     expect(s.pos[2]).toBeCloseTo(-4, 3);
     expect(s.pos[0]).toBeCloseTo(0, 3);
     expect(s.vel).toEqual([0, 0, 0]);
-    expect([s.ability.cooldown, s.ability.active]).toEqual([300, 0]);
-    s = tstep(atRest([0, 0, 0]), ab(1, 0, true), "blink");
-    expect(s.pos[0]).toBeCloseTo(4 + 2 / 30, 3);
+    expect([s.ability.cooldown, s.ability.active]).toEqual([BLINK_COOLDOWN, 0]);
+    s = ttick(atRest([0, 0, 0]), ab(1, 0, true), "blink");
+    expect(s.pos[0]).toBeCloseTo(4 + 60 * TICK_DT * TICK_DT, 3);
   });
 
   test("T9: a blink stops before walls and never crosses them", () => {

@@ -648,17 +648,24 @@ mod tests {
 
     #[test]
     fn duel_phase_json_shape() {
+        // Tick counts follow the rate (plan tick-60 D4): 400/1500 ms, 133/3500 ms.
+        let t = crate::ticks;
+        let expected = format!(
+            r#"{{"type":"duel","attacker":{{"color":"white","kind":"pawn"}},
+                "defender":{{"color":"black","kind":"pawn"}},
+                "arena":{{"name":"placeholder","boxes":[{{"min":[0.0,0.0,0.0],"max":[1.0,2.0,3.0]}}],"ramps":[]}},
+                "entity_id":7,"spawn_pos":[0.0,0.0,-20.0],"spawn_yaw":0.5,
+                "time_left_ms":60000,"waiting_for":null,"grace_ms":null,
+                "weapon":{{"kind":"pistol","interval_ticks":{},"magazine":8,"reload_ticks":{}}},
+                "enemy_weapon":{{"kind":"heavy","interval_ticks":{},"magazine":60,"reload_ticks":{}}}}}"#,
+            t(400),
+            t(1500),
+            t(133),
+            t(3500)
+        );
         assert_eq!(
             serde_json::to_value(duel_phase(None, None)).unwrap(),
-            json(
-                r#"{"type":"duel","attacker":{"color":"white","kind":"pawn"},
-                    "defender":{"color":"black","kind":"pawn"},
-                    "arena":{"name":"placeholder","boxes":[{"min":[0.0,0.0,0.0],"max":[1.0,2.0,3.0]}],"ramps":[]},
-                    "entity_id":7,"spawn_pos":[0.0,0.0,-20.0],"spawn_yaw":0.5,
-                    "time_left_ms":60000,"waiting_for":null,"grace_ms":null,
-                    "weapon":{"kind":"pistol","interval_ticks":12,"magazine":8,"reload_ticks":45},
-                    "enemy_weapon":{"kind":"heavy","interval_ticks":4,"magazine":60,"reload_ticks":105}}"#
-            )
+            json(&expected)
         );
     }
 

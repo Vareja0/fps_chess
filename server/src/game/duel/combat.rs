@@ -11,6 +11,7 @@ use shared::{
     chess::PieceKind,
     hitbox::{hitbox, Segment},
     protocol::{DuelEndReason, DuelRole},
+    ticks,
     weapons::{self, WeaponKind, WeaponStats},
     DUEL_HEALTH,
 };
@@ -18,10 +19,10 @@ use shared::{
 /// Eye above the feet; shots start here.
 pub const EYE_HEIGHT: f32 = 1.7;
 /// How far back a shot may be rewound (plan lag-compensation D2, ADR-0008):
-/// 300 ms at 30 Hz (plan adaptive-interpolation D5).
-pub const MAX_REWIND_TICKS: u64 = 9;
-/// Per-duelist position history kept for rewinds (1 s at 30 Hz).
-const HISTORY_TICKS: usize = 30;
+/// 300 ms (plan adaptive-interpolation D5, tick-60 D2).
+pub const MAX_REWIND_TICKS: u64 = ticks(300) as u64;
+/// Per-duelist position history kept for rewinds (1 s).
+const HISTORY_TICKS: usize = ticks(1000) as usize;
 
 /// How a duel ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -516,6 +517,13 @@ fn cylinder_entry(o: [f32; 3], d: [f32; 3], s: &Segment) -> Option<f32> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn k2_the_rewind_cap_and_history_hold_in_real_time() {
+        let hz = shared::TICK_RATE_HZ as f32;
+        assert!((MAX_REWIND_TICKS as f32 / hz - 0.3).abs() <= 0.5 / hz);
+        assert!((HISTORY_TICKS as f32 / hz - 1.0).abs() <= 0.5 / hz);
+    }
+
     use super::*;
     use shared::arena::{Ramp, Rise};
     use shared::chess::PieceKind::{self, *};
@@ -717,23 +725,24 @@ mod tests {
     }
 
     #[test]
-    fn rewind_is_capped_at_nine_ticks() {
-        // On the aim line at tick 31 only; off at every other tick (in
-        // particular at 11, the oldest entry at tick 40, and 32..=40).
-        let pos = |t: u64| if t == 31 { BLACK } else { [3.0, 0.0, 20.0] };
+    fn rewind_is_capped_at_300_ms() {
+        // Fire at tick 40; on the aim line only at the tick exactly the cap
+        // back (31 at 30 Hz, 22 at 60 Hz); off at every other tick.
+        let line = 40 - MAX_REWIND_TICKS;
+        let pos = move |t: u64| if t == line { BLACK } else { [3.0, 0.0, 20.0] };
         let mut capped = Sim::seeded(Pawn, Pawn, 7);
         run_until(&mut capped, 40, &pos);
         assert!(
             fire_at(&mut capped, 40, 0, pos(40)).hit,
-            "view tick 0 clamps to exactly 9 back: tick 31"
+            "view tick 0 clamps to exactly the cap back"
         );
-        // Present (off at 40) and one tick less rewind (off at 32) miss.
+        // Present (off at 40) and one tick less rewind (off) miss.
         let mut present = Sim::seeded(Pawn, Pawn, 7);
         run_until(&mut present, 40, &pos);
         assert!(!fire_at(&mut present, 40, 40, pos(40)).hit);
         let mut shorter = Sim::seeded(Pawn, Pawn, 7);
         run_until(&mut shorter, 40, &pos);
-        assert!(!fire_at(&mut shorter, 40, 32, pos(40)).hit);
+        assert!(!fire_at(&mut shorter, 40, line + 1, pos(40)).hit);
     }
 
     #[test]
@@ -820,13 +829,15 @@ mod tests {
 
     #[test]
     fn c5_the_fire_interval_counts_frames_not_ticks() {
-        // Pistol, interval 12: frames 1 and 13 pull, however they are batched.
-        let held = [at_black(true); 13];
+        // Pistol, interval 0.4 s: frames 1 and 1 + interval pull, however
+        // they are batched.
+        let p = pistol();
+        let held = vec![at_black(true); p as usize + 1];
         let mut burst = Combat::with_seed(Pawn, Pawn, 7);
         let step = burst.tick(1, [WHITE, BLACK], [&held, &[]], &[], &[]);
-        assert_eq!(step.shots.len(), 2, "13 frames in one tick");
+        assert_eq!(step.shots.len(), 2, "interval + 1 frames in one tick");
         let mut paced = Combat::with_seed(Pawn, Pawn, 7);
-        let pulls: Vec<u64> = (1..=13)
+        let pulls: Vec<u64> = (1..=p + 1)
             .filter(|&t| {
                 !paced
                     .tick(t, [WHITE, BLACK], [&held[..1], &[]], &[], &[])
@@ -834,14 +845,14 @@ mod tests {
                     .is_empty()
             })
             .collect();
-        assert_eq!(pulls, vec![1, 13], "one frame per tick");
+        assert_eq!(pulls, vec![1, p + 1], "one frame per tick");
     }
 
     #[test]
     fn c6_each_pull_rewinds_to_its_own_frames_view_tick() {
-        // On the aim line at tick 7 only; tick 12 applies 13 frames: a pull
-        // reporting view tick 7 (rewind 5: hit), 11 idle, a pull reporting
-        // view tick 10 (rewind 2: off the line, miss).
+        // On the aim line at tick 7 only; tick 12 applies a pistol interval
+        // + 1 frames: a pull reporting view tick 7 (rewind 5: hit), idle
+        // frames, a pull reporting view tick 10 (rewind 2: off the line, miss).
         let pos = |t: u64| if t == 7 { BLACK } else { [3.0, 0.0, 20.0] };
         let mut d = Combat::with_seed(Pawn, Pawn, 7);
         for t in 1..12 {
@@ -852,13 +863,25 @@ mod tests {
             ..at_black(fire)
         };
         let mut frames = vec![at(7, true)];
-        frames.extend([at(0, false); 11]);
+        frames.extend(vec![at(0, false); pistol() as usize - 1]);
         frames.push(at(10, true));
         let shots = d.tick(12, [WHITE, pos(12)], [&frames, &[]], &[], &[]).shots;
         assert_eq!(
             shots.iter().map(|s| s.hit).collect::<Vec<_>>(),
             vec![true, false]
         );
+    }
+
+    /// `ms` as ticks (plan tick-60 D4: tests count in real time).
+    fn t(ms: u32) -> u64 {
+        u64::from(ticks(ms))
+    }
+    /// Pistol, rifle/heavy fire intervals; pistol and rifle reloads.
+    fn pistol() -> u64 {
+        t(400)
+    }
+    fn rifle() -> u64 {
+        t(133)
     }
 
     fn duel(attacker: PieceKind, defender: PieceKind) -> Sim {
@@ -1043,13 +1066,14 @@ mod tests {
         let (a, b) = close(5.0);
         let mut d = duel(Rook, Pawn);
         d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true), false);
+        let r = rifle();
         let mut pulls = Vec::new();
-        for t in 1..=25 {
+        for tick in 1..=6 * r + 1 {
             if !d.tick(1, a, b, &[], &[]).shots.is_empty() {
-                pulls.push(t);
+                pulls.push(tick);
             }
         }
-        assert_eq!(pulls, vec![1, 5, 9, 13, 17, 21, 25]);
+        assert_eq!(pulls, (0..7).map(|k| 1 + k * r).collect::<Vec<_>>());
         assert_eq!(d.health(DuelRole::Defender), 100 - 7 * 14);
     }
 
@@ -1162,7 +1186,7 @@ mod tests {
     fn pistol_dirs(seed: u64, pulls: usize) -> Vec<[f32; 3]> {
         let mut d = Sim::seeded(Pawn, Pawn, seed);
         d.aim(DuelRole::Attacker, &frame(PI, chest(40.0), true), false);
-        (0..pulls * 12)
+        (0..pulls * pistol() as usize)
             .flat_map(|_| d.tick(1, WHITE, BLACK, &[], &[]).shots)
             .map(|s| s.dir)
             .collect()
@@ -1207,47 +1231,49 @@ mod tests {
 
     #[test]
     fn an_empty_magazine_reloads_by_itself_and_firing_resumes() {
+        // Pistol: 8 rounds, a pull every 0.4 s, a 1.5 s reload.
+        let (p, reload) = (pistol(), t(1500));
+        let last = 1 + 7 * p;
         let (mut d, a, b) = firing_away(Pawn, false);
-        let pulls: Vec<u64> = (1..=85).filter(|_| fired(&mut d, a, b)).collect();
-        assert_eq!(pulls, vec![1, 13, 25, 37, 49, 61, 73, 85]);
+        let pulls: Vec<u64> = (1..=last).filter(|_| fired(&mut d, a, b)).collect();
+        assert_eq!(pulls, (0..8).map(|k| 1 + k * p).collect::<Vec<_>>());
         let view = d.view(DuelRole::Attacker);
         assert_eq!((view.ammo, view.reloading), (0, true));
         assert!(
-            (86..=129).all(|_| !fired(&mut d, a, b)),
+            (last + 1..last + reload).all(|_| !fired(&mut d, a, b)),
             "no shot while reloading"
         );
-        assert!(
-            fired(&mut d, a, b),
-            "tick 130: reloaded and the trigger is held"
-        );
+        assert!(fired(&mut d, a, b), "reloaded and the trigger is held");
         let view = d.view(DuelRole::Attacker);
         assert_eq!((view.ammo, view.reloading), (7, false));
     }
 
     #[test]
     fn a_reload_request_refills_a_partly_used_magazine() {
+        let (r, reload) = (rifle(), t(2200));
         let (mut d, a, b) = firing_away(Rook, false);
-        assert_eq!((1..=9).filter(|_| fired(&mut d, a, b)).count(), 3);
+        assert_eq!((1..=2 * r + 1).filter(|_| fired(&mut d, a, b)).count(), 3);
         assert_eq!(d.view(DuelRole::Attacker).ammo, 22);
-        // Tick 10: reload asked with the trigger still held: no pull this tick.
+        // Next frame: reload asked with the trigger still held: no pull.
         d.aim(DuelRole::Attacker, &frame(PI, 0.0, true), true);
         assert!(!fired(&mut d, a, b));
         assert!(d.view(DuelRole::Attacker).reloading);
         // Asking again while reloading changes nothing.
         d.aim(DuelRole::Attacker, &frame(PI, 0.0, true), true);
-        assert!((11..=75).all(|_| !fired(&mut d, a, b)));
-        // Tick 76 = 10 + 66: full again and the held trigger fires; the
-        // request sent mid-reload was not queued for later.
+        assert!((1..reload).all(|_| !fired(&mut d, a, b)));
+        // A reload later: full again and the held trigger fires; the request
+        // sent mid-reload was not queued for later.
         assert!(fired(&mut d, a, b));
         assert_eq!(d.view(DuelRole::Attacker).ammo, 24);
         assert!(!d.view(DuelRole::Attacker).reloading);
-        assert_eq!((77..=84).filter(|_| fired(&mut d, a, b)).count(), 2);
+        assert_eq!((0..2 * r).filter(|_| fired(&mut d, a, b)).count(), 2);
     }
 
     #[test]
     fn a_reload_request_is_used_once() {
-        // Rook: interval 4, reload 66. Tick 1 fires (clock 1); tick 2 applies
-        // three frames, a reload request on the first only (clocks 2..=4).
+        // Rook: interval 133 ms, reload 2.2 s. Tick 1 fires (clock 1); tick 2
+        // applies three frames, a reload request on the first only (clocks 2..=4).
+        let (r, reload) = (rifle(), t(2200));
         let (mut d, a, b) = firing_away(Rook, false);
         fired(&mut d, a, b);
         let held = frame(PI, 0.0, true);
@@ -1262,13 +1288,13 @@ mod tests {
             "a request on the first of 3 frames still counts"
         );
         // One frame per tick from tick 3: clock = tick + 2. The reload ends
-        // at clock 2 + 66 = 68 (tick 66); the old request must not start
-        // another, so clocks 68..=100 fire every 4.
-        for _ in 3..=65 {
+        // at clock 2 + reload (tick `reload`); the old request must not
+        // start another, so the next 8 intervals hold 9 pulls.
+        for _ in 3..reload {
             fired(&mut d, a, b);
         }
-        let pulls = (66..=98).filter(|_| fired(&mut d, a, b)).count();
-        assert_eq!(pulls, 9, "every 4 frames from clock 68 to 100");
+        let pulls = (0..=8 * r).filter(|_| fired(&mut d, a, b)).count();
+        assert_eq!(pulls, 9, "every interval after the reload");
     }
 
     #[test]
@@ -1285,11 +1311,13 @@ mod tests {
         let (a, b) = close(5.0);
         let mut d = duel(Queen, Pawn);
         d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true), false);
-        let ended = (1..=40).find_map(|t| d.tick(1, a, b, &[], &[]).outcome.map(|o| (t, o)));
+        // Heavy, 18 per shot, a pull every 133 ms: the 6th pull kills.
+        let h = rifle();
+        let ended = (1..=10 * h).find_map(|t| d.tick(1, a, b, &[], &[]).outcome.map(|o| (t, o)));
         assert_eq!(
             ended,
             Some((
-                21,
+                1 + 5 * h,
                 Outcome {
                     winner: DuelRole::Attacker,
                     reason: DuelEndReason::Eliminated,
@@ -1306,7 +1334,7 @@ mod tests {
         let mut d = duel(Rook, Pawn);
         assert!(d.tick(1, a, b, &[], &[]).shots.is_empty());
         d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true), false);
-        let fired = (0..8)
+        let fired = (0..2 * rifle())
             .filter(|_| !d.tick(1, a, b, &[], &[]).shots.is_empty())
             .count();
         assert_eq!(fired, 2);
@@ -1320,7 +1348,7 @@ mod tests {
         let mut d = duel(Queen, Queen);
         d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true), false);
         d.aim(DuelRole::Defender, &frame(PI, chest(5.0), true), false);
-        let outcome = (0..40).find_map(|_| d.tick(1, a, b, &[], &[]).outcome);
+        let outcome = (0..10 * rifle()).find_map(|_| d.tick(1, a, b, &[], &[]).outcome);
         assert_eq!(
             outcome.map(|o| (o.winner, o.attacker_health, o.defender_health)),
             Some((DuelRole::Defender, 0, 0))

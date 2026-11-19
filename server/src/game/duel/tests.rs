@@ -195,96 +195,109 @@ fn while_a_duelist_is_away_only_its_grace_can_run_out() {
     }
 }
 
-#[test]
-fn at_most_32_inputs_wait_and_the_budget_applies_8_then_one_per_tick() {
-    // Plan input-budget B1: seqs 33..=40 are dropped by the queue cap at once.
-    let t0 = Instant::now();
-    let mut duel = start(t0);
-    for seq in 1..=40 {
-        duel.input(Color::White, frame(seq, 0.0, PI, false));
-    }
-    snapshot(duel.tick(1));
-    assert_eq!(duel.ack(Color::White), 8, "a full budget applies 8");
-    snapshot(duel.tick(2));
-    assert_eq!(duel.ack(Color::White), 9, "then one per tick");
-    for tick in 3..=25 {
-        snapshot(duel.tick(tick));
-    }
-    assert_eq!(duel.ack(Color::White), 32);
-    snapshot(duel.tick(26));
-    assert_eq!(duel.ack(Color::White), 32, "later inputs were dropped");
+/// The input budget cap and queue depth as frame counts (plan tick-60 D4).
+fn cap() -> u32 {
+    u32::from(INPUT_BUDGET_CAP)
+}
+fn queue() -> u32 {
+    MAX_PENDING_INPUTS as u32
 }
 
 #[test]
-fn each_empty_tick_banks_one_frame_up_to_8() {
+fn a_full_queue_drops_inputs_and_the_budget_applies_a_cap_then_one_per_tick() {
+    // Plan input-budget B1: inputs beyond the queue are dropped at once.
+    let (b, q) = (cap(), queue());
+    let t0 = Instant::now();
+    let mut duel = start(t0);
+    for seq in 1..=q + 8 {
+        duel.input(Color::White, frame(seq, 0.0, PI, false));
+    }
+    snapshot(duel.tick(1));
+    assert_eq!(duel.ack(Color::White), b, "a full budget applies the cap");
+    snapshot(duel.tick(2));
+    assert_eq!(duel.ack(Color::White), b + 1, "then one per tick");
+    for tick in 3..=u64::from(q - b + 1) {
+        snapshot(duel.tick(tick));
+    }
+    assert_eq!(duel.ack(Color::White), q);
+    snapshot(duel.tick(u64::from(q - b + 2)));
+    assert_eq!(duel.ack(Color::White), q, "later inputs were dropped");
+}
+
+#[test]
+fn each_empty_tick_banks_one_frame_up_to_the_cap() {
     // B4: spend the budget, idle 3 ticks: the next tick applies 4 (3 banked + its own).
+    let b = cap();
     let mut duel = start(Instant::now());
-    for seq in 1..=8 {
+    for seq in 1..=b {
         duel.input(Color::White, frame(seq, 0.0, PI, false));
     }
     snapshot(duel.tick(1));
     for tick in 2..=4 {
         snapshot(duel.tick(tick));
     }
-    for seq in 9..=20 {
+    for seq in b + 1..=b + 12 {
         duel.input(Color::White, frame(seq, 0.0, PI, false));
     }
     snapshot(duel.tick(5));
-    assert_eq!(duel.ack(Color::White), 12, "3 banked + 1");
-    // After 10 empty ticks the bank is capped: 8 apply at once, a 9th waits.
+    assert_eq!(duel.ack(Color::White), b + 4, "3 banked + 1");
+    // After more empty ticks than the cap the bank is full: the cap applies
+    // at once, one more waits.
     let mut duel = start(Instant::now());
-    for tick in 1..=10 {
+    for tick in 1..=u64::from(b + 2) {
         snapshot(duel.tick(tick));
     }
-    for seq in 1..=9 {
+    for seq in 1..=b + 1 {
         duel.input(Color::White, frame(seq, 0.0, PI, false));
     }
-    snapshot(duel.tick(11));
-    assert_eq!(duel.ack(Color::White), 8);
-    snapshot(duel.tick(12));
-    assert_eq!(duel.ack(Color::White), 9);
+    snapshot(duel.tick(u64::from(b + 3)));
+    assert_eq!(duel.ack(Color::White), b);
+    snapshot(duel.tick(u64::from(b + 4)));
+    assert_eq!(duel.ack(Color::White), b + 1);
 }
 
 #[test]
 fn a_takeover_of_a_present_seat_refills_its_budget() {
     // Plan D3: `back` on a present seat (a takeover) refills it too.
+    let b = cap();
     let t0 = Instant::now();
     let mut duel = start(t0);
-    for seq in 1..=8 {
+    for seq in 1..=b {
         duel.input(Color::White, frame(seq, 0.0, PI, false));
     }
     snapshot(duel.tick(1));
     duel.back(Color::White, t0);
-    for seq in 1..=8 {
+    for seq in 1..=b {
         duel.input(Color::White, frame(seq, 0.0, PI, false));
     }
     snapshot(duel.tick(2));
-    assert_eq!(duel.ack(Color::White), 8);
+    assert_eq!(duel.ack(Color::White), b);
 }
 
 #[test]
 fn a_non_finite_frame_spends_the_budget_like_any_frame() {
-    // Plan D2: 8 broken frames use the whole bank; the 9th waits a tick.
+    // Plan D2: a cap's worth of broken frames use the whole bank; one more waits.
     let mut duel = start(Instant::now());
-    for seq in 1..=9 {
+    for seq in 1..=cap() + 1 {
         duel.input(Color::White, frame(seq, f32::NAN, PI, false));
     }
     snapshot(duel.tick(1));
-    assert_eq!(duel.ack(Color::White), 8);
+    assert_eq!(duel.ack(Color::White), cap());
 }
 
 #[test]
 fn frames_over_the_budget_are_applied_on_later_ticks() {
-    // B5: 12 queued, 8 on tick 1, then 9, 10, 11, 12.
+    // B5: cap + 4 queued, the cap on tick 1, then one per tick.
+    let b = cap();
     let mut duel = start(Instant::now());
-    for seq in 1..=12 {
+    for seq in 1..=b + 4 {
         duel.input(Color::White, frame(seq, 0.0, PI, false));
     }
     snapshot(duel.tick(1));
-    assert_eq!(duel.ack(Color::White), 8);
+    assert_eq!(duel.ack(Color::White), b);
     for tick in 2..=5u32 {
         snapshot(duel.tick(u64::from(tick)));
-        assert_eq!(duel.ack(Color::White), 7 + tick);
+        assert_eq!(duel.ack(Color::White), b - 1 + tick);
     }
 }
 
@@ -306,10 +319,10 @@ fn z_after_flooding(per_tick: u32, ticks: u32) -> f32 {
 
 #[test]
 fn flooding_frames_does_not_move_a_duelist_faster_than_the_tick_rate() {
-    // B2: 4 frames per tick for 30 ticks apply at most 8 + 29 = 37 steps.
+    // B2: 4 frames per tick for 30 ticks apply at most cap + 29 steps.
     let flooded = z_after_flooding(4, 30);
     assert!(
-        flooded <= z_after_flooding(1, 37) + 1e-4,
+        flooded <= z_after_flooding(1, cap() + 29) + 1e-4,
         "flooded z {flooded}"
     );
     assert!(
@@ -320,15 +333,16 @@ fn flooding_frames_does_not_move_a_duelist_faster_than_the_tick_rate() {
 
 #[test]
 fn flooding_frames_does_not_recharge_a_trait_faster() {
-    // B3: a queen sending 4 frames per tick, Shift on during odd ticks, for 120
-    // ticks gets at most 127 steps, so at most 2 dashes (90-step cooldown).
-    // The lower bound stays 1: which frames survive the queue cap decides
-    // whether the second press lands.
+    // B3: a queen sending 4 frames per tick, Shift on during odd ticks, for
+    // 4/3 of a dash cooldown gets at most cap + that - 1 steps, so at most 2
+    // dashes. The lower bound stays 1: which frames survive the queue cap
+    // decides whether the second press lands.
+    let ticks = 4 * u32::from(movement::DASH_COOLDOWN) / 3;
     let mut duel = start_with(Instant::now(), PieceKind::Queen, [0, 0]);
     let mut seq = 0;
     let mut before = 0;
     let mut starts = 0;
-    for tick in 1..=120u32 {
+    for tick in 1..=ticks {
         for _ in 0..4 {
             seq += 1;
             duel.input(Color::White, press(seq, tick % 2 == 1));
@@ -346,39 +360,40 @@ fn flooding_frames_does_not_recharge_a_trait_faster() {
 #[test]
 fn a_returning_seat_gets_a_full_budget_and_the_other_keeps_its_own() {
     // B6.
+    let b = cap();
     let t0 = Instant::now();
     let mut duel = start(t0);
-    for seq in 1..=8 {
+    for seq in 1..=b {
         duel.input(Color::White, frame(seq, 0.0, PI, false));
         duel.input(Color::Black, frame(seq, 0.0, 0.0, false));
     }
     snapshot(duel.tick(1));
-    assert_eq!(duel.ack(Color::Black), 8);
+    assert_eq!(duel.ack(Color::Black), b);
     duel.away(Color::White, t0);
     duel.back(Color::White, t0 + secs(1));
-    for seq in 1..=8 {
+    for seq in 1..=b {
         duel.input(Color::White, frame(seq, 0.0, PI, false));
     }
-    duel.input(Color::Black, frame(9, 0.0, 0.0, false));
-    duel.input(Color::Black, frame(10, 0.0, 0.0, false));
+    duel.input(Color::Black, frame(b + 1, 0.0, 0.0, false));
+    duel.input(Color::Black, frame(b + 2, 0.0, 0.0, false));
     snapshot(duel.tick(2));
     assert_eq!(
         duel.ack(Color::White),
-        8,
+        b,
         "the returning seat's budget is full"
     );
     assert_eq!(
         duel.ack(Color::Black),
-        9,
+        b + 1,
         "the other seat's budget grew by one"
     );
 }
 
 #[test]
 fn a_fire_on_an_earlier_frame_of_a_tick_still_fires() {
-    // Plan per-frame-fire C7: 8 frames apply on tick 1, only frame 3 fires.
+    // Plan per-frame-fire C7: a cap of frames apply on tick 1, only frame 3 fires.
     let mut duel = start(Instant::now());
-    for seq in 1..=8 {
+    for seq in 1..=cap() {
         duel.input(Color::White, frame(seq, 0.0, PI, seq == 3));
     }
     let (_, shots) = snapshot(duel.tick(1));
@@ -389,13 +404,14 @@ fn a_fire_on_an_earlier_frame_of_a_tick_still_fires() {
 
 #[test]
 fn a_non_finite_frame_never_fires_but_still_steps_the_weapon() {
-    // Pistol, interval 12: frame 1 pulls; frames 2..=12 are broken (NaN yaw)
-    // with fire held; frame 13 pulls only if the broken frames counted.
+    // Pistol, interval 0.4 s: frame 1 pulls; the frames up to the interval
+    // are broken (NaN yaw) with fire held; the next pulls only if they counted.
+    let p = ticks(400);
     let mut duel = start(Instant::now());
     let mut pulls = Vec::new();
-    for seq in 1..=13u32 {
+    for seq in 1..=p + 1 {
         let mut f = frame(seq, 0.0, PI, true);
-        if (2..=12).contains(&seq) {
+        if (2..=p).contains(&seq) {
             f.yaw = f32::NAN;
         }
         duel.input(Color::White, f);
@@ -404,7 +420,7 @@ fn a_non_finite_frame_never_fires_but_still_steps_the_weapon() {
             pulls.push(seq);
         }
     }
-    assert_eq!(pulls, vec![1, 13]);
+    assert_eq!(pulls, vec![1, p + 1]);
 }
 
 #[test]
@@ -432,20 +448,21 @@ fn a_pull_starts_where_its_frame_left_the_shooter() {
 
 #[test]
 fn a_fire_frame_over_the_budget_fires_on_a_later_tick() {
-    // B7: frame 9 is applied, and fires, on tick 2.
+    // B7: the frame after the cap is applied, and fires, on tick 2.
+    let b = cap();
     let mut duel = start(Instant::now());
-    for seq in 1..=8 {
+    for seq in 1..=b {
         duel.input(Color::White, frame(seq, 0.0, PI, false));
     }
     duel.input(
         Color::White,
         InputFrame {
             view_tick: 2,
-            ..frame(9, 0.0, PI, true)
+            ..frame(b + 1, 0.0, PI, true)
         },
     );
     let (_, shots) = snapshot(duel.tick(1));
-    assert!(shots.is_empty(), "frame 9 waits");
+    assert!(shots.is_empty(), "the frame over the cap waits");
     let (_, shots) = snapshot(duel.tick(2));
     assert_eq!(shots.len(), 1);
     assert_eq!(shots[0].shooter, 1);
@@ -493,26 +510,31 @@ fn a_rejoined_seat_counts_inputs_from_one_again() {
 fn shots_are_reported_by_net_id_and_a_kill_ends_the_duel() {
     let t0 = Instant::now();
     let mut duel = start_with(t0, PieceKind::Queen, [0, 0]);
-    // The queen walks up to about 5 m, then fires at the chest.
-    for seq in 1..=130 {
+    // The queen walks for 4.33 s, to about 5 m, then fires at the chest.
+    let walk = ticks(4333);
+    let mut z = -20.0;
+    for seq in 1..=walk {
         duel.input(Color::White, frame(seq, 1.0, PI, false));
-        snapshot(duel.tick(u64::from(seq)));
+        let (entities, _) = snapshot(duel.tick(u64::from(seq)));
+        z = pos_of(&entities, 1)[2];
     }
-    let mut fire = frame(131, 0.0, PI, true);
-    fire.pitch = -(0.7_f32 / 5.33).atan();
-    fire.view_tick = 131; // the processing tick: rewind 0, today's geometry (plan G2)
+    let mut fire = frame(walk + 1, 0.0, PI, true);
+    fire.pitch = -(0.7_f32 / (20.0 - z)).atan();
+    // The processing tick: rewind 0, today's geometry (plan G2).
+    fire.view_tick = u64::from(walk + 1);
     duel.input(Color::White, fire.clone());
-    let first = duel.tick(131);
+    let first = duel.tick(u64::from(walk + 1));
     let (_, shots) = snapshot(first);
     assert_eq!(shots.len(), 1);
     assert_eq!((shots[0].shooter, shots[0].hit), (1, Some(2)));
     // The client keeps sending its held fire frame, one per tick.
-    let over = (0..40u32).find_map(|i| {
-        let mut held = frame(132 + i, 0.0, PI, true);
+    let over = (0..ticks(1333)).find_map(|i| {
+        let seq = walk + 2 + i;
+        let mut held = frame(seq, 0.0, PI, true);
         held.pitch = fire.pitch;
-        held.view_tick = 132 + u64::from(i);
+        held.view_tick = u64::from(seq);
         duel.input(Color::White, held);
-        match duel.tick(132 + u64::from(i)) {
+        match duel.tick(u64::from(seq)) {
             Tick::Over(o) => Some(o),
             Tick::Snapshot { .. } => None,
         }
@@ -558,30 +580,33 @@ fn walking_builds_up_speed_instead_of_starting_at_full_speed() {
     duel.input(Color::White, frame(1, 1.0, PI, false));
     let (entities, _) = snapshot(duel.tick(1));
     let white = body(&entities, 1);
+    // One tick of ground acceleration (60 m/s²).
+    let dv = movement::GROUND_ACCEL * TICK_DT;
     assert!(
-        (white.pos[2] - (-20.0 + 2.0 / 30.0)).abs() < 1e-4,
+        (white.pos[2] - (-20.0 + dv * TICK_DT)).abs() < 1e-4,
         "got {}",
         white.pos[2]
     );
-    assert!((white.vel[2] - 2.0).abs() < 1e-4);
+    assert!((white.vel[2] - dv).abs() < 1e-4);
     assert!(white.on_ground);
 }
 
 #[test]
-fn a_jump_lifts_the_body_and_neutral_frames_bring_it_down_on_tick_19() {
+fn a_jump_lifts_the_body_and_neutral_frames_bring_it_down_after_0_65_s() {
     let t0 = Instant::now();
     let mut duel = start(t0);
     duel.input(Color::White, jump(1));
     let (entities, _) = snapshot(duel.tick(1));
     let white = body(&entities, 1);
+    let dt = TICK_DT;
     assert!(
-        (white.pos[1] - 6.5 / 30.0 + 20.0 / 900.0).abs() < 1e-4,
+        (white.pos[1] - (movement::JUMP_SPEED * dt - movement::GRAVITY * dt * dt)).abs() < 1e-4,
         "y {}",
         white.pos[1]
     );
     assert!(!white.on_ground);
     let mut landed = None;
-    for seq in 2..=40 {
+    for seq in 2..=ticks(1500) {
         duel.input(Color::White, frame(seq, 0.0, PI, false)); // neutral
         let (entities, _) = snapshot(duel.tick(u64::from(seq)));
         if body(&entities, 1).on_ground {
@@ -589,7 +614,9 @@ fn a_jump_lifts_the_body_and_neutral_frames_bring_it_down_on_tick_19() {
             break;
         }
     }
-    assert_eq!(landed, Some(19));
+    // 2 × 6.5 / 20 = 0.65 s in the air, within a tick (19 ticks at 30 Hz).
+    let secs = landed.expect("landed") as f32 * TICK_DT;
+    assert!((secs - 0.65).abs() <= TICK_DT, "landed after {secs} s");
 }
 
 #[test]
@@ -620,18 +647,19 @@ fn press(seq: u32, ability: bool) -> InputFrame {
 
 #[test]
 fn the_server_enforces_trait_cooldowns_however_often_the_key_is_pressed() {
-    // A queen pressing Shift every other frame for 4 s dashes on frames 1 and 91 only.
+    // A queen pressing Shift every other frame for 4 s dashes on frame 1 and
+    // a cooldown later only.
     let t0 = Instant::now();
     let mut duel = start_with(t0, PieceKind::Queen, [0, 0]);
     let mut starts = Vec::new();
-    for seq in 1..=120 {
+    for seq in 1..=ticks(4000) {
         duel.input(Color::White, press(seq, seq % 2 == 1));
         let (entities, _) = snapshot(duel.tick(u64::from(seq)));
         if body(&entities, 1).ability.cooldown == movement::DASH_COOLDOWN {
             starts.push(seq);
         }
     }
-    assert_eq!(starts, vec![1, 91]);
+    assert_eq!(starts, vec![1, 1 + u32::from(movement::DASH_COOLDOWN)]);
 }
 
 #[test]
@@ -645,7 +673,10 @@ fn each_seat_moves_with_its_own_pieces_trait() {
     };
     // White spawns at z = -20 facing +z.
     let (z, cooldown) = after_one_press(PieceKind::Pawn);
-    assert!((z - (-20.0 + 14.0 / 30.0)).abs() < 1e-4, "charge: {z}");
+    assert!(
+        (z - (-20.0 + movement::CHARGE_SPEED * TICK_DT)).abs() < 1e-4,
+        "charge: {z}"
+    );
     assert_eq!(cooldown, movement::CHARGE_COOLDOWN);
     let (z, cooldown) = after_one_press(PieceKind::King);
     assert!((z - (-16.0)).abs() < 1e-4, "blink: {z}");
@@ -673,7 +704,7 @@ fn a_duelist_walks_up_a_crypt_ramp_onto_its_platform() {
     // z ≈ -18, strafe round the divider wall's end to x 14, then up the ramp.
     let mut duel = start(Instant::now());
     let mut me = [0.0, 0.0, -20.0];
-    for seq in 1..=150 {
+    for seq in 1..=ticks(5000) {
         // Forward is let go early: the ~0.6 m slide ends near z -18, past
         // the divider wall's spawn end (z -17.2).
         let (move_x, move_z) = if me[2] < -18.7 && me[0] < 1.0 {

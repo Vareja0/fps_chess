@@ -14,7 +14,7 @@ use futures_util::{stream::SplitSink, SinkExt, StreamExt};
 use shared::{
     chess::{Color, GameResult, ResultReason},
     protocol::{AccountSummary, ClientMessage, ServerMessage},
-    wire, TICK_RATE_HZ,
+    ticks, wire, TICK_RATE_HZ,
 };
 use tokio::sync::mpsc;
 
@@ -24,8 +24,9 @@ use crate::{
     AppState,
 };
 
-/// Event queue depth per session. Snapshots are dropped when full.
-const EVENT_BUFFER: usize = 64;
+/// Event queue depth per session (≈ 2 s of snapshots, plan tick-60 D2).
+/// Snapshots are dropped when full.
+const EVENT_BUFFER: usize = ticks(2133) as usize;
 
 enum State {
     Idle,

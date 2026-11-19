@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { DuelEndReason, DuelRole, GameResult, PieceKind, ResultReason, WeaponKind } from "../net/protocol";
 import { accountText, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, traitHud, traitName, weaponName } from "./text";
-import { readyAbility, type AbilityState } from "../game/movement";
+import { DASH_COOLDOWN, readyAbility, type AbilityState } from "../game/movement";
 
 const r = (winner: GameResult["winner"], reason: ResultReason): GameResult => ({ winner, reason });
 
@@ -207,14 +207,14 @@ describe("traitHud (plan traits D12, C2)", () => {
   });
 
   test("a running dash: not ready, full cooldown left, active", () => {
-    expect(traitHud("dash", ability({ cooldown: 90, active: 5 }))).toEqual({
+    expect(traitHud("dash", ability({ cooldown: DASH_COOLDOWN, active: 5 }))).toEqual({
       name: "Dash",
       ready: false,
       cooldown: 1,
       active: true,
     });
-    const later = traitHud("dash", ability({ cooldown: 89 }));
-    expect(later.cooldown).toBeCloseTo(89 / 90, 6);
+    const later = traitHud("dash", ability({ cooldown: DASH_COOLDOWN - 1 }));
+    expect(later.cooldown).toBeCloseTo((DASH_COOLDOWN - 1) / DASH_COOLDOWN, 6);
     expect(later.active).toBe(false);
   });
 

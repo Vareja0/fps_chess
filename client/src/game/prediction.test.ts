@@ -1,10 +1,11 @@
 import { describe, expect, test } from "vitest";
-import type { Aabb, InputFrame, Vec3 } from "../net/protocol";
-import { frameFor, neutralFrame, readyAbility, type MotionState } from "./movement";
+import { TICK_DT, ticks, type Aabb, type InputFrame, type Vec3 } from "../net/protocol";
+import { DASH_COOLDOWN, frameFor, neutralFrame, readyAbility, type MotionState } from "./movement";
 import { Predictor } from "./prediction";
 
-/** One tick from rest at 60 m/s²: 2 m/s, so 2/30 m. */
-const FIRST_TICK = 2 / 30;
+/** One tick from rest at 60 m/s²: 60 × dt m/s, moving that × dt (plan tick-60 D4). */
+const FIRST_SPEED = 60 * TICK_DT;
+const FIRST_TICK = FIRST_SPEED * TICK_DT;
 
 const forward = (seq: number): InputFrame => ({
   seq,
@@ -31,7 +32,7 @@ describe("Predictor with a trait (plan traits D11, C1)", () => {
     p.setTrait("dash");
     p.apply(dash(1));
     expect(p.state.vel[2]).toBeCloseTo(-20, 3);
-    expect(p.state.ability.cooldown).toBe(90);
+    expect(p.state.ability.cooldown).toBe(DASH_COOLDOWN);
   });
 
   test("with no trait set, the key does nothing", () => {
@@ -39,7 +40,7 @@ describe("Predictor with a trait (plan traits D11, C1)", () => {
     p.reset([0, 0, 0]);
     p.apply(dash(1));
     expect(p.state.ability.cooldown).toBe(0);
-    expect(p.state.vel[2]).toBeCloseTo(-2, 3);
+    expect(p.state.vel[2]).toBeCloseTo(-FIRST_SPEED, 3);
   });
 
   test("reconcile replays an unacked dash exactly", () => {
@@ -65,7 +66,8 @@ describe("Predictor on the motion state", () => {
   test("builds up speed like the server", () => {
     const p = new Predictor();
     p.reset([0, 0, 0]);
-    for (let seq = 1; seq <= 4; seq++) p.apply(forward(seq));
+    // 8 m/s at 60 m/s² takes 0.133 s.
+    for (let seq = 1; seq <= Math.ceil(8 / FIRST_SPEED); seq++) p.apply(forward(seq));
     expect(Math.hypot(p.state.vel[0], p.state.vel[2])).toBeCloseTo(8, 3);
   });
 
@@ -104,9 +106,10 @@ describe("Predictor on the motion state", () => {
     p.apply(forward(2));
     // Server applied seq 1 but says we were already moving faster and 1 m to the right.
     p.reconcile(server([1, 0, -FIRST_TICK], [0, 0, -6]), 1);
-    // Replaying seq 2 from vel -6: speed 8, moved 8/30.
-    expect(p.state.vel[2]).toBeCloseTo(-8, 4);
-    near(p.state.pos, [1, 0, -FIRST_TICK - 8 / 30]);
+    // Replaying seq 2 from vel -6: one tick's acceleration (capped at 8), moved that × dt.
+    const speed = Math.min(8, 6 + FIRST_SPEED);
+    expect(p.state.vel[2]).toBeCloseTo(-speed, 4);
+    near(p.state.pos, [1, 0, -FIRST_TICK - speed * TICK_DT]);
   });
 
   test("a correction moves the whole blend", () => {
@@ -115,7 +118,7 @@ describe("Predictor on the motion state", () => {
     p.apply(forward(1));
     p.apply(forward(2));
     const before = p.drawn(0.5);
-    p.reconcile(server([1, 0, -FIRST_TICK], [0, 0, -2]), 1);
+    p.reconcile(server([1, 0, -FIRST_TICK], [0, 0, -FIRST_SPEED]), 1);
     near(p.drawn(0.5), [before[0] + 1, before[1], before[2]]);
   });
 
@@ -153,12 +156,14 @@ describe("collision with the arena (plan arena V1)", () => {
     p.reset([0, 0, 27]);
     p.setArena([northWall]);
     let hit: number | null = null;
-    for (let seq = 1; seq <= 10; seq++) {
+    for (let seq = 1; seq <= ticks(333); seq++) {
       p.apply(north(seq));
       expect(p.state.pos[2]).toBeLessThanOrEqual(27.6 + 1e-4);
       if (hit === null && p.state.vel[2] === 0) hit = seq;
     }
-    expect(hit).toBe(4);
+    // 0.6 m from rest at 60 m/s²: about 0.14 s (tick 4 at 30 Hz).
+    expect(hit! * TICK_DT).toBeGreaterThan(0.1);
+    expect(hit! * TICK_DT).toBeLessThan(0.2);
     expect(p.state.pos[2]).toBeCloseTo(27.6, 4);
   });
 
@@ -166,13 +171,16 @@ describe("collision with the arena (plan arena V1)", () => {
     const p = new Predictor();
     p.reset([0, 0, 27]);
     p.setArena([northWall]);
-    for (let seq = 1; seq <= 4; seq++) p.apply(north(seq));
+    // 0.2 s north from 27: at the wall by then.
+    const frames = ticks(200);
+    for (let seq = 1; seq <= frames; seq++) p.apply(north(seq));
     const at = p.state;
     p.setArena([northWall]); // the same arena again: no rebuild, no reset
     expect(p.state).toEqual(at);
     // An unacked push into the wall, replayed after a reconcile, still stops at it.
-    p.apply(north(5));
-    p.reconcile(server([0, 0, 27.5], [0, 0, 2]), 4);
+    p.apply(north(frames + 1));
+    // 2 cm short, moving north: one replayed frame reaches the wall.
+    p.reconcile(server([0, 0, 27.58], [0, 0, 2]), frames);
     expect(p.state.pos[2]).toBeCloseTo(27.6, 4);
   });
 });

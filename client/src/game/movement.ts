@@ -3,6 +3,7 @@
 // doubles where the server uses f32; reconciliation absorbs the difference.
 // Plans: docs/plans/movement-feel.md, docs/plans/arena.md.
 import type { AbilityWire, Aabb, InputFrame, PieceKind, Ramp, Vec3 } from "../net/protocol";
+import { ticks } from "../net/protocol";
 import { rampSurface } from "./arena";
 
 export const MAX_SPEED = 8;
@@ -61,15 +62,15 @@ export function traitFor(kind: PieceKind): Trait {
 }
 
 export const CHARGE_SPEED = 14;
-export const CHARGE_TICKS = 15;
-export const CHARGE_COOLDOWN = 150;
+export const CHARGE_TICKS = ticks(500);
+export const CHARGE_COOLDOWN = ticks(5000);
 export const DASH_SPEED = 20;
-export const DASH_TICKS = 6;
-export const DASH_COOLDOWN = 90;
+export const DASH_TICKS = ticks(200);
+export const DASH_COOLDOWN = ticks(3000);
 export const SPRINT_SPEED = 13;
 export const SPRINT_TURN = Math.PI / 2;
 export const BLINK_DISTANCE = 4;
-export const BLINK_COOLDOWN = 300;
+export const BLINK_COOLDOWN = ticks(10_000);
 export const BLINK_STEP = 0.1;
 
 /** Frames after a start before the trait may start again (0: none); mirror of `trait_cooldown`. */
