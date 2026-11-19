@@ -25,15 +25,17 @@ health and name (shown or derivable from positions); shots (already public event
 ## Expected behaviours (tests)
 
 `server/src/game/duel/tests.rs`:
-- H1: a queen (White) dashes and fires once (pistol? no — the queen has the heavy weapon) at tick 1; in
-  `visible_to(White, …)` White's entity has the dash cooldown, its active dash and ammo 59; Black's entity (the
-  defender, untouched) has default ability, ammo 0, reloading false while its real ammo is 8. In
-  `visible_to(Black, …)` White's entity has default ability, ammo 0, reloading false, and Black's own ammo is 8.
+- H1: White plays a queen (dash, heavy weapon: 60 rounds), Black a pawn (pistol: 8 rounds). Tick 1 applies one White
+  frame that presses Shift and fires. In `visible_to(White, …)` White's own entity has `cooldown = DASH_COOLDOWN`,
+  `active = DASH_TICKS − 1` and ammo 59, and Black's entity has a default ability, ammo 0 and `reloading` false
+  (its real ammo is 8). In `visible_to(Black, …)` Black's own entity has ammo 8, and White's entity has a default
+  ability, ammo 0 and `reloading` false.
 - H2: positions, velocities, yaw, health and names are identical in both views.
 
 `server/src/game/tests.rs` (match, through the sessions):
-- H3: after White's queen-less pawn presses Shift (charge) in a duel, White's snapshot shows its own charge cooldown
-  and Black's snapshot shows White's entity with cooldown 0 and ammo 0.
+- H3: in a match duel (White pawn takes Black pawn), White sends a Shift frame (the pawn's charge): the snapshot that
+  acknowledges it shows White its own `cooldown = CHARGE_COOLDOWN`; Black's snapshot of the same tick shows White's
+  entity with cooldown 0 and ammo 0.
 
 ## Edge cases
 
