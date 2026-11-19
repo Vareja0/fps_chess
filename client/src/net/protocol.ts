@@ -1,7 +1,7 @@
 // Mirror of `shared/src/protocol.rs` and constants in `shared/src/lib.rs`
 // and `shared/src/chess.rs`. Change both sides together.
 
-export const TICK_RATE_HZ = 30;
+export const TICK_RATE_HZ = 60;
 export const TICK_DT = 1 / TICK_RATE_HZ;
 /** `ms` as ticks at `hz`, rounded to the nearest (mirror of `shared::ticks_at`). */
 export const ticksAt = (ms: number, hz: number): number => Math.floor((ms * hz + 500) / 1000);

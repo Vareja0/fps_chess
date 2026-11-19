@@ -17,3 +17,7 @@ test("K1: ticks round a duration to the nearest tick at any rate (mirror of shar
   }
   expect(ticks(1000)).toBe(TICK_RATE_HZ);
 });
+
+test("K3: the client ticks at 60 Hz, like the server", () => {
+  expect(TICK_RATE_HZ).toBe(60);
+});

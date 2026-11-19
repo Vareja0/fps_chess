@@ -13,7 +13,7 @@ pub mod weapons;
 pub mod wire;
 
 /// Server simulation rate. Client sends one input frame per tick.
-pub const TICK_RATE_HZ: u32 = 30;
+pub const TICK_RATE_HZ: u32 = 60;
 
 /// Seconds simulated by one tick.
 pub const TICK_DT: f32 = 1.0 / TICK_RATE_HZ as f32;
