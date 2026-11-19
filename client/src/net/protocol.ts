@@ -3,6 +3,10 @@
 
 export const TICK_RATE_HZ = 30;
 export const TICK_DT = 1 / TICK_RATE_HZ;
+/** `ms` as ticks at `hz`, rounded to the nearest (mirror of `shared::ticks_at`). */
+export const ticksAt = (ms: number, hz: number): number => Math.floor((ms * hz + 500) / 1000);
+/** `ms` as ticks at `TICK_RATE_HZ` (mirror of `shared::ticks`, plan tick-60 D1). */
+export const ticks = (ms: number): number => ticksAt(ms, TICK_RATE_HZ);
 export const SQUARE_SIZE = 4;
 export const DUEL_HEALTH = 100;
 
