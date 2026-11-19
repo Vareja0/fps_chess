@@ -280,7 +280,9 @@ mod tests {
             .collect();
         assert_eq!(platforms.len(), 2);
         for r in &arena.ramps {
-            // The high end's face meets a platform's near face at its top height.
+            // The high end's face meets a platform's near face flush, at its
+            // top height: a ramp ending inside the platform leaves a lip the
+            // body cannot step over (plan tick-60: found at 60 Hz).
             let meets = platforms.iter().any(|p| {
                 let face = match r.rise {
                     Rise::PosX => (r.max[0] - p.min[0]).abs(),
@@ -288,7 +290,7 @@ mod tests {
                     Rise::PosZ => (r.max[2] - p.min[2]).abs(),
                     Rise::NegZ => (r.min[2] - p.max[2]).abs(),
                 };
-                face < 0.05 && (r.max[1] - p.max[1]).abs() < 1e-3
+                face < 1e-3 && (r.max[1] - p.max[1]).abs() < 1e-3
             });
             assert!(meets, "{r:?} leads onto no platform");
             // No other box intrudes on the ramp by more than 5 cm.

@@ -157,15 +157,19 @@ describe("crypt: the shipped model fits its generated boxes", () => {
     expect(roots.map((n) => n.getName()).sort()).toEqual(expected.sort());
   });
 
-  test("each solid's bounds are its box within 2 cm; a ramp's footprint too, its top within 10 cm (ramps D3)", () => {
+  test("each solid's bounds are its box within 2 cm; a ramp's footprint too (its high end may be trimmed up to 5 cm to meet its platform flush), its top within 10 cm (ramps D3)", () => {
     shapes.forEach((shape: { box?: Box; ramp?: Box }, i: number) => {
       const node = root(solidName(i));
       if (shape.box) return expectBounds(node, shape.box);
       const { min, max } = getBounds(node);
       const r = shape.ramp!;
+      // The high end: compose trims it back to the platform's near face (plan tick-60).
+      const ends: Record<string, [number, string]> = { pos_x: [0, "max"], neg_x: [0, "min"], pos_z: [2, "max"], neg_z: [2, "min"] };
+      const high = ends[(r as Box & { rise: string }).rise];
+      const tolerance = (a: number, end: "min" | "max") => (a === high[0] && end === high[1] ? 0.05 : TOLERANCE);
       for (const a of [0, 2]) {
-        expect(Math.abs(min[a] - r.min[a])).toBeLessThanOrEqual(TOLERANCE);
-        expect(Math.abs(max[a] - r.max[a])).toBeLessThanOrEqual(TOLERANCE);
+        expect(Math.abs(min[a] - r.min[a])).toBeLessThanOrEqual(tolerance(a, "min"));
+        expect(Math.abs(max[a] - r.max[a])).toBeLessThanOrEqual(tolerance(a, "max"));
       }
       expect(Math.abs(min[1] - r.min[1])).toBeLessThanOrEqual(TOLERANCE);
       expect(Math.abs(max[1] - r.max[1])).toBeLessThanOrEqual(0.1);
