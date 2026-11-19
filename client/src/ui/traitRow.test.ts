@@ -92,7 +92,13 @@ describe("TraitRow (plan trait-row-reset)", () => {
     trait.set(view({ ready: true, cooldown: null }));
     clearLog();
     trait.set(view({ ready: false, cooldown: 0.4 }));
-    expect(writes()).not.toContain("ring.--p=0.4");
+    expect(writes()).toEqual(["row.ready=false", "ring.hidden=false"]);
+  });
+
+  test("a running trait is shown active, not ready, even when it could start", () => {
+    trait.set(view({ ready: true, active: true }));
+    expect(row.classes.has("ready")).toBe(false);
+    expect(row.classes.has("active")).toBe(true);
   });
 
   test("R5: after null, the next duel's first view is applied in full", () => {

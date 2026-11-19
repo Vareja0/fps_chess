@@ -216,8 +216,7 @@ export class Hud {
     if (reloading) this.reloadRing.style.setProperty("--p", String(w.reloadProgress));
   }
 
-  /** Our trait and its cooldown (plan traits D12); null outside a duel. Writes only on change. */
-  /** The trait row; `null` outside a duel clears it (plan trait-row-reset). */
+  /** Our trait and its cooldown (plan traits D12); `null` outside a duel clears the row; writes only on change (plan trait-row-reset). */
   setTrait(view: TraitHudView | null): void {
     this.traitRow.set(view);
   }
