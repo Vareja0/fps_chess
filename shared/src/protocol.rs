@@ -126,7 +126,9 @@ pub struct EntityState {
     /// client reconciles exactly (ADR-0007).
     pub vel: [f32; 3],
     pub on_ground: bool,
-    /// The trait's state, part of the motion state (plan traits D2).
+    /// The trait's state, part of the motion state (plan traits D2). Only
+    /// the recipient's own entity carries it; the enemy's is a default
+    /// (plan hide-enemy-state D1), as are its `ammo` and `reloading`.
     pub ability: crate::movement::AbilityState,
     pub yaw: f32,
 }

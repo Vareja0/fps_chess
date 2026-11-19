@@ -37,6 +37,13 @@ health and name (shown or derivable from positions); shots (already public event
   acknowledges it shows White its own `cooldown = CHARGE_COOLDOWN`; Black's snapshot of the same tick shows White's
   entity with cooldown 0 and ammo 0.
 
+## Notes (plan review)
+
+- The enemy's `ammo`/`reloading`/`ability` are meaningless on the wire; a future feature that needs them (e.g. an
+  enemy reload indicator) must come through an explicit event.
+- `vel` stays, so a running dash or charge is still visible as speed (as on screen): the redaction hides when a trait
+  is ready, not that one is running.
+
 ## Edge cases
 
 - A spectator does not exist; both seats get their own view. An away seat gets no snapshots (unchanged).

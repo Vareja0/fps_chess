@@ -648,6 +648,49 @@ async fn inputs_move_the_senders_player_during_a_duel() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn each_side_sees_its_own_trait_and_ammo_but_not_the_enemys() {
+    // Plan hide-enemy-state H3: White's pawn charges (Shift) on frame 1.
+    let (h, mut rw, mut rb) = start_both().await;
+    let (white, _) = to_duel(&h, &mut rw, &mut rb).await;
+    let MatchCommand::Input { session_id, frame } = forward(1) else {
+        unreachable!()
+    };
+    let charge = InputFrame {
+        ability: true,
+        ..frame
+    };
+    h.send(MatchCommand::Input {
+        session_id,
+        frame: charge,
+    })
+    .await
+    .unwrap();
+    let own = loop {
+        let (ack, entities) = next_snapshot(&mut rw).await;
+        if ack == 1 {
+            break find(&entities, duel_entity(&white)).clone();
+        }
+    };
+    assert_eq!(own.ability.cooldown, shared::movement::CHARGE_COOLDOWN);
+    assert!(matches!(own.kind, EntityKind::Player { ammo: 8, .. }));
+    // Black's next snapshots (its queue holds older ones first, so read past
+    // the charge's tick): White's trait and magazine hidden in all of them.
+    for _ in 0..shared::ticks(500) {
+        let (_, entities) = next_snapshot(&mut rb).await;
+        let enemy = find(&entities, duel_entity(&white));
+        assert_eq!(enemy.ability.cooldown, 0, "White's cooldown leaked");
+        assert!(matches!(
+            enemy.kind,
+            EntityKind::Player {
+                ammo: 0,
+                reloading: false,
+                ..
+            }
+        ));
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn inputs_with_an_already_applied_seq_are_ignored() {
     let (h, mut rw, mut rb) = start_both().await;
     let (white, _) = to_duel(&h, &mut rw, &mut rb).await;
@@ -1040,8 +1083,10 @@ async fn each_duelist_gets_its_pieces_weapon() {
     let (h, mut rw, mut rb) = start_from("4k3/8/8/3n4/8/8/8/3QK3 w - - 0 1").await;
     let white = white_captures(&h, &mut rw, &mut rb, "d1d5").await;
     assert_eq!(weapons_of(&white), (WeaponKind::Heavy, WeaponKind::Shotgun));
+    // Each sees its own magazine; the enemy's is hidden (plan hide-enemy-state).
     let (_, entities) = next_snapshot(&mut rw).await;
     assert_eq!(magazine(&entities, "alice"), (60, false));
+    let (_, entities) = next_snapshot(&mut rb).await;
     assert_eq!(magazine(&entities, "bob"), (5, false));
 }
 

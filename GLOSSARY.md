@@ -80,7 +80,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Input frame**: a client's FPS controls for one tick (`InputFrame`), numbered by `seq`.
 - **Input budget**: how many of a duelist's queued input frames the server may apply; it grows by one each tick up to a small cap, so no client can move or recharge faster than the tick rate. Frames over it wait for later ticks. _Avoid:_ rate limit (that suggests dropping).
 - **Ack**: the last input `seq` the server applied for a given player (`ack_input_seq`).
-- **Snapshot**: server state of every networked entity after a tick, sent to each client.
+- **Snapshot**: server state of every networked entity after a tick, sent to each client; the enemy's trait, ammo and reload state are hidden in it.
 - **NetId**: stable network id of an entity within a match.
 - **Prediction**: client applying its own inputs immediately, then **reconciling** against snapshots.
 - **Interpolation**: client drawing remote entities slightly in the past, between two snapshots, by an adaptive delay on the server's tick timeline.

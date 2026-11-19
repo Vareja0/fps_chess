@@ -137,7 +137,8 @@ export interface EntityState {
   pos: Vec3;
   vel: Vec3;
   on_ground: boolean;
-  /** The trait's state, part of the motion state (plan traits D2). */
+  /** The trait's state, part of the motion state (plan traits D2). Real on our own entity only: the enemy's, and its
+   * `ammo`/`reloading`, arrive as defaults (plan hide-enemy-state D1). */
   ability: AbilityWire;
   yaw: number;
 }

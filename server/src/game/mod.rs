@@ -800,7 +800,8 @@ impl Match {
                     .try_send(SessionEvent::ToClient(ServerMessage::Snapshot {
                         tick: self.tick,
                         ack_input_seq: duel.ack(*side),
-                        entities: entities.clone(),
+                        // Each side sees the enemy's trait and magazine hidden (#34).
+                        entities: duel.visible_to(*side, &entities),
                         shots: shots.clone(),
                     }));
             }
