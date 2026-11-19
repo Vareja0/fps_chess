@@ -86,7 +86,7 @@ export function decodeSnapshot(buf: ArrayBuffer): Snapshot | null {
     r.end();
     return { type: "snapshot", tick, ack_input_seq, entities, shots };
   } catch (e) {
-    if (e instanceof Malformed || e instanceof RangeError || e instanceof TypeError) return null;
+    if (isDecodeError(e)) return null;
     throw e;
   }
 }
@@ -125,12 +125,13 @@ export function decodeInput(buf: ArrayBuffer): InputFrame | null {
       view_tick,
     };
   } catch (e) {
-    if (e instanceof Malformed || e instanceof RangeError) return null;
+    if (isDecodeError(e)) return null;
     throw e;
   }
 }
 
-/** A snapshot as a binary frame (tests; the server encodes snapshots). */
+/** A snapshot as a binary frame (tests; the server encodes snapshots). Values
+ * are assumed to fit the layout (the server's encoder checks, plan D4). */
 export function encodeSnapshot(m: Snapshot): ArrayBuffer {
   const w = new Writer();
   w.u8(VERSION);
@@ -139,7 +140,7 @@ export function encodeSnapshot(m: Snapshot): ArrayBuffer {
   w.u32(m.ack_input_seq);
   w.u8(m.entities.length);
   for (const e of m.entities) {
-    const name = new TextEncoder().encode(e.kind.name);
+    const name = UTF8_OUT.encode(e.kind.name);
     w.u32(e.id);
     w.u8(ENTITY_PLAYER);
     w.u8(name.length);
@@ -173,6 +174,12 @@ class Malformed extends Error {}
 
 /** Strict UTF-8 that keeps a leading byte-order mark, as Rust's `from_utf8` does. */
 const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const UTF8_OUT = new TextEncoder();
+
+/** What a malformed frame throws while decoding (anything else is a bug). */
+function isDecodeError(e: unknown): boolean {
+  return e instanceof Malformed || e instanceof RangeError || e instanceof TypeError;
+}
 
 class Reader {
   private view: DataView;
