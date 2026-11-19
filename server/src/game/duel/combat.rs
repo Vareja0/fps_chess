@@ -933,7 +933,9 @@ mod tests {
     }
 
     fn pistol_shot(boxes: &[Aabb], pitch: f32) -> Shot {
-        let mut c = duel(Pawn, Pawn);
+        // Seeded: a random spread roll could push the round past the
+        // length tolerances below.
+        let mut c = Sim::seeded(Pawn, Pawn, 7);
         c.aim(DuelRole::Attacker, &frame(PI, pitch, true), false);
         c.tick(1, WHITE, BLACK, boxes, &[]).shots[0]
     }
