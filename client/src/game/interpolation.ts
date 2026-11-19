@@ -62,7 +62,7 @@ export class Interpolator {
     return this.renderOffset === null ? INITIAL_DELAY_MS : this.renderOffset - this.base;
   }
 
-  /** The render offset in use, ms (tests). */
+  /** The render offset in use, ms (tests; before any push, the initial delay as a placeholder). */
   get renderOffsetMs(): number {
     return this.renderOffset ?? INITIAL_DELAY_MS;
   }
@@ -81,16 +81,26 @@ export class Interpolator {
     if (this.buffer.length > MAX_BUFFER) this.buffer.shift();
     const offset = at - tick * TICK_MS;
     if (this.offsets.length === 0 || offset - this.base > RESET_LATE_MS) {
-      this.offsets = [offset];
-      this.base = offset;
-      this.renderOffset = offset + INITIAL_DELAY_MS;
-      this.slewing = false;
-      this.lastNow = null;
+      this.restart(offset);
     } else {
       this.offsets.push(offset);
       if (this.offsets.length > WINDOW) this.offsets.shift();
       this.base = Math.min(...this.offsets);
     }
+    this.retarget();
+  }
+
+  /** A new timeline from `offset` at the initial delay; the snapshot buffer is kept (D4). */
+  private restart(offset: number): void {
+    this.offsets = [offset];
+    this.base = offset;
+    this.renderOffset = offset + INITIAL_DELAY_MS;
+    this.slewing = false;
+    this.lastNow = null;
+  }
+
+  /** The target offset: `base` + 1 tick + p95 lateness + margin, clamped (D2). */
+  private retarget(): void {
     const late = this.offsets.map((o) => o - this.base).sort((x, y) => x - y);
     const p95 = late.length < 2 ? 0 : late[Math.floor(0.95 * (late.length - 1))];
     const delay = Math.min(MAX_DELAY_MS, Math.max(MIN_DELAY_MS, TICK_MS + p95 + MARGIN_MS));
@@ -100,6 +110,8 @@ export class Interpolator {
   /** Ease the render offset toward its target by `now`'s time step, or snap (D3). */
   private ease(now: number): void {
     if (this.renderOffset === null) return;
+    // The time step: 0 on the first sample after a reset, never negative,
+    // at most MAX_DT_MS; the previous time only moves forward.
     const dt = this.lastNow === null ? 0 : Math.min(MAX_DT_MS, Math.max(0, now - this.lastNow));
     this.lastNow = this.lastNow === null ? now : Math.max(this.lastNow, now);
     const gap = this.target - this.renderOffset;

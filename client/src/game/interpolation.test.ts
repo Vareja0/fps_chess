@@ -212,3 +212,39 @@ describe("Interpolator reset (plan adaptive-interpolation I5, I7)", () => {
     expect(i.sample(5000)).toEqual({ entities: [], tick: 0 });
   });
 });
+
+describe("Interpolator review guards", () => {
+  test("hysteresis: a settled offset ignores a target move of 5 ms or less", () => {
+    // On time for 6 s (settles at 50), then 3 ms late for good: once the window
+    // rolls, base rises by 3 ms; the render offset must not hunt after it.
+    const i = new Interpolator();
+    const frames = drive(i, arrivals(360, (n) => (n <= 180 ? 0 : 3)), onTime(360));
+    const settled = frames.filter((f) => f.now >= onTime(1) + 4000);
+    expect(new Set(settled.map((f) => f.renderOffsetMs)).size).toBe(1);
+  });
+
+  test("heavy jitter clamps the target at 150 ms and the drawing never runs backwards", () => {
+    // The target is clamped; the delay in use eases after `base` drops, so it
+    // may sit briefly above it. Over the last 5 s it holds at the clamp.
+    const rand = mulberry32(11);
+    const frames = drive(new Interpolator(), arrivals(300, () => rand() * 200), onTime(300));
+    const last = frames.filter((f) => f.now >= onTime(300) - 5000).map((f) => f.delayMs);
+    const median = [...last].sort((a, b) => a - b)[Math.floor(last.length / 2)];
+    expect(Math.abs(median - MAX_DELAY_MS)).toBeLessThanOrEqual(5);
+    expect(Math.max(...last)).toBeLessThanOrEqual(MAX_DELAY_MS + TICK_MS);
+    for (let k = 1; k < frames.length; k++) {
+      expect(frames[k].x).toBeGreaterThanOrEqual(frames[k - 1].x);
+      expect(frames[k].tick).toBeLessThanOrEqual(frames[k].newest);
+    }
+  });
+
+  test("a reset keeps the snapshots: right after a pause the drawing resumes from before it", () => {
+    const paused = [...arrivals(60, () => 0), { tick: 61, at: onTime(61) + 5000 }];
+    const frames = drive(new Interpolator(), paused, onTime(61) + 5000 + 16);
+    const resumed = frames.at(-1)!;
+    expect(resumed.newest).toBe(61);
+    // 100 ms behind tick 61 is ≈ tick 58: still the pre-pause snapshots.
+    expect(resumed.x).toBeGreaterThan(57);
+    expect(resumed.x).toBeLessThan(59);
+  });
+});
