@@ -204,6 +204,14 @@ fn queue() -> u32 {
 }
 
 #[test]
+fn the_budget_cap_covers_the_clients_catch_up_burst() {
+    // The client catches up at most `MAX_FRAME_S` (0.25 s) of ticks at once
+    // (client/src/game/fixedStep.ts); the cap must hold them all (plan tick-60 D2).
+    let burst = (0.25 * shared::TICK_RATE_HZ as f32).ceil() as u32;
+    assert!(cap() >= burst, "cap {} < burst {burst}", cap());
+}
+
+#[test]
 fn a_full_queue_drops_inputs_and_the_budget_applies_a_cap_then_one_per_tick() {
     // Plan input-budget B1: inputs beyond the queue are dropped at once.
     let (b, q) = (cap(), queue());

@@ -611,8 +611,8 @@ async fn moves_are_rejected_during_a_duel() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_running_duel_sends_sixty_snapshots_a_second() {
-    // Plan tick-60 K3: the server ticks at 60 Hz, one snapshot per tick.
+async fn a_running_duel_sends_a_snapshot_per_tick() {
+    // Plan tick-60 K3: one snapshot per tick, `TICK_RATE_HZ` a second.
     let (h, mut rw, mut rb) = start_both().await;
     to_duel(&h, &mut rw, &mut rb).await;
     next_snapshot(&mut rw).await;
@@ -622,7 +622,11 @@ async fn a_running_duel_sends_sixty_snapshots_a_second() {
         next_snapshot(&mut rw).await;
         count += 1;
     }
-    assert!((59..=61).contains(&count), "{count} snapshots in a second");
+    let hz = shared::TICK_RATE_HZ;
+    assert!(
+        (hz - 1..=hz + 1).contains(&count),
+        "{count} snapshots in a second"
+    );
 }
 
 #[tokio::test(start_paused = true)]

@@ -876,7 +876,7 @@ mod tests {
     fn t(ms: u32) -> u64 {
         u64::from(ticks(ms))
     }
-    /// Pistol, rifle/heavy fire intervals; pistol and rifle reloads.
+    /// The pistol's and the rifle's (and heavy's) fire intervals, as ticks.
     fn pistol() -> u64 {
         t(400)
     }

@@ -142,7 +142,8 @@ for (const b of layout.bounds) boxes.push({ min: b.min.map(round), max: b.max.ma
 
 // A ramp's high end meets the platform it leads to flush (plan tick-60): the kit's ramp mesh reaches a few cm into
 // the platform, which leaves the ramp's surface just under the platform's top where the body meets it, a lip it cannot
-// step over. Trim that high end back to the platform's near face.
+// step over. Trim that high end back to the platform's near face (a ramp leads onto one platform; any level box
+// overlapping its high end is that platform).
 for (const r of ramps) {
   const [axis, up] = { pos_x: [0, true], neg_x: [0, false], pos_z: [2, true], neg_z: [2, false] }[r.rise];
   const side = 2 - axis;
