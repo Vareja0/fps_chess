@@ -156,6 +156,51 @@
         "view_tick": 0
       },
       "hex": "010201000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "a name starting with a byte-order mark",
+      "kind": "snapshot",
+      "message": {
+        "type": "snapshot",
+        "tick": 5,
+        "ack_input_seq": 1,
+        "entities": [
+          {
+            "id": 3,
+            "kind": {
+              "type": "player",
+              "name": "﻿zoë",
+              "health": 1,
+              "ammo": 2,
+              "reloading": false
+            },
+            "pos": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "on_ground": true,
+            "ability": {
+              "cooldown": 0,
+              "active": 0,
+              "dir": [
+                0.0,
+                0.0
+              ],
+              "air_jump_used": false,
+              "held": false
+            },
+            "yaw": 0.0
+          }
+        ],
+        "shots": []
+      },
+      "hex": "0101050000000100000001030000000007efbbbf7a6fc3ab010002000200000000000000000000000000000000000000000000000000000000000000000000000000000000"
     }
   ]
 }

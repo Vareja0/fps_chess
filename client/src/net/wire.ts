@@ -23,8 +23,12 @@ const ABILITY = 8;
 
 /** A received frame: JSON text, or a binary snapshot; `null` if malformed (plan D6, D7). */
 export function decodeFrame(data: string | ArrayBuffer): ServerMessage | null {
-  if (typeof data === "string") return JSON.parse(data) as ServerMessage;
-  return decodeSnapshot(data);
+  if (typeof data !== "string") return decodeSnapshot(data);
+  try {
+    return JSON.parse(data) as ServerMessage;
+  } catch {
+    return null;
+  }
 }
 
 /** A binary snapshot frame, or `null` if malformed. */
@@ -69,6 +73,7 @@ export function decodeSnapshot(buf: ArrayBuffer): Snapshot | null {
       const hasHit = r.u8();
       if (hasHit > 1) throw new Malformed();
       const hit = r.u32();
+      if (!hasHit && hit !== 0) throw new Malformed();
       shots.push({
         shooter,
         hit: hasHit ? hit : null,
@@ -166,6 +171,9 @@ export function encodeSnapshot(m: Snapshot): ArrayBuffer {
 
 class Malformed extends Error {}
 
+/** Strict UTF-8 that keeps a leading byte-order mark, as Rust's `from_utf8` does. */
+const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
 class Reader {
   private view: DataView;
   private at = 2;
@@ -199,7 +207,7 @@ class Reader {
   }
   utf8(n: number): string {
     const at = this.step(n);
-    return new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(this.view.buffer, at, n));
+    return UTF8.decode(new Uint8Array(this.view.buffer, at, n));
   }
   flags(known: number): number {
     const f = this.u8();

@@ -23,7 +23,7 @@ Three tiers: browser client, one Rust server process, and backing stores.
 
 ## Transport
 
-WebSocket at `/ws`, JSON messages tagged by `type`. WebTransport is a later option (ADR-0003).
+WebSocket at `/ws`, JSON messages tagged by `type`; snapshots and inputs as compact binary frames (ADR-0010). WebTransport is a later option (ADR-0003).
 Vite proxies `/ws` in dev so the client always uses a same-origin URL.
 
 ## Server (server/)

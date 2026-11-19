@@ -146,6 +146,9 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<ServerMessage, WireError> {
                 _ => return Err(WireError::Malformed),
             };
             let hit = u64::from(r.u32()?);
+            if !has_hit && hit != 0 {
+                return Err(WireError::Malformed);
+            }
             Ok(ShotEvent {
                 shooter,
                 hit: has_hit.then_some(hit),
@@ -202,11 +205,7 @@ pub fn decode_input(bytes: &[u8]) -> Result<InputFrame, WireError> {
 }
 
 fn flag(on: bool, bit: u8) -> u8 {
-    if on {
-        bit
-    } else {
-        0
-    }
+    u8::from(on) * bit
 }
 
 /// `v` in a narrower field, or `TooLarge` (plan D4: never truncated).
@@ -391,6 +390,32 @@ mod tests {
             Err(WireError::Malformed),
             "short input"
         );
+        let mut v2 = input.clone();
+        v2[0] = 2;
+        assert_eq!(
+            decode_input(&v2),
+            Err(WireError::Malformed),
+            "input version 2"
+        );
+        let mut flag4 = input.clone();
+        flag4[22] = 0x10;
+        assert_eq!(
+            decode_input(&flag4),
+            Err(WireError::Malformed),
+            "input flag bit 4"
+        );
+        // The second shot (a miss): has-hit flag, then its hit id.
+        let miss = good.len() - 39 + 4;
+        assert_eq!(
+            bad(&|b| b[miss] = 2),
+            Err(WireError::Malformed),
+            "has-hit 2"
+        );
+        assert_eq!(
+            bad(&|b| b[miss + 1] = 9),
+            Err(WireError::Malformed),
+            "a miss with a hit id"
+        );
         assert_eq!(
             decode_snapshot(&input),
             Err(WireError::Malformed),
@@ -459,6 +484,42 @@ mod tests {
         let mut input = InputFrame::neutral(1, 0.0, 0.0);
         input.view_tick = 1 << 32;
         assert_eq!(encode_input(&input), Err(WireError::TooLarge));
+    }
+
+    #[test]
+    fn w3b_values_at_the_limits_round_trip() {
+        let shot = ShotEvent {
+            shooter: u64::from(u32::MAX),
+            origin: [0.0; 3],
+            dir: [0.0, 0.0, 1.0],
+            hit: Some(u64::from(u32::MAX)),
+            damage: u32::from(u16::MAX),
+            length: 1.0,
+        };
+        let mut entities: Vec<_> = (0..255).map(|i| player(i, "a", 1)).collect();
+        entities[0] = player(u64::from(u32::MAX), &"é".repeat(127), u32::from(u16::MAX));
+        let msg = snapshot(u64::from(u32::MAX), entities, vec![shot; 255]);
+        assert_eq!(
+            decode_snapshot(&encode_snapshot(&msg).unwrap()).unwrap(),
+            msg
+        );
+        let many = (0..256).map(|i| player(i, "a", 1)).collect();
+        assert_eq!(
+            encode_snapshot(&snapshot(0, many, vec![])),
+            Err(WireError::TooLarge)
+        );
+    }
+
+    #[test]
+    fn w5_non_finite_input_values_pass_through_for_the_duel_to_drop() {
+        // JSON could not carry them; the binary path can. The duel steps such
+        // a frame as neutral (server/src/game/duel/mod.rs `apply_inputs`).
+        let mut frame = InputFrame::neutral(1, 0.0, 0.0);
+        frame.move_z = f32::NAN;
+        frame.yaw = f32::INFINITY;
+        let back = decode_input(&encode_input(&frame).unwrap()).unwrap();
+        assert!(back.move_z.is_nan());
+        assert_eq!(back.yaw, f32::INFINITY);
     }
 
     #[test]
