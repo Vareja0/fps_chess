@@ -10,7 +10,7 @@ use std::{collections::VecDeque, f32::consts::PI};
 use shared::{
     arena::{self, Arena},
     chess::{Color, Piece},
-    movement::{self, MotionState, Trait},
+    movement::{self, AbilityState, MotionState, Trait},
     protocol::{DuelRole, EntityKind, EntityState, InputFrame, ShotEvent},
     ticks,
     weapons::WeaponKind,
@@ -354,6 +354,34 @@ impl Duel {
     }
 
     /// Every duelist's networked state.
+    /// `entities` as `side` may see them (plan hide-enemy-state D1): its
+    /// own entity complete (it reconciles from it, ADR-0007); the enemy's
+    /// trait state, ammo and reload state replaced by defaults, so a client
+    /// cannot read when the enemy's trait is ready or its magazine empty. Its
+    /// position, motion, yaw, health and name stay (shown or derivable).
+    pub fn visible_to(&self, side: Color, entities: &[EntityState]) -> Vec<EntityState> {
+        let own = self.seat(side).net_id;
+        entities
+            .iter()
+            .map(|e| {
+                if e.id == own {
+                    return e.clone();
+                }
+                let EntityKind::Player { name, health, .. } = &e.kind;
+                EntityState {
+                    kind: EntityKind::Player {
+                        name: name.clone(),
+                        health: *health,
+                        ammo: 0,
+                        reloading: false,
+                    },
+                    ability: AbilityState::default(),
+                    ..e.clone()
+                }
+            })
+            .collect()
+    }
+
     fn entities(&self) -> Vec<EntityState> {
         let mut out = Vec::new();
         for (_, (id, t, player)) in self.world.query::<(&NetId, &Transform, &Player)>().iter() {

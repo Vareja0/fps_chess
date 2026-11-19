@@ -741,3 +741,82 @@ fn a_duelist_walks_up_a_crypt_ramp_onto_its_platform() {
     assert!(me[2] > -9.0 && (13.0..15.0).contains(&me[0]), "{me:?}");
     assert!((me[1] - 0.9).abs() < 1e-3, "on the platform: {me:?}");
 }
+
+#[test]
+fn h1_each_side_sees_its_own_trait_and_magazine_but_not_the_enemys() {
+    // Plan hide-enemy-state H1: White's queen dashes and fires on tick 1.
+    let t0 = Instant::now();
+    let mut duel = start_with(t0, PieceKind::Queen, [0, 0]);
+    duel.input(
+        Color::White,
+        InputFrame {
+            ability: true,
+            ..frame(1, 0.0, PI, true)
+        },
+    );
+    let (entities, _) = snapshot(duel.tick(1));
+    let white = duel.visible_to(Color::White, &entities);
+    let me = body(&white, 1);
+    assert_eq!(me.ability.cooldown, movement::DASH_COOLDOWN);
+    assert_eq!(me.ability.active, movement::DASH_TICKS - 1);
+    assert!(matches!(me.kind, EntityKind::Player { ammo: 59, .. }));
+    let enemy = body(&white, 2);
+    assert_eq!(enemy.ability, AbilityState::default());
+    assert!(matches!(
+        enemy.kind,
+        EntityKind::Player {
+            ammo: 0,
+            reloading: false,
+            ..
+        }
+    ));
+
+    let black = duel.visible_to(Color::Black, &entities);
+    assert!(matches!(
+        body(&black, 2).kind,
+        EntityKind::Player { ammo: 8, .. }
+    ));
+    let enemy = body(&black, 1);
+    assert_eq!(enemy.ability, AbilityState::default());
+    assert!(matches!(
+        enemy.kind,
+        EntityKind::Player {
+            ammo: 0,
+            reloading: false,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn h2_both_views_agree_on_what_is_public() {
+    let t0 = Instant::now();
+    let mut duel = start_with(t0, PieceKind::Queen, [0, 0]);
+    duel.input(Color::White, frame(1, 1.0, PI, true));
+    let (entities, _) = snapshot(duel.tick(1));
+    let public = |e: &EntityState| {
+        let EntityKind::Player { name, health, .. } = &e.kind;
+        (
+            e.id,
+            e.pos,
+            e.vel,
+            e.on_ground,
+            e.yaw,
+            name.clone(),
+            *health,
+        )
+    };
+    let white: Vec<_> = duel
+        .visible_to(Color::White, &entities)
+        .iter()
+        .map(public)
+        .collect();
+    let black: Vec<_> = duel
+        .visible_to(Color::Black, &entities)
+        .iter()
+        .map(public)
+        .collect();
+    let all: Vec<_> = entities.iter().map(public).collect();
+    assert_eq!(white, all);
+    assert_eq!(black, all);
+}
