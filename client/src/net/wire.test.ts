@@ -49,8 +49,24 @@ describe("wire codec rejects malformed frames (T2)", () => {
     ["extra byte", (b: number[]) => b.push(0)],
     ["entity kind 1", (b: number[]) => (b[11 + 4] = 1)],
     ["flag bit 4", (b: number[]) => (b[11 + 15] |= 0x10)],
+    ["bad UTF-8 in a name", (b: number[]) => (b[11 + 6] = 0xff)],
+    ["has-hit 2", (b: number[]) => (b[b.length - 39 + 4] = 2)],
+    ["a miss with a hit id", (b: number[]) => (b[b.length - 39 + 5] = 9)],
   ])("%s → null", (_, edit) => {
     expect(decodeSnapshot(edited(edit))).toBeNull();
+  });
+
+  test("decodeInput rejects a bad version, an unknown flag and a short frame", () => {
+    const input = new Uint8Array(unhex(cases.find((c) => c.kind === "input")!.hex));
+    const patched = (i: number, v: number) => {
+      const b = new Uint8Array(input);
+      b[i] = v;
+      return b.buffer;
+    };
+    expect(decodeInput(patched(0, 2))).toBeNull();
+    expect(decodeInput(patched(22, 0x10))).toBeNull();
+    expect(decodeInput(input.slice(0, 26).buffer)).toBeNull();
+    expect(decodeSnapshot(input.buffer)).toBeNull(); // an input is no snapshot
   });
 });
 
@@ -65,5 +81,6 @@ describe("decodeFrame (T3)", () => {
     const c = cases.find((c) => c.kind === "snapshot")!;
     expect(decodeFrame(unhex(c.hex))).toEqual(c.message);
     expect(decodeFrame(new Uint8Array([0xff, 0x00]).buffer)).toBeNull();
+    expect(decodeFrame("{not json")).toBeNull();
   });
 });
