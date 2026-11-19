@@ -820,3 +820,36 @@ fn h2_both_views_agree_on_what_is_public() {
     assert_eq!(white, all);
     assert_eq!(black, all);
 }
+
+#[test]
+fn h1b_a_reloading_enemy_is_not_shown_reloading() {
+    // White's queen fires once (59 rounds), then asks for a reload.
+    let mut duel = start_with(Instant::now(), PieceKind::Queen, [0, 0]);
+    duel.input(Color::White, frame(1, 0.0, PI, true));
+    snapshot(duel.tick(1));
+    duel.input(
+        Color::White,
+        InputFrame {
+            reload: true,
+            ..frame(2, 0.0, PI, false)
+        },
+    );
+    let (entities, _) = snapshot(duel.tick(2));
+    let own = duel.visible_to(Color::White, &entities);
+    assert!(matches!(
+        body(&own, 1).kind,
+        EntityKind::Player {
+            reloading: true,
+            ..
+        }
+    ));
+    let enemy_view = duel.visible_to(Color::Black, &entities);
+    assert!(matches!(
+        body(&enemy_view, 1).kind,
+        EntityKind::Player {
+            ammo: 0,
+            reloading: false,
+            ..
+        }
+    ));
+}

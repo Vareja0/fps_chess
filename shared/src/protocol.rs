@@ -111,6 +111,8 @@ pub enum EntityKind {
     Player {
         name: String,
         health: u32,
+        /// `ammo` and `reloading`: real on the recipient's own entity only,
+        /// 0 / false on the enemy's (plan hide-enemy-state D1).
         ammo: u32,
         reloading: bool,
     },

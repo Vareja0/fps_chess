@@ -353,7 +353,6 @@ impl Duel {
         }
     }
 
-    /// Every duelist's networked state.
     /// `entities` as `side` may see them (plan hide-enemy-state D1): its
     /// own entity complete (it reconciles from it, ADR-0007); the enemy's
     /// trait state, ammo and reload state replaced by defaults, so a client
@@ -382,6 +381,7 @@ impl Duel {
             .collect()
     }
 
+    /// Every duelist's networked state.
     fn entities(&self) -> Vec<EntityState> {
         let mut out = Vec::new();
         for (_, (id, t, player)) in self.world.query::<(&NetId, &Transform, &Player)>().iter() {
