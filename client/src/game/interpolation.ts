@@ -11,6 +11,20 @@ import { TICK_DT, type EntityState, type NetId } from "../net/protocol";
 const TICK_MS = TICK_DT * 1000;
 /** The interpolation delay after a reset, ms (plan adaptive-interpolation D4). */
 export const INITIAL_DELAY_MS = 100;
+/** The delay's clamp, ms (D2). */
+export const MIN_DELAY_MS = 50;
+export const MAX_DELAY_MS = 150;
+/** How fast the render offset eases toward its target, ms per second (D3). */
+export const SLEW_MS_PER_S = 20;
+/** A gap this large (a stall's backlog) is closed at once (D3). */
+export const SNAP_MS = 250;
+/** Margin over a tick plus the 95th-percentile lateness, ms (D2). */
+const MARGIN_MS = 10;
+/** Easing starts above this gap and stops at or below the next, ms (D3). */
+const SLEW_START_MS = 5;
+const SLEW_STOP_MS = 0.5;
+/** Longest time step one sample may ease by, ms (D3). */
+const MAX_DT_MS = 100;
 const MAX_BUFFER = 32;
 /** Arrivals remembered for the timeline (2 s at 30 Hz, D1). */
 const WINDOW = 60;
@@ -37,6 +51,11 @@ export class Interpolator {
   private base = 0;
   /** Local time minus this is the drawn point of the timeline, ms; null before a push. */
   private renderOffset: number | null = null;
+  /** Where the render offset is heading: `base` + the target delay (D2). */
+  private target = 0;
+  private slewing = false;
+  /** The previous sample's time; null after a reset (its step is 0). */
+  private lastNow: number | null = null;
 
   /** The interpolation delay in use, ms. */
   get delayMs(): number {
@@ -53,6 +72,8 @@ export class Interpolator {
     this.buffer = [];
     this.offsets = [];
     this.renderOffset = null;
+    this.slewing = false;
+    this.lastNow = null;
   }
 
   push(entities: EntityState[], tick: number, at = performance.now()): void {
@@ -63,15 +84,39 @@ export class Interpolator {
       this.offsets = [offset];
       this.base = offset;
       this.renderOffset = offset + INITIAL_DELAY_MS;
+      this.slewing = false;
+      this.lastNow = null;
+    } else {
+      this.offsets.push(offset);
+      if (this.offsets.length > WINDOW) this.offsets.shift();
+      this.base = Math.min(...this.offsets);
+    }
+    const late = this.offsets.map((o) => o - this.base).sort((x, y) => x - y);
+    const p95 = late.length < 2 ? 0 : late[Math.floor(0.95 * (late.length - 1))];
+    const delay = Math.min(MAX_DELAY_MS, Math.max(MIN_DELAY_MS, TICK_MS + p95 + MARGIN_MS));
+    this.target = this.base + delay;
+  }
+
+  /** Ease the render offset toward its target by `now`'s time step, or snap (D3). */
+  private ease(now: number): void {
+    if (this.renderOffset === null) return;
+    const dt = this.lastNow === null ? 0 : Math.min(MAX_DT_MS, Math.max(0, now - this.lastNow));
+    this.lastNow = this.lastNow === null ? now : Math.max(this.lastNow, now);
+    const gap = this.target - this.renderOffset;
+    if (Math.abs(gap) > SNAP_MS) {
+      this.renderOffset = this.target;
+      this.slewing = false;
       return;
     }
-    this.offsets.push(offset);
-    if (this.offsets.length > WINDOW) this.offsets.shift();
-    this.base = Math.min(...this.offsets);
+    if (Math.abs(gap) > SLEW_START_MS) this.slewing = true;
+    if (!this.slewing) return;
+    this.renderOffset += Math.sign(gap) * Math.min(Math.abs(gap), (SLEW_MS_PER_S * dt) / 1000);
+    if (Math.abs(this.target - this.renderOffset) <= SLEW_STOP_MS) this.slewing = false;
   }
 
   /** Interpolated entity states at the render tick, and the view tick. */
   sample(now = performance.now()): Sample {
+    this.ease(now);
     const buf = this.buffer;
     if (buf.length === 0 || this.renderOffset === null) return { entities: [], tick: 0 };
     const r = (now - this.renderOffset) / TICK_MS;

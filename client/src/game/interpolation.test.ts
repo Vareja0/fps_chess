@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { EntityState } from "../net/protocol";
 import { TICK_DT } from "../net/protocol";
-import { Interpolator } from "./interpolation";
+import { INITIAL_DELAY_MS, Interpolator, MAX_DELAY_MS, MIN_DELAY_MS, SLEW_MS_PER_S } from "./interpolation";
 
 const TICK_MS = TICK_DT * 1000;
 
@@ -142,5 +142,73 @@ describe("Interpolator timeline (plan adaptive-interpolation I3)", () => {
       }
     }
     expect(checked).toBeGreaterThan(400);
+  });
+});
+
+describe("Interpolator adaptive delay (plan adaptive-interpolation I1, I2, I4, I8, I9)", () => {
+  const MAX_STEP = (SLEW_MS_PER_S * 16) / 1000 + 1e-9;
+  const maxRenderOffsetStep = (frames: Frame[]) =>
+    Math.max(...frames.slice(1).map((f, k) => Math.abs(f.renderOffsetMs - frames[k].renderOffsetMs)));
+
+  test("I1: on-time arrivals settle at the 50 ms floor, eased by time", () => {
+    const frames = drive(new Interpolator(), arrivals(180, () => 0), onTime(180));
+    const from = onTime(1) + 4000;
+    for (const f of frames.filter((f) => f.now >= from)) {
+      expect(Math.abs(f.delayMs - MIN_DELAY_MS)).toBeLessThanOrEqual(0.5 + 1e-9);
+    }
+    expect(maxRenderOffsetStep(frames)).toBeLessThanOrEqual(MAX_STEP); // I4
+  });
+
+  test("I2: jitter raises the delay off the floor, within the clamp", () => {
+    const frames = drive(new Interpolator(), jittery(), onTime(390));
+    const from = onTime(1) + 8000;
+    for (const f of frames.filter((f) => f.now >= from)) {
+      expect(f.delayMs).toBeGreaterThanOrEqual(70);
+      expect(f.delayMs).toBeLessThanOrEqual(MAX_DELAY_MS);
+    }
+    expect(maxRenderOffsetStep(frames)).toBeLessThanOrEqual(MAX_STEP); // I4
+  });
+
+  test("I8: after a stall, the backlog's burst snaps the delay back within the clamp", () => {
+    const stalled = [
+      ...arrivals(60, () => 0),
+      ...Array.from({ length: 150 }, (_, k) => ({ tick: 61 + k, at: onTime(210) + 5000 })),
+    ];
+    const frames = drive(new Interpolator(), stalled, onTime(210) + 5000 + 3 * 16);
+    const after = frames.filter((f) => f.now >= onTime(210) + 5000);
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.at(-1)!.delayMs).toBeLessThanOrEqual(MAX_DELAY_MS);
+  });
+
+  test("I9: the time step is never negative and at most 100 ms", () => {
+    const i = new Interpolator();
+    const frames = drive(i, arrivals(15, () => 0), onTime(15));
+    const now = frames.at(-1)!.now;
+    expect(i.delayMs).toBeGreaterThan(MIN_DELAY_MS + 5); // still easing 100 → 50
+    const before = i.renderOffsetMs;
+    i.sample(now - 50);
+    expect(i.renderOffsetMs).toBe(before);
+    i.sample(now + 10_000);
+    expect(before - i.renderOffsetMs).toBeCloseTo(SLEW_MS_PER_S * 0.1, 9);
+  });
+});
+
+describe("Interpolator reset (plan adaptive-interpolation I5, I7)", () => {
+  test("I5: a 5 s pause restarts the timeline and drawing follows it", () => {
+    const paused = [...arrivals(60, () => 0), ...arrivals(120, () => 5000, 61)];
+    const i = new Interpolator();
+    const frames = drive(i, paused, onTime(120) + 5000);
+    const resumed = frames.find((f) => f.newest >= 61)!;
+    expect(resumed.delayMs).toBe(INITIAL_DELAY_MS);
+    const later = frames.find((f) => f.now >= resumed.now + 1000)!;
+    expect(later.tick).toBeGreaterThanOrEqual(later.newest - 6);
+  });
+
+  test("I7: clear() forgets the timeline", () => {
+    const i = new Interpolator();
+    drive(i, arrivals(60, () => 0), onTime(60));
+    i.clear();
+    expect(i.delayMs).toBe(INITIAL_DELAY_MS);
+    expect(i.sample(5000)).toEqual({ entities: [], tick: 0 });
   });
 });
