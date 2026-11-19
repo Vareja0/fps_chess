@@ -83,9 +83,10 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Snapshot**: server state of every networked entity after a tick, sent to each client.
 - **NetId**: stable network id of an entity within a match.
 - **Prediction**: client applying its own inputs immediately, then **reconciling** against snapshots.
-- **Interpolation**: client drawing remote entities slightly in the past, between two snapshots.
+- **Interpolation**: client drawing remote entities slightly in the past, between two snapshots, by an adaptive delay on the server's tick timeline.
+- **Interpolation delay**: how far behind the server's newest state remote duelists are drawn; adapts to the connection (≈ 50–150 ms). _Avoid:_ lag (that suggests lag compensation).
 - **Motion state**: a duelist's position, velocity, whether it stands on the ground and its trait's state (cooldown, running dash); advanced one tick at a time by the shared movement step, identically on server and client. _Avoid:_ move state (a **Move** is a chess move).
 - **Smoothing**: client drawing its own predicted player between its last two ticks, so movement is as smooth as the display's frame rate. _Avoid:_ interpolation (that is for remote entities).
 - **Lag compensation**: the server checking a shot against the duelists' rewound positions, so hits match what the shooter saw. _Avoid:_ lag comp, rollback netcode.
 - **View tick**: the server tick a client's interpolated view was showing when it fired; sent with the input frame.
-- **Rewind**: how far back before the processing tick a shot is checked, from the reported view tick, capped at 200 ms; requests beyond the cap clamp to it. _Avoid:_ backtracking.
+- **Rewind**: how far back before the processing tick a shot is checked, from the reported view tick, capped at 300 ms; requests beyond the cap clamp to it. _Avoid:_ backtracking.

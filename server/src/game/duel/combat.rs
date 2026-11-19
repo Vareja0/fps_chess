@@ -18,8 +18,8 @@ use shared::{
 /// Eye above the feet; shots start here.
 pub const EYE_HEIGHT: f32 = 1.7;
 /// How far back a shot may be rewound (plan lag-compensation D2, ADR-0008):
-/// 200 ms at 30 Hz.
-pub const MAX_REWIND_TICKS: u64 = 6;
+/// 300 ms at 30 Hz (plan adaptive-interpolation D5).
+pub const MAX_REWIND_TICKS: u64 = 9;
 /// Per-duelist position history kept for rewinds (1 s at 30 Hz).
 const HISTORY_TICKS: usize = 30;
 
@@ -717,23 +717,23 @@ mod tests {
     }
 
     #[test]
-    fn rewind_is_capped_at_six_ticks() {
-        // On the aim line at tick 34 only; off at every other tick (in
-        // particular at 11, the oldest entry at tick 40, and 35..=40).
-        let pos = |t: u64| if t == 34 { BLACK } else { [3.0, 0.0, 20.0] };
+    fn rewind_is_capped_at_nine_ticks() {
+        // On the aim line at tick 31 only; off at every other tick (in
+        // particular at 11, the oldest entry at tick 40, and 32..=40).
+        let pos = |t: u64| if t == 31 { BLACK } else { [3.0, 0.0, 20.0] };
         let mut capped = Sim::seeded(Pawn, Pawn, 7);
         run_until(&mut capped, 40, &pos);
         assert!(
             fire_at(&mut capped, 40, 0, pos(40)).hit,
-            "view tick 0 clamps to exactly 6 back: tick 34"
+            "view tick 0 clamps to exactly 9 back: tick 31"
         );
-        // Present (off at 40) and one tick less rewind (off at 35) miss.
+        // Present (off at 40) and one tick less rewind (off at 32) miss.
         let mut present = Sim::seeded(Pawn, Pawn, 7);
         run_until(&mut present, 40, &pos);
         assert!(!fire_at(&mut present, 40, 40, pos(40)).hit);
         let mut shorter = Sim::seeded(Pawn, Pawn, 7);
         run_until(&mut shorter, 40, &pos);
-        assert!(!fire_at(&mut shorter, 40, 35, pos(40)).hit);
+        assert!(!fire_at(&mut shorter, 40, 32, pos(40)).hit);
     }
 
     #[test]

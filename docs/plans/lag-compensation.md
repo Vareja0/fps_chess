@@ -7,7 +7,7 @@ plans [arena](arena.md), [weapons](weapons.md).
 ## Goal
 
 Hits match what the shooter saw: the server keeps a short per-duelist position history and checks each shot against
-the target rewound to the shooter's reported view tick (the shooter stays in the present), capped at 200 ms. A client with 100 ms ping no longer
+the target rewound to the shooter's reported view tick (the shooter stays in the present), capped at 200 ms (300 ms since plan [adaptive-interpolation](adaptive-interpolation.md)). A client with 100 ms ping no longer
 has to lead targets.
 
 ## Out of scope
@@ -20,7 +20,7 @@ anti-cheat beyond the rewind cap (ADR-0008); rewinding cover (static); any chang
 | # | Decision |
 | --- | --- |
 | D1 | **Rewind scope** (Q1): only the target rewinds to the shooter's view tick — the ray starts at the shooter's **present** eye (where its predicted camera is) and the hitbox is the target's rewound body, the geometry the shooter saw (corrected after play-testing: rewinding the shooter too made every shot fired while moving start up to 1.6 m behind the camera — the client predicts its own position in the present, it never sees itself in the past). Cover and the floor are static: no rewind. |
-| D2 | **Numbers** (Q2, _tuning_): `MAX_REWIND_TICKS = 6` (200 ms at 30 Hz) and `HISTORY_TICKS = 30` (1 s, headroom for tuning the cap). Every rewind request clamps into `[0, 6]`; the shot is never rejected, just rewound less. |
+| D2 | **Numbers** (Q2, _tuning_): `MAX_REWIND_TICKS = 6` (200 ms at 30 Hz; 9 / 300 ms since plan adaptive-interpolation D5) and `HISTORY_TICKS = 30` (1 s, headroom for tuning the cap). Every rewind request clamps into `[0, 6]`; the shot is never rejected, just rewound less. |
 | D3 | **Wire** (Q3): `InputFrame` gains `view_tick: u64` — the `Snapshot.tick` the client's interpolated view showed when the frame was sampled. `#[serde(default)]` (old clients send nothing ⇒ 0). Clamp rule on the server: `rewind = processing_tick.saturating_sub(view_tick)`, then clamped to `[0, MAX_REWIND_TICKS]` (a future `view_tick` saturates to 0 — the present); a view tick older than the history falls back to the oldest stored position. `InputFrame::neutral` sends 0. The TS mirror carries `view_tick: number` (`neutralFrame` sets 0; the send path overrides it, plan slice 3). |
 | D4 | **Client view tick** (Q4): the interpolator stores the server tick with each buffered snapshot; the rendered view sits between two snapshots' ticks, so the client sends `floor(a.tick + α·(b.tick − a.tick))` (α from the existing arrival-time lerp). One snapshot buffered ⇒ that snapshot's tick; none ⇒ 0. |
 | D5 | **History home** (Q5): inside `Combat` (`server/src/game/duel/combat.rs`), which owns every hit rule. `Match::on_tick` increments its `tick` (the one `Snapshot.tick` carries) and passes it to `Duel::tick` → `Combat::tick`, which first pushes `(tick, pos)` per duelist into a 30-deep ring and **then** resolves each trigger pull against the clamped view (push-before-resolve: `view_tick == match_tick` must find the just-pushed present position). A pull's pellets share one rewind; two pulls in one tick rewind independently. Damage falloff uses the distance from the present eye to the rewound target's eye. `ShotEvent.origin` is the shooter's present eye (D1). |
@@ -45,7 +45,7 @@ Server rewind (`server/src/game/duel/combat.rs`; `Combat::tick` gains a `match_t
 Plumbing:
 
 - G1. `Duel::tick` receives the post-increment `self.tick` from `Match::on_tick` (the value `Snapshot.tick` carries) and passes it through to `Combat::tick`.
-- G2. Existing duel, weapon and movement tests keep passing through the new signature (fixtures updated, behavior unchanged where `view_tick` is the present tick). One fixture needs care: `shots_are_reported_by_net_id_and_a_kill_ends_the_duel` (server/src/game/duel/tests.rs) walks the queen 130 ticks and fires with a pitch computed for the present distance — its frame helper must set `view_tick` to the processing tick (seq == tick there), i.e. rewind 0 and today's geometry; otherwise the shot is checked against tick-(processing−6) positions that the pitch and falloff don't assume.
+- G2. Existing duel, weapon and movement tests keep passing through the new signature (fixtures updated, behavior unchanged where `view_tick` is the present tick). One fixture needs care: `shots_are_reported_by_net_id_and_a_kill_ends_the_duel` (server/src/game/duel/tests.rs) walks the queen 130 ticks and fires with a pitch computed for the present distance — its frame helper must set `view_tick` to the processing tick (seq == tick there), i.e. rewind 0 and today's geometry; otherwise the shot is checked against tick-(processing−cap) positions that the pitch and falloff don't assume.
 
 Client (`client/src/game/interpolation.ts`, node-tested):
 

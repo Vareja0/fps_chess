@@ -5,9 +5,10 @@ Status: accepted (2026-11-15, #11)
 Shooters with latency aim at an interpolated view of the opponent, but the server decided hits against the present
 position, so a lagging player had to lead targets by their ping. The server now keeps a short per-duelist position
 history (1 s of ticks) and checks each shot against the target rewound to the shooter's reported view tick.
-Rewind is capped at 200 ms (6 ticks at 30 Hz): a request older than that clamps to the cap; the shot is never
+Rewind is capped at 300 ms (9 ticks at 30 Hz; 200 ms / 6 ticks until plan
+[adaptive-interpolation](../plans/adaptive-interpolation.md)): a request older than that clamps to the cap; the shot is never
 rejected, just rewound less. Garbage (a zero, missing or future `view_tick`, e.g. from an old client) clamps into
-`[present, 6 ticks back]` the same way.
+`[present, 9 ticks back]` the same way.
 
 ## Considered options
 
@@ -27,8 +28,12 @@ rejected, just rewound less. Garbage (a zero, missing or future `view_tick`, e.g
   position (it never sees itself in the past). Rewinding the shooter too (the first version) shifted every shot
   fired while moving by speed × rewind, up to 1.6 m, so moving shots missed. The checked geometry is what the
   shooter saw; cover and the floor are static and need no rewind.
-- 200 ms is a starting value (_tuning_): it is ~2× the 100 ms interpolation delay, so ordinary players almost
-  never hit it. Raising the cap later needs no protocol change, only the constant — the 1 s history has headroom.
+- The cap is a tuning value. It was 200 ms (~2× the fixed 100 ms interpolation delay). Since plan
+  [adaptive-interpolation](../plans/adaptive-interpolation.md) the interpolation delay adapts to the connection
+  (50–150 ms) and the cap is 300 ms: a rewind is about one-way input latency + the delay + up to a tick, so 300 ms
+  covers ≈ 150 ms one-way at the largest delay and more at the usual ≈ 50 ms. The cost: a 50 % wider window in which
+  a hit can land on a target that has since moved behind cover, and in which a lying client can claim an older
+  view. Changing the cap needs no protocol change, only the constant — the 1 s history has headroom.
 - Damage still applies at processing time; health, magazines and duel end are unchanged. Only hit *detection* moves
   into the past.
 - Client-side hit prediction (drawing a hit before the server confirms) stays out of scope: the client still only
