@@ -5,10 +5,10 @@ Status: accepted (2026-11-15, #11)
 Shooters with latency aim at an interpolated view of the opponent, but the server decided hits against the present
 position, so a lagging player had to lead targets by their ping. The server now keeps a short per-duelist position
 history (1 s of ticks) and checks each shot against the target rewound to the shooter's reported view tick.
-Rewind is capped at 300 ms (9 ticks at 30 Hz; 200 ms / 6 ticks until plan
+Rewind is capped at 300 ms (18 ticks at 60 Hz; 200 ms until plan
 [adaptive-interpolation](../plans/adaptive-interpolation.md)): a request older than that clamps to the cap; the shot is never
 rejected, just rewound less. Garbage (a zero, missing or future `view_tick`, e.g. from an old client) clamps into
-`[present, 9 ticks back]` the same way.
+`[present, 300 ms back]` the same way.
 
 ## Considered options
 

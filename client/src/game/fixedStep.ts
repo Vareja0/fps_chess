@@ -1,4 +1,4 @@
-// Fixed-step accumulator for the client's 30 Hz input tick, and how far the
+// Fixed-step accumulator for the client's input tick (`TICK_RATE_HZ`), and how far the
 // next tick is along (for smoothing). Pure.
 import { TICK_DT } from "../net/protocol";
 

@@ -105,17 +105,17 @@ Better piece = better gun, tied to standard chess value. Weapon categories are g
 
 Design intent: a pawn taking a queen should be possible but hard; a queen taking a pawn should be likely but not guaranteed.
 
-Starting stats (#8, all _tuning_; the table lives in `shared/src/weapons.rs`). Ticks are 1/30 s; spread is the
+Starting stats (#8, all _tuning_; the table lives in `shared/src/weapons.rs`). Durations are in real time (the server converts them to 60 Hz ticks); spread is the
 cone half-angle; damage falls linearly from 100% at `near` to `min` at `far` metres. Every weapon is automatic
 (hold to fire); R reloads, and an empty magazine reloads by itself. Health is 100 for every piece.
 
 | Weapon | Damage per shot | Shots per pull | Interval | Spread | Falloff | Magazine | Reload |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Pistol (pawn) | 15 | 1 | 12 ticks (2.5/s) | 0.25° | 15→40 m, 50% | 8 | 1.5 s |
-| Shotgun (knight) | 8 | 8 pellets | 27 ticks (0.9 s) | 6° (fixed ring) | 6→20 m, 20% | 5 | 2.5 s |
-| SMG (bishop) | 9 | 1 | 3 ticks (10/s) | 1.8° | 12→35 m, 50% | 30 | 2 s |
-| Assault rifle (rook, king) | 14 | 1 | 4 ticks (7.5/s) | 0.9° | 25→60 m, 60% | 25 | 2.2 s |
-| LMG (queen) | 18 | 1 | 4 ticks (7.5/s) | 1.2° | 30→70 m, 70% | 60 | 3.5 s |
+| Pistol (pawn) | 15 | 1 | 0.4 s (2.5/s) | 0.25° | 15→40 m, 50% | 8 | 1.5 s |
+| Shotgun (knight) | 8 | 8 pellets | 0.9 s | 6° (fixed ring) | 6→20 m, 20% | 5 | 2.5 s |
+| SMG (bishop) | 9 | 1 | 0.1 s (10/s) | 1.8° | 12→35 m, 50% | 30 | 2 s |
+| Assault rifle (rook, king) | 14 | 1 | 0.133 s (7.5/s) | 0.9° | 25→60 m, 60% | 25 | 2.2 s |
+| LMG (queen) | 18 | 1 | 0.133 s (7.5/s) | 1.2° | 30→70 m, 70% | 60 | 3.5 s |
 
 ## Movement
 
