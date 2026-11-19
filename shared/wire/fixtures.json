@@ -1,0 +1,161 @@
+{
+  "_comment": "Golden bytes for shared/src/wire.rs and client/src/net/wire.ts (plan binary-wire D5). Hex generated from the layout with Python struct.pack, independently of both codecs.",
+  "cases": [
+    {
+      "name": "snapshot with 2 players and 2 shots",
+      "kind": "snapshot",
+      "message": {
+        "type": "snapshot",
+        "tick": 1234,
+        "ack_input_seq": 56,
+        "entities": [
+          {
+            "id": 1,
+            "kind": {
+              "type": "player",
+              "name": "alice",
+              "health": 92,
+              "ammo": 7,
+              "reloading": false
+            },
+            "pos": [
+              1.5,
+              0.0,
+              -20.25
+            ],
+            "vel": [
+              0.5,
+              -2.0,
+              4.0
+            ],
+            "on_ground": true,
+            "ability": {
+              "cooldown": 90,
+              "active": 3,
+              "dir": [
+                0.5,
+                -0.75
+              ],
+              "air_jump_used": false,
+              "held": true
+            },
+            "yaw": 3.125
+          },
+          {
+            "id": 2,
+            "kind": {
+              "type": "player",
+              "name": "bób",
+              "health": 100,
+              "ammo": 0,
+              "reloading": true
+            },
+            "pos": [
+              -3.0,
+              1.25,
+              20.0
+            ],
+            "vel": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "on_ground": false,
+            "ability": {
+              "cooldown": 0,
+              "active": 0,
+              "dir": [
+                0.0,
+                0.0
+              ],
+              "air_jump_used": true,
+              "held": false
+            },
+            "yaw": -1.5
+          }
+        ],
+        "shots": [
+          {
+            "shooter": 1,
+            "origin": [
+              1.5,
+              1.75,
+              -20.25
+            ],
+            "dir": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "hit": 2,
+            "damage": 8,
+            "length": 39.5
+          },
+          {
+            "shooter": 2,
+            "origin": [
+              -3.0,
+              2.875,
+              20.0
+            ],
+            "dir": [
+              0.625,
+              0.0,
+              -0.75
+            ],
+            "hit": null,
+            "damage": 0,
+            "length": 100.0
+          }
+        ]
+      },
+      "hex": "0101d20400003800000002010000000005616c6963655c0007000a0000c03f000000000000a2c10000003f000000c000008040000048405a00030000003f000040bf02000000000462c3b3626400000005000040c00000a03f0000a0410000000000000000000000000000c0bf0000000000000000000000020100000001020000000000c03f0000e03f0000a2c100000000000000000000803f080000001e42020000000000000000000040c0000038400000a0410000203f00000000000040bf00000000c842"
+    },
+    {
+      "name": "empty snapshot",
+      "kind": "snapshot",
+      "message": {
+        "type": "snapshot",
+        "tick": 0,
+        "ack_input_seq": 0,
+        "entities": [],
+        "shots": []
+      },
+      "hex": "010100000000000000000000"
+    },
+    {
+      "name": "input with every flag",
+      "kind": "input",
+      "message": {
+        "seq": 4000000000,
+        "move_x": -1.0,
+        "move_z": 0.5,
+        "yaw": 3.140625,
+        "pitch": -0.25,
+        "fire": true,
+        "reload": true,
+        "jump": true,
+        "ability": true,
+        "view_tick": 77
+      },
+      "hex": "010200286bee000080bf0000003f00004940000080be0f4d000000"
+    },
+    {
+      "name": "neutral input",
+      "kind": "input",
+      "message": {
+        "seq": 1,
+        "move_x": 0.0,
+        "move_z": 0.0,
+        "yaw": 0.0,
+        "pitch": 0.0,
+        "fire": false,
+        "reload": false,
+        "jump": false,
+        "ability": false,
+        "view_tick": 0
+      },
+      "hex": "010201000000000000000000000000000000000000000000000000"
+    }
+  ]
+}

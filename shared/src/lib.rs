@@ -10,6 +10,7 @@ pub mod hitbox;
 pub mod movement;
 pub mod protocol;
 pub mod weapons;
+pub mod wire;
 
 /// Server simulation rate. Client sends one input frame per tick.
 pub const TICK_RATE_HZ: u32 = 30;
