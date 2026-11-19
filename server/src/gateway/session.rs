@@ -14,7 +14,7 @@ use futures_util::{stream::SplitSink, SinkExt, StreamExt};
 use shared::{
     chess::{Color, GameResult, ResultReason},
     protocol::{AccountSummary, ClientMessage, ServerMessage},
-    TICK_RATE_HZ,
+    wire, TICK_RATE_HZ,
 };
 use tokio::sync::mpsc;
 
@@ -59,10 +59,45 @@ type Sink = SplitSink<WebSocket, Message>;
 
 /// Write one message to the client. `false` if the socket is gone.
 async fn send(sink: &mut Sink, msg: &ServerMessage) -> bool {
-    let Ok(text) = serde_json::to_string(msg) else {
+    let Some(frame) = server_frame(msg) else {
         return true;
     };
-    sink.send(Message::Text(text.into())).await.is_ok()
+    sink.send(frame).await.is_ok()
+}
+
+/// How `msg` goes on the wire: a snapshot as a binary frame (plan
+/// binary-wire D1, ADR-0010), falling back to JSON text when a value does not
+/// fit the binary layout (D4); everything else as JSON text. `None` if it
+/// cannot be serialised at all.
+fn server_frame(msg: &ServerMessage) -> Option<Message> {
+    if matches!(msg, ServerMessage::Snapshot { .. }) {
+        match wire::encode_snapshot(msg) {
+            Ok(bytes) => return Some(Message::Binary(bytes.into())),
+            Err(e) => tracing::warn!("snapshot sent as JSON: {e:?}"),
+        }
+    }
+    serde_json::to_string(msg)
+        .ok()
+        .map(|text| Message::Text(text.into()))
+}
+
+/// A client frame as a message: JSON text, or a binary input (D1). `Err`
+/// carries the error to reply for bad JSON; a malformed binary frame is
+/// dropped (`Ok(None)`, D6).
+fn client_message(text_or_binary: Message) -> Result<Option<ClientMessage>, String> {
+    match text_or_binary {
+        Message::Text(text) => serde_json::from_str::<ClientMessage>(text.as_str())
+            .map(Some)
+            .map_err(|e| format!("bad message: {e}")),
+        Message::Binary(bytes) => match wire::decode_input(&bytes) {
+            Ok(frame) => Ok(Some(ClientMessage::Input(frame))),
+            Err(e) => {
+                tracing::debug!("dropped a binary frame: {e:?}");
+                Ok(None)
+            }
+        },
+        _ => Ok(None),
+    }
 }
 
 pub async fn run(socket: WebSocket, state: Arc<AppState>) {
@@ -73,15 +108,15 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
     loop {
         tokio::select! {
             frame = stream.next() => {
-                let text = match frame {
-                    Some(Ok(Message::Text(t))) => t,
+                let frame = match frame {
                     Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
-                    Some(Ok(_)) => continue,
+                    Some(Ok(f)) => f,
                 };
-                let msg = match serde_json::from_str::<ClientMessage>(text.as_str()) {
-                    Ok(m) => m,
-                    Err(e) => {
-                        let err = ServerMessage::Error { message: format!("bad message: {e}") };
+                let msg = match client_message(frame) {
+                    Ok(Some(m)) => m,
+                    Ok(None) => continue,
+                    Err(message) => {
+                        let err = ServerMessage::Error { message };
                         if !send(&mut sink, &err).await { break; }
                         continue;
                     }
@@ -265,5 +300,44 @@ fn to_command(msg: ClientMessage, session_id: &str) -> Option<MatchCommand> {
         | ClientMessage::Ping { .. }
         | ClientMessage::Rejoin { .. }
         | ClientMessage::LeaveQueue => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shared::protocol::ShotEvent;
+
+    fn snapshot(shots: usize) -> ServerMessage {
+        let shot = ShotEvent {
+            shooter: 1,
+            origin: [0.0; 3],
+            dir: [0.0, 0.0, 1.0],
+            hit: None,
+            damage: 0,
+            length: 1.0,
+        };
+        ServerMessage::Snapshot {
+            tick: 1,
+            ack_input_seq: 0,
+            entities: vec![],
+            shots: vec![shot; shots],
+        }
+    }
+
+    #[test]
+    fn s0_snapshots_go_binary_other_messages_and_oversized_snapshots_go_as_text() {
+        assert!(matches!(
+            server_frame(&snapshot(1)),
+            Some(Message::Binary(_))
+        ));
+        assert!(matches!(
+            server_frame(&ServerMessage::Pong { t: 1.0 }),
+            Some(Message::Text(_))
+        ));
+        assert!(matches!(
+            server_frame(&snapshot(256)),
+            Some(Message::Text(_))
+        ));
     }
 }

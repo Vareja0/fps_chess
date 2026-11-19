@@ -1,4 +1,5 @@
 import type { ClientMessage, ServerMessage } from "./protocol";
+import { decodeFrame, encodeInput } from "./wire";
 
 /** Thin typed wrapper over a WebSocket to the game server; can reopen it. */
 export class Connection {
@@ -19,9 +20,15 @@ export class Connection {
 
   private connect(): void {
     const ws = new WebSocket(this.url);
+    ws.binaryType = "arraybuffer";
     this.ws = ws;
     ws.addEventListener("message", (ev) => {
-      const msg = JSON.parse(ev.data as string) as ServerMessage;
+      // Snapshots arrive as binary frames, everything else as JSON (plan binary-wire D7).
+      const msg = decodeFrame(ev.data as string | ArrayBuffer);
+      if (msg === null) {
+        console.warn("dropped a malformed binary frame");
+        return;
+      }
       for (const h of this.messageHandlers) h(msg);
     });
     ws.addEventListener("open", () => this.openHandlers.forEach((h) => h()));
@@ -50,7 +57,14 @@ export class Connection {
   }
 
   send(msg: ClientMessage): void {
-    if (this.open) this.ws.send(JSON.stringify(msg));
+    if (!this.open) return;
+    // Inputs go as binary frames, everything else as JSON (D1).
+    if (msg.type === "input") {
+      const { type: _, ...frame } = msg;
+      this.ws.send(encodeInput(frame));
+    } else {
+      this.ws.send(JSON.stringify(msg));
+    }
   }
 }
 

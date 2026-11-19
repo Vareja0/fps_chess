@@ -555,4 +555,87 @@ mod tests {
             "unexpected message after replacement: {later:?}"
         );
     }
+
+    // ---- binary hot path (plan binary-wire S1-S4) ---------------------------
+
+    /// The next binary snapshot, decoded (skipping text frames). Fails after 2 s.
+    async fn next_binary_snapshot(ws: &mut Client) -> (u64, u32, usize) {
+        timeout(Duration::from_secs(2), async {
+            loop {
+                let msg = ws
+                    .next()
+                    .await
+                    .expect("socket closed")
+                    .expect("socket error");
+                let Message::Binary(bytes) = msg else {
+                    continue;
+                };
+                let Ok(shared::protocol::ServerMessage::Snapshot {
+                    tick,
+                    ack_input_seq,
+                    entities,
+                    ..
+                }) = shared::wire::decode_snapshot(&bytes)
+                else {
+                    panic!("a binary frame that is no snapshot");
+                };
+                return (tick, ack_input_seq, entities.len());
+            }
+        })
+        .await
+        .expect("timed out waiting for a binary snapshot")
+    }
+
+    /// Reads snapshots until one acknowledges `seq`. Fails after 2 s.
+    async fn until_acked(ws: &mut Client, seq: u32) {
+        timeout(Duration::from_secs(2), async {
+            while next_binary_snapshot(ws).await.1 < seq {}
+        })
+        .await
+        .expect("input never acknowledged");
+    }
+
+    #[tokio::test]
+    async fn s1_snapshots_arrive_as_binary_frames() {
+        let url = serve().await;
+        let ((mut white, _), (mut black, _)) = sides(&url).await;
+        into_duel(&mut white, &mut black).await;
+        let (tick, _, entities) = next_binary_snapshot(&mut white).await;
+        assert!(tick > 0);
+        assert_eq!(entities, 2);
+    }
+
+    #[tokio::test]
+    async fn s2_a_binary_input_reaches_the_match() {
+        let url = serve().await;
+        let ((mut white, _), (mut black, _)) = sides(&url).await;
+        into_duel(&mut white, &mut black).await;
+        let mut frame = shared::protocol::InputFrame::neutral(1, 0.0, 0.0);
+        frame.move_z = 1.0;
+        let bytes = shared::wire::encode_input(&frame).unwrap();
+        white.send(Message::Binary(bytes.into())).await.unwrap();
+        until_acked(&mut white, 1).await;
+    }
+
+    #[tokio::test]
+    async fn s4_a_json_input_is_still_accepted() {
+        let url = serve().await;
+        let ((mut white, _), (mut black, _)) = sides(&url).await;
+        into_duel(&mut white, &mut black).await;
+        let input = json!({"type": "input", "seq": 1, "move_x": 0, "move_z": 1,
+                           "yaw": 0, "pitch": 0, "fire": false});
+        send(&mut white, input).await;
+        until_acked(&mut white, 1).await;
+    }
+
+    #[tokio::test]
+    async fn s3_a_garbage_binary_frame_is_dropped_and_the_session_goes_on() {
+        let url = serve().await;
+        let mut a = connect(&url).await;
+        a.send(Message::Binary(vec![0xff, 0x00].into()))
+            .await
+            .unwrap();
+        send(&mut a, json!({"type": "ping", "t": 1.5})).await;
+        assert_eq!(next_of(&mut a, "pong").await["t"], 1.5);
+    }
 }
