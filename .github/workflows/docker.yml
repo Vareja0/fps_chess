@@ -20,6 +20,7 @@ jobs:
   publish:
     name: Build and push to Docker Hub
     runs-on: ubuntu-latest
+    environment: fps-chess
     steps:
       - uses: actions/checkout@v4
 
