@@ -324,7 +324,8 @@ impl Match {
             clients: HashMap::new(),
             accounts: HashMap::new(),
             db: None,
-            // Tests duel in the crypt unless they ask for the pool (D6).
+            // Test builds duel in the crypt unless a test asks for the pool
+            // (`with_pool`, D6); production always draws from the full pool.
             arena_pool: if cfg!(test) {
                 vec![arena::crypt()]
             } else {

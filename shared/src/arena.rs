@@ -281,73 +281,23 @@ mod tests {
     }
 
     #[test]
-    fn l1_the_crypt_has_two_ramps_each_leading_onto_a_platform() {
+    fn l1_the_crypt_has_two_ramps_and_two_platforms() {
+        // Their flush joins, mirrors and clearance are checked for every
+        // pooled arena (every_ramp_of_a_pooled_arena_…).
         let arena = crypt();
         assert_eq!(arena.ramps.len(), 2);
-        let platforms: Vec<_> = arena
-            .boxes
-            .iter()
-            .filter(|b| {
-                (b.max[1] - 0.9).abs() < 1e-3
-                    && b.max[0] - b.min[0] > 3.9
-                    && b.max[2] - b.min[2] > 3.9
-            })
-            .collect();
-        assert_eq!(platforms.len(), 2);
-        for r in &arena.ramps {
-            // The high end's face meets a platform's near face flush, at its
-            // top height: a ramp ending inside the platform leaves a lip the
-            // body cannot step over (plan tick-60: found at 60 Hz).
-            let meets = platforms.iter().any(|p| {
-                let face = match r.rise {
-                    Rise::PosX => (r.max[0] - p.min[0]).abs(),
-                    Rise::NegX => (r.min[0] - p.max[0]).abs(),
-                    Rise::PosZ => (r.max[2] - p.min[2]).abs(),
-                    Rise::NegZ => (r.min[2] - p.max[2]).abs(),
-                };
-                face < 1e-3 && (r.max[1] - p.max[1]).abs() < 1e-3
-            });
-            assert!(meets, "{r:?} leads onto no platform");
-            // No other box intrudes on the ramp by more than 5 cm.
-            for b in &arena.boxes {
-                if platforms.contains(&b) {
-                    continue;
-                }
-                let depth = (0..3)
-                    .step_by(2)
-                    .map(|i| r.max[i].min(b.max[i]) - r.min[i].max(b.min[i]));
-                assert!(
-                    depth.into_iter().any(|d| d <= 0.05),
-                    "{b:?} intrudes on {r:?}"
-                );
-            }
-        }
-        // Point-symmetric: each ramp has a mirror with the opposite rise.
-        for r in &arena.ramps {
-            let flipped = match r.rise {
-                Rise::PosX => Rise::NegX,
-                Rise::NegX => Rise::PosX,
-                Rise::PosZ => Rise::NegZ,
-                Rise::NegZ => Rise::PosZ,
-            };
-            let mirrored = arena.ramps.iter().any(|o| {
-                o.rise == flipped
-                    && (o.min[0] + r.max[0]).abs() < 1e-3
-                    && (o.min[2] + r.max[2]).abs() < 1e-3
-                    && (o.max[1] - r.max[1]).abs() < 1e-3
-            });
-            assert!(mirrored, "{r:?} has no mirror");
-        }
+        assert_eq!(platforms(&arena).len(), 2);
     }
 
     #[test]
     fn every_ramp_of_a_pooled_arena_meets_a_platform_flush_and_has_a_mirror() {
         for arena in pool() {
+            let platforms = platforms(&arena);
             for r in &arena.ramps {
                 // The high end's face meets a platform's near face flush, at
                 // its top height: a ramp ending inside the platform leaves a
                 // lip the body cannot step over (plan tick-60).
-                let meets = arena.boxes.iter().any(|p| {
+                let meets = platforms.iter().any(|p| {
                     let face = match r.rise {
                         Rise::PosX => (r.max[0] - p.min[0]).abs(),
                         Rise::NegX => (r.min[0] - p.max[0]).abs(),
@@ -357,6 +307,17 @@ mod tests {
                     face < 1e-3 && (r.max[1] - p.max[1]).abs() < 1e-3
                 });
                 assert!(meets, "{}: {r:?} leads onto no platform", arena.name);
+                // No other box intrudes on the ramp by more than 5 cm.
+                for b in arena.boxes.iter().filter(|b| !platforms.contains(b)) {
+                    let mut depth = (0..3)
+                        .step_by(2)
+                        .map(|i| r.max[i].min(b.max[i]) - r.min[i].max(b.min[i]));
+                    assert!(
+                        depth.any(|d| d <= 0.05),
+                        "{}: {b:?} intrudes on {r:?}",
+                        arena.name
+                    );
+                }
                 let flipped = match r.rise {
                     Rise::PosX => Rise::NegX,
                     Rise::NegX => Rise::PosX,
@@ -415,6 +376,20 @@ mod tests {
     }
 
     // ---- the designed layout (plan crypt-layout L2-L5) ----
+
+    /// An arena's raised platforms: 0.9 m tall, at least 3.9 m square.
+    fn platforms(arena: &Arena) -> Vec<Aabb> {
+        arena
+            .boxes
+            .iter()
+            .filter(|b| {
+                (b.max[1] - 0.9).abs() < 1e-3
+                    && b.max[0] - b.min[0] > 3.9
+                    && b.max[2] - b.min[2] > 3.9
+            })
+            .copied()
+            .collect()
+    }
 
     /// Interior boxes: not the invisible bounds, not the perimeter (touching the room edge within 0.5 m).
     /// Limit: an interior piece reaching within 0.5 m of the room edge would count as perimeter.
@@ -627,15 +602,6 @@ mod tests {
     fn c3_the_courtyard_has_two_ramps_onto_two_platforms() {
         let arena = courtyard();
         assert_eq!(arena.ramps.len(), 2);
-        let platforms = arena
-            .boxes
-            .iter()
-            .filter(|b| {
-                (b.max[1] - 0.9).abs() < 1e-3
-                    && b.max[0] - b.min[0] > 3.9
-                    && b.max[2] - b.min[2] > 3.9
-            })
-            .count();
-        assert_eq!(platforms, 2);
+        assert_eq!(platforms(&arena).len(), 2);
     }
 }
