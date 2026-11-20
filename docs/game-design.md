@@ -153,14 +153,16 @@ Dashes and charges slide along walls and end when fully blocked; momentum after 
 
 ## Arena
 
-- **One arena for every duel** to start: small enclosed map with cover, two spawn points facing each other.
-- Arena variety (a pool of maps, or maps chosen by square or matchup) is deferred, not rejected.
+- **An arena pool** (#27, plan [arena-pool](plans/arena-pool.md)): each duel is fought in one of the pooled
+  arenas — the **crypt** and the **courtyard** — drawn at random, never the previous duel's arena of the same
+  match. Every pooled arena is the same enclosed 40 × 56 m room with the same perimeter and two spawns facing each
+  other 40 m apart; only the interior differs. Choosing by square or matchup stays possible later.
 - **Placeholder arena** (built, #9): a 40 × 56 m room enclosed by 4 m walls, with point-symmetric cover —
   two full-height pillars, two mid walls (tall cover) and four low covers (chest height, too high to jump
   onto). Spawns face each other 40 m apart across a clear centre line. The layout is _tuning_ and lives in
   code (`placeholder()` in `shared/src/arena.rs`); the floor is the plane y = 0. Cover stops both movement
   and shots. Kept for tests; duels no longer use it.
-- **Crypt** (the duel arena): the same 40 × 56 m room built from the project's modular kit — brick walls
+- **Crypt** (mid-range, pooled): the same 40 × 56 m room built from the project's modular kit — brick walls
   (2.9 m) on the long sides, iron fences with a gothic gate on the short sides, gothic pillars in the corners,
   a chess-tile floor. Inside, kept simple and point-symmetric (plan [crypt-layout](plans/crypt-layout.md),
   24 pieces): three lanes — a centre lane and two flanks — split by fence walls in each half, open in the
@@ -173,6 +175,11 @@ Dashes and charges slide along walls and end when fully blocked; momentum after 
   [ramps](plans/ramps.md)); invisible 30 m bounds keep a knight from
   double-jumping out over the walls. The layout is data (`client/assets-src/arenas/crypt.layout.json`); its
   boxes are generated into `shared/arenas/crypt.json` (plan [crypt-arena](plans/crypt-arena.md)).
+- **Courtyard** (long-range, pooled): the crypt's room and perimeter with an open interior (16 pieces): two raised
+  platforms (0.9 m) on the centre flanks, each with a ramp from its own side; sparse tall gothic pillars; two
+  rook statues beside the clear centre line; two low covers; braziers by the spawns. Two 48 m lanes along
+  x = ±9 stay clear at eye height — rifle, LMG and pistol country. Data in
+  `client/assets-src/arenas/courtyard.layout.json` → `shared/arenas/courtyard.json`.
 
 ## Match structure
 
@@ -198,7 +205,7 @@ Dashes and charges slide along walls and end when fully blocked; momentum after 
 
 Decided to leave for later; not blocking current work.
 
-- Arena variety (see [Arena](#arena)).
+- More arenas and other ways to choose one (by square, by matchup) (see [Arena](#arena)).
 - Time-control options other than 10 min (e.g. blitz, increment), chosen per match.
 - Spectating, rematch, ranked rating.
 - Exact weapon stats, trait cooldowns and distances (playtest tuning; first values in place).
