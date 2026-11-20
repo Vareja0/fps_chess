@@ -32,6 +32,7 @@ fn start_with(now: Instant, attacker: PieceKind, acks: [u32; 2]) -> Duel {
                 ack: acks[1],
             },
         ],
+        shared::arena::crypt(),
         now,
     )
 }

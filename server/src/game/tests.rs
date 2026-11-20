@@ -2114,3 +2114,71 @@ async fn match_state_reports_who_is_in_check() {
     assert_eq!(until_chess_state(&mut rw).await.check, Some(Color::Black));
     assert_eq!(until_chess_state(&mut rb).await.check, Some(Color::Black));
 }
+
+// ---- the arena pool (plan arena-pool S1, S2) ----
+
+#[test]
+fn s1_pick_never_repeats_the_previous_arena_and_reaches_every_one() {
+    use rand::SeedableRng;
+    let pool = shared::arena::pool();
+    let mut rng = rand::rngs::StdRng::seed_from_u64(7);
+    for _ in 0..200 {
+        assert_eq!(pick(&pool, Some("crypt"), &mut rng).name, "courtyard");
+        assert_eq!(pick(&pool, Some("courtyard"), &mut rng).name, "crypt");
+    }
+    let names: std::collections::HashSet<_> =
+        (0..200).map(|_| pick(&pool, None, &mut rng).name).collect();
+    assert_eq!(names.len(), 2, "a first duel can be in either arena");
+    let one = vec![shared::arena::crypt()];
+    assert_eq!(
+        pick(&one, Some("crypt"), &mut rng).name,
+        "crypt",
+        "a pool of one"
+    );
+    let unknown: std::collections::HashSet<_> = (0..200)
+        .map(|_| pick(&pool, Some("gone"), &mut rng).name)
+        .collect();
+    assert_eq!(
+        unknown.len(),
+        2,
+        "an unknown previous arena excludes nothing"
+    );
+}
+
+fn arena_name(state: &State) -> String {
+    match &state.phase {
+        PhaseView::Duel { arena, .. } => arena.name.clone(),
+        PhaseView::Chess => panic!("expected the duel phase"),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn s2_consecutive_duels_change_arena_and_a_rejoin_keeps_it() {
+    // White e4xd5 (a duel that times out: the defender wins, White's pawn is
+    // removed), then Black d5xc4 (the second duel).
+    let (white, mut rw) = seat("w", "alice");
+    let (black, mut rb) = seat("b", "bob");
+    let game = ChessGame::from_fen("k7/8/8/3p4/2N1P3/8/8/4K3 w - - 0 1");
+    let h = Match::with_game("m1".into(), white, black, game)
+        .with_pool(shared::arena::pool())
+        .with_arena_seed(11)
+        .spawn();
+    started(&mut rw, Color::White, "bob").await;
+    started(&mut rb, Color::Black, "alice").await;
+    let first = white_captures(&h, &mut rw, &mut rb, "e4d5").await;
+    let first = arena_name(&first);
+    until_chess_state(&mut rw).await; // 60 s: a timeout
+    until_chess_state(&mut rb).await;
+    propose(&h, "b", "d5c4").await;
+    let second = arena_name(&next_state(&mut rb).await);
+    next_state(&mut rw).await;
+    assert_ne!(first, second, "the second duel draws the other arena");
+    h.send(leave("b")).await.unwrap();
+    let mut rb2 = rejoin(&h, "token-b", "b2").await;
+    let resumed = rejoined(&mut rb2, Color::Black, "alice", "token-b").await;
+    assert_eq!(
+        arena_name(&resumed),
+        second,
+        "a rejoin keeps the duel's arena"
+    );
+}

@@ -8,7 +8,7 @@
 use std::{collections::VecDeque, f32::consts::PI};
 
 use shared::{
-    arena::{self, Arena},
+    arena::Arena,
     chess::{Color, Piece},
     movement::{self, AbilityState, MotionState, Trait},
     protocol::{DuelRole, EntityKind, EntityState, InputFrame, ShotEvent},
@@ -124,8 +124,14 @@ pub struct Duel {
 }
 
 impl Duel {
-    /// A capture's duel starts now, running, both at their spawns.
-    pub fn start(attacker: Piece, defender: Piece, entrants: [Entrant; 2], now: Instant) -> Self {
+    /// A capture's duel starts now in `arena`, running, both at their spawns.
+    pub fn start(
+        attacker: Piece,
+        defender: Piece,
+        entrants: [Entrant; 2],
+        arena: Arena,
+        now: Instant,
+    ) -> Self {
         let mut world = hecs::World::new();
         let mut seats = entrants.map(|e| {
             let role = role_of(e.side, &attacker);
@@ -169,7 +175,7 @@ impl Duel {
             attacker,
             defender,
             combat: Combat::new(attacker.kind, defender.kind),
-            arena: arena::crypt(),
+            arena,
             world,
             seats: [a, d],
             ends_at: Some(now + DUEL_TIME_LIMIT),

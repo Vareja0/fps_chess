@@ -8,7 +8,9 @@
 
 use std::collections::HashMap;
 
+use rand::{rngs::StdRng, Rng, SeedableRng};
 use shared::{
+    arena::{self, Arena},
     chess::{ChessMove, Color, GameResult, Piece, ResultReason},
     protocol::{self, DuelRole, InputFrame, PhaseView, RejectReason, ServerMessage, WeaponView},
     TICK_RATE_HZ,
@@ -274,6 +276,28 @@ pub struct Match {
     accounts: HashMap<Color, AccountIdentity>,
     /// Where progress is written at the end; `None` = nowhere (no PostgreSQL).
     db: Option<sqlx::PgPool>,
+    /// The arenas a duel may be fought in, the draw and the last one drawn
+    /// (plan arena-pool D1, D6).
+    arena_pool: Vec<Arena>,
+    arena_rng: StdRng,
+    last_arena: Option<String>,
+}
+
+/// The arena for the next duel: uniformly from `pool`, never the one named
+/// `previous` unless nothing else is left (a pool of one; an unknown name
+/// excludes nothing) (plan arena-pool D1).
+pub(crate) fn pick(pool: &[Arena], previous: Option<&str>, rng: &mut impl Rng) -> Arena {
+    debug_assert!(!pool.is_empty(), "an empty arena pool");
+    let others: Vec<&Arena> = pool
+        .iter()
+        .filter(|a| Some(a.name.as_str()) != previous)
+        .collect();
+    let candidates = if others.is_empty() {
+        pool.iter().collect()
+    } else {
+        others
+    };
+    candidates[rng.gen_range(0..candidates.len())].clone()
 }
 
 impl Match {
@@ -300,10 +324,32 @@ impl Match {
             clients: HashMap::new(),
             accounts: HashMap::new(),
             db: None,
+            // Tests duel in the crypt unless they ask for the pool (D6).
+            arena_pool: if cfg!(test) {
+                vec![arena::crypt()]
+            } else {
+                arena::pool()
+            },
+            arena_rng: StdRng::from_entropy(),
+            last_arena: None,
         };
         m.seat(Color::White, white);
         m.seat(Color::Black, black);
         m
+    }
+
+    /// Draw duel arenas from `pool` instead (tests; plan arena-pool D6).
+    #[cfg(test)]
+    pub fn with_pool(mut self, pool: Vec<Arena>) -> Self {
+        self.arena_pool = pool;
+        self
+    }
+
+    /// Seed the arena draw (tests).
+    #[cfg(test)]
+    pub fn with_arena_seed(mut self, seed: u64) -> Self {
+        self.arena_rng = StdRng::seed_from_u64(seed);
+        self
     }
 
     /// Record logged-in seats' progress to `db` when the match ends (D13).
@@ -732,9 +778,15 @@ impl Match {
                 ack: client.ack_input_seq,
             }
         });
+        let arena = pick(
+            &self.arena_pool,
+            self.last_arena.as_deref(),
+            &mut self.arena_rng,
+        );
+        self.last_arena = Some(arena.name.clone());
         self.phase = MatchPhase::Duel {
             mv,
-            duel: Duel::start(attacker, defender, entrants, now),
+            duel: Duel::start(attacker, defender, entrants, arena, now),
         };
         self.broadcast_state(now)
     }
