@@ -115,10 +115,17 @@ pub fn crypt() -> Arena {
         .expect("shared/arenas/crypt.json is a valid arena")
 }
 
+/// The open arena (plan arena-pool D3): the crypt's room and perimeter
+/// with a sparse interior and long sightlines. Generated like the crypt.
+pub fn courtyard() -> Arena {
+    serde_json::from_str(include_str!("../arenas/courtyard.json"))
+        .expect("shared/arenas/courtyard.json is a valid arena")
+}
+
 /// The arena pool (plan arena-pool D4): the arenas a duel may be fought in;
 /// the match draws one per duel.
 pub fn pool() -> Vec<Arena> {
-    vec![crypt()]
+    vec![crypt(), courtyard()]
 }
 
 #[cfg(test)]
@@ -583,5 +590,52 @@ mod tests {
                 }
             }
         }
+    }
+
+    // ---- the pool and the courtyard (plan arena-pool P1, C1-C3) ----
+
+    #[test]
+    fn p1_the_pool_holds_the_crypt_and_the_courtyard() {
+        let names: Vec<_> = pool().into_iter().map(|a| a.name).collect();
+        assert_eq!(names, ["crypt", "courtyard"]);
+    }
+
+    #[test]
+    fn c1_the_courtyard_stays_open() {
+        let arena = courtyard();
+        let n = interior_at_least(&arena.boxes, 10).len() + arena.ramps.len();
+        assert!(
+            n <= 20,
+            "{n} interior pieces: the courtyard is the open map"
+        );
+    }
+
+    #[test]
+    fn c2_the_courtyard_keeps_two_48_m_sightlines() {
+        let boxes = courtyard().boxes;
+        for x in [9.0_f32, -9.0] {
+            for dx in [-0.1, 0.0, 0.1] {
+                let (a, b) = ([x + dx, 1.7, -24.0], [x + dx, 1.7, 24.0]);
+                for bx in &boxes {
+                    assert!(!segment_hits(a, b, bx), "{bx:?} blocks the lane x {x}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn c3_the_courtyard_has_two_ramps_onto_two_platforms() {
+        let arena = courtyard();
+        assert_eq!(arena.ramps.len(), 2);
+        let platforms = arena
+            .boxes
+            .iter()
+            .filter(|b| {
+                (b.max[1] - 0.9).abs() < 1e-3
+                    && b.max[0] - b.min[0] > 3.9
+                    && b.max[2] - b.min[2] > 3.9
+            })
+            .count();
+        assert_eq!(platforms, 2);
     }
 }

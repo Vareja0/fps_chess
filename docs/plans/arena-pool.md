@@ -27,6 +27,44 @@ new kit pieces; picking by square or matchup; a lobby/map vote; the placeholder 
 | D6 | **Plumbing** (Q6): `Duel::start(attacker, defender, entrants, arena, now)` takes the arena and stores it instead of `arena::crypt()` (`duel/mod.rs`); rejoin/pause keep it (the duel phase already sends `Duel`'s arena). `pick(pool: &[Arena], previous: Option<&str>, rng: &mut impl Rng) -> Arena` lives in `server/src/game/mod.rs` (next to the duel start): candidates = pool minus the arena named `previous` (all of the pool if that leaves none: a pool of one, or an unknown name), one uniformly at random. `Match` owns `arena_pool: Vec<Arena>` (default `arena::pool()`), `arena_rng: StdRng` (default seeded from `rand::random`) and `last_arena: Option<String>`, set when a duel starts. In test builds (`#[cfg(test)]`) the default pool is `vec![crypt()]`, so every existing match test, however it builds the `Match`, still duels in the crypt deterministically; the test-only builders `Match::with_pool(Vec<Arena>)` and `Match::with_arena_seed(u64)` replace the defaults (S2 sets the full pool). Candidates are compared by `arena.name`; an empty pool is a programming error (`debug_assert!`). The client is unchanged: `scene.setArena` is idempotent by name and loads `arenas/<name>.glb` per name (models are cached after the first load); the first courtyard duel shows the box blockout until its ≈ 0.5 MB model loads (accepted, as for the crypt today). |
 | D7 | **Docs** (Q7): `docs/game-design.md` — replace "One arena for every duel … deferred" and the "Arena variety" open item with the pool (random, no repeat, the two maps); `CLAUDE.md` current-code line ("duels run in the crypt or courtyard arena, drawn per duel"); ADR-0004 checked (one sentence if it says "one arena"); `GLOSSARY.md` **Arena pool** (done). |
 
+## The courtyard
+
+`node client/scripts/arena-map.mjs shared/arenas/courtyard.json` (White's spawn at the bottom). The thin pieces between
+the 2 m sample rows (pillars at z ±17, low covers at z ±13) do not show; the coordinates in D3 are final.
+
+```
+  28 #########################################
+  26 #                                       #
+  24 #              oo                       #
+  22 #                                       #
+  20 #                   S                   #
+  18 #                                       #
+  16 #                                       #
+  14 #                                       #
+  12 #                                       #
+  10 #                         #             #
+   8 #             #                         #
+   6 #                                       #
+   4 #      ///                    PPPPP     #
+   2 #      ///                    PPPPP     #
+   0 #     PPPPP      ##   ##      PPPPP     #
+  -2 #     PPPPP                    ///      #
+  -4 #     PPPPP                    ///      #
+  -6 #                                       #
+  -8 #                         #             #
+ -10 #             #                         #
+ -12 #                                       #
+ -14 #                                       #
+ -16 #                                       #
+ -18 #                                       #
+ -20 #                   S                   #
+ -22 #                                       #
+ -24 #                      oo               #
+ -26 #                                       #
+ -28 #########################################
+     # wall/full cover  o 2-2.85 m  = 1.2-2 m  _ low  P platform  / ramp  S spawn
+```
+
 ## Expected behaviours (tests)
 
 `shared/src/arena.rs`:

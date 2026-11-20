@@ -1,0 +1,669 @@
+{
+  "name": "courtyard",
+  "_comment": "The courtyard (plan arena-pool D3): the crypt's perimeter (pieces 0-49) with an open interior; every interior piece has its point mirror.",
+  "floor": {
+    "piece": "Piso_Xadrez_4m",
+    "from": [
+      -20,
+      -28
+    ],
+    "to": [
+      20,
+      28
+    ],
+    "tile": 4,
+    "top": 0
+  },
+  "pieces": [
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        20.34,
+        0.0,
+        -26.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -20.34,
+        0.0,
+        26.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        20.34,
+        0.0,
+        -22.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -20.34,
+        0.0,
+        22.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        20.34,
+        0.0,
+        -18.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -20.34,
+        0.0,
+        18.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        20.34,
+        0.0,
+        -14.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -20.34,
+        0.0,
+        14.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        20.34,
+        0.0,
+        -10.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -20.34,
+        0.0,
+        10.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        20.34,
+        0.0,
+        -6.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -20.34,
+        0.0,
+        6.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        20.34,
+        0.0,
+        -2.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -20.34,
+        0.0,
+        2.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        20.34,
+        0.0,
+        2.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -20.34,
+        0.0,
+        -2.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        20.34,
+        0.0,
+        6.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -20.34,
+        0.0,
+        -6.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        20.34,
+        0.0,
+        10.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -20.34,
+        0.0,
+        -10.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        20.34,
+        0.0,
+        14.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -20.34,
+        0.0,
+        -14.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        20.34,
+        0.0,
+        18.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -20.34,
+        0.0,
+        -18.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        20.34,
+        0.0,
+        22.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -20.34,
+        0.0,
+        -22.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        20.34,
+        0.0,
+        26.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -20.34,
+        0.0,
+        -26.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Cerca_Metal_Alta_Game",
+      "pos": [
+        4.1,
+        0.0,
+        28.15
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Cerca_Metal_Alta_Game",
+      "pos": [
+        -4.1,
+        0.0,
+        -28.15
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Cerca_Metal_Alta_Game",
+      "pos": [
+        8.4,
+        0.0,
+        28.15
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Cerca_Metal_Alta_Game",
+      "pos": [
+        -8.4,
+        0.0,
+        -28.15
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Cerca_Metal_Alta_Game",
+      "pos": [
+        12.7,
+        0.0,
+        28.15
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Cerca_Metal_Alta_Game",
+      "pos": [
+        -12.7,
+        0.0,
+        -28.15
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Cerca_Metal_Alta_Game",
+      "pos": [
+        17.0,
+        0.0,
+        28.15
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Cerca_Metal_Alta_Game",
+      "pos": [
+        -17.0,
+        0.0,
+        -28.15
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Cerca_Metal_Alta_Game",
+      "pos": [
+        -4.15,
+        0.0,
+        28.15
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Cerca_Metal_Alta_Game",
+      "pos": [
+        4.15,
+        0.0,
+        -28.15
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Cerca_Metal_Alta_Game",
+      "pos": [
+        -8.45,
+        0.0,
+        28.15
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Cerca_Metal_Alta_Game",
+      "pos": [
+        8.45,
+        0.0,
+        -28.15
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Cerca_Metal_Alta_Game",
+      "pos": [
+        -12.75,
+        0.0,
+        28.15
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Cerca_Metal_Alta_Game",
+      "pos": [
+        12.75,
+        0.0,
+        -28.15
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Cerca_Metal_Alta_Game",
+      "pos": [
+        -17.05,
+        0.0,
+        28.15
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Cerca_Metal_Alta_Game",
+      "pos": [
+        17.05,
+        0.0,
+        -28.15
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Portao_Gotico_4m",
+      "pos": [
+        0.0,
+        0.0,
+        28.45
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Portao_Gotico_4m",
+      "pos": [
+        0.0,
+        0.0,
+        -28.45
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        19.7,
+        0.0,
+        27.7
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        -19.7,
+        0.0,
+        -27.7
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        -19.7,
+        0.0,
+        27.7
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        19.7,
+        0.0,
+        -27.7
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Plataforma_Elevada_4m",
+      "pos": [
+        12,
+        0.0,
+        2
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Plataforma_Elevada_4m",
+      "pos": [
+        -12,
+        0.0,
+        -2
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Rampa_Pedra_4m",
+      "pos": [
+        12,
+        0.0,
+        -2
+      ],
+      "rot": 180,
+      "ramp": {
+        "top": 0.9
+      }
+    },
+    {
+      "piece": "Rampa_Pedra_4m",
+      "pos": [
+        -12,
+        0.0,
+        2
+      ],
+      "rot": 0,
+      "ramp": {
+        "top": 0.9
+      }
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        6,
+        0.0,
+        -8
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        -6,
+        0.0,
+        8
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        6,
+        0.0,
+        10
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        -6,
+        0.0,
+        -10
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        15,
+        0.0,
+        17
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        -15,
+        0.0,
+        -17
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Estatua_Torre",
+      "pos": [
+        2.5,
+        0.0,
+        0
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Estatua_Torre",
+      "pos": [
+        -2.5,
+        0.0,
+        0
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Cobertura_Baixa_2m",
+      "pos": [
+        5,
+        0.0,
+        -13
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Cobertura_Baixa_2m",
+      "pos": [
+        -5,
+        0.0,
+        13
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Braseiro_Espectral",
+      "pos": [
+        4,
+        0.0,
+        -23.5
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Braseiro_Espectral",
+      "pos": [
+        -4,
+        0.0,
+        23.5
+      ],
+      "rot": 180
+    }
+  ],
+  "bounds": [
+    {
+      "min": [
+        -21,
+        0,
+        28
+      ],
+      "max": [
+        21,
+        30,
+        29
+      ]
+    },
+    {
+      "min": [
+        -21,
+        0,
+        -29
+      ],
+      "max": [
+        21,
+        30,
+        -28
+      ]
+    },
+    {
+      "min": [
+        20,
+        0,
+        -29
+      ],
+      "max": [
+        21,
+        30,
+        29
+      ]
+    },
+    {
+      "min": [
+        -21,
+        0,
+        -29
+      ],
+      "max": [
+        -20,
+        30,
+        29
+      ]
+    }
+  ]
+}
