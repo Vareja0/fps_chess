@@ -3,7 +3,7 @@
 // to that box, detail in the right role materials, a floor slab at y = 0.
 // Checked on the generated source and on the shipped (meshopt) model.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -129,27 +129,36 @@ test("M8: the committed source is exactly what the generator makes from the fixt
 
 // ---- the kit arena (plan crypt-arena D3, D4) ----
 
-describe("crypt: the shipped model fits its generated boxes", () => {
-  const layout = JSON.parse(readFileSync(path("../assets-src/arenas/crypt.layout.json"), "utf8"));
-  const crypt = JSON.parse(readFileSync(path("../../shared/arenas/crypt.json"), "utf8"));
-  const cryptBoxes: Box[] = crypt.boxes;
-  const cryptRamps: Box[] = crypt.ramps;
+// Every kit layout (plan arena-pool: crypt, courtyard, …).
+const LAYOUTS = readdirSync(path("../assets-src/arenas"))
+  .filter((f) => f.endsWith(".layout.json"))
+  .map((f) => f.replace(".layout.json", ""));
+
+test("both pooled arenas have a layout (plan arena-pool)", () => {
+  expect(LAYOUTS.sort()).toEqual(["courtyard", "crypt"]);
+});
+
+describe.each(LAYOUTS)("%s: the shipped model fits its generated boxes", (name) => {
+  const layout = JSON.parse(readFileSync(path(`../assets-src/arenas/${name}.layout.json`), "utf8"));
+  const generated = JSON.parse(readFileSync(path(`../../shared/arenas/${name}.json`), "utf8"));
+  const arenaBoxes: Box[] = generated.boxes;
+  const arenaRamps: Box[] = generated.ramps;
   /** Each placed piece's collision shape: the next box, or the next ramp for a ramp piece (plan ramps D9). */
   const shapes = (() => {
     let [b, r] = [0, 0];
-    return layout.pieces.map((p: { ramp?: unknown }) => (p.ramp ? { ramp: cryptRamps[r++] } : { box: cryptBoxes[b++] }));
+    return layout.pieces.map((p: { ramp?: unknown }) => (p.ramp ? { ramp: arenaRamps[r++] } : { box: arenaBoxes[b++] }));
   })();
   let roots: Node[];
   const root = (name: string) => roots.find((n) => n.getName() === name)!;
   beforeAll(async () => {
-    const doc = await read(path("../public/models/arenas/crypt.glb"));
+    const doc = await read(path(`../public/models/arenas/${name}.glb`));
     roots = doc.getRoot().getDefaultScene()!.listChildren();
   });
 
   test("one box per placed piece (ramps aside), then the invisible bounds; one ramp per ramp piece", () => {
     const ramps = layout.pieces.filter((p: { ramp?: unknown }) => p.ramp).length;
-    expect(cryptRamps).toHaveLength(ramps);
-    expect(cryptBoxes).toHaveLength(layout.pieces.length - ramps + layout.bounds.length);
+    expect(arenaRamps).toHaveLength(ramps);
+    expect(arenaBoxes).toHaveLength(layout.pieces.length - ramps + layout.bounds.length);
   });
 
   test("a floor and exactly one solid per placed piece at the scene root", () => {
@@ -183,9 +192,9 @@ describe("crypt: the shipped model fits its generated boxes", () => {
   });
 
   test("recomposing the layout reproduces the committed boxes", () => {
-    const dir = mkdtempSync(join(tmpdir(), "crypt-"));
-    execFileSync("node", [path("./compose-arena.mjs"), path("../assets-src/arenas/crypt.layout.json"), join(dir, "a.glb"), join(dir, "boxes.json")]);
-    expect(readFileSync(join(dir, "boxes.json"), "utf8")).toBe(readFileSync(path("../../shared/arenas/crypt.json"), "utf8"));
+    const dir = mkdtempSync(join(tmpdir(), `${name}-`));
+    execFileSync("node", [path("./compose-arena.mjs"), path(`../assets-src/arenas/${name}.layout.json`), join(dir, "a.glb"), join(dir, "boxes.json")]);
+    expect(readFileSync(join(dir, "boxes.json"), "utf8")).toBe(readFileSync(path(`../../shared/arenas/${name}.json`), "utf8"));
   });
 });
 
@@ -227,5 +236,14 @@ describe("arena-map.mjs (plan crypt-layout D8)", () => {
     expect(rows[24].slice(5)[20]).toBe("S"); // z = -20
     const map = rows.join("\n");
     for (const glyph of ["P", "/", "#", "o", "_"]) expect(map).toContain(glyph); // platforms, ramps, fences, tall and low cover
+  });
+
+  test("draws the courtyard too: 29 rows, both spawns, platforms and ramps", () => {
+    const out = execFileSync("node", [path("./arena-map.mjs"), path("../../shared/arenas/courtyard.json")], { encoding: "utf8" });
+    const rows = out.split("\n").filter((l) => /^\s*-?\d+ /.test(l));
+    expect(rows).toHaveLength(29);
+    expect(rows[4].slice(5)[20]).toBe("S");
+    expect(rows[24].slice(5)[20]).toBe("S");
+    for (const glyph of ["P", "/"]) expect(rows.join("\n")).toContain(glyph);
   });
 });
