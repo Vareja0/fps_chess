@@ -53,7 +53,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 
 ## Accounts
 
-- **Account**: a registered player identified by a unique **Username** and a password; keeps **Progress** across matches. _Avoid:_ user, profile.
+- **Account**: a registered player identified by a unique **Username** and a password; keeps **Progress** across matches. _Avoid:_ user, profile (the **Profile page** is a screen about an Account, not another name for it).
 - **Guest**: a player without an **Account**; chooses a **Display name** each visit; no progress is saved.
 - **Username**: an **Account**'s unique name (3–20 characters of `A–Z a–z 0–9 _ -`, unique case-insensitively); also that **Account**'s **Display name**. _Avoid:_ login, handle.
 - **Session token**: the opaque secret a client sends in `join` to play as an **Account**; created by signup or login, stored in Redis, expires after 30 days without use. Despite the name, unrelated to a **Session** (one WebSocket connection) and to the per-match rejoin **token**. _Avoid:_ JWT, API key.
