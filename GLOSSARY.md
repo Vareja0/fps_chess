@@ -59,6 +59,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Session token**: the opaque secret a client sends in `join` to play as an **Account**; created by signup or login, stored in Redis, expires after 30 days without use. Despite the name, unrelated to a **Session** (one WebSocket connection) and to the per-match rejoin **token**. _Avoid:_ JWT, API key.
 - **Progress**: an **Account**'s persistent record: matches played, matches won and **Rating**.
 - **Rating**: a number tracking an **Account**'s strength, updated after every match; a **Guest** counts as rating 1200. _Avoid:_ Elo (an implementation choice, ADR-0009), MMR.
+- **Match history**: an **Account**'s record of its finished matches, newest first: when, the opponent's **Display name** (or that they were a **Guest**), the **Result** from the account's side, and its **Rating** before and after. Matches between two **Guests**, and matches that end with no **Result**, are not in anyone's history. _Avoid:_ game log, match log, replay (a replay would re-show the play itself).
 
 ## Client
 
