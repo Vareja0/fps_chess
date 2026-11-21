@@ -17,6 +17,7 @@ use crate::AppState;
 
 mod auth;
 mod history;
+mod me;
 mod session;
 
 /// `tcp` with Nagle's algorithm off on every accepted socket, so small
@@ -44,7 +45,8 @@ pub fn router(state: Arc<AppState>, static_dir: Option<PathBuf>) -> Router {
         .route("/health", get(health))
         .route("/ws", get(ws_upgrade))
         .merge(auth::routes())
-        .merge(history::routes());
+        .merge(history::routes())
+        .merge(me::routes());
     if let Some(dir) = static_dir {
         app = app.fallback_service(ServeDir::new(dir));
     }

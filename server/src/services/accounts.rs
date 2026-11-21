@@ -4,6 +4,8 @@
 use argon2::password_hash::phc::{PasswordHash, SaltString};
 use argon2::{Argon2, PasswordHasher, PasswordVerifier};
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use serde::Serialize;
 use shared::protocol::AccountSummary;
 use uuid::Uuid;
 
@@ -13,6 +15,35 @@ pub struct Account {
     pub id: Uuid,
     pub username: String,
 }
+
+/// What the **Profile page** shows about an account (plan player-hub D4,
+/// D18): `GET /api/me`'s body. Mirrored by hand in `client/src/net/profile.ts`
+/// (`Profile`, `parseProfile`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AccountProfile {
+    pub username: String,
+    pub member_since: DateTime<Utc>,
+    pub rating: i32,
+    pub matches_played: u32,
+    pub matches_won: u32,
+    pub matches_drawn: u32,
+}
+
+impl AccountProfile {
+    /// The login summary (no draws: `AccountSummary` is unchanged, D18).
+    pub fn summary(&self) -> AccountSummary {
+        AccountSummary {
+            username: self.username.clone(),
+            matches_played: self.matches_played,
+            matches_won: self.matches_won,
+            rating: self.rating,
+        }
+    }
+}
+
+/// The account store could not be read (a 503).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProfileUnavailable;
 
 /// Why `AccountStore::create` refused: maps to 400 (invalid) and 409
 /// (taken); `Unavailable` is any store failure (500) (D1/D14).
@@ -121,6 +152,9 @@ pub trait AccountStore: Send + Sync {
         username: &str,
         password: &str,
     ) -> Result<(Account, AccountSummary), LoginError>;
+    /// Account `id`'s profile; `None` only when there is no such account
+    /// (a missing progress row reads as fresh progress, D5).
+    async fn profile(&self, id: Uuid) -> Result<Option<AccountProfile>, ProfileUnavailable>;
 }
 
 /// Default stats for a fresh account (`progress` defaults, 0001).
@@ -227,14 +261,54 @@ impl AccountStore for PgAccountStore {
             },
         ))
     }
+
+    async fn profile(&self, id: Uuid) -> Result<Option<AccountProfile>, ProfileUnavailable> {
+        let row: Option<ProfileRow> = sqlx::query_as(
+            "SELECT a.username, a.created_at, \
+             COALESCE(p.matches_played, 0) AS matches_played, \
+             COALESCE(p.matches_won, 0) AS matches_won, \
+             COALESCE(p.matches_drawn, 0) AS matches_drawn, \
+             COALESCE(p.rating, 1200) AS rating \
+             FROM accounts a LEFT JOIN progress p ON p.account_id = a.id WHERE a.id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "profile lookup failed");
+            ProfileUnavailable
+        })?;
+        let count = |n: i32| u32::try_from(n).unwrap_or(0);
+        Ok(row.map(|r| AccountProfile {
+            username: r.username,
+            member_since: r.created_at,
+            rating: r.rating,
+            matches_played: count(r.matches_played),
+            matches_won: count(r.matches_won),
+            matches_drawn: count(r.matches_drawn),
+        }))
+    }
+}
+
+/// One profile row as selected (`COALESCE`d progress).
+#[derive(sqlx::FromRow)]
+struct ProfileRow {
+    username: String,
+    created_at: DateTime<Utc>,
+    matches_played: i32,
+    matches_won: i32,
+    matches_drawn: i32,
+    rating: i32,
 }
 
 /// In-memory `AccountStore` for tests (D14): case-insensitive uniqueness
 /// via a lowercased key, real argon2 hashes.
+/// Each account keeps its hash and an `AccountProfile`; login summaries are
+/// derived from that profile, so the two never disagree (player-hub D5).
 #[cfg(test)]
 pub struct MemoryAccountStore {
     accounts:
-        std::sync::Mutex<std::collections::HashMap<String, (Account, String, AccountSummary)>>,
+        std::sync::Mutex<std::collections::HashMap<String, (Account, String, AccountProfile)>>,
 }
 
 #[cfg(test)]
@@ -243,6 +317,28 @@ impl MemoryAccountStore {
         Self {
             accounts: std::sync::Mutex::new(std::collections::HashMap::new()),
         }
+    }
+
+    fn with_profile(&self, username: &str, change: impl FnOnce(&mut AccountProfile)) {
+        let mut accounts = self.accounts.lock().expect("memory accounts poisoned");
+        let (_, _, profile) = accounts
+            .get_mut(&username.to_lowercase())
+            .expect("no such memory account");
+        change(profile);
+    }
+
+    /// Set an account's progress, as matches would have.
+    pub fn set_progress(&self, username: &str, played: u32, won: u32, drawn: u32, rating: i32) {
+        self.with_profile(username, |p| {
+            p.matches_played = played;
+            p.matches_won = won;
+            p.matches_drawn = drawn;
+            p.rating = rating;
+        });
+    }
+
+    pub fn set_created_at(&self, username: &str, at: DateTime<Utc>) {
+        self.with_profile(username, |p| p.member_since = at);
     }
 }
 
@@ -267,7 +363,15 @@ impl AccountStore for MemoryAccountStore {
             username: username.into(),
         };
         let summary = fresh_summary(username);
-        accounts.insert(key, (account.clone(), hash, summary.clone()));
+        let profile = AccountProfile {
+            username: username.into(),
+            member_since: Utc::now(),
+            rating: summary.rating,
+            matches_played: 0,
+            matches_won: 0,
+            matches_drawn: 0,
+        };
+        accounts.insert(key, (account.clone(), hash, profile));
         Ok((account, summary))
     }
 
@@ -277,13 +381,45 @@ impl AccountStore for MemoryAccountStore {
         password: &str,
     ) -> Result<(Account, AccountSummary), LoginError> {
         let accounts = self.accounts.lock().expect("memory accounts poisoned");
-        let Some((account, hash, summary)) = accounts.get(&username.to_lowercase()) else {
+        let Some((account, hash, profile)) = accounts.get(&username.to_lowercase()) else {
             return Err(LoginError::WrongCredentials);
         };
         if !verify_password(password, hash) {
             return Err(LoginError::WrongCredentials);
         }
-        Ok((account.clone(), summary.clone()))
+        Ok((account.clone(), profile.summary()))
+    }
+
+    async fn profile(&self, id: Uuid) -> Result<Option<AccountProfile>, ProfileUnavailable> {
+        let accounts = self.accounts.lock().expect("memory accounts poisoned");
+        Ok(accounts
+            .values()
+            .find(|(account, _, _)| account.id == id)
+            .map(|(_, _, profile)| profile.clone()))
+    }
+}
+
+/// An `AccountStore` whose every call fails, as a broken PostgreSQL would.
+#[cfg(test)]
+pub struct FailingAccountStore;
+
+#[cfg(test)]
+#[async_trait]
+impl AccountStore for FailingAccountStore {
+    async fn create(&self, _: &str, _: &str) -> Result<(Account, AccountSummary), CreateError> {
+        Err(CreateError::Unavailable)
+    }
+
+    async fn verify_login(
+        &self,
+        _: &str,
+        _: &str,
+    ) -> Result<(Account, AccountSummary), LoginError> {
+        Err(LoginError::Unavailable)
+    }
+
+    async fn profile(&self, _: Uuid) -> Result<Option<AccountProfile>, ProfileUnavailable> {
+        Err(ProfileUnavailable)
     }
 }
 
@@ -323,6 +459,33 @@ mod tests {
     }
 
     /// H1: argon2 hashes verify, reject wrong passwords, and salt randomly.
+    #[tokio::test]
+    async fn the_memory_store_keeps_profile_and_login_summary_in_step() {
+        let store = MemoryAccountStore::new();
+        let (account, _) = store.create("Neo", "hunter2hunter2").await.unwrap();
+        let fresh = store.profile(account.id).await.unwrap().unwrap();
+        assert_eq!(
+            (fresh.username.as_str(), fresh.matches_played, fresh.rating),
+            ("Neo", 0, 1200)
+        );
+        store.set_progress("neo", 19, 12, 2, 1250);
+        let (_, summary) = store.verify_login("neo", "hunter2hunter2").await.unwrap();
+        assert_eq!(
+            (summary.matches_played, summary.matches_won, summary.rating),
+            (19, 12, 1250)
+        );
+        let profile = store.profile(account.id).await.unwrap().unwrap();
+        assert_eq!(
+            (
+                profile.matches_played,
+                profile.matches_won,
+                profile.matches_drawn
+            ),
+            (19, 12, 2)
+        );
+        assert_eq!(store.profile(Uuid::from_u128(7)).await, Ok(None));
+    }
+
     #[test]
     fn argon2_hashes() {
         let hash = hash_password("correct horse").unwrap();
