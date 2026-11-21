@@ -281,6 +281,28 @@ function historyReason(entry: HistoryEntry): string {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+/** An account's **Record**: `12 W · 5 L · 2 D`; losses = played − won − drawn, never below 0 (plan player-hub D10). */
+export function accountRecordText(p: { matches_played: number; matches_won: number; matches_drawn: number }): string {
+  const lost = Math.max(0, p.matches_played - p.matches_won - p.matches_drawn);
+  return `${p.matches_won} W · ${lost} L · ${p.matches_drawn} D`;
+}
+
+/** **Win rate** as a rounded whole percent (`Math.round`, so 12.5 → 13); "—" before any match (D10). */
+export function winRateText(p: { matches_played: number; matches_won: number }): string {
+  return p.matches_played === 0 ? "—" : `${Math.round((100 * p.matches_won) / p.matches_played)}%`;
+}
+
+/** `Nov 2026`: the UTC month and year an account was made (D10). */
+export function memberSinceText(iso: string): string {
+  const date = new Date(iso);
+  return `${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+}
+
+/** `1 match played` / `19 matches played`: Home's cached line while it loads (D6). */
+export function playedText(played: number): string {
+  return `${played} ${played === 1 ? "match" : "matches"} played`;
+}
+
 /** `21 Nov, 14:30` in `timeZone`, from numeric parts so ICU's month names and punctuation don't leak in (D12). */
 function shortDate(iso: string, timeZone?: string): string {
   const parts = new Intl.DateTimeFormat("en-US", {

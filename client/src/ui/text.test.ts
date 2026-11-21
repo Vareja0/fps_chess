@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DuelEndReason, DuelRole, GameResult, PieceKind, ResultReason, WeaponKind } from "../net/protocol";
-import { accountText, historyRow, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, traitHud, traitName, weaponName } from "./text";
+import { accountRecordText, accountText, historyRow, memberSinceText, playedText, winRateText, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, traitHud, traitName, weaponName } from "./text";
 import type { HistoryEntry } from "../net/history";
 import { DASH_COOLDOWN, readyAbility, type AbilityState } from "../game/movement";
 
@@ -287,5 +287,32 @@ describe("historyRow (plan history-screen T1)", () => {
     expect(at("2026-01-03T00:05:00Z")).toBe("3 Jan, 00:05");
     expect(at("2026-09-09T23:59:00Z")).toBe("9 Sep, 23:59");
     expect(at("2026-09-09T23:59:00Z", "Asia/Tokyo")).toBe("10 Sep, 08:59");
+  });
+});
+
+describe("hub numbers (plan player-hub P4)", () => {
+  test("a record is wins, losses and draws, losses never below zero", () => {
+    expect(accountRecordText({ matches_played: 19, matches_won: 12, matches_drawn: 2 })).toBe("12 W · 5 L · 2 D");
+    expect(accountRecordText({ matches_played: 1, matches_won: 1, matches_drawn: 1 })).toBe("1 W · 0 L · 1 D");
+  });
+
+  test("the win rate is a rounded whole percent, or a dash before any match", () => {
+    expect(winRateText({ matches_played: 19, matches_won: 12 })).toBe("63%");
+    expect(winRateText({ matches_played: 8, matches_won: 1 })).toBe("13%");
+    expect(winRateText({ matches_played: 4, matches_won: 4 })).toBe("100%");
+    expect(winRateText({ matches_played: 4, matches_won: 0 })).toBe("0%");
+    expect(winRateText({ matches_played: 0, matches_won: 0 })).toBe("—");
+  });
+
+  test("member since is the UTC month and year", () => {
+    expect(memberSinceText("2026-11-21T10:00:00Z")).toBe("Nov 2026");
+    expect(memberSinceText("2026-12-31T23:30:00Z")).toBe("Dec 2026");
+    expect(memberSinceText("2027-01-01T00:30:00+02:00")).toBe("Dec 2026");
+  });
+
+  test("matches played, singular and plural", () => {
+    expect(playedText(1)).toBe("1 match played");
+    expect(playedText(19)).toBe("19 matches played");
+    expect(playedText(0)).toBe("0 matches played");
   });
 });
