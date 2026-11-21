@@ -429,8 +429,8 @@ conn.onMessage((msg) => {
       }
       break;
     case "welcome":
-      // The session's cached summary: as fresh as the last login (D10).
-      if (auth && msg.account) setAuth({ token: auth.token, account: msg.account });
+      // Its `account` is the session's summary from login time, older than
+      // `GET /api/me`: it never overwrites the cache (plan player-hub D16).
       break;
     case "auth_failed":
       // Expired or unknown token: back to the menu as a guest (D2).
