@@ -2225,3 +2225,123 @@ fn a_forfeited_seat_keeps_its_name_in_the_finished_match() {
     assert_eq!(done.names[1], "bob");
     assert_eq!(done.result.reason, ResultReason::OpponentLeft);
 }
+
+// ---- duel records (plan duel-detail G1-G3) -----------------------------
+
+use duel::DUEL_TIME_LIMIT;
+
+/// Plays `moves` (uci) alternately, white first, at `now`.
+fn play_at(m: &mut Match, moves: &[&str], now: Instant) {
+    for (i, uci) in moves.iter().enumerate() {
+        let session = if i % 2 == 0 { "w" } else { "b" };
+        let flow = m.handle(
+            MatchCommand::ProposeMove {
+                session_id: session.into(),
+                mv: mv(uci),
+            },
+            now,
+        );
+        assert!(matches!(flow, Flow::Continue), "{uci}");
+    }
+}
+
+#[test]
+fn a_finished_match_carries_its_decided_duels_in_order() {
+    let (white, _rw) = seat("w", "alice");
+    let (black, _rb) = seat("b", "bob");
+    let mut m = Match::new("m1".into(), white, black).with_pool(arena::pool());
+    let t0 = Instant::now();
+    // Duel 1: white pawn takes d5; the defender fires once, then time runs
+    // out: a hit or a tie, the defender wins either way.
+    play_at(&mut m, &["e2e4", "d7d5", "e4d5"], t0);
+    assert!(matches!(
+        m.handle(trigger("b", 1, true), t0),
+        Flow::Continue
+    ));
+    assert!(matches!(m.on_tick(t0), Flow::Continue));
+    assert!(matches!(m.before(t0 + DUEL_TIME_LIMIT), Flow::Continue));
+    assert!(matches!(m.phase, MatchPhase::Chess), "duel 1 over");
+    assert_eq!(m.game.side_to_move(), Color::Black);
+    // Duel 2: black pawn takes c3; white is gone at 5 s and never returns.
+    let t1 = t0 + DUEL_TIME_LIMIT;
+    for (session, uci) in [("b", "d5d4"), ("w", "c2c3"), ("b", "d4c3")] {
+        let cmd = MatchCommand::ProposeMove {
+            session_id: session.into(),
+            mv: mv(uci),
+        };
+        assert!(matches!(m.handle(cmd, t1), Flow::Continue), "{uci}");
+    }
+    assert!(matches!(m.phase, MatchPhase::Duel { .. }), "duel 2 running");
+    let leave = MatchCommand::Leave {
+        session_id: "w".into(),
+    };
+    let flow = m.handle(leave, t1 + Duration::from_secs(5));
+    assert!(matches!(flow, Flow::Continue));
+    let Flow::End(Some(result)) = m.before(t1 + Duration::from_secs(20)) else {
+        panic!("white never came back: the match should end");
+    };
+    let done = m.finished(result, chrono::Utc::now());
+    assert_eq!(done.duels.len(), 2);
+
+    let first = &done.duels[0];
+    assert_eq!(first.mv, mv("e4d5"));
+    assert_eq!(first.attacker, pawn(Color::White));
+    assert_eq!(first.defender, PieceKind::Pawn);
+    assert_eq!(
+        (first.winner, first.reason),
+        (DuelRole::Defender, DuelEndReason::Timeout)
+    );
+    assert_eq!(first.duration_ms, 60_000);
+    assert_eq!((first.duelists[0].shots, first.duelists[1].shots), (0, 1));
+    assert_eq!(first.duelists[0].health, 100 - 8 * first.duelists[1].hits);
+    assert_eq!(first.duelists[1].health, 100);
+
+    let second = &done.duels[1];
+    assert_eq!(second.mv, mv("d4c3"));
+    assert_eq!(second.attacker, pawn(Color::Black));
+    assert_eq!(
+        (second.winner, second.reason),
+        (DuelRole::Attacker, DuelEndReason::Abandoned)
+    );
+    assert_eq!(second.duration_ms, 5_000);
+    let pool: Vec<String> = arena::pool().into_iter().map(|a| a.name).collect();
+    assert!(pool.contains(&first.arena) && pool.contains(&second.arena));
+    assert_ne!(first.arena, second.arena, "never the previous duel's arena");
+}
+
+#[test]
+fn a_duel_cut_short_by_the_match_ending_is_not_recorded() {
+    let (white, _rw) = seat("w", "alice");
+    let (black, _rb) = seat("b", "bob");
+    let mut m = Match::new("m1".into(), white, black);
+    let t0 = Instant::now();
+    play_at(&mut m, &["e2e4", "d7d5", "e4d5"], t0);
+    assert!(matches!(m.before(t0 + DUEL_TIME_LIMIT), Flow::Continue));
+    let t1 = t0 + DUEL_TIME_LIMIT;
+    for (session, uci) in [("b", "d5d4"), ("w", "c2c3"), ("b", "d4c3")] {
+        let cmd = MatchCommand::ProposeMove {
+            session_id: session.into(),
+            mv: mv(uci),
+        };
+        assert!(matches!(m.handle(cmd, t1), Flow::Continue), "{uci}");
+    }
+    let resign = MatchCommand::Resign {
+        session_id: "w".into(),
+    };
+    let Flow::End(Some(result)) = m.handle(resign, t1 + Duration::from_secs(3)) else {
+        panic!("a resignation ends the match");
+    };
+    let done = m.finished(result, chrono::Utc::now());
+    assert_eq!(done.duels.len(), 1, "only the decided first duel");
+    assert_eq!(done.duels[0].mv, mv("e4d5"));
+}
+
+#[test]
+fn a_match_without_a_capture_has_no_duels() {
+    let m = neo_vs_bob();
+    let result = GameResult {
+        winner: None,
+        reason: ResultReason::DrawAgreement,
+    };
+    assert!(m.finished(result, chrono::Utc::now()).duels.is_empty());
+}

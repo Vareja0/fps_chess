@@ -9,7 +9,7 @@ use std::{collections::VecDeque, f32::consts::PI};
 
 use shared::{
     arena::Arena,
-    chess::{Color, Piece},
+    chess::{ChessMove, Color, Piece},
     movement::{self, AbilityState, MotionState, Trait},
     protocol::{DuelRole, EntityKind, EntityState, InputFrame, ShotEvent},
     ticks,
@@ -17,6 +17,8 @@ use shared::{
     TICK_DT,
 };
 use tokio::time::{Duration, Instant};
+
+use crate::services::history::{DuelRecord, DuelistRecord};
 
 use components::{NetId, Player, Transform};
 
@@ -254,6 +256,30 @@ impl Duel {
             None => self.time_left,
         };
         DUEL_TIME_LIMIT.saturating_sub(left)
+    }
+
+    /// This duel's **Duel record**, ended at `now` with `outcome`; `mv` is
+    /// the capture it decides (plan duel-detail D1, D9).
+    pub fn record(&self, mv: ChessMove, outcome: Outcome, now: Instant) -> DuelRecord {
+        let healths = [outcome.attacker_health, outcome.defender_health];
+        let duelists = [DuelRole::Attacker, DuelRole::Defender].map(|role| {
+            let count = self.combat.shot_count(role);
+            DuelistRecord {
+                health: healths[role.index()],
+                shots: count.shots,
+                hits: count.hits,
+            }
+        });
+        DuelRecord {
+            mv,
+            arena: self.arena.name.clone(),
+            attacker: self.attacker,
+            defender: self.defender.kind,
+            winner: outcome.winner,
+            reason: outcome.reason,
+            duration_ms: u32::try_from(self.fought(now).as_millis()).unwrap_or(u32::MAX),
+            duelists,
+        }
     }
 
     /// The ticker runs only while nobody is away.

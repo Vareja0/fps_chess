@@ -25,6 +25,7 @@ use crate::{
     rules::{ChessGame, DuelWinner, MoveError, MoveKind},
     services::{
         auth::AccountIdentity,
+        history::DuelRecord,
         progress::{self, FinishedMatch},
     },
 };
@@ -284,6 +285,8 @@ pub struct Match {
     names: [String; 2],
     /// Wall-clock pairing time, for match history (plan match-history D10).
     started_at: DateTime<Utc>,
+    /// Every decided duel so far, in order (plan duel-detail D9).
+    duels: Vec<DuelRecord>,
     /// Where progress is written at the end; `None` = nowhere (no PostgreSQL).
     db: Option<sqlx::PgPool>,
     /// The arenas a duel may be fought in, the draw and the last one drawn
@@ -335,6 +338,7 @@ impl Match {
             accounts: HashMap::new(),
             names: Default::default(),
             started_at: Utc::now(),
+            duels: Vec::new(),
             db: None,
             // Test builds duel in the crypt unless a test asks for the pool
             // (`with_pool`, D6); production always draws from the full pool.
@@ -569,6 +573,7 @@ impl Match {
             finished_at,
             sides: progress::scores(result, &self.accounts),
             names: self.names.clone(),
+            duels: self.duels.clone(),
         }
     }
 
@@ -837,6 +842,7 @@ impl Match {
                     }));
             }
         }
+        self.duels.push(duel.record(mv, outcome, now));
         let winner = match outcome.winner {
             DuelRole::Attacker => DuelWinner::Attacker,
             DuelRole::Defender => DuelWinner::Defender,

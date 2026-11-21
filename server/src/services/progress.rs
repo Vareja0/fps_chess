@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::services::{
     auth::AccountIdentity,
-    history::{result_columns, SideRecord},
+    history::{result_columns, DuelRecord, SideRecord},
 };
 
 /// Elo K-factor (D4).
@@ -75,7 +75,8 @@ pub fn updates(sides: [Side; 2], ratings: [i32; 2]) -> Vec<Update> {
 }
 
 /// A finished match as the match task hands it over (plan match-history
-/// D2, D9, D10): white's and black's sides and display names, in that order.
+/// D2, D9, D10): white's and black's sides and display names, in that order,
+/// and its duel records.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FinishedMatch {
     pub result: GameResult,
@@ -83,6 +84,8 @@ pub struct FinishedMatch {
     pub finished_at: DateTime<Utc>,
     pub sides: [Side; 2],
     pub names: [String; 2],
+    /// Its decided duels, in the order they ended (plan duel-detail D9).
+    pub duels: Vec<DuelRecord>,
 }
 
 /// White's and black's history sides (plan match-history H1). `before[i]`
