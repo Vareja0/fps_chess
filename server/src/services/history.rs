@@ -48,7 +48,8 @@ pub struct OpponentView {
     pub account: bool,
 }
 
-/// One match from the caller's point of view (D7).
+/// One match from the caller's point of view (D7). Mirrored by hand in
+/// `client/src/net/history.ts` (`HistoryEntry`, `parseHistory`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HistoryEntry {
     pub id: Uuid,
