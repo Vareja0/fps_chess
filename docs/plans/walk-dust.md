@@ -1,0 +1,67 @@
+# Plan: walk dust — cartoon smoke puffs at footsteps and landings
+
+Relies on: [GLOSSARY.md](../../GLOSSARY.md) (**Body animation**, **Impact**, **Prediction**), plans
+[body-animation](body-animation.md) (the hop and landing of the opponent's piece), [gunfire-effects](gunfire-effects.md)
+(the `Effects` pools and the toon smoke balls).
+Qn = the grilling questions (all answered "yes").
+
+## Goal
+
+Movement kicks up cel-shaded dust: a small puff each time the opponent's piece touches down mid-hop, and a ring of
+puffs when anyone lands from a jump or fall.
+
+## Out of scope
+
+Per-trait trails (Q4); footstep sounds; dust on the board view; own walk puffs (Q3: the own feet are off-screen).
+
+## Decisions
+
+| # | Decision |
+| --- | --- |
+| D1 | **Events** (Q1, Q5): `BodyFeel.update` also records, for that call only, `step: [dx, dz] \| null` (a hop touched down this frame: the hop phase crossed a multiple of π on the ground; the unit horizontal walking direction from the eased velocity) and `landing: number \| null` (the fall speed, m/s, on the landing frame, only if ≥ `DUST_MIN_FALL` 2 m/s). The landing frame is never also a step (the phase restarts at 0). A zero step (`dtMs ≤ 0`) records neither. Exposed as `lastStep` and `lastLanding`. |
+| D2 | **Footstep puff** (Q2): `Effects.footstep(feet, dir, now)`: 2 balls of radius 5–8 cm, each within 4 cm of the feet (y + 3 cm), drifting at 0.4 m/s up and 0.3 m/s against `dir`; they swell from 0.4 to 1 of their size over 240 ms and pop (hide) at `DUST_MS` 300 ms. |
+| D3 | **Landing ring** (Q2): `Effects.landing(feet, fallSpeed, now)`: 5 balls (6 when `fallSpeed` ≥ 8 m/s) evenly round a 0.25 m ring at the feet (random start angle), radius `(6–10 cm) · (0.7 + 0.3 · min(1, fallSpeed / 10))`, drifting outward at 0.6 m/s and up at 0.2 m/s; same swell and 300 ms life. |
+| D4 | **Colour** (Q2): `EFFECTS.dust` 0x7a7090, lighter than `smoke`; toon material, outlined like any mesh (as the impact puffs). |
+| D5 | **Pool** (Q5): the puff pool grows from 32 to 48 and serves impact smoke and dust alike; each puff carries its own start point, drift, swell time, life and material. Oldest-reuse as before. |
+| D6 | **Whose feet** (Q3): the opponent: `Scene.sync` steps the body's `BodyFeel`, then calls `footstep` on `lastStep` and `landing` on `lastLanding`, at the entity's `pos` (its feet). Own: `main.ts` keeps a `BodyFeel` fed with the drawn own position, yaw, `onGround` and the frame step, reset at a duel start, and calls `scene.landing` on its `lastLanding` (never footsteps). `Scene.sync` takes `now` for the effects (default `performance.now()`). |
+| D7 | **Traits** (Q4): no special handling; the hop rate already scales with speed (capped at `MAX_SPEED`). |
+
+## Expected behaviours
+
+`client/src/game/bodyFeel.test.ts`:
+
+- W1 (D1): walking at full speed for 2 s at 60 fps: 4–6 steps; every step frame's `offsetY` < 0.015; each `lastStep` is
+  the unit walking direction (±1e-3). Standing still or airborne: no steps.
+- W2 (D1): at half speed for 2 s: 2–3 steps.
+- W3 (D1): a fall at 8 m/s then a grounded frame: `lastLanding` 8 (±1e-9) on that frame only, no step on it; a fall at
+  1.5 m/s: no landing.
+- W4 (D1): `dtMs = 0`: no step or landing.
+
+`client/src/render/effects.test.ts`:
+
+- W5 (D2): a footstep shows 2 dust balls within 4 cm of the feet (+3 cm up), in `EFFECTS.dust`; after 150 ms each has
+  risen and moved against `dir`, and grown; all hidden at 300 ms.
+- W6 (D3): a landing at 5 m/s shows 5 balls, at 9 m/s 6, each 0.25 m (±1e-6) from the feet horizontally; they move
+  outward and up; hidden at 300 ms.
+- W7 (D5): impact smoke still pops at 250 ms and does not drift; 500 footsteps and landings later the descendant count
+  is unchanged.
+
+`client/src/render/palette.test.ts`: W8 (D4) `dust` reads on the arena floor and walls (`deltaE` ≥ 15) and is lighter
+than `smoke`.
+
+## Edge cases
+
+- Paused (`dtMs` 0): no new dust; live dust still ends on time.
+- Teleport (blink): the body feel keeps its velocity (body-animation D7); no special dust.
+- Leaving a duel: `Effects.clear()` hides the dust with everything else.
+
+## Affected files
+
+`client/src/game/bodyFeel.ts` + test, `client/src/render/effects.ts` + test, `client/src/render/palette.ts` + test,
+`client/src/render/scene.ts`, `client/src/main.ts`, `GLOSSARY.md` (**Dust**), this plan.
+
+## Slices
+
+1. Step and landing events in `BodyFeel` (W1–W4).
+2. Dust colour (W8); `Effects.footstep` / `landing` on a drifting puff pool (W5–W7).
+3. Wiring (D6): `Scene.sync` for the opponent, `main.ts` for the own landing; build; glossary.

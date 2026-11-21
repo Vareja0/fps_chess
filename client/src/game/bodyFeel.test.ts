@@ -221,3 +221,58 @@ function mulberry32(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+describe("BodyFeel dust events (plan walk-dust D1)", () => {
+  /** Run the steps, collecting each update's events. */
+  const events = (steps: Step[], feel = new BodyFeel()) =>
+    steps.map((s) => {
+      const pose = feel.update(s.pos, s.yaw ?? 0, s.onGround ?? true, s.dt ?? 1000 / 60);
+      return { pose, step: feel.lastStep, landing: feel.lastLanding };
+    });
+
+  test("W1: walking at full speed steps 2.5 times a second, at touchdown, along the walk", () => {
+    const out = events(walk(120, [MAX_SPEED, 0, 0]));
+    const steps = out.filter((e) => e.step !== null);
+    expect(steps.length).toBeGreaterThanOrEqual(4);
+    expect(steps.length).toBeLessThanOrEqual(6);
+    for (const e of steps) {
+      expect(e.pose.offsetY).toBeLessThan(0.015);
+      expect(Math.abs(e.step![0] - 1)).toBeLessThan(1e-3);
+      expect(Math.abs(e.step![1])).toBeLessThan(1e-3);
+    }
+    expect(out.every((e) => e.landing === null)).toBe(true);
+    expect(events(walk(120, [0, 0, 0])).every((e) => e.step === null)).toBe(true);
+    expect(events(walk(60, [MAX_SPEED, 0, 0], { onGround: false })).every((e) => e.step === null)).toBe(true);
+  });
+
+  test("W2: at half speed, half the steps", () => {
+    const n = events(walk(120, [0, 0, -MAX_SPEED / 2])).filter((e) => e.step !== null).length;
+    expect(n).toBeGreaterThanOrEqual(2);
+    expect(n).toBeLessThanOrEqual(3);
+  });
+
+  /** A fall at `speed` for 10 frames, then 3 grounded frames; the events from the landing on. */
+  const landing = (speed: number) => {
+    const fall = walk(11, [0, -speed, 0], { from: [0, 5, 0], onGround: false });
+    const at = fall[10].pos;
+    return events([...fall, ...walk(3, [0, 0, 0], { from: at })]).slice(11);
+  };
+
+  test("W3: a landing reports its fall speed once, and is not a step; a small drop reports nothing", () => {
+    const out = landing(8);
+    expect(Math.abs(out[0].landing! - 8)).toBeLessThanOrEqual(1e-9);
+    expect(out[0].step).toBeNull();
+    expect(out.slice(1).every((e) => e.landing === null)).toBe(true);
+    expect(landing(1.5).every((e) => e.landing === null)).toBe(true);
+  });
+
+  test("W4: a zero step reports nothing", () => {
+    const feel = new BodyFeel();
+    events(walk(30, [MAX_SPEED, 0, 0]), feel);
+    const fall = walk(11, [0, -8, 0], { from: [0, 5, 0], onGround: false });
+    events(fall, feel);
+    feel.update(fall[10].pos, 0, true, 0);
+    expect(feel.lastLanding).toBeNull();
+    expect(feel.lastStep).toBeNull();
+  });
+});
