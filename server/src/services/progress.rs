@@ -49,11 +49,13 @@ pub fn scores(result: GameResult, accounts: &HashMap<Color, AccountIdentity>) ->
     })
 }
 
-/// A row to write: an account's new rating, and whether it won.
+/// A row to write: an account's new rating, and whether it won or drew
+/// (plan player-hub D3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Update {
     pub account: Uuid,
     pub won: bool,
+    pub drawn: bool,
     pub rating: i32,
 }
 
@@ -68,6 +70,7 @@ pub fn updates(sides: [Side; 2], ratings: [i32; 2]) -> Vec<Update> {
             side.account.map(|account| Update {
                 account,
                 won: side.score == 1.0,
+                drawn: side.score == 0.5,
                 rating,
             })
         })
@@ -138,11 +141,13 @@ pub async fn record_result(db: &sqlx::PgPool, done: FinishedMatch) -> sqlx::Resu
     for u in updates(sides, before.map(|r| r.unwrap_or(GUEST_RATING))) {
         let written = sqlx::query(
             "UPDATE progress SET matches_played = matches_played + 1, \
-             matches_won = matches_won + $2, rating = $3 WHERE account_id = $1",
+             matches_won = matches_won + $2, matches_drawn = matches_drawn + $4, \
+             rating = $3 WHERE account_id = $1",
         )
         .bind(u.account)
         .bind(i32::from(u.won))
         .bind(u.rating)
+        .bind(i32::from(u.drawn))
         .execute(&mut *tx)
         .await?;
         if written.rows_affected() == 0 {
@@ -268,6 +273,7 @@ mod tests {
             vec![Update {
                 account: Uuid::from_u128(1),
                 won: true,
+                drawn: false,
                 rating: 1216,
             }]
         );
@@ -292,6 +298,17 @@ mod tests {
         assert!(rows.iter().all(|u| !u.won));
         // The stronger side loses rating on a draw.
         assert_eq!((rows[0].rating, rows[1].rating), (1292, 1108));
+    }
+
+    #[test]
+    fn a_draw_counts_as_drawn_for_both_and_a_win_for_neither() {
+        let rows = updates([account(1, 0.5), account(2, 0.5)], [1200, 1200]);
+        assert!(rows.iter().all(|u| u.drawn && !u.won));
+        let rows = updates([account(1, 1.0), account(2, 0.0)], [1200, 1200]);
+        assert_eq!(
+            rows.iter().map(|u| (u.won, u.drawn)).collect::<Vec<_>>(),
+            vec![(true, false), (false, false)]
+        );
     }
 
     fn account(id: u128, score: f64) -> Side {
