@@ -245,6 +245,7 @@ describe("historyRow (plan history-screen T1)", () => {
       rating: "+16 → 1216",
       when: "21 Nov, 14:30",
       control: "Blitz 3 + 2",
+      detail: "checkmate · Blitz 3 + 2",
     });
     expect(historyRow({ ...win, time_control: "9+9" }, "UTC").control).toBe("9+9");
   });

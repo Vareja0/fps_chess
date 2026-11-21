@@ -238,21 +238,26 @@ export interface HistoryRow {
   when: string;
   /** `"Blitz 3 + 2"` (plan time-controls D13). */
   control: string;
+  /** The row's second line: reason · control. */
+  detail: string;
 }
 
 /** `entry` as a History screen row; `timeZone` defaults to the browser's (D12). */
 export function historyRow(entry: HistoryEntry, timeZone?: string): HistoryRow {
   const { rating_before: before, rating_after: after } = entry;
   const delta = before === null || after === null ? null : after - before;
+  const reason = historyReason(entry);
+  const control = timeControlLabel(entry.time_control);
   return {
     badge: HISTORY_BADGE[entry.result],
     tone: entry.result,
     opponent: entry.opponent.name,
     guest: !entry.opponent.account,
-    reason: historyReason(entry),
+    reason,
     rating: delta === null ? "—" : `${delta > 0 ? "+" : ""}${delta} → ${after}`,
     when: shortDate(entry.finished_at, timeZone),
-    control: timeControlLabel(entry.time_control),
+    control,
+    detail: `${reason} · ${control}`,
   };
 }
 

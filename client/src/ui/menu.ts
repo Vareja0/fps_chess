@@ -441,7 +441,7 @@ function historyItem(row: HistoryRow): HTMLElement {
   if (row.guest) who.append(span("tag", "guest"));
   const li = document.createElement("li");
   li.className = row.tone;
-  li.append(span("badge", row.badge), who, span("rating", row.rating), span("reason", `${row.reason} · ${row.control}`), span("when", row.when));
+  li.append(span("badge", row.badge), who, span("rating", row.rating), span("reason", row.detail), span("when", row.when));
   return li;
 }
 
