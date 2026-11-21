@@ -27,6 +27,7 @@ import {
   type DuelHudView,
 } from "../ui/text";
 import { capturedBy } from "./captured";
+import { MAX_SHOT_RANGE } from "./arena";
 import { damageFlash } from "./damage";
 import { WeaponModel } from "./weapon";
 
@@ -65,6 +66,10 @@ export type Effect =
   | { type: "hitMarker" }
   /** An enemy shot's tracer, as long as the server says it flew (plan arena D5). */
   | { type: "enemyShot"; origin: Vec3; dir: Vec3; length: number }
+  /** The enemy's muzzle flash: once per snapshot, at its first shot (plan gunfire-effects D15). */
+  | { type: "enemyFlash"; origin: Vec3; dir: Vec3; weapon: WeaponKind }
+  /** Where a shot ended on the arena or the opponent (D9); `weapon` is the shooter's. */
+  | { type: "impact"; at: Vec3; dir: Vec3; weapon: WeaponKind; on: { type: "world" } | { type: "body"; side: Color } }
   | { type: "toast"; text: string }
   | { type: "gameOver"; text: string; record: { won: number; lost: number } };
 
@@ -121,6 +126,8 @@ export class ClientMatch {
   private lastBoard: Board | null = null;
   private outcomes = new OutcomeQueue();
   private weapon: WeaponModel | null = null;
+  /** This duel's guns and the opponent's side, for shot effects (plan gunfire-effects D15). */
+  private gunfire: { mine: WeaponKind; theirs: WeaponKind; theirSide: Color } | null = null;
   /** From the latest snapshot; null until the duel's first one. */
   private healths: { me: number | null; enemy: number | null } = { me: null, enemy: null };
   private ammo: number | null = null;
@@ -270,6 +277,7 @@ export class ClientMatch {
     this.outcomes.clear();
     const me = this.myRole(p) === "attacker" ? p.attacker : p.defender;
     const them = me === p.attacker ? p.defender : p.attacker;
+    this.gunfire = { mine: p.weapon.kind, theirs: p.enemy_weapon.kind, theirSide: them.color };
     return {
       type: "enterDuel",
       entityId: p.entity_id,
@@ -286,6 +294,7 @@ export class ClientMatch {
   private leaveDuel(): Effect[] {
     this._myId = undefined;
     this.weapon = null;
+    this.gunfire = null;
     this._paused = false;
     return [{ type: "leaveDuel" }];
   }
@@ -293,12 +302,29 @@ export class ClientMatch {
   private onSnapshot(msg: Extract<ServerMessage, { type: "snapshot" }>): Effect[] {
     const fx: Effect[] = [];
     let iHit = false;
+    let flashed = false;
+    const gun = this.gunfire;
     for (const s of msg.shots) {
-      if (s.shooter === this.myId) {
+      const mine = s.shooter === this.myId;
+      if (mine) {
         iHit ||= s.hit !== null; // own tracers were drawn when fired
-        continue;
+      } else {
+        fx.push({ type: "enemyShot", origin: s.origin, dir: s.dir, length: s.length });
+        if (gun && !flashed) {
+          fx.push({ type: "enemyFlash", origin: s.origin, dir: s.dir, weapon: gun.theirs });
+          flashed = true;
+        }
       }
-      fx.push({ type: "enemyShot", origin: s.origin, dir: s.dir, length: s.length });
+      // Impacts (D9): none on me (the damage flash shows it) or where nothing was struck.
+      if (!gun || s.hit === this.myId || (s.hit === null && s.length >= MAX_SHOT_RANGE)) continue;
+      const at: Vec3 = [0, 1, 2].map((i) => s.origin[i] + s.dir[i] * s.length) as Vec3;
+      fx.push({
+        type: "impact",
+        at,
+        dir: s.dir,
+        weapon: mine ? gun.mine : gun.theirs,
+        on: s.hit === null ? { type: "world" } : { type: "body", side: gun.theirSide },
+      });
     }
     if (iHit) fx.push({ type: "hitMarker" });
     for (const e of msg.entities) {

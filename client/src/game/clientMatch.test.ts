@@ -188,6 +188,64 @@ describe("ClientMatch", () => {
     });
   });
 
+  describe("gunfire effects (plan gunfire-effects M1)", () => {
+    const shotgun = { kind: "shotgun", interval_ticks: 50, magazine: 6, reload_ticks: 90 } as const;
+    /** White (entity 1, a pistol) against a black shotgun (entity 2). */
+    const duel = () => {
+      const m = new ClientMatch();
+      m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+      m.receive(state(duelPhase({ enemy_weapon: shotgun })), 0);
+      return m;
+    };
+    const pellet = (over: Partial<ShotEvent> = {}): ShotEvent => ({
+      shooter: 2,
+      origin: [0, 1.7, 20],
+      dir: [0, 0, -1],
+      hit: null,
+      damage: 0,
+      length: 12,
+      ...over,
+    });
+    const ofType = <T extends Effect["type"]>(fx: Effect[], t: T) => fx.filter((e): e is Extract<Effect, { type: T }> => e.type === t);
+
+    test("a shotgun volley: a tracer and an impact per pellet, one flash", () => {
+      const fx = duel().receive(snapshot([player(1, 100), player(2, 100)], Array.from({ length: 8 }, () => pellet())), 0);
+      expect(ofType(fx, "enemyShot")).toHaveLength(8);
+      expect(ofType(fx, "enemyFlash")).toEqual([{ type: "enemyFlash", origin: [0, 1.7, 20], dir: [0, 0, -1], weapon: "shotgun" }]);
+      const impacts = ofType(fx, "impact");
+      expect(impacts).toHaveLength(8);
+      expect(impacts[0]).toEqual({ type: "impact", at: [0, 1.7, 8], dir: [0, 0, -1], weapon: "shotgun", on: { type: "world" } });
+    });
+
+    test("my hit on the opponent: a body impact in their colour, no enemy tracer or flash, the hit marker", () => {
+      const mine = pellet({ shooter: 1, origin: [0, 1.7, -20], dir: [0, 0, 1], hit: 2, damage: 15, length: 39.6 });
+      const fx = duel().receive(snapshot([player(1, 100), player(2, 85)], [mine]), 0);
+      expect(ofType(fx, "impact")).toEqual([
+        { type: "impact", at: [0, 1.7, 19.6], dir: [0, 0, 1], weapon: "pistol", on: { type: "body", side: "black" } },
+      ]);
+      expect(ofType(fx, "enemyShot")).toHaveLength(0);
+      expect(ofType(fx, "enemyFlash")).toHaveLength(0);
+      expect(ofType(fx, "hitMarker")).toHaveLength(1);
+    });
+
+    test("an enemy shot that hit me, or that hit nothing at full range, leaves no impact", () => {
+      const fx = duel().receive(
+        snapshot([player(1, 92), player(2, 100)], [pellet({ hit: 1, damage: 8 }), pellet({ length: 100 })]),
+        0,
+      );
+      expect(ofType(fx, "impact")).toHaveLength(0);
+      expect(ofType(fx, "enemyShot")).toHaveLength(2);
+    });
+
+    test("outside a duel: no flash or impact", () => {
+      const m = new ClientMatch();
+      m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+      const fx = m.receive(snapshot([], [pellet()]), 0);
+      expect(ofType(fx, "enemyFlash")).toHaveLength(0);
+      expect(ofType(fx, "impact")).toHaveLength(0);
+    });
+  });
+
   test("a pause and a resume", () => {
     const m = inDuel();
     m.receive(state(duelPhase({ waiting_for: "black", grace_ms: 15_000 })), 0);
