@@ -79,6 +79,9 @@ function ellipse(a: number, b: number): THREE.BufferGeometry {
   return g;
 }
 
+/** A shot within this sine of the view line is seen end-on: the camera's up picks its plane (D4). */
+const ON_VIEW_LINE = 1e-3;
+
 /** Draw order of the flat layers, back to front (after the scene's opaque meshes). */
 const LAYER = { ink: 1, outer: 2, mid: 3, core: 4 };
 /** A mesh drawn as layer `layer`. */
@@ -260,7 +263,7 @@ function axialFacing(q: THREE.Quaternion, along: THREE.Vector3, centre: THREE.Ve
   const x = tmp.x.copy(along);
   const z = tmp.z.copy(cam).sub(centre);
   z.addScaledVector(x, -x.dot(z));
-  if (z.lengthSq() < 1e-6 * Math.max(1e-12, cam.distanceToSquared(centre))) {
+  if (z.lengthSq() < ON_VIEW_LINE ** 2 * Math.max(1e-12, cam.distanceToSquared(centre))) {
     z.set(0, 1, 0).transformDirection(camera.matrixWorld);
     z.addScaledVector(x, -x.dot(z));
     if (z.lengthSq() < 1e-12) z.set(Math.abs(x.y) < 0.9 ? 0 : 1, Math.abs(x.y) < 0.9 ? 1 : 0, 0);

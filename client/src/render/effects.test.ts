@@ -174,7 +174,7 @@ describe("Effects flash placement (plan gunfire-effects D4, D5)", () => {
     expect(along.dot(new THREE.Vector3(0, 0, -1))).toBeGreaterThan(0.999);
     // The flare plane is turned towards the camera as far as it can be.
     const flareNormal = normalOf(part(f, "flares"));
-    expect(flareNormal.dot(toCam)).toBeGreaterThan(0);
+    expect(flareNormal.dot(toCam)).toBeGreaterThan(0.5);
   });
 
   test("E4: a camera right on the shot line leaves everything finite", () => {
@@ -185,6 +185,12 @@ describe("Effects flash placement (plan gunfire-effects D4, D5)", () => {
     f.traverse((o) => {
       for (const v of o.matrixWorld.elements) expect(Number.isFinite(v)).toBe(true);
     });
+    // The flares still run along the shot, on a proper (square, unit) plane.
+    const m = part(f, "flares").matrixWorld;
+    const [x, y, z] = [0, 1, 2].map((i) => new THREE.Vector3().setFromMatrixColumn(m, i).normalize());
+    expect(x.dot(new THREE.Vector3(0, 0, -1))).toBeGreaterThan(0.999);
+    expect(Math.abs(x.dot(z))).toBeLessThan(1e-9);
+    expect(Math.abs(y.dot(z))).toBeLessThan(1e-9);
   });
 
   test("E5: an attached flash rides the gun without being its child", () => {
