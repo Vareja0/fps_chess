@@ -9,7 +9,10 @@ use uuid::Uuid;
 
 use chrono::{DateTime, Utc};
 
-use crate::services::{auth::AccountIdentity, history::SideRecord};
+use crate::services::{
+    auth::AccountIdentity,
+    history::{result_columns, SideRecord},
+};
 
 /// Elo K-factor (D4).
 const K: f64 = 32.0;
@@ -74,7 +77,6 @@ pub fn updates(sides: [Side; 2], ratings: [i32; 2]) -> Vec<Update> {
 
 /// A finished match as the match task hands it over (plan match-history
 /// D2, D9, D10): white's and black's sides and display names, in that order.
-#[allow(dead_code)] // match history: wired in slice 3 (#31)
 #[derive(Debug, Clone, PartialEq)]
 pub struct FinishedMatch {
     pub result: GameResult,
@@ -87,7 +89,6 @@ pub struct FinishedMatch {
 /// White's and black's history sides (plan match-history H1). `before[i]`
 /// is `None` for a guest or an account whose progress row was missing; Elo
 /// counts it as `GUEST_RATING`, and its history ratings stay `None` (D3).
-#[allow(dead_code)] // match history: wired in slice 3 (#31)
 pub fn history_sides(
     sides: [Side; 2],
     names: [String; 2],
@@ -107,32 +108,33 @@ pub fn history_sides(
 
 /// Record a finished match in PostgreSQL, in one transaction: both rows are
 /// read `FOR UPDATE` (so concurrent matches of one account serialise), then
-/// written back. Errors are the caller's to log (D9).
-pub async fn record_result(db: &sqlx::PgPool, sides: [Side; 2]) -> sqlx::Result<()> {
+/// written back, then the match history row is inserted (plan match-history
+/// D3: history and progress are written together or not at all). Errors are
+/// the caller's to log (D9).
+pub async fn record_result(db: &sqlx::PgPool, done: FinishedMatch) -> sqlx::Result<()> {
+    let sides = done.sides;
     if sides.iter().all(|s| s.account.is_none()) {
         return Ok(());
     }
     let mut tx = db.begin().await?;
-    let mut ratings = [GUEST_RATING; 2];
+    // `None` for a guest or a missing progress row (match-history D3).
+    let mut before = [None; 2];
     // Lock rows in account-id order, not colour order: two matches between
     // the same accounts on swapped colours would otherwise deadlock.
     let mut order = [0, 1];
     order.sort_by_key(|&i| sides[i].account);
     for i in order {
         if let Some(id) = sides[i].account {
-            let rating = &mut ratings[i];
             let row: Option<(i32,)> =
                 sqlx::query_as("SELECT rating FROM progress WHERE account_id = $1 FOR UPDATE")
                     .bind(id)
                     .fetch_optional(&mut *tx)
                     .await?;
-            if let Some((r,)) = row {
-                *rating = r;
-            }
+            before[i] = row.map(|(r,)| r);
         }
     }
-    for u in updates(sides, ratings) {
-        let done = sqlx::query(
+    for u in updates(sides, before.map(|r| r.unwrap_or(GUEST_RATING))) {
+        let written = sqlx::query(
             "UPDATE progress SET matches_played = matches_played + 1, \
              matches_won = matches_won + $2, rating = $3 WHERE account_id = $1",
         )
@@ -141,10 +143,33 @@ pub async fn record_result(db: &sqlx::PgPool, sides: [Side; 2]) -> sqlx::Result<
         .bind(u.rating)
         .execute(&mut *tx)
         .await?;
-        if done.rows_affected() == 0 {
+        if written.rows_affected() == 0 {
             tracing::error!(account = %u.account, "no progress row to update");
         }
     }
+    let [white, black] = history_sides(sides, done.names, before);
+    let (winner, reason) = result_columns(done.result);
+    sqlx::query(
+        "INSERT INTO matches (id, white_account, black_account, white_name, black_name, \
+         white_rating_before, white_rating_after, black_rating_before, black_rating_after, \
+         winner, reason, started_at, finished_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(white.account)
+    .bind(black.account)
+    .bind(white.name)
+    .bind(black.name)
+    .bind(white.rating_before)
+    .bind(white.rating_after)
+    .bind(black.rating_before)
+    .bind(black.rating_after)
+    .bind(winner)
+    .bind(reason)
+    .bind(done.started_at)
+    .bind(done.finished_at)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await
 }
 

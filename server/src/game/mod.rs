@@ -292,7 +292,6 @@ pub struct Match {
     /// match-history D9). `seat` never runs on rejoin, so these never change.
     names: [String; 2],
     /// Wall-clock pairing time, for match history (plan match-history D10).
-    #[allow(dead_code)] // match history: wired in slice 3 (#31)
     started_at: DateTime<Utc>,
     /// Where progress is written at the end; `None` = nowhere (no PostgreSQL).
     db: Option<sqlx::PgPool>,
@@ -572,7 +571,6 @@ impl Match {
 
     /// This match as finished at `finished_at` with `result`, from the
     /// construction-time snapshot (plan match-history H4, accounts D13).
-    #[allow(dead_code)] // match history: wired in slice 3 (#31)
     fn finished(&self, result: GameResult, finished_at: DateTime<Utc>) -> FinishedMatch {
         FinishedMatch {
             result,
@@ -587,11 +585,12 @@ impl Match {
     /// messages this waits for buffer space (bounded), so it is not lost.
     async fn finish(&mut self, result: GameResult) {
         if let Some(db) = self.db.clone() {
-            let sides = progress::scores(result, &self.accounts);
+            // Finish time taken now, before the spawn (plan match-history D10).
+            let done = self.finished(result, Utc::now());
             // Spawned: a slow PostgreSQL never delays `MatchEnded`; a failure
             // is logged, never fails the match (D9).
             tokio::spawn(async move {
-                if let Err(e) = progress::record_result(&db, sides).await {
+                if let Err(e) = progress::record_result(&db, done).await {
                     tracing::error!(error = %e, "recording match progress failed");
                 }
             });
