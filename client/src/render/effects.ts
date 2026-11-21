@@ -24,6 +24,8 @@ export const FLASH_RADIUS: Record<WeaponKind, number> = {
   shotgun: 0.2,
   heavy: 0.24,
 };
+/** The own flash sits this many bang radii in front of the barrel; the enemy's a full radius (D4). */
+const ATTACHED_AHEAD = 0.5;
 /** Each held drawing lasts this long, ms; three drawings (D2). */
 const DRAWING_MS = 30;
 const DRAWING_SCALE = [1, 0.7, 0.4];
@@ -456,6 +458,7 @@ export class Effects {
       src.obj.updateWorldMatrix(true, false);
       centre.set(...src.local).applyMatrix4(src.obj.matrixWorld);
       dir.set(0, 0, -1).transformDirection(src.obj.matrixWorld);
+      centre.addScaledVector(dir, ATTACHED_AHEAD * f.radius); // clear of the gun (D4)
     }
     f.root.position.copy(centre);
     f.root.updateMatrixWorld(true);

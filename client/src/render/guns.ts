@@ -16,6 +16,15 @@ export const GUN_MODEL: Record<WeaponKind, string | null> = {
   heavy: "guns/heavy.glb",
 };
 
+/**
+ * Where the barrel is, as a fraction of the model's height from its bottom,
+ * for models whose barrel is not at mid-height (measured on the shipped
+ * model's bore). Others keep the front face centre (plan muzzle D1).
+ */
+export const BORE_HEIGHT: Partial<Record<WeaponKind, number>> = {
+  pistol: 0.684, // pistol.glb: bore ring centre y 1.645 in 0.278..2.278 (the grip hangs below)
+};
+
 /** Gun models are drawn this much longer than the weapon's placeholder box (tuning). */
 export const GUN_SCALE = 1.3;
 
@@ -48,7 +57,10 @@ export function fitGun(gun: THREE.Object3D, kind: WeaponKind): THREE.Object3D {
   const length = box.max.z - box.min.z;
   const s = (weaponModelSize(kind)[2] * GUN_SCALE) / Math.max(1e-6, length);
   turned.scale.setScalar(s);
-  turned.position.copy(box.getCenter(new THREE.Vector3()).multiplyScalar(-s));
+  const centre = box.getCenter(new THREE.Vector3());
+  turned.position.copy(centre).multiplyScalar(-s);
+  const bore = BORE_HEIGHT[kind];
+  if (bore !== undefined) holder.userData.muzzleY = s * (box.min.y + bore * (box.max.y - box.min.y) - centre.y);
   return holder;
 }
 
@@ -65,7 +77,8 @@ export function toonifyGun(gun: THREE.Object3D, kind: WeaponKind): THREE.Object3
 
 /**
  * The muzzle (plan muzzle D1): the front face center of the weapon's
- * bounding box — `(center.x, center.y, min.z)` — in the object's own space.
+ * bounding box — `(center.x, center.y, min.z)` — in the object's own space,
+ * at the bore's height instead for a fitted gun with a `BORE_HEIGHT`.
  * Pass a DETACHED object (before `weapon.add`): once parented under the
  * camera, `setFromObject` returns world coordinates. Works for a fitted
  * model and the placeholder box alike.
@@ -74,5 +87,6 @@ export function gunMuzzle(obj: THREE.Object3D): Vec3 {
   obj.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(obj, true); // precise, like fitGun
   const center = box.getCenter(new THREE.Vector3());
-  return [center.x, center.y, box.min.z];
+  const y = typeof obj.userData.muzzleY === "number" ? (obj.userData.muzzleY as number) : center.y;
+  return [center.x, y, box.min.z];
 }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
-import { fitGun, GUN_SCALE, gunMaterialColor, gunMuzzle, GUN_MODEL } from "./guns";
+import { BORE_HEIGHT, fitGun, GUN_SCALE, gunMaterialColor, gunMuzzle, GUN_MODEL } from "./guns";
 import { weaponMesh, weaponModelSize } from "./meshes";
 
 describe("gun models", () => {
@@ -44,6 +44,19 @@ describe("gun models", () => {
     const m = new THREE.Vector3();
     muzzle.getWorldPosition(m);
     expect(m.z).toBeLessThan(-0.2);
+  });
+
+  test("a gun whose barrel is not mid-height: the muzzle sits at its bore (the pistol's slide is high)", () => {
+    expect(BORE_HEIGHT.pistol).toBeCloseTo(0.684, 3); // measured on pistol.glb: bore ring centre 1.645 in 0.278..2.278
+    // A 10-unit gun along +x, 3 high: the bore at 0.684 of the height is 0.552 above mid-height.
+    const fitted = fitGun(new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(10, 3, 1))), "pistol");
+    const s = (weaponModelSize("pistol")[2] * GUN_SCALE) / 10;
+    const m = gunMuzzle(fitted);
+    expect(m[0]).toBeCloseTo(0, 5);
+    expect(m[1]).toBeCloseTo((0.684 - 0.5) * 3 * s, 3);
+    expect(m[2]).toBeCloseTo(-5 * s, 5);
+    // Guns without a measured bore keep the front face centre.
+    expect(gunMuzzle(fitGun(new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(10, 3, 1))), "heavy"))[1]).toBeCloseTo(0, 5);
   });
 
   test("the muzzle is the front face center: fitted gun and placeholder box", () => {

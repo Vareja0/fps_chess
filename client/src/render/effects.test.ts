@@ -202,14 +202,17 @@ describe("Effects flash placement (plan gunfire-effects D4, D5)", () => {
     gun.position.set(0.2, -0.1, -0.3);
     const local: Vec3 = [0, 0, -0.5];
     const f = fx.flash({ type: "attached", obj: gun, local }, "smg", 0);
+    // Half a bang radius in front of the barrel, so it does not cover the gun.
+    const ahead = () => {
+      gun.updateWorldMatrix(true, false);
+      return gun.localToWorld(new THREE.Vector3(local[0], local[1], local[2] - 0.5 * FLASH_RADIUS.smg));
+    };
     fx.update(0, cam);
-    gun.updateWorldMatrix(true, false);
-    expect(centreOf(f).distanceTo(gun.localToWorld(new THREE.Vector3(...local)))).toBeLessThan(1e-9);
+    expect(centreOf(f).distanceTo(ahead())).toBeLessThan(1e-9);
     holder.position.set(-4, 2, 0);
     holder.rotation.y = 1;
     fx.update(10, cam);
-    gun.updateWorldMatrix(true, false);
-    expect(centreOf(f).distanceTo(gun.localToWorld(new THREE.Vector3(...local)))).toBeLessThan(1e-9);
+    expect(centreOf(f).distanceTo(ahead())).toBeLessThan(1e-9);
     const shot = new THREE.Vector3(0, 0, -1).transformDirection(gun.matrixWorld);
     expect(new THREE.Vector3(1, 0, 0).transformDirection(part(f, "flares").matrixWorld).dot(shot)).toBeGreaterThan(0.999);
     let parent = f.parent;
