@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::services::{
     auth::AccountIdentity,
-    history::{result_columns, DuelRecord, SideRecord},
+    history::{result_columns, DuelRecord, DuelRow, SideRecord},
 };
 
 /// Elo K-factor (D4).
@@ -110,9 +110,9 @@ pub fn history_sides(
 
 /// Record a finished match in PostgreSQL, in one transaction: both rows are
 /// read `FOR UPDATE` (so concurrent matches of one account serialise), then
-/// written back, then the match history row is inserted (plan match-history
-/// D3: history and progress are written together or not at all). Errors are
-/// the caller's to log (D9).
+/// written back, then the match history row is inserted, then its duel rows
+/// (plan match-history D3, duel-detail D5: history and progress are written
+/// together or not at all). Errors are the caller's to log (D9).
 pub async fn record_result(db: &sqlx::PgPool, done: FinishedMatch) -> sqlx::Result<()> {
     let sides = done.sides;
     if sides.iter().all(|s| s.account.is_none()) {
@@ -151,13 +151,14 @@ pub async fn record_result(db: &sqlx::PgPool, done: FinishedMatch) -> sqlx::Resu
     }
     let [white, black] = history_sides(sides, done.names, before);
     let (winner, reason) = result_columns(done.result);
+    let match_id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO matches (id, white_account, black_account, white_name, black_name, \
          white_rating_before, white_rating_after, black_rating_before, black_rating_after, \
          winner, reason, started_at, finished_at) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
     )
-    .bind(Uuid::new_v4())
+    .bind(match_id)
     .bind(white.account)
     .bind(black.account)
     .bind(white.name)
@@ -172,6 +173,39 @@ pub async fn record_result(db: &sqlx::PgPool, done: FinishedMatch) -> sqlx::Resu
     .bind(done.finished_at)
     .execute(&mut *tx)
     .await?;
+    for (duel, seq) in done.duels.iter().zip(1_i16..) {
+        let r = DuelRow::new(duel);
+        sqlx::query(
+            "INSERT INTO duels (match_id, seq, from_file, from_rank, to_file, to_rank, promotion, \
+             arena, attacker_color, attacker_piece, defender_piece, winner, reason, duration_ms, \
+             attacker_health, defender_health, attacker_shots, defender_shots, attacker_hits, \
+             defender_hits) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, \
+             $18, $19, $20)",
+        )
+        .bind(match_id)
+        .bind(seq)
+        .bind(r.from_file)
+        .bind(r.from_rank)
+        .bind(r.to_file)
+        .bind(r.to_rank)
+        .bind(r.promotion)
+        .bind(r.arena)
+        .bind(r.attacker_color)
+        .bind(r.attacker_piece)
+        .bind(r.defender_piece)
+        .bind(r.winner)
+        .bind(r.reason)
+        .bind(r.duration_ms)
+        .bind(r.attacker_health)
+        .bind(r.defender_health)
+        .bind(r.attacker_shots)
+        .bind(r.defender_shots)
+        .bind(r.attacker_hits)
+        .bind(r.defender_hits)
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await
 }
 
