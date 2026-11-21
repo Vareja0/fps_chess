@@ -68,7 +68,8 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Duel HUD**: the on-screen information during a duel: matchup, time left, both healths, weapon and ammo.
 - **Matchup banner**: the duel HUD banner naming the duel's pieces, e.g. ♝ vs ♟. _Avoid:_ versus screen, fight card.
 - **Player card**: the board-view panel for one player: **Display name**, side, **Captured pieces** and the **Chess clock**; highlights the side to move and carries the check badge. _Avoid:_ player panel, status card.
-- **Menu**: the screens around a match — main menu (title, name, Play, How to play, Settings), matchmaking and the match-found splash. _Avoid:_ lobby, frontend.
+- **Menu**: the screens around a match — main menu (title, name, Play, How to play, Settings, and History when logged in), matchmaking and the match-found splash. _Avoid:_ lobby, frontend.
+- **History screen**: the menu screen listing a logged-in **Account**'s **Match history**, newest first: win, loss or draw, opponent, reason, **Rating** change and when. _Avoid:_ match list, games tab.
 - **Settings**: the player's local preferences, stored in the browser: mouse sensitivity, invert Y, field of view, volume.
 - **Outcome panel**: the screen after a duel saying who won it and what happened to the board. _Avoid:_ result screen (a **Result** is how the match ended).
 - **Game over screen**: the screen after the match ends: the result, the duel tally, and Play again / Main menu. _Avoid:_ end screen, result screen.
