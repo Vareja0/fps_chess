@@ -91,7 +91,7 @@ Server (Rust, no Postgres):
   - Valid token, two stored records → 200, newest first. Tie on `finished_at` → higher `id` first.
   - The caller's own ratings and result per D7.
   - `?limit=1` → 1 entry.
-  - `?limit=999` → at most 50 (store holding 60 → 50 returned).
+  - `?limit=999` and an i64-overflowing `?limit=99999999999999999999` → at most 50 (store holding 60 → 50 returned).
   - `?limit=0`, `?limit=-3`, `?limit=abc`, `?limit=` and `?limit=1&limit=2` → 400; the body is JSON `{error}`.
   - `?limit=%2B2` → 2 entries; `?limit=+2` → 400.
   - No Authorization header → 401.

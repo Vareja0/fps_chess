@@ -1,7 +1,7 @@
 //! Match history endpoint (plan match-history D5–D7, D15, D16):
 //! `GET /api/me/matches`, authenticated by a session token.
 
-use std::sync::Arc;
+use std::{num::IntErrorKind, sync::Arc};
 
 use axum::{
     extract::{rejection::QueryRejection, Query, State},
@@ -46,14 +46,11 @@ async fn matches(
         Ok(Query(LimitQuery { limit: None })) => DEFAULT_LIMIT,
         Ok(Query(LimitQuery { limit: Some(text) })) => match text.parse::<i64>() {
             Ok(n) if n >= 1 => n.min(MAX_LIMIT),
-            _ => {
-                return error(
-                    StatusCode::BAD_REQUEST,
-                    "limit must be a whole number from 1",
-                )
-            }
+            // Too many digits for an i64 is still "above 50" (D5).
+            Err(e) if *e.kind() == IntErrorKind::PosOverflow => MAX_LIMIT,
+            _ => return error(StatusCode::BAD_REQUEST, BAD_LIMIT),
         },
-        Err(e) => return error(StatusCode::BAD_REQUEST, &format!("bad request: {e}")),
+        Err(_) => return error(StatusCode::BAD_REQUEST, BAD_LIMIT),
     };
     let account = session.account_id;
     match history.recent(account, limit).await {
@@ -68,6 +65,7 @@ async fn matches(
     }
 }
 
+const BAD_LIMIT: &str = "limit must be a whole number from 1";
 const UNAVAILABLE: &str = "match history is unavailable";
 
 fn error(status: StatusCode, message: &str) -> (StatusCode, Json<Value>) {
@@ -248,6 +246,7 @@ mod tests {
             ("?limit=%2B2", 2),
             ("?limit=50", 50),
             ("?limit=999", 50),
+            ("?limit=99999999999999999999", 50),
         ] {
             let (status, body) = get(&app, &format!("/api/me/matches{query}"), Some(&auth)).await;
             assert_eq!(status, StatusCode::OK, "{query}");

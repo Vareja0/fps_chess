@@ -4,10 +4,9 @@
 
 use std::collections::HashMap;
 
+use chrono::{DateTime, Utc};
 use shared::chess::{Color, GameResult};
 use uuid::Uuid;
-
-use chrono::{DateTime, Utc};
 
 use crate::services::{
     auth::AccountIdentity,

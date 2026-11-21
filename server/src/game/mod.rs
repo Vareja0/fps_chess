@@ -9,7 +9,6 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use shared::{
     arena::{self, Arena},
@@ -169,14 +168,6 @@ fn index(side: Color) -> usize {
 }
 
 /// `winner` wins for `reason`.
-/// White first, as in every `[_; 2]` per-side array.
-fn side_index(side: Color) -> usize {
-    match side {
-        Color::White => 0,
-        Color::Black => 1,
-    }
-}
-
 fn win_for(winner: Color, reason: ResultReason) -> GameResult {
     GameResult {
         winner: Some(winner),
@@ -389,7 +380,7 @@ impl Match {
     }
 
     fn seat(&mut self, side: Color, seat: Seat) {
-        self.names[side_index(side)] = seat.name.clone();
+        self.names[index(side)] = seat.name.clone();
         if let Some(account) = seat.account {
             self.accounts.insert(side, account);
         }

@@ -10,8 +10,8 @@ shared = { path = "../shared" }
 anyhow = "1"
 argon2 = "0.6"
 async-trait = "0.1"
-chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 axum = { version = "0.8", features = ["ws"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 futures-util = "0.3"
 rand = "0.8"
 hecs = "0.10"

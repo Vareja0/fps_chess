@@ -121,20 +121,6 @@ fn reason_text(reason: ResultReason) -> &'static str {
     }
 }
 
-const REASONS: [ResultReason; 11] = [
-    ResultReason::Checkmate,
-    ResultReason::KingCapture,
-    ResultReason::KingLostDuel,
-    ResultReason::Stalemate,
-    ResultReason::ThreefoldRepetition,
-    ResultReason::FiftyMoveRule,
-    ResultReason::BareKings,
-    ResultReason::OpponentLeft,
-    ResultReason::Resignation,
-    ResultReason::Timeout,
-    ResultReason::DrawAgreement,
-];
-
 /// `result_columns` read back; `None` for text it never writes.
 pub fn result_from_columns(winner: Option<&str>, reason: &str) -> Option<GameResult> {
     let winner = match winner {
@@ -143,7 +129,21 @@ pub fn result_from_columns(winner: Option<&str>, reason: &str) -> Option<GameRes
         Some("black") => Some(Color::Black),
         Some(_) => return None,
     };
-    let reason = REASONS.into_iter().find(|r| reason_text(*r) == reason)?;
+    // The inverse of `reason_text`; the round-trip test keeps them in step.
+    let reason = match reason {
+        "checkmate" => ResultReason::Checkmate,
+        "king_capture" => ResultReason::KingCapture,
+        "king_lost_duel" => ResultReason::KingLostDuel,
+        "stalemate" => ResultReason::Stalemate,
+        "threefold_repetition" => ResultReason::ThreefoldRepetition,
+        "fifty_move_rule" => ResultReason::FiftyMoveRule,
+        "bare_kings" => ResultReason::BareKings,
+        "opponent_left" => ResultReason::OpponentLeft,
+        "resignation" => ResultReason::Resignation,
+        "timeout" => ResultReason::Timeout,
+        "draw_agreement" => ResultReason::DrawAgreement,
+        _ => return None,
+    };
     Some(GameResult { winner, reason })
 }
 
@@ -244,6 +244,8 @@ impl MatchHistoryStore for PgMatchHistoryStore {
             tracing::error!(error = %e, "reading match history failed");
             HistoryUnavailable
         })?;
+        // Skipped after the LIMIT, so a page may come back short; only rows
+        // this code never writes are skipped.
         Ok(rows
             .into_iter()
             .filter_map(|row| {
