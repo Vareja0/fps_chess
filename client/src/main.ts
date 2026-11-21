@@ -35,6 +35,7 @@ import { nextRejoinAttempt } from "./net/rejoin";
 import { loadSettings, serializeSettings, SETTINGS_KEY, type Settings } from "./game/settings";
 import { validateName } from "./game/name";
 import { keyStorage } from "./game/keyStorage";
+import { storedTimeControl, timeControlLabel } from "./game/timeControl";
 import { authenticate, logout, parseAuth, type Auth } from "./net/auth";
 import { answerAction, lateLogoutSteps, type Answer } from "./net/answer";
 import { fetchHistory } from "./net/history";
@@ -169,6 +170,11 @@ const storedRaw = nameStorage.get();
 const storedCheck = storedRaw === null ? null : validateName(storedRaw);
 let storedName = storedCheck?.ok ? storedCheck.name : suggestedName();
 
+// ---- time control (plan time-controls D10, D11): remembered per browser ----
+const TIME_CONTROL_KEY = "fps-chess-time-control";
+const timeControlStorage = keyStorage(() => localStorage, TIME_CONTROL_KEY);
+let timeControl = storedTimeControl(timeControlStorage.get());
+
 // ---- settings (plan interface D5): stored locally, applied live ----
 const settingsStorage = keyStorage(() => localStorage, SETTINGS_KEY);
 let settings: Settings = loadSettings(settingsStorage.get());
@@ -200,6 +206,11 @@ const menu = new Menu({
     queueUp(name);
   },
   onCancelQueue: cancelQueue,
+  onTimeControl: (id) => {
+    timeControl = id;
+    timeControlStorage.set(id);
+    menu.selectTimeControl(id);
+  },
   onAuth: async (kind, username, password) => {
     const result = await authenticate(kind, username, password);
     if (!result.ok) return result.error;
@@ -222,6 +233,7 @@ const menu = new Menu({
     settingsStorage.set(serializeSettings(next));
   },
 });
+menu.selectTimeControl(timeControl);
 
 // ---- account (plan accounts D6, D15): cached session token + summary ----
 const AUTH_KEY = "fps-chess-auth";
@@ -363,7 +375,7 @@ function setAuth(next: Auth | null): void {
 /** Queue for a match: show matchmaking and send `join`, reconnecting first if the socket is down (D8). */
 function queueUp(name: string): void {
   inQueue = true;
-  menu.showMatchmaking();
+  menu.showMatchmaking(timeControlLabel(timeControl));
   wantJoin = name;
   if (!conn.open) conn.reconnect();
   else sendJoin();
@@ -372,7 +384,12 @@ function queueUp(name: string): void {
 function sendJoin(): void {
   if (wantJoin === null) return;
   // Logged in: the token decides who we are and the name is ignored (D12).
-  conn.send(auth ? { type: "join", name: "", token: auth.token } : { type: "join", name: wantJoin });
+  const time_control = timeControl;
+  conn.send(
+    auth
+      ? { type: "join", name: "", token: auth.token, time_control }
+      : { type: "join", name: wantJoin, time_control },
+  );
   wantJoin = null;
 }
 
@@ -572,7 +589,9 @@ function apply(effect: Effect): void {
       inQueue = false;
       match.setName(auth ? auth.account.username : storedName);
       // The splash stands for SPLASH_MS, then the board view starts (D4).
-      menu.showSplash(`You are ${sideName(effect.side)} vs ${effect.opponentName}`);
+      const control = timeControlLabel(effect.timeControl);
+      hud.setTimeControl(control);
+      menu.showSplash(`You are ${sideName(effect.side)} vs ${effect.opponentName} · ${control}`);
       splashTimer = window.setTimeout(() => {
         splashTimer = undefined;
         menu.hideScreens();

@@ -3,6 +3,7 @@
 // flow between them. Text is always set with textContent (names are
 // user-supplied).
 import { validateName } from "../game/name";
+import { chipText, TIME_CONTROLS, type Category } from "../game/timeControl";
 import type { Settings } from "../game/settings";
 import type { Profile } from "../net/profile";
 import type { AccountSummary } from "../net/protocol";
@@ -34,6 +35,8 @@ export interface MenuHandlers {
   onHomeShown(): void;
   /** Profile pressed in the hub bar (D7). */
   onProfileOpen(): void;
+  /** A time control chip pressed (plan time-controls D10): remember it and select it. */
+  onTimeControl(id: string): void;
   /** Cancel pressed on the matchmaking screen. */
   onCancelQueue(): void;
   /** The settings to show when the settings screen opens. */
@@ -52,6 +55,8 @@ export class Menu {
   private play = byId("menu-play") as HTMLButtonElement;
   private matchmaking = byId("matchmaking");
   private mmTime = byId("mm-time");
+  private mmControl = byId("mm-tc");
+  private picker = byId("menu-tc");
   private splash = byId("splash");
   private splashText = byId("splash-text");
   private settings = byId("settings");
@@ -151,6 +156,41 @@ export class Menu {
       });
     }
     byId("mm-cancel").addEventListener("click", h.onCancelQueue);
+    this.buildPicker(h.onTimeControl);
+  }
+
+  /** One chip per preset, grouped under its category (plan time-controls D10). */
+  private buildPicker(onPick: (id: string) => void): void {
+    const groups = new Map<Category, HTMLElement>();
+    for (const tc of TIME_CONTROLS) {
+      let row = groups.get(tc.category);
+      if (!row) {
+        const group = document.createElement("div");
+        group.className = "tc-group";
+        const cat = document.createElement("div");
+        cat.className = "tc-cat";
+        cat.textContent = tc.category;
+        row = document.createElement("div");
+        row.className = "tc-row";
+        group.append(cat, row);
+        this.picker.append(group);
+        groups.set(tc.category, row);
+      }
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.dataset.tc = tc.id;
+      chip.textContent = chipText(tc);
+      chip.setAttribute("aria-pressed", "false");
+      chip.addEventListener("click", () => onPick(tc.id));
+      row.append(chip);
+    }
+  }
+
+  /** Press the chip of `id` and release the others. */
+  selectTimeControl(id: string): void {
+    for (const chip of this.picker.querySelectorAll<HTMLElement>("[data-tc]")) {
+      chip.setAttribute("aria-pressed", String(chip.dataset.tc === id));
+    }
   }
 
   private readSettings(): Settings {
@@ -360,7 +400,9 @@ export class Menu {
     return this.screens.some((s) => s.id === screenId && !s.classList.contains("hidden"));
   }
 
-  showMatchmaking(): void {
+  /** The matchmaking page, naming the control searched for (`"Blitz 3 + 2"`, D12). */
+  showMatchmaking(control: string): void {
+    this.mmControl.textContent = control;
     this.queuedAt = performance.now();
     this.mmTime.textContent = "0:00";
     this.showOnly(this.matchmaking);
@@ -399,7 +441,7 @@ function historyItem(row: HistoryRow): HTMLElement {
   if (row.guest) who.append(span("tag", "guest"));
   const li = document.createElement("li");
   li.className = row.tone;
-  li.append(span("badge", row.badge), who, span("rating", row.rating), span("reason", row.reason), span("when", row.when));
+  li.append(span("badge", row.badge), who, span("rating", row.rating), span("reason", `${row.reason} · ${row.control}`), span("when", row.when));
   return li;
 }
 

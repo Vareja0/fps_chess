@@ -174,6 +174,7 @@ export class Hud {
   private reloadLabel = byId("reload-label");
   private traitRow = new TraitRow({ name: byId("trait-name"), row: byId("trait-row"), ring: byId("trait-ring") });
   private cardsRoot = byId("cards");
+  private tcLabel = byId("tc-label");
   private cardWhite = byId("card-white");
   private cardBlack = byId("card-black");
   /** Last healths shown, for the chip-off effect (plan hud, D6); cleared with the duel. */
@@ -261,6 +262,11 @@ export class Hud {
     }
     fill.style.width = `${width}%`;
     value.textContent = health === null ? "–" : String(health);
+  }
+
+  /** The match's time control between the player cards (`"Blitz 3 + 2"`, plan time-controls D12). */
+  setTimeControl(label: string): void {
+    this.tcLabel.textContent = label;
   }
 
   /** The two board-view player cards (plan hud, D1), or hide them with null. */
