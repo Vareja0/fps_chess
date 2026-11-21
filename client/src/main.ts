@@ -260,8 +260,7 @@ function settle(
       render();
       break;
     case "logout-and-menu":
-      setAuth(null);
-      menu.showMenu(storedName, EXPIRED_NOTE);
+      expiredToGuestMenu();
       break;
     case "logout":
       lateLogout();
@@ -274,11 +273,17 @@ function settle(
 /** A 401 for a page no longer showing: log out, then leave the queue or the account's page (D11). */
 function lateLogout(): void {
   const steps = lateLogoutSteps({ inQueue, joinSent: wantJoin === null, screen: menu.showing() });
-  setAuth(null);
   if (steps.leaveQueue) conn.send({ type: "leave_queue" });
   if (steps.clearJoin) wantJoin = null;
   if (steps.leaveQueue || steps.clearJoin) inQueue = false;
-  if (steps.toGuestMenu) menu.showMenu(storedName, EXPIRED_NOTE);
+  if (steps.toGuestMenu) expiredToGuestMenu();
+  else setAuth(null);
+}
+
+/** The login expired: log out and show the guest menu with the note. */
+function expiredToGuestMenu(): void {
+  setAuth(null);
+  menu.showMenu(storedName, EXPIRED_NOTE);
 }
 
 async function openHistory(): Promise<void> {

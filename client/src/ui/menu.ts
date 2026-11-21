@@ -194,7 +194,7 @@ export class Menu {
     for (const el of [this.homeStats, this.homeRecentBox]) el.classList.toggle("hidden", guest);
     // The bar has How to play and Settings for an account.
     for (const el of this.guestOnly) el.classList.toggle("hidden", !guest);
-    this.menu.classList.toggle("hub", !guest);
+    this.menu.classList.toggle("account", !guest);
     this.refreshPlay();
     this.applyBar();
   }
@@ -399,17 +399,18 @@ function historyItem(row: HistoryRow): HTMLElement {
 }
 
 const SVG = "http://www.w3.org/2000/svg";
-const GRAPH = { width: 300, height: 120, pad: 8 };
+/** The line keeps clear of a right gutter where the high and low labels sit. */
+const GRAPH = { width: 300, height: 120, pad: 8, gutter: 36 };
 
 /** The rating line as SVG: numbers only, labels via textContent (D12, D15). */
 function ratingGraph(points: number[]): SVGSVGElement {
-  const { width, height, pad } = GRAPH;
+  const { width, height, pad, gutter } = GRAPH;
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   svg.setAttribute("role", "img");
   svg.setAttribute("aria-label", "Rating over recent matches");
   const line = document.createElementNS(SVG, "polyline");
-  line.setAttribute("points", graphLine(points, width, height, pad).map(([x, y]) => `${x},${y}`).join(" "));
+  line.setAttribute("points", graphLine(points, width - gutter, height, pad).map(([x, y]) => `${x},${y}`).join(" "));
   svg.append(line);
   const label = (value: number, y: number, baseline: string) => {
     const text = document.createElementNS(SVG, "text");

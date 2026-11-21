@@ -458,7 +458,6 @@ mod tests {
         );
     }
 
-    /// H1: argon2 hashes verify, reject wrong passwords, and salt randomly.
     #[tokio::test]
     async fn the_memory_store_keeps_profile_and_login_summary_in_step() {
         let store = MemoryAccountStore::new();
@@ -486,6 +485,7 @@ mod tests {
         assert_eq!(store.profile(Uuid::from_u128(7)).await, Ok(None));
     }
 
+    /// H1: argon2 hashes verify, reject wrong passwords, and salt randomly.
     #[test]
     fn argon2_hashes() {
         let hash = hash_password("correct horse").unwrap();
