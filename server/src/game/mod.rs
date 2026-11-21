@@ -14,6 +14,7 @@ use shared::{
     arena::{self, Arena},
     chess::{ChessMove, Color, GameResult, Piece, ResultReason},
     protocol::{self, DuelRole, InputFrame, PhaseView, RejectReason, ServerMessage, WeaponView},
+    time_control::TimeControl,
     TICK_RATE_HZ,
 };
 use tokio::{
@@ -460,6 +461,7 @@ impl Match {
                     side: *side,
                     opponent_name,
                     rejoin_token: client.rejoin_token.clone(),
+                    time_control: TimeControl::DEFAULT,
                 }));
             if is_gone(&assigned) || is_gone(&started) {
                 gone.push(*side);
@@ -727,6 +729,7 @@ impl Match {
                 side,
                 opponent_name,
                 rejoin_token: client.rejoin_token.clone(),
+                time_control: TimeControl::DEFAULT,
             }));
         self.broadcast_state(now)
     }

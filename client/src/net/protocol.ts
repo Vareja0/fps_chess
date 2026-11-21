@@ -98,7 +98,7 @@ export interface AccountSummary {
 }
 
 export type ClientMessage =
-  | { type: "join"; name: string; token?: string }
+  | { type: "join"; name: string; token?: string; time_control?: string }
   | ({ type: "input" } & InputFrame)
   | { type: "ping"; t: number }
   | { type: "propose_move"; move: ChessMove }
@@ -183,7 +183,7 @@ export type RejectReason = "illegal" | "not_your_turn" | "wrong_phase";
 export type ServerMessage =
   | { type: "welcome"; session_id: string; tick_rate: number; account: AccountSummary | null }
   | { type: "snapshot"; tick: number; ack_input_seq: number; entities: EntityState[]; shots: ShotEvent[] }
-  | { type: "match_started"; match_id: string; side: Color; opponent_name: string; rejoin_token: string }
+  | { type: "match_started"; match_id: string; side: Color; opponent_name: string; rejoin_token: string; time_control: string }
   | {
       type: "match_state";
       phase: PhaseView;

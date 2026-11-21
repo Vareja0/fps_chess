@@ -123,7 +123,7 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                     }
                 };
                 let reply = match (msg, &session) {
-                    (ClientMessage::Join { name, token }, State::Idle) => {
+                    (ClientMessage::Join { name, token, .. }, State::Idle) => {
                         match identify(&state, &name, token.as_deref()).await {
                             None => Some(ServerMessage::AuthFailed),
                             Some((who, account)) => {

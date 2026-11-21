@@ -73,7 +73,7 @@ const types = (effects: Effect[]) => effects.map((e) => e.type);
 /** White, paired with bob, now in a bishop-takes-pawn duel. */
 function inDuel(): ClientMatch {
   const m = new ClientMatch();
-  m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+  m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }, 0);
   m.receive(state({ type: "chess" }, "white"), 0);
   m.receive(state(duelPhase()), 0);
   return m;
@@ -82,7 +82,7 @@ function inDuel(): ClientMatch {
 describe("ClientMatch", () => {
   test("match start sets the side and the board view", () => {
     const m = new ClientMatch();
-    const fx = m.receive({ type: "match_started", match_id: "m", side: "black", opponent_name: "al", rejoin_token: "tok" }, 0);
+    const fx = m.receive({ type: "match_started", match_id: "m", side: "black", opponent_name: "al", rejoin_token: "tok", time_control: "10+0" }, 0);
     expect(fx).toContainEqual({ type: "matchStarted", side: "black", rejoinToken: "tok", opponentName: "al" });
     expect(m.view(0).status).toBeNull();
     m.setName("me");
@@ -95,7 +95,7 @@ describe("ClientMatch", () => {
 
   test("a duel start enters first person with everything it needs", () => {
     const m = new ClientMatch();
-    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }, 0);
     const fx = m.receive(state(duelPhase()), 0);
     expect(fx).toContainEqual({
       type: "enterDuel",
@@ -136,7 +136,7 @@ describe("ClientMatch", () => {
     m.receive(snapshot([player(1, 40, 3), player(2, 60)]), 0);
     expect(m.socketClosed()).toBe(true);
     expect(m.myId).toBeUndefined();
-    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }, 0);
     const fx = m.receive(state(duelPhase()), 0);
     expect(types(fx)).toContain("enterDuel");
     expect(m.view(0).duelHud).toMatchObject({
@@ -150,14 +150,14 @@ describe("ClientMatch", () => {
     m.socketClosed();
     expect(m.view(0).status).toBe("Connection lost, rejoining…");
     expect(m.view(0).cards).toBeNull();
-    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }, 0);
     m.receive(state(duelPhase()), 0);
     expect(m.view(0).status).toBe("");
   });
 
   test("only a socket closed during a duel is worth rejoining", () => {
     const m = new ClientMatch();
-    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }, 0);
     m.receive(state({ type: "chess" }, "white"), 0);
     expect(m.socketClosed()).toBe(false);
   });
@@ -193,7 +193,7 @@ describe("ClientMatch", () => {
     /** White (entity 1, a pistol) against a black shotgun (entity 2). */
     const duel = () => {
       const m = new ClientMatch();
-      m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+      m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }, 0);
       m.receive(state(duelPhase({ enemy_weapon: shotgun })), 0);
       return m;
     };
@@ -239,7 +239,7 @@ describe("ClientMatch", () => {
 
     test("my shotgun-style volley on the opponent: a body impact per pellet, my own weapon, one hit marker", () => {
       const m = new ClientMatch();
-      m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+      m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }, 0);
       m.receive(state(duelPhase({ weapon: shotgun })), 0);
       const mine = pellet({ shooter: 1, origin: [0, 1.7, -20], dir: [0, 0, 1], hit: 2, damage: 8, length: 39.6 });
       const fx = m.receive(snapshot([player(1, 100), player(2, 36)], Array.from({ length: 8 }, () => mine)), 0);
@@ -273,7 +273,7 @@ describe("ClientMatch", () => {
 
     test("outside a duel: no flash or impact", () => {
       const m = new ClientMatch();
-      m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+      m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }, 0);
       const fx = m.receive(snapshot([], [pellet()]), 0);
       expect(ofType(fx, "enemyFlash")).toHaveLength(0);
       expect(ofType(fx, "impact")).toHaveLength(0);
@@ -327,7 +327,7 @@ describe("ClientMatch", () => {
     expect(fx).toContainEqual({ type: "gameOver", text: "You win — checkmate", record: { won: 1, lost: 1 } });
     // A fresh match counts from zero.
     m.reset();
-    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }, 0);
     m.receive(state({ type: "chess" }, "white"), 0);
     const fresh = m.receive({ type: "match_ended", result: { winner: "black", reason: "resignation" } }, 0);
     expect(fresh).toContainEqual({ type: "gameOver", text: "You lose — resignation", record: { won: 0, lost: 0 } });
@@ -335,7 +335,7 @@ describe("ClientMatch", () => {
 
   test("a duel_ended outside a duel phase does not count", () => {
     const m = new ClientMatch();
-    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }, 0);
     m.receive(state({ type: "chess" }, "white"), 0);
     // Stray duel_ended with no duel in view: the tally stays zero.
     m.receive({ type: "duel_ended", winner: "attacker", reason: "eliminated", attacker_health: 100, defender_health: 0 }, 0);
@@ -367,7 +367,7 @@ describe("ClientMatch", () => {
 
   test("draw buttons follow the state; hidden in a duel", () => {
     const m = new ClientMatch();
-    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }, 0);
     m.receive(state({ type: "chess" }, "white"), 0);
     expect(m.view(0).buttons).toBe("offer");
     m.receive(state(duelPhase()), 0);
@@ -384,7 +384,7 @@ describe("ClientMatch", () => {
     function chessMatch(board: Board = initial(), side: Color = "white"): ClientMatch {
       const m = new ClientMatch();
       m.setName("me");
-      m.receive({ type: "match_started", match_id: "m", side, opponent_name: "bob", rejoin_token: "t" }, 0);
+      m.receive({ type: "match_started", match_id: "m", side, opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }, 0);
       m.receive(state({ type: "chess" }, "white", null, board), 0);
       return m;
     }

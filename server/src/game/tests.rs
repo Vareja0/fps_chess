@@ -1606,6 +1606,7 @@ async fn rejoined(rx: &mut Rx, side: Color, opponent: &str, token: &str) -> Stat
             side: s,
             opponent_name,
             rejoin_token,
+            ..
         }) => {
             assert_eq!(match_id, "m1");
             assert_eq!(s, side);

@@ -155,7 +155,10 @@ mod tests {
     fn serde_uses_the_id_string() {
         let tc: TimeControl = "15+10".parse().unwrap();
         assert_eq!(serde_json::to_string(&tc).unwrap(), r#""15+10""#);
-        assert_eq!(serde_json::from_str::<TimeControl>(r#""15+10""#).unwrap(), tc);
+        assert_eq!(
+            serde_json::from_str::<TimeControl>(r#""15+10""#).unwrap(),
+            tc
+        );
         assert!(serde_json::from_str::<TimeControl>(r#""4+0""#).is_err());
     }
 }

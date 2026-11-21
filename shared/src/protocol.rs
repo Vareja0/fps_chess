@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     arena::Arena,
     chess::{Board, ChessMove, Color, GameResult, Piece},
+    time_control::TimeControl,
     weapons::{stats, WeaponKind},
 };
 
@@ -82,6 +83,9 @@ pub enum ClientMessage {
         name: String,
         #[serde(default)]
         token: Option<String>,
+        /// The queue to wait in (plan time-controls D8); missing = 10+0.
+        #[serde(default)]
+        time_control: TimeControl,
     },
     /// Leave the queue before being paired (menu Cancel, plan interface D1).
     LeaveQueue,
@@ -167,6 +171,8 @@ pub enum ServerMessage {
         opponent_name: String,
         /// Yours only: send it in `Rejoin` to take your seat back (ADR-0006).
         rejoin_token: String,
+        /// The match's **Time control** (plan time-controls D9).
+        time_control: TimeControl,
     },
     /// The match changed: phase, board, turn, clocks, your legal moves.
     MatchState {
@@ -533,7 +539,8 @@ mod tests {
             guest,
             ClientMessage::Join {
                 name: "x".into(),
-                token: None
+                token: None,
+                time_control: TimeControl::DEFAULT,
             }
         );
         let authed: ClientMessage =
@@ -542,7 +549,8 @@ mod tests {
             authed,
             ClientMessage::Join {
                 name: "".into(),
-                token: Some("abc".into())
+                token: Some("abc".into()),
+                time_control: TimeControl::DEFAULT,
             }
         );
         let welcome = ServerMessage::Welcome {
@@ -801,6 +809,26 @@ mod tests {
         );
     }
 
+    /// `join` names its time control; missing = the default, unknown = not a
+    /// `ClientMessage` (plan time-controls D8).
+    #[test]
+    fn join_time_control() {
+        let picked: ClientMessage =
+            serde_json::from_str(r#"{"type":"join","name":"x","time_control":"3+2"}"#).unwrap();
+        assert_eq!(
+            picked,
+            ClientMessage::Join {
+                name: "x".into(),
+                token: None,
+                time_control: "3+2".parse().unwrap(),
+            }
+        );
+        assert!(serde_json::from_str::<ClientMessage>(
+            r#"{"type":"join","name":"x","time_control":"4+0"}"#
+        )
+        .is_err());
+    }
+
     #[test]
     fn match_started_json_shape() {
         let msg = ServerMessage::MatchStarted {
@@ -808,11 +836,12 @@ mod tests {
             side: Color::Black,
             opponent_name: "alice".into(),
             rejoin_token: "tok".into(),
+            time_control: "3+2".parse().unwrap(),
         };
         assert_eq!(
             serde_json::to_value(&msg).unwrap(),
             json(
-                r#"{"type":"match_started","match_id":"m","side":"black","opponent_name":"alice","rejoin_token":"tok"}"#
+                r#"{"type":"match_started","match_id":"m","side":"black","opponent_name":"alice","rejoin_token":"tok","time_control":"3+2"}"#
             )
         );
     }
