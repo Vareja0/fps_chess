@@ -60,6 +60,8 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Progress**: an **Account**'s persistent record: matches played, matches won and **Rating**.
 - **Rating**: a number tracking an **Account**'s strength, updated after every match; a **Guest** counts as rating 1200. _Avoid:_ Elo (an implementation choice, ADR-0009), MMR.
 - **Match history**: an **Account**'s record of its finished matches, newest first: when, the opponent's **Display name** (or that they were a **Guest**), the **Result** from the account's side, and its **Rating** before and after. Matches between two **Guests**, and matches that end with no **Result**, are not in anyone's history. _Avoid:_ game log, match log, replay (a replay would re-show the play itself).
+- **Duel record**: what **Match history** keeps about one decided duel of a match: its place in the match, the capture move, the arena, both pieces, which duelist won and why, both final **Health**s, how long it was fought, and each duelist's **Shot**s and **Hit**s. A duel cut short by the match ending has no record. _Avoid:_ duel log, replay.
+- **Accuracy**: one duelist's **Hit**s divided by its **Shot**s in one duel (a shotgun pull counts every pellet). _Avoid:_ hit rate.
 
 ## Client
 
