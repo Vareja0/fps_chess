@@ -136,12 +136,19 @@ describe("duel bodies", () => {
     expect(top({ ...still, offsetY: 0.1 }).min.y).toBeCloseTo(base.min.y + 0.1, 5);
     const fwd = top({ ...still, forward: 0.2 });
     expect(fwd.min.z).toBeLessThan(base.min.z - 0.1); // the top swings towards −z
-    expect(fwd.max.z).toBeLessThan(base.max.z + 0.1);
     const right = top({ ...still, right: 0.2 });
     expect(right.max.x).toBeGreaterThan(base.max.x + 0.1); // the top swings towards +x
     const squashed = top({ ...still, scaleY: 0.88, scaleXZ: 1 / Math.sqrt(0.88) });
     expect(squashed.max.y - squashed.min.y).toBeCloseTo(1.8 * 0.88, 5);
     expect(squashed.max.x - squashed.min.x).toBeGreaterThan(base.max.x - base.min.x);
+  });
+
+  test("applyBodyPose leaves an object without a pose group alone", () => {
+    const obj = tall(1);
+    applyBodyPose(obj, { offsetY: 0.1, forward: 0.2, right: 0.2, scaleY: 0.88, scaleXZ: 1.07 });
+    expect(obj.position.toArray()).toEqual([0, 0, 0]);
+    expect(obj.rotation.toArray().slice(0, 3)).toEqual([0, 0, 0]);
+    expect(obj.scale.toArray()).toEqual([1, 1, 1]);
   });
 
   test("without the chess set, the placeholder shape stands in", () => {

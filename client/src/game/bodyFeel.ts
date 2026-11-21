@@ -3,6 +3,7 @@
 // when it lands, from its drawn (interpolated) motion (plan:
 // docs/plans/body-animation.md). Pure; stepped once per rendered frame.
 import type { Vec3 } from "../net/protocol";
+import { ease } from "./cameraFeel";
 import { JUMP_SPEED, MAX_SPEED } from "./movement";
 
 /** Hop height at full speed, m (D2). */
@@ -20,8 +21,6 @@ const SQUASH_PER_FALL_SPEED = 0.015;
 export const SQUASH_RECOVERY_MS = 150;
 /** A drawn move longer than this in one frame is a teleport (D7), m. */
 const TELEPORT_M = 2;
-/** Easing: each 60 Hz frame closes 20% of the gap, at any frame rate. */
-const ease = (dtMs: number) => 1 - Math.pow(0.8, dtMs / (1000 / 60));
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** How the body's pose group is moved: lift, lean (rad), scale (D9). */
@@ -68,10 +67,8 @@ export class BodyFeel {
   }
 
   update(pos: Vec3, yaw: number, onGround: boolean, dtMs: number): BodyPose {
-    const first = this.prev === null;
     const prev = this.prev;
     this.prev = [pos[0], pos[1], pos[2]];
-    if (first) this.airborne = !onGround;
     // The first update and a zero step only record where the body is (D6, D8).
     if (prev === null || dtMs <= 0) return { ...this.pose };
     const dt = dtMs / 1000;

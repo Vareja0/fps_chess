@@ -198,6 +198,7 @@ describe("BodyFeel guards (plan body-animation D7, D8)", () => {
       expect(Math.abs(p.right)).toBeLessThanOrEqual(MAX_LEAN);
       expect(p.scaleY).toBeGreaterThanOrEqual(1 - MAX_SQUASH - 1e-12);
       expect(p.scaleY).toBeLessThanOrEqual(1 + MAX_STRETCH + 1e-12);
+      expect(p.scaleXZ).toBeCloseTo(1 / Math.sqrt(p.scaleY), 12);
     }
   });
 

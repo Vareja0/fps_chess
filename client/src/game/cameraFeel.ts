@@ -11,7 +11,7 @@ const DIP_RECOVERY_MS = 150;
 const MAX_ROLL = (2 * Math.PI) / 180; // rad at full sideways speed
 const MAX_FOV_KICK = 3; // degrees at full speed
 /** Easing: each 60 Hz frame closes 20% of the gap, at any frame rate. */
-const ease = (dtMs: number) => 1 - Math.pow(0.8, dtMs / (1000 / 60));
+export const ease = (dtMs: number) => 1 - Math.pow(0.8, dtMs / (1000 / 60));
 
 export interface Feel {
   /** Camera height offset, metres (bob − landing dip). */
