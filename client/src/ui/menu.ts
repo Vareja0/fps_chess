@@ -317,9 +317,14 @@ export class Menu {
     this.profileGraph.replaceChildren(ratingGraph(points));
   }
 
-  /** Either half failed: its reason in the status line; the rest stays (D11). */
+  /** The profile half failed: its reason in the status line; the cached fields stay (D11). */
   showProfileError(text: string): void {
     this.profileStatus.textContent = text;
+  }
+
+  /** The graph half failed: its reason where the graph would be, so neither half's text hides the other's. */
+  showProfileGraphError(text: string): void {
+    this.profileGraph.textContent = text;
   }
 
   /** The History screen, empty, while its list loads (D6). */

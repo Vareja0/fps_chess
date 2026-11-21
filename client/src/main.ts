@@ -251,10 +251,10 @@ function settle(
   result: Answer,
   request: { seq: number; token: string },
   page: string,
-  latestSeq: number,
+  latestSeq: () => number,
   render: () => void,
 ): void {
-  const now = { latestSeq, token: auth?.token ?? null, visible: menu.visible(page) };
+  const now = { latestSeq: latestSeq(), token: auth?.token ?? null, visible: menu.visible(page) };
   switch (answerAction(result, request, now)) {
     case "render":
       render();
@@ -286,7 +286,7 @@ async function openHistory(): Promise<void> {
   const request = { seq: ++historySeq, token: auth.token };
   menu.showHistoryLoading();
   const result = await fetchHistory(request.token);
-  settle(result, request, "history", historySeq, () => {
+  settle(result, request, "history", () => historySeq, () => {
     if (result.ok) menu.showHistory(result.matches.map((m) => historyRow(m)));
     else if (!result.expired) menu.showHistoryError(result.error);
   });
@@ -297,7 +297,7 @@ async function openHome(): Promise<void> {
   if (!auth) return;
   const request = { seq: ++homeSeq, token: auth.token };
   const profile = fetchProfile(request.token).then((result) =>
-    settle(result, request, "menu", homeSeq, () => {
+    settle(result, request, "menu", () => homeSeq, () => {
       if (result.ok) {
         menu.showHomeStats(result.profile);
         cacheProfile(request.token, result.profile);
@@ -305,7 +305,7 @@ async function openHome(): Promise<void> {
     }),
   );
   const recent = fetchHistory(request.token, fetch, 5).then((result) =>
-    settle(result, request, "menu", homeSeq, () => {
+    settle(result, request, "menu", () => homeSeq, () => {
       if (result.ok) menu.showHomeRecent(result.matches.map((m) => historyRow(m)));
       else if (!result.expired) menu.showHomeRecentError(result.error);
     }),
@@ -316,7 +316,13 @@ async function openHome(): Promise<void> {
 /** A rendered fresh profile refreshes the cached summary (D11; no fetch, `setAccount` writes no stats). */
 function cacheProfile(token: string, profile: Profile): void {
   const { username, matches_played, matches_won, rating } = profile;
-  setAuth({ token, account: { username, matches_played, matches_won, rating } });
+  const cached = auth?.account;
+  const same =
+    cached?.username === username &&
+    cached.matches_played === matches_played &&
+    cached.matches_won === matches_won &&
+    cached.rating === rating;
+  if (!same) setAuth({ token, account: { username, matches_played, matches_won, rating } });
 }
 
 /** The Profile page: the fresh profile and the rating graph, each answer on its own (D7, D11). */
@@ -325,7 +331,7 @@ async function openProfile(): Promise<void> {
   const request = { seq: ++profileSeq, token: auth.token };
   menu.showProfileLoading(auth.account);
   const profile = fetchProfile(request.token).then((result) =>
-    settle(result, request, "profile", profileSeq, () => {
+    settle(result, request, "profile", () => profileSeq, () => {
       if (result.ok) {
         menu.showProfile(result.profile);
         cacheProfile(request.token, result.profile);
@@ -334,9 +340,9 @@ async function openProfile(): Promise<void> {
   );
   // The graph's matches: the endpoint's maximum page (match-history D5, player-hub D12).
   const graph = fetchHistory(request.token, fetch, 50).then((result) =>
-    settle(result, request, "profile", profileSeq, () => {
+    settle(result, request, "profile", () => profileSeq, () => {
       if (result.ok) menu.showProfileGraph(ratingPoints(result.matches));
-      else if (!result.expired) menu.showProfileError(result.error);
+      else if (!result.expired) menu.showProfileGraphError(result.error);
     }),
   );
   await Promise.all([profile, graph]);
