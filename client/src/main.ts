@@ -35,8 +35,9 @@ import { loadSettings, serializeSettings, SETTINGS_KEY, type Settings } from "./
 import { validateName } from "./game/name";
 import { keyStorage } from "./game/keyStorage";
 import { authenticate, logout, parseAuth, type Auth } from "./net/auth";
-import { answerAction } from "./net/answer";
+import { answerAction, lateLogoutSteps, type Answer } from "./net/answer";
 import { fetchHistory } from "./net/history";
+import { fetchProfile } from "./net/profile";
 
 const container = document.getElementById("app")!;
 const scene = new GameScene(container);
@@ -212,9 +213,7 @@ const menu = new Menu({
   },
   onHistoryOpen: () => void openHistory(),
   onHistoryBack: () => menu.showMenu(storedName),
-  onHomeShown: () => {
-    // Fetching the fresh stats comes with the next slice (plan player-hub 5c).
-  },
+  onHomeShown: () => void openHome(),
   onSettingsOpen: () => settings,
   onSettings: (next) => {
     applySettings(next);
@@ -238,31 +237,78 @@ function loadAuth(): Auth | null {
   }
 }
 
-// ---- history screen (plan history-screen D5, D6, D10) ----
-/** Numbers each History open, so a late answer can tell it was superseded. */
+// ---- hub pages: History, Home (plan history-screen D5, D6, D10; player-hub D6, D11) ----
+const EXPIRED_NOTE = "Login expired — play as guest";
+/** Numbers each open of a page, so a late answer can tell it was superseded. */
 let historySeq = 0;
+let homeSeq = 0;
+
+/** Judge one answer for `page` (D11) and run its outcome; `render` draws only that half. */
+function settle(
+  result: Answer,
+  request: { seq: number; token: string },
+  page: string,
+  latestSeq: number,
+  render: () => void,
+): void {
+  const now = { latestSeq, token: auth?.token ?? null, visible: menu.visible(page) };
+  switch (answerAction(result, request, now)) {
+    case "render":
+      render();
+      break;
+    case "logout-and-menu":
+      setAuth(null);
+      menu.showMenu(storedName, EXPIRED_NOTE);
+      break;
+    case "logout":
+      lateLogout();
+      break;
+    case "ignore":
+      break;
+  }
+}
+
+/** A 401 for a page no longer showing: log out, then leave the queue or the account's page (D11). */
+function lateLogout(): void {
+  const steps = lateLogoutSteps({ inQueue, joinSent: wantJoin === null, screen: menu.showing() });
+  setAuth(null);
+  if (steps.leaveQueue) conn.send({ type: "leave_queue" });
+  if (steps.clearJoin) wantJoin = null;
+  if (steps.leaveQueue || steps.clearJoin) inQueue = false;
+  if (steps.toGuestMenu) menu.showMenu(storedName, EXPIRED_NOTE);
+}
 
 async function openHistory(): Promise<void> {
   if (!auth) return;
   const request = { seq: ++historySeq, token: auth.token };
   menu.showHistoryLoading();
   const result = await fetchHistory(request.token);
-  const now = { latestSeq: historySeq, token: auth?.token ?? null, visible: menu.visible("history") };
-  switch (answerAction(result, request, now)) {
-    case "render":
-      if (result.ok) menu.showHistory(result.matches.map((m) => historyRow(m)));
-      else if (!result.expired) menu.showHistoryError(result.error);
-      break;
-    case "logout-and-menu":
-      setAuth(null);
-      menu.showMenu(storedName, "Login expired — play as guest");
-      break;
-    case "logout":
-      setAuth(null);
-      break;
-    case "ignore":
-      break;
-  }
+  settle(result, request, "history", historySeq, () => {
+    if (result.ok) menu.showHistory(result.matches.map((m) => historyRow(m)));
+    else if (!result.expired) menu.showHistoryError(result.error);
+  });
+}
+
+/** Home's fresh stats and last 5 matches, each half on its own (D6, D11). */
+async function openHome(): Promise<void> {
+  if (!auth) return;
+  const request = { seq: ++homeSeq, token: auth.token };
+  const profile = fetchProfile(request.token).then((result) =>
+    settle(result, request, "menu", homeSeq, () => {
+      if (result.ok) {
+        menu.showHomeStats(result.profile);
+        const { username, matches_played, matches_won, rating } = result.profile;
+        setAuth({ token: request.token, account: { username, matches_played, matches_won, rating } });
+      } else if (!result.expired) menu.showHomeStatsError(result.error);
+    }),
+  );
+  const recent = fetchHistory(request.token, fetch, 5).then((result) =>
+    settle(result, request, "menu", homeSeq, () => {
+      if (result.ok) menu.showHomeRecent(result.matches.map((m) => historyRow(m)));
+      else if (!result.expired) menu.showHomeRecentError(result.error);
+    }),
+  );
+  await Promise.all([profile, recent]);
 }
 
 /** Log in (cache the session), refresh its summary, or log out (`null`). */

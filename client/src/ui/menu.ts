@@ -4,9 +4,10 @@
 // user-supplied).
 import { validateName } from "../game/name";
 import type { Settings } from "../game/settings";
+import type { Profile } from "../net/profile";
 import type { AccountSummary } from "../net/protocol";
 import { hubBar } from "./hub";
-import { elapsedText, playedText, type HistoryRow } from "./text";
+import { accountRecordText, elapsedText, playedText, winRateText, type HistoryRow } from "./text";
 
 const byId = (id: string) => document.getElementById(id)!;
 
@@ -181,8 +182,7 @@ export class Menu {
 
   /** The hub bar for the screen showing now (plan player-hub D2). */
   private applyBar(): void {
-    const showing = this.screens.find((s) => !s.classList.contains("hidden"));
-    const { visible, current } = hubBar(showing?.id ?? null, this.account !== null);
+    const { visible, current } = hubBar(this.showing(), this.account !== null);
     this.bar.classList.toggle("hidden", !visible);
     document.body.classList.toggle("hub", visible);
     for (const button of this.bar.querySelectorAll<HTMLElement>("[data-page]")) {
@@ -242,6 +242,31 @@ export class Menu {
     if (this.account) this.onHomeShown();
   }
 
+  /** Home's fresh stats (plan player-hub D6, D10). */
+  showHomeStats(p: Profile): void {
+    this.homeName.textContent = p.username;
+    this.homeRating.textContent = `Rating ${p.rating}`;
+    this.homeRecord.textContent = accountRecordText(p);
+    this.homePlayed.textContent = `${playedText(p.matches_played)} · ${winRateText(p)} win rate`;
+    this.homeStatsNote.textContent = "";
+  }
+
+  /** The stats could not be refreshed: the cached ones stay, with the reason under them (D11). */
+  showHomeStatsError(text: string): void {
+    this.homeStatsNote.textContent = text;
+  }
+
+  /** Home's last matches (D9). */
+  showHomeRecent(rows: HistoryRow[]): void {
+    this.homeRecentStatus.textContent = rows.length === 0 ? "No matches yet" : "";
+    this.homeRecent.replaceChildren(...rows.map(historyItem));
+  }
+
+  showHomeRecentError(text: string): void {
+    this.homeRecent.replaceChildren();
+    this.homeRecentStatus.textContent = text;
+  }
+
   /** The History screen, empty, while its list loads (D6). */
   showHistoryLoading(): void {
     this.historyList.replaceChildren();
@@ -258,6 +283,11 @@ export class Menu {
   showHistoryError(text: string): void {
     this.historyList.replaceChildren();
     this.historyStatus.textContent = text;
+  }
+
+  /** The id of the screen showing, or `null` (the game). */
+  showing(): string | null {
+    return this.screens.find((s) => !s.classList.contains("hidden"))?.id ?? null;
   }
 
   /** Whether the screen with this id is the one showing (late answers, player-hub D11). */
