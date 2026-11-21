@@ -21,6 +21,8 @@ const SQUASH_PER_FALL_SPEED = 0.015;
 export const SQUASH_RECOVERY_MS = 150;
 /** A landing kicks up dust only from this fall speed, m/s (plan walk-dust D1). */
 export const DUST_MIN_FALL = 2;
+/** Walking on the ground puffs dust every this many metres (plan walk-dust D1, playtest: a trail). */
+export const DUST_STEP_M = 0.5;
 /** A drawn move longer than this in one frame is a teleport (D7), m. */
 const TELEPORT_M = 2;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -58,7 +60,9 @@ export class BodyFeel {
   private squash = 0;
   private squashLeftMs = 0;
   private pose: BodyPose = { ...IDENTITY };
-  /** The last update's footstep: the unit walking direction `[x, z]` if a hop touched down (plan walk-dust D1). */
+  /** Ground distance walked since the last puff, m. */
+  private stride = 0;
+  /** The last update's footstep: the unit walking direction `[x, z]` if it walked another `DUST_STEP_M` (plan walk-dust D1). */
   lastStep: [number, number] | null = null;
   /** The last update's landing fall speed, m/s, if it landed hard enough for dust (D1). */
   lastLanding: number | null = null;
@@ -70,6 +74,7 @@ export class BodyFeel {
     this.airborne = false;
     this.fallSpeed = this.squash = this.squashLeftMs = 0;
     this.pose = { ...IDENTITY };
+    this.stride = 0;
     this.lastStep = this.lastLanding = null;
   }
 
@@ -120,11 +125,13 @@ export class BodyFeel {
       }
       this.squashLeftMs = Math.max(0, this.squashLeftMs - recoverMs);
       scaleY = 1 - this.squash * (this.squashLeftMs / SQUASH_RECOVERY_MS);
-      const before = Math.floor(this.phase / Math.PI);
       this.phase += Math.PI * HOP_HZ * dt * speed01;
-      // A hop touched down: the phase crossed a multiple of π (not the landing frame, whose phase restarts).
-      if (!landed && Math.floor(this.phase / Math.PI) > before && speed01 > 0) {
-        const v = Math.hypot(this.vx, this.vz);
+      // Another DUST_STEP_M walked on the ground (not on the landing frame, which rings instead).
+      const v = Math.hypot(this.vx, this.vz);
+      this.stride += v * dt;
+      if (landed) this.stride = 0;
+      else if (this.stride >= DUST_STEP_M && v > 0) {
+        this.stride %= DUST_STEP_M;
         this.lastStep = [this.vx / v, this.vz / v];
       }
       offsetY = HOP_HEIGHT * speed01 * Math.abs(Math.sin(this.phase));

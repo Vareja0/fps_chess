@@ -14,14 +14,22 @@ puffs when anyone lands from a jump or fall.
 
 Per-trait trails (Q4); footstep sounds; dust on the board view; own walk puffs (Q3: the own feet are off-screen).
 
+## Playtest change
+
+After the first build the user asked for white smoke, more often and bigger (a running cartoon dust trail): puffs
+now come every `DUST_STEP_M` 0.5 m walked on the ground instead of at each hop touchdown (≈ 16 a second at full speed),
+in near-white `0xf2eee8`, balls of 10–16 cm (landing ring 12–20 cm on a 0.3 m ring), swelling over 300 ms and
+popping at 450 ms, drifting 0.5 m/s up and 0.4 m/s back. The decisions below are updated to match; W1/W2 count puffs
+per distance (≈ 30 in 2 s at full speed, ≈ 15 at half).
+
 ## Decisions
 
 | # | Decision |
 | --- | --- |
-| D1 | **Events** (Q1, Q5): `BodyFeel.update` also records, for that call only, `step: [dx, dz] \| null` (a hop touched down this frame: the hop phase crossed a multiple of π on the ground; the unit horizontal walking direction from the eased velocity) and `landing: number \| null` (the fall speed, m/s, on the landing frame, only if ≥ `DUST_MIN_FALL` 2 m/s). The landing frame is never also a step (the phase restarts at 0). A zero step (`dtMs ≤ 0`) records neither. Exposed as `lastStep` and `lastLanding`. |
-| D2 | **Footstep puff** (Q2): `Effects.footstep(feet, dir, now)`: 2 balls of radius 5–8 cm, each within 4 cm of the feet (y + 3 cm), drifting at 0.4 m/s up and 0.3 m/s against `dir`; they swell from 0.4 to 1 of their size over 240 ms and pop (hide) at `DUST_MS` 300 ms. |
-| D3 | **Landing ring** (Q2): `Effects.landing(feet, fallSpeed, now)`: 5 balls (6 when `fallSpeed` ≥ 8 m/s) evenly round a 0.25 m ring at the feet, 3 cm up, no jitter (random start angle), radius `(6–10 cm) · (0.7 + 0.3 · min(1, fallSpeed / 10))`, drifting outward at 0.6 m/s and up at 0.2 m/s; same swell and 300 ms life. |
-| D4 | **Colour** (Q2): `EFFECTS.dust` 0x7a7090, lighter than `smoke`; toon material, outlined like any mesh (as the impact puffs). |
+| D1 | **Events** (Q1, Q5): `BodyFeel.update` also records, for that call only, `step: [dx, dz] \| null` (another `DUST_STEP_M` 0.5 m walked on the ground since the last puff, from the eased horizontal speed; the unit horizontal walking direction) and `landing: number \| null` (the fall speed, m/s, on the landing frame, only if ≥ `DUST_MIN_FALL` 2 m/s). The landing frame is never also a step (it restarts the stride). A zero step (`dtMs ≤ 0`) records neither. Exposed as `lastStep` and `lastLanding`. |
+| D2 | **Footstep puff** (Q2): `Effects.footstep(feet, dir, now)`: 2 balls of radius 10–16 cm, each within 6 cm of the feet (y + 3 cm), drifting at 0.5 m/s up and 0.4 m/s against `dir`; they swell from 0.4 to 1 of their size over 300 ms and pop (hide) at `DUST_MS` 450 ms. |
+| D3 | **Landing ring** (Q2): `Effects.landing(feet, fallSpeed, now)`: 5 balls (6 when `fallSpeed` ≥ 8 m/s) evenly round a 0.3 m ring at the feet, 3 cm up, no jitter (random start angle), radius `(12–20 cm) · (0.7 + 0.3 · min(1, fallSpeed / 10))`, drifting outward at 0.6 m/s and up at 0.2 m/s; same swell and 450 ms life. |
+| D4 | **Colour** (Q2): `EFFECTS.dust` 0xf2eee8, a soft white (playtest), far lighter than `smoke`; toon material, outlined like any mesh (as the impact puffs). |
 | D5 | **Pool** (Q5): the puff pool grows from 32 to 48 and serves impact smoke and dust alike; `Puff` gains `from`, `drift` (m/s), `growMs`, `lifeMs`; `take` and `alive` read each puff's `lifeMs` (impact smoke 200/250 ms, no drift; dust 240/300 ms), and every `take` sets the mesh material (smoke or dust), so a reused ball never keeps the wrong colour. Oldest-reuse as before. |
 | D6 | **Whose feet** (Q3): the opponent: `Scene.sync` steps the body's `BodyFeel`, then calls `footstep` on `lastStep` and `landing` on `lastLanding`, at the entity's `pos` (its feet). Own: `main.ts` keeps a `BodyFeel` fed with the drawn own position, yaw, `onGround` and the frame step, reset at a duel start, and calls `scene.landing` on its `lastLanding` (never footsteps). `Scene.sync(entities, skip, dtMs, now)` takes the frame's rAF `now` as a 4th parameter (default `performance.now()`); `main.ts` passes it, the same clock `render(now)` steps effects with. `Scene.sync` calls `Effects.footstep` itself; a new `Scene.landing(feet, fallSpeed, now)` delegates to `Effects` for the own landing. The own `BodyFeel` is reset where `cameraFeel.reset()` is called. `DUST_MIN_FALL` is exported from `bodyFeel.ts`. |
 | D7 | **Traits** (Q4): no special handling; the hop rate already scales with speed (capped at `MAX_SPEED`). |

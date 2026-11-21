@@ -359,7 +359,7 @@ describe("Effects walk dust (plan walk-dust D2–D5)", () => {
   const feet = new THREE.Vector3(1, 0, -2);
   const cam = cameraAt([4, 2, 3]);
 
-  test("W5: a footstep kicks up 2 dust balls that rise, drift back and grow, gone at 300 ms", () => {
+  test("W5: a footstep kicks up 2 big dust balls that rise, drift back and grow, gone at 450 ms", () => {
     const fx = effects();
     fx.footstep(feet.toArray() as Vec3, [1, 0], 0);
     fx.update(0, cam);
@@ -368,7 +368,9 @@ describe("Effects walk dust (plan walk-dust D2–D5)", () => {
     const start = b.map((m) => m.position.clone());
     const size = b.map((m) => m.scale.x);
     for (const m of b) {
-      expect(m.position.distanceTo(feet.clone().add(new THREE.Vector3(0, 0.03, 0)))).toBeLessThanOrEqual(0.04 + 1e-9);
+      expect(m.position.distanceTo(feet.clone().add(new THREE.Vector3(0, 0.03, 0)))).toBeLessThanOrEqual(0.06 + 1e-9);
+      expect(m.scale.x).toBeGreaterThanOrEqual(0.4 * 0.1 - 1e-9); // 10–16 cm, starting at 0.4 of it
+      expect(m.scale.x).toBeLessThanOrEqual(0.4 * 0.16 + 1e-9);
       expect(colour(m)).toBe(EFFECTS.dust);
     }
     fx.update(150, cam);
@@ -377,7 +379,9 @@ describe("Effects walk dust (plan walk-dust D2–D5)", () => {
       expect(m.position.x).toBeLessThan(start[k].x); // against the walk (+x)
       expect(m.scale.x).toBeGreaterThan(size[k]);
     });
-    fx.update(300, cam);
+    fx.update(449, cam);
+    expect(balls(fx)).toHaveLength(2);
+    fx.update(450, cam);
     expect(balls(fx)).toHaveLength(0);
     // Walking along +z: the dust drifts towards −z.
     const fz = effects();
@@ -399,7 +403,7 @@ describe("Effects walk dust (plan walk-dust D2–D5)", () => {
       const flat = (m: THREE.Mesh) => Math.hypot(m.position.x - feet.x, m.position.z - feet.z);
       const r0 = b.map(flat);
       const y0 = b.map((m) => m.position.y);
-      for (const r of r0) expect(Math.abs(r - 0.25)).toBeLessThan(1e-6);
+      for (const r of r0) expect(Math.abs(r - 0.3)).toBeLessThan(1e-6);
       // Evenly round the ring.
       const angles = b.map((m) => Math.atan2(m.position.z - feet.z, m.position.x - feet.x)).sort((x, y) => x - y);
       angles.forEach((a, k) => {
@@ -412,7 +416,7 @@ describe("Effects walk dust (plan walk-dust D2–D5)", () => {
         expect(flat(m)).toBeGreaterThan(r0[k]);
         expect(m.position.y).toBeGreaterThan(y0[k]);
       });
-      fx.update(300, cam);
+      fx.update(450, cam);
       expect(balls(fx)).toHaveLength(0);
     }
   });
@@ -422,15 +426,15 @@ describe("Effects walk dust (plan walk-dust D2–D5)", () => {
     const fresh = descendants(fx.group);
     // Dust first, so the smoke reuses no stale colour.
     fx.footstep([0, 0, 0], [1, 0], 0);
-    fx.update(400, cam);
-    fx.impact([2, 1, -5], [0, 0, -1], { type: "world" }, "pistol", 400);
-    fx.update(400, cam);
+    fx.update(500, cam);
+    fx.impact([2, 1, -5], [0, 0, -1], { type: "world" }, "pistol", 500);
+    fx.update(500, cam);
     const smoke = balls(fx);
     const at = smoke.map((m) => m.position.clone());
     for (const m of smoke) expect(colour(m)).toBe(EFFECTS.smoke);
-    fx.update(600, cam);
+    fx.update(700, cam);
     smoke.forEach((m, k) => expect(m.position.distanceTo(at[k])).toBe(0));
-    fx.update(650, cam);
+    fx.update(750, cam);
     expect(balls(fx)).toHaveLength(0);
     for (let k = 0; k < 500; k++) {
       fx.footstep([0, 0, 0], [1, 0], 1000 + k);

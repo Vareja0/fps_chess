@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { Vec3 } from "../net/protocol";
 import {
   BodyFeel,
+  DUST_STEP_M,
   HOP_HEIGHT,
   MAX_LEAN,
   MAX_SQUASH,
@@ -230,13 +231,14 @@ describe("BodyFeel dust events (plan walk-dust D1)", () => {
       return { pose, step: feel.lastStep, landing: feel.lastLanding };
     });
 
-  test("W1: walking at full speed steps 2.5 times a second, at touchdown, along the walk", () => {
+  test("W1: walking on the ground puffs every DUST_STEP_M walked, along the walk", () => {
     const out = events(walk(120, [MAX_SPEED, 0, 0]));
     const steps = out.filter((e) => e.step !== null);
-    expect(steps.length).toBeGreaterThanOrEqual(4);
-    expect(steps.length).toBeLessThanOrEqual(6);
+    // ≈ 15.4 m in 2 s (the eased start loses ≈ 0.6 m): one puff per DUST_STEP_M (0.5 m) of it.
+    expect(DUST_STEP_M).toBe(0.5);
+    expect(steps.length * DUST_STEP_M).toBeGreaterThanOrEqual(14.5);
+    expect(steps.length * DUST_STEP_M).toBeLessThanOrEqual(16);
     for (const e of steps) {
-      expect(e.pose.offsetY).toBeLessThan(0.015);
       expect(Math.abs(e.step![0] - 1)).toBeLessThan(1e-3);
       expect(Math.abs(e.step![1])).toBeLessThan(1e-3);
     }
@@ -245,10 +247,10 @@ describe("BodyFeel dust events (plan walk-dust D1)", () => {
     expect(events(walk(60, [MAX_SPEED, 0, 0], { onGround: false })).every((e) => e.step === null)).toBe(true);
   });
 
-  test("W2: at half speed, half the steps", () => {
+  test("W2: at half speed, half the puffs", () => {
     const n = events(walk(120, [0, 0, -MAX_SPEED / 2])).filter((e) => e.step !== null).length;
-    expect(n).toBeGreaterThanOrEqual(2);
-    expect(n).toBeLessThanOrEqual(3);
+    expect(n).toBeGreaterThanOrEqual(14);
+    expect(n).toBeLessThanOrEqual(16);
   });
 
   /** A fall at `speed` for 10 frames, then 3 grounded frames; the events from the landing on. */

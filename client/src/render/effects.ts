@@ -185,14 +185,15 @@ const PUFF_SPREAD = 0.08;
 const PUFF_GROW_MS = 200;
 const PUFF_POOL = 48;
 /** Walk dust (plan walk-dust D2, D3). */
-const DUST_MS = 300;
-const DUST_GROW_MS = 240;
+const DUST_MS = 450;
+const DUST_GROW_MS = 300;
 const DUST_LIFT = 0.03;
-const DUST_RISE = 0.4;
-const DUST_BACK = 0.3;
-const STEP_RADIUS = [0.05, 0.08];
-const STEP_SPREAD = 0.04;
-const RING_RADIUS = 0.25;
+const DUST_RISE = 0.5;
+const DUST_BACK = 0.4;
+const STEP_RADIUS = [0.1, 0.16];
+const STEP_SPREAD = 0.06;
+const RING_RADIUS = 0.3;
+const RING_BALL = [0.12, 0.2];
 const RING_OUT = 0.6;
 const RING_RISE = 0.2;
 const LANDING_HARD = 8;
@@ -396,7 +397,7 @@ export class Effects {
       const [c, s] = [Math.cos(a), Math.sin(a)];
       const at = new THREE.Vector3(feet[0] + RING_RADIUS * c, feet[1] + DUST_LIFT, feet[2] + RING_RADIUS * s);
       const drift = new THREE.Vector3(RING_OUT * c, RING_RISE, RING_OUT * s);
-      const radius = (PUFF_RADIUS[0] + this.rand() * (PUFF_RADIUS[1] - PUFF_RADIUS[0])) * size;
+      const radius = (RING_BALL[0] + this.rand() * (RING_BALL[1] - RING_BALL[0])) * size;
       this.puff(at, radius, drift, DUST_GROW_MS, DUST_MS, EFFECTS.dust, now);
     }
   }

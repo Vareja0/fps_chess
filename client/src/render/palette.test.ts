@@ -76,7 +76,8 @@ describe("gunfire effects (plan gunfire-effects M2)", () => {
 });
 
 describe("walk dust (plan walk-dust W8)", () => {
-  test("dust is lighter than gunsmoke", () => {
+  test("dust is a near-white cloud, far lighter than gunsmoke", () => {
+    expect(deltaE(EFFECTS.dust, 0x000000)).toBeGreaterThan(90);
     expect(deltaE(EFFECTS.dust, 0x000000)).toBeGreaterThan(deltaE(EFFECTS.smoke, 0x000000));
   });
 });
