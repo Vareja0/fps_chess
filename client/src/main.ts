@@ -593,10 +593,11 @@ function frame(now: number): void {
     fired.length = 0;
   }
 
-  scene.sync(seen.entities, match.myId);
+  // Frozen while paused; capped after a stall so the bob and the bodies'
+  // animation don't jump (plan body-animation D9).
+  const feelDt = match.paused ? 0 : Math.min(100, now - frameStart);
+  scene.sync(seen.entities, match.myId, feelDt);
   if (match.myId !== undefined) {
-    // Frozen while paused; capped after a stall so the bob doesn't jump.
-    const feelDt = match.paused ? 0 : Math.min(100, now - frameStart);
     const feel = cameraFeel.update(predictor.state, controls.yaw, feelDt);
     lastFeel = feel;
     scene.setView(predictor.drawn(frameStep.alpha), controls.yaw, controls.pitch, feel);

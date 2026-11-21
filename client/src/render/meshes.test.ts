@@ -113,6 +113,16 @@ describe("duel bodies", () => {
     expect(meshes.every((m) => m.material === toonMaterial(PALETTE.blackPiece))).toBe(true);
   });
 
+  test("B13: the body has a pose group at its feet; squashing it lowers the body (plan body-animation D9)", () => {
+    const body = duelBody(tall(3.3), "king", "black");
+    const pose = body.userData.pose as THREE.Object3D;
+    expect(pose).toBeInstanceOf(THREE.Object3D);
+    expect(pose.parent).toBe(body);
+    pose.scale.set(1, 0.88, 1);
+    expect(height(body).h).toBeCloseTo(1.8 * 0.88, 5);
+    expect(height(body).min).toBeCloseTo(TILE_TOP, 5); // squashed towards the feet
+  });
+
   test("without the chess set, the placeholder shape stands in", () => {
     const body = duelBody(null, "pawn", "white");
     expect(height(body).h).toBeCloseTo(1.8, 5);

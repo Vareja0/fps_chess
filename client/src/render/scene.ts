@@ -10,6 +10,7 @@ import type { PieceMove } from "../game/boardDiff";
 import { squareKey } from "../game/board";
 import { SQUARE_SIZE } from "../net/protocol";
 import { EYE_HEIGHT } from "../game/aim";
+import { BodyFeel } from "../game/bodyFeel";
 import { loadModel } from "../assets/loader";
 import {
   buildArena,
@@ -87,6 +88,8 @@ export class GameScene {
   private baseFov = BASE_FOV;
   private scene = new THREE.Scene();
   private meshes = new Map<NetId, THREE.Object3D>();
+  /** Each drawn body's animation, made and dropped with its mesh (plan body-animation D9). */
+  private feels = new Map<NetId, BodyFeel>();
   /** Piece meshes, one per occupied square, kept across states. */
   private pieces = new THREE.Group();
   private pieceAt = new Map<string, THREE.Object3D>();
@@ -371,8 +374,11 @@ export class GameScene {
     });
   }
 
-  /** Sync meshes to entity states. `skip` hides the local player's body. */
-  sync(entities: EntityState[], skip?: NetId): void {
+  /**
+   * Sync meshes to entity states. `skip` hides the local player's body;
+   * `dtMs` steps the bodies' animation (0: frozen; plan body-animation D9).
+   */
+  sync(entities: EntityState[], skip?: NetId, dtMs = 0): void {
     const seen = new Set<NetId>();
     for (const e of entities) {
       if (e.id === skip) continue;
@@ -385,11 +391,21 @@ export class GameScene {
       }
       mesh.position.set(e.pos[0], e.pos[1], e.pos[2]);
       mesh.rotation.y = e.yaw;
+      let feel = this.feels.get(e.id);
+      if (!feel) this.feels.set(e.id, (feel = new BodyFeel()));
+      const pose = mesh.userData.pose as THREE.Object3D | undefined;
+      const p = feel.update(e.pos, e.yaw, e.on_ground, dtMs);
+      if (pose) {
+        pose.position.y = p.offsetY;
+        pose.rotation.set(-p.forward, 0, -p.right);
+        pose.scale.set(p.scaleXZ, p.scaleY, p.scaleXZ);
+      }
     }
     for (const [id, mesh] of this.meshes) {
       if (!seen.has(id)) {
         this.scene.remove(mesh);
         this.meshes.delete(id);
+        this.feels.delete(id);
       }
     }
   }
@@ -528,6 +544,7 @@ export class GameScene {
   private dropBodies(): void {
     for (const mesh of this.meshes.values()) this.scene.remove(mesh);
     this.meshes.clear();
+    this.feels.clear();
   }
 
   private meshFor(_e: EntityState): THREE.Object3D {

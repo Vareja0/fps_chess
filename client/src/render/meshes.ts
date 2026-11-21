@@ -117,7 +117,11 @@ export function scaleToHeight(obj: THREE.Object3D, height: number): THREE.Object
  */
 export function duelBody(template: THREE.Object3D | null, kind: PieceKind, color: Color): THREE.Object3D {
   const model = template ? toonify(template.clone(), pieceColor(color)) : placeholderPiece(kind, color);
-  const body = scaleToHeight(model, HITBOX_HEIGHT);
+  // Body animation moves the pose group, origin at the feet; the body itself
+  // stays where the duelist is (plan body-animation D9).
+  const pose = new THREE.Group().add(scaleToHeight(model, HITBOX_HEIGHT));
+  const body = new THREE.Group().add(pose);
+  body.userData.pose = pose;
   body.position.y = TILE_TOP; // feet on the board surface (#21)
   return body;
 }
