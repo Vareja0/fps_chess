@@ -6,7 +6,11 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
-use shared::chess::{Color, GameResult, ResultReason};
+use shared::{
+    chess::{ChessMove, Color, GameResult, Piece, PieceKind, ResultReason, Square},
+    protocol::{DuelEndReason, DuelRole},
+    DUEL_HEALTH,
+};
 use uuid::Uuid;
 
 /// One side of a recorded match (D2): its account (`None` = guest), the
@@ -97,11 +101,22 @@ pub fn entry_for(account: Uuid, record: &MatchRecord) -> Option<HistoryEntry> {
 /// The `winner` and `reason` column text for `result` (D2): `winner` is
 /// `white`, `black` or NULL for a draw; `reason` is the wire name.
 pub fn result_columns(result: GameResult) -> (Option<&'static str>, &'static str) {
-    let winner = result.winner.map(|w| match w {
+    (result.winner.map(color_text), reason_text(result.reason))
+}
+
+fn color_text(color: Color) -> &'static str {
+    match color {
         Color::White => "white",
         Color::Black => "black",
-    });
-    (winner, reason_text(result.reason))
+    }
+}
+
+fn color_from_text(text: &str) -> Option<Color> {
+    match text {
+        "white" => Some(Color::White),
+        "black" => Some(Color::Black),
+        _ => None,
+    }
 }
 
 /// Hand-written and exhaustive, so a new reason fails to compile here; a
@@ -126,9 +141,7 @@ fn reason_text(reason: ResultReason) -> &'static str {
 pub fn result_from_columns(winner: Option<&str>, reason: &str) -> Option<GameResult> {
     let winner = match winner {
         None => None,
-        Some("white") => Some(Color::White),
-        Some("black") => Some(Color::Black),
-        Some(_) => return None,
+        Some(text) => Some(color_from_text(text)?),
     };
     // The inverse of `reason_text`; the round-trip test keeps them in step.
     let reason = match reason {
@@ -146,6 +159,262 @@ pub fn result_from_columns(winner: Option<&str>, reason: &str) -> Option<GameRes
         _ => return None,
     };
     Some(GameResult { winner, reason })
+}
+
+/// One duelist's part in a recorded duel: its final health, shots and hits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DuelistRecord {
+    pub health: u32,
+    pub shots: u32,
+    pub hits: u32,
+}
+
+/// A **Duel record** as stored (plan duel-detail D1, D10): `duelists` is
+/// attacker then defender.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DuelRecord {
+    pub mv: ChessMove,
+    pub arena: String,
+    pub attacker: Piece,
+    pub defender: PieceKind,
+    pub winner: DuelRole,
+    pub reason: DuelEndReason,
+    pub duration_ms: u32,
+    pub duelists: [DuelistRecord; 2],
+}
+
+/// One duelist of a duel as the caller reads it (D4): `damage` is the
+/// health the other duelist lost.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct DuelistView {
+    pub piece: PieceKind,
+    pub health: u32,
+    pub shots: u32,
+    pub hits: u32,
+    pub damage: u32,
+}
+
+/// One duel from the caller's side (D4); `order` 1 is the first decided duel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DuelView {
+    pub order: u32,
+    #[serde(rename = "move")]
+    pub mv: ChessMove,
+    pub arena: String,
+    pub role: DuelRole,
+    pub won: bool,
+    pub reason: DuelEndReason,
+    pub duration_ms: u32,
+    pub you: DuelistView,
+    pub opponent: DuelistView,
+}
+
+/// One match with its duels, from the caller's side (D3): the history entry
+/// fields, flat, plus `duels`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MatchDetail {
+    #[serde(flatten)]
+    pub entry: HistoryEntry,
+    pub duels: Vec<DuelView>,
+}
+
+/// `record` and its `duels` as `account` sees them; `None` if the account
+/// played neither side.
+pub fn detail_for(
+    account: Uuid,
+    record: &MatchRecord,
+    duels: &[DuelRecord],
+) -> Option<MatchDetail> {
+    let entry = entry_for(account, record)?;
+    let duels = duels
+        .iter()
+        .zip(1..)
+        .map(|(duel, order)| duel_view(entry.color, order, duel))
+        .collect();
+    Some(MatchDetail { entry, duels })
+}
+
+fn duel_view(color: Color, order: u32, duel: &DuelRecord) -> DuelView {
+    let role = if duel.attacker.color == color {
+        DuelRole::Attacker
+    } else {
+        DuelRole::Defender
+    };
+    let pieces = [duel.attacker.kind, duel.defender];
+    let side = |i: usize| {
+        let d = duel.duelists[i];
+        DuelistView {
+            piece: pieces[i],
+            health: d.health,
+            shots: d.shots,
+            hits: d.hits,
+            damage: DUEL_HEALTH.saturating_sub(duel.duelists[1 - i].health),
+        }
+    };
+    let me = role.index();
+    DuelView {
+        order,
+        mv: duel.mv,
+        arena: duel.arena.clone(),
+        role,
+        won: duel.winner == role,
+        reason: duel.reason,
+        duration_ms: duel.duration_ms,
+        you: side(me),
+        opponent: side(1 - me),
+    }
+}
+
+/// One `duels` row (D5, D12), without its match id: built from a record to
+/// write it, read back into one with checked conversions.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct DuelRow {
+    pub from_file: i16,
+    pub from_rank: i16,
+    pub to_file: i16,
+    pub to_rank: i16,
+    pub promotion: Option<String>,
+    pub arena: String,
+    pub attacker_color: String,
+    pub attacker_piece: String,
+    pub defender_piece: String,
+    pub winner: String,
+    pub reason: String,
+    pub duration_ms: i32,
+    pub attacker_health: i32,
+    pub defender_health: i32,
+    pub attacker_shots: i32,
+    pub defender_shots: i32,
+    pub attacker_hits: i32,
+    pub defender_hits: i32,
+}
+
+/// A count as an `INTEGER`; saturates (no count comes near `i32::MAX`).
+fn int(n: u32) -> i32 {
+    i32::try_from(n).unwrap_or(i32::MAX)
+}
+
+impl DuelRow {
+    pub fn new(duel: &DuelRecord) -> Self {
+        let [a, d] = duel.duelists;
+        DuelRow {
+            from_file: duel.mv.from.file.into(),
+            from_rank: duel.mv.from.rank.into(),
+            to_file: duel.mv.to.file.into(),
+            to_rank: duel.mv.to.rank.into(),
+            promotion: duel.mv.promotion.map(|k| piece_text(k).to_string()),
+            arena: duel.arena.clone(),
+            attacker_color: color_text(duel.attacker.color).into(),
+            attacker_piece: piece_text(duel.attacker.kind).into(),
+            defender_piece: piece_text(duel.defender).into(),
+            winner: role_text(duel.winner).into(),
+            reason: end_reason_text(duel.reason).into(),
+            duration_ms: int(duel.duration_ms),
+            attacker_health: int(a.health),
+            defender_health: int(d.health),
+            attacker_shots: int(a.shots),
+            defender_shots: int(d.shots),
+            attacker_hits: int(a.hits),
+            defender_hits: int(d.hits),
+        }
+    }
+
+    /// `None` for text or numbers `new` never writes.
+    pub fn record(self) -> Option<DuelRecord> {
+        let square =
+            |file: i16, rank: i16| Square::new(u8::try_from(file).ok()?, u8::try_from(rank).ok()?);
+        let count = |n: i32| u32::try_from(n).ok();
+        let promotion = match self.promotion {
+            None => None,
+            Some(text) => Some(piece_from_text(&text)?),
+        };
+        Some(DuelRecord {
+            mv: ChessMove {
+                from: square(self.from_file, self.from_rank)?,
+                to: square(self.to_file, self.to_rank)?,
+                promotion,
+            },
+            arena: self.arena,
+            attacker: Piece {
+                color: color_from_text(&self.attacker_color)?,
+                kind: piece_from_text(&self.attacker_piece)?,
+            },
+            defender: piece_from_text(&self.defender_piece)?,
+            winner: role_from_text(&self.winner)?,
+            reason: end_reason_from_text(&self.reason)?,
+            duration_ms: count(self.duration_ms)?,
+            duelists: [
+                DuelistRecord {
+                    health: count(self.attacker_health)?,
+                    shots: count(self.attacker_shots)?,
+                    hits: count(self.attacker_hits)?,
+                },
+                DuelistRecord {
+                    health: count(self.defender_health)?,
+                    shots: count(self.defender_shots)?,
+                    hits: count(self.defender_hits)?,
+                },
+            ],
+        })
+    }
+}
+
+// Column text tables: hand-written and exhaustive, so a new variant fails to
+// compile here; the round-trip test keeps them equal to the wire names.
+
+fn piece_text(kind: PieceKind) -> &'static str {
+    match kind {
+        PieceKind::Pawn => "pawn",
+        PieceKind::Knight => "knight",
+        PieceKind::Bishop => "bishop",
+        PieceKind::Rook => "rook",
+        PieceKind::Queen => "queen",
+        PieceKind::King => "king",
+    }
+}
+
+fn piece_from_text(text: &str) -> Option<PieceKind> {
+    Some(match text {
+        "pawn" => PieceKind::Pawn,
+        "knight" => PieceKind::Knight,
+        "bishop" => PieceKind::Bishop,
+        "rook" => PieceKind::Rook,
+        "queen" => PieceKind::Queen,
+        "king" => PieceKind::King,
+        _ => return None,
+    })
+}
+
+fn role_text(role: DuelRole) -> &'static str {
+    match role {
+        DuelRole::Attacker => "attacker",
+        DuelRole::Defender => "defender",
+    }
+}
+
+fn role_from_text(text: &str) -> Option<DuelRole> {
+    match text {
+        "attacker" => Some(DuelRole::Attacker),
+        "defender" => Some(DuelRole::Defender),
+        _ => None,
+    }
+}
+
+fn end_reason_text(reason: DuelEndReason) -> &'static str {
+    match reason {
+        DuelEndReason::Eliminated => "eliminated",
+        DuelEndReason::Timeout => "timeout",
+        DuelEndReason::Abandoned => "abandoned",
+    }
+}
+
+fn end_reason_from_text(text: &str) -> Option<DuelEndReason> {
+    match text {
+        "eliminated" => Some(DuelEndReason::Eliminated),
+        "timeout" => Some(DuelEndReason::Timeout),
+        "abandoned" => Some(DuelEndReason::Abandoned),
+        _ => None,
+    }
 }
 
 /// Most matches `GET /api/me/matches` returns by default, and at most (D5).
@@ -457,5 +726,258 @@ mod tests {
     fn unknown_column_text_reads_as_nothing() {
         assert_eq!(result_from_columns(Some("red"), "checkmate"), None);
         assert_eq!(result_from_columns(None, "nope"), None);
+    }
+
+    fn sq(file: u8, rank: u8) -> Square {
+        Square::new(file, rank).unwrap()
+    }
+
+    /// Neo's white rook takes on a7 and wins: 12 shots, 7 hits, ends on 64.
+    fn rook_takes_pawn() -> DuelRecord {
+        DuelRecord {
+            mv: ChessMove {
+                from: sq(0, 0),
+                to: sq(0, 6),
+                promotion: None,
+            },
+            arena: "crypt".into(),
+            attacker: Piece {
+                color: Color::White,
+                kind: PieceKind::Rook,
+            },
+            defender: PieceKind::Pawn,
+            winner: DuelRole::Attacker,
+            reason: DuelEndReason::Eliminated,
+            duration_ms: 23_450,
+            duelists: [
+                DuelistRecord {
+                    health: 64,
+                    shots: 12,
+                    hits: 7,
+                },
+                DuelistRecord {
+                    health: 0,
+                    shots: 9,
+                    hits: 3,
+                },
+            ],
+        }
+    }
+
+    /// Trinity's black queen takes Neo's knight on b6; time runs out at
+    /// 40 vs 70: the defender (Neo) wins.
+    fn queen_fails_on_knight() -> DuelRecord {
+        DuelRecord {
+            mv: ChessMove {
+                from: sq(3, 7),
+                to: sq(1, 5),
+                promotion: None,
+            },
+            arena: "courtyard".into(),
+            attacker: Piece {
+                color: Color::Black,
+                kind: PieceKind::Queen,
+            },
+            defender: PieceKind::Knight,
+            winner: DuelRole::Defender,
+            reason: DuelEndReason::Timeout,
+            duration_ms: 60_000,
+            duelists: [
+                DuelistRecord {
+                    health: 40,
+                    shots: 30,
+                    hits: 10,
+                },
+                DuelistRecord {
+                    health: 70,
+                    shots: 16,
+                    hits: 12,
+                },
+            ],
+        }
+    }
+
+    fn duels() -> Vec<DuelRecord> {
+        vec![rook_takes_pawn(), queen_fails_on_knight()]
+    }
+
+    #[test]
+    fn the_attacker_sees_its_own_side_of_a_duel_it_won() {
+        let detail = detail_for(NEO, &neo_beats_trinity(), &duels()).unwrap();
+        let first = &detail.duels[0];
+        assert_eq!(
+            (first.order, first.role, first.won),
+            (1, DuelRole::Attacker, true)
+        );
+        assert_eq!(
+            first.you,
+            DuelistView {
+                piece: PieceKind::Rook,
+                health: 64,
+                shots: 12,
+                hits: 7,
+                damage: 100,
+            }
+        );
+        assert_eq!(
+            first.opponent,
+            DuelistView {
+                piece: PieceKind::Pawn,
+                health: 0,
+                shots: 9,
+                hits: 3,
+                damage: 36,
+            }
+        );
+        let second = &detail.duels[1];
+        assert_eq!(
+            (second.order, second.role, second.won),
+            (2, DuelRole::Defender, true)
+        );
+        assert_eq!(
+            (second.you.piece, second.you.damage),
+            (PieceKind::Knight, 60)
+        );
+        assert_eq!(
+            (second.opponent.piece, second.opponent.damage),
+            (PieceKind::Queen, 30)
+        );
+    }
+
+    #[test]
+    fn the_other_duelist_sees_the_same_duels_mirrored() {
+        let detail = detail_for(TRINITY, &neo_beats_trinity(), &duels()).unwrap();
+        let first = &detail.duels[0];
+        assert_eq!((first.role, first.won), (DuelRole::Defender, false));
+        assert_eq!(
+            (first.you.piece, first.you.shots, first.you.hits),
+            (PieceKind::Pawn, 9, 3)
+        );
+        assert_eq!(first.opponent.piece, PieceKind::Rook);
+        let second = &detail.duels[1];
+        assert_eq!((second.role, second.won), (DuelRole::Attacker, false));
+        assert_eq!((second.you.health, second.opponent.health), (40, 70));
+        assert_eq!(
+            detail.entry,
+            entry_for(TRINITY, &neo_beats_trinity()).unwrap()
+        );
+    }
+
+    #[test]
+    fn no_detail_for_an_account_on_neither_side() {
+        assert_eq!(
+            detail_for(Uuid::from_u128(77), &neo_beats_trinity(), &duels()),
+            None
+        );
+    }
+
+    #[test]
+    fn a_detail_serialises_to_the_documented_shape() {
+        let mut duel = rook_takes_pawn();
+        duel.mv.promotion = Some(PieceKind::Queen);
+        let json =
+            serde_json::to_value(detail_for(NEO, &neo_beats_trinity(), &[duel]).unwrap()).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "id": "00000000-0000-0000-0000-000000000009",
+                "color": "white",
+                "opponent": {"name": "trinity", "account": true},
+                "result": "win",
+                "reason": "checkmate",
+                "rating_before": 1200,
+                "rating_after": 1216,
+                "started_at": "2026-11-21T10:00:00Z",
+                "finished_at": "2026-11-21T10:12:30Z",
+                "duels": [{
+                    "order": 1,
+                    "move": {
+                        "from": {"file": 0, "rank": 0},
+                        "to": {"file": 0, "rank": 6},
+                        "promotion": "queen",
+                    },
+                    "arena": "crypt",
+                    "role": "attacker",
+                    "won": true,
+                    "reason": "eliminated",
+                    "duration_ms": 23450,
+                    "you": {"piece": "rook", "health": 64, "shots": 12, "hits": 7, "damage": 100},
+                    "opponent": {"piece": "pawn", "health": 0, "shots": 9, "hits": 3, "damage": 36},
+                }],
+            })
+        );
+    }
+
+    const KINDS: [PieceKind; 6] = [
+        PieceKind::Pawn,
+        PieceKind::Knight,
+        PieceKind::Bishop,
+        PieceKind::Rook,
+        PieceKind::Queen,
+        PieceKind::King,
+    ];
+
+    #[test]
+    fn every_duel_round_trips_through_its_row() {
+        let mut all = Vec::new();
+        for kind in KINDS {
+            for color in [Color::White, Color::Black] {
+                for winner in [DuelRole::Attacker, DuelRole::Defender] {
+                    for reason in [
+                        DuelEndReason::Eliminated,
+                        DuelEndReason::Timeout,
+                        DuelEndReason::Abandoned,
+                    ] {
+                        let mut d = rook_takes_pawn();
+                        d.attacker = Piece { color, kind };
+                        d.defender = kind;
+                        d.mv.promotion = Some(kind);
+                        d.winner = winner;
+                        d.reason = reason;
+                        all.push(d);
+                    }
+                }
+            }
+        }
+        all.push(rook_takes_pawn());
+        all.push(queen_fails_on_knight());
+        for (i, duel) in all.into_iter().enumerate() {
+            let row = DuelRow::new(&duel);
+            assert_eq!(row.clone().record(), Some(duel.clone()), "{row:?}");
+            // Column text is the wire name.
+            let wire = |v: serde_json::Value| v.as_str().unwrap().to_string();
+            assert_eq!(
+                row.attacker_piece,
+                wire(serde_json::json!(duel.attacker.kind)),
+                "{i}"
+            );
+            assert_eq!(
+                row.attacker_color,
+                wire(serde_json::json!(duel.attacker.color))
+            );
+            assert_eq!(row.winner, wire(serde_json::json!(duel.winner)));
+            assert_eq!(row.reason, wire(serde_json::json!(duel.reason)));
+        }
+    }
+
+    #[test]
+    fn a_duel_row_with_text_or_numbers_it_never_writes_reads_as_nothing() {
+        let good = DuelRow::new(&rook_takes_pawn());
+        let bad: [fn(&mut DuelRow); 9] = [
+            |r| r.attacker_piece = "dragon".into(),
+            |r| r.defender_piece = "Pawn".into(),
+            |r| r.promotion = Some("".into()),
+            |r| r.attacker_color = "red".into(),
+            |r| r.winner = "both".into(),
+            |r| r.reason = "nope".into(),
+            |r| r.to_rank = 8,
+            |r| r.from_file = -1,
+            |r| r.defender_hits = -3,
+        ];
+        for (i, spoil) in bad.iter().enumerate() {
+            let mut row = good.clone();
+            spoil(&mut row);
+            assert_eq!(row.record(), None, "case {i}");
+        }
     }
 }
