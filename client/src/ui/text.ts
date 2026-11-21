@@ -1,4 +1,5 @@
 // Player-facing text and button states. Pure: no DOM, no three.js.
+import { timeControlLabel } from "../game/timeControl";
 import { traitCooldown, type AbilityState, type Trait } from "../game/movement";
 import type {
   Color,
@@ -235,6 +236,8 @@ export interface HistoryRow {
   reason: string;
   rating: string;
   when: string;
+  /** `"Blitz 3 + 2"` (plan time-controls D13). */
+  control: string;
 }
 
 /** `entry` as a History screen row; `timeZone` defaults to the browser's (D12). */
@@ -249,6 +252,7 @@ export function historyRow(entry: HistoryEntry, timeZone?: string): HistoryRow {
     reason: historyReason(entry),
     rating: delta === null ? "—" : `${delta > 0 ? "+" : ""}${delta} → ${after}`,
     when: shortDate(entry.finished_at, timeZone),
+    control: timeControlLabel(entry.time_control),
   };
 }
 

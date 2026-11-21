@@ -41,6 +41,8 @@ export type Effect =
       rejoinToken: string;
       /** For the match-found splash (plan interface D4). */
       opponentName: string;
+      /** The match's **Time control** id (plan time-controls D9). */
+      timeControl: string;
     }
   /** A new board to show (`previous` for animating the change). */
   | { type: "board"; board: Board; previous: Board | null }
@@ -146,6 +148,7 @@ export class ClientMatch {
             side: msg.side,
             rejoinToken: msg.rejoin_token,
             opponentName: msg.opponent_name,
+            timeControl: msg.time_control,
           },
         ];
       case "match_state":

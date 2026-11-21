@@ -11,6 +11,7 @@ const entry: HistoryEntry = {
   rating_after: 1216,
   started_at: "2026-11-21T14:00:00Z",
   finished_at: "2026-11-21T14:30:05Z",
+  time_control: "3+2",
 };
 
 /** A fetch answering every request with `status` and a raw `body`, recording the calls. */
@@ -47,9 +48,16 @@ describe("parseHistory (plan history-screen N1)", () => {
       { ...entry, started_at: "not a date" },
       { ...entry, opponent: { name: "trinity", account: "yes" } },
       { ...entry, id: 9 },
+      { ...entry, time_control: 3 },
+      { ...entry, time_control: undefined },
       null,
     ];
     for (const b of bad) expect(parseHistory({ matches: [entry, b] }), JSON.stringify(b)).toBeNull();
+  });
+
+  test("any time control text is kept, a preset or not (plan time-controls D14)", () => {
+    const old = { ...entry, time_control: "9+9" };
+    expect(parseHistory({ matches: [entry, old] })?.map((e) => e.time_control)).toEqual(["3+2", "9+9"]);
   });
 
   test("ratings may be null, together or alone", () => {

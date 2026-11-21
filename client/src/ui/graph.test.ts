@@ -14,6 +14,7 @@ function rated(before: number | null, after: number | null): HistoryEntry {
     rating_after: after,
     started_at: "2026-11-21T14:00:00Z",
     finished_at: "2026-11-21T14:30:00Z",
+    time_control: "10+0",
   };
 }
 

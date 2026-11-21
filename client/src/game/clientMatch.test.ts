@@ -82,8 +82,8 @@ function inDuel(): ClientMatch {
 describe("ClientMatch", () => {
   test("match start sets the side and the board view", () => {
     const m = new ClientMatch();
-    const fx = m.receive({ type: "match_started", match_id: "m", side: "black", opponent_name: "al", rejoin_token: "tok", time_control: "10+0" }, 0);
-    expect(fx).toContainEqual({ type: "matchStarted", side: "black", rejoinToken: "tok", opponentName: "al" });
+    const fx = m.receive({ type: "match_started", match_id: "m", side: "black", opponent_name: "al", rejoin_token: "tok", time_control: "3+2" }, 0);
+    expect(fx).toContainEqual({ type: "matchStarted", side: "black", rejoinToken: "tok", opponentName: "al", timeControl: "3+2" });
     expect(m.view(0).status).toBeNull();
     m.setName("me");
     m.receive(state({ type: "chess" }, "white"), 0);

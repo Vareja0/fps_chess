@@ -16,6 +16,8 @@ export interface HistoryEntry {
   rating_after: number | null;
   started_at: string;
   finished_at: string;
+  /** The match's **Time control** id as stored (`"3+2"`); any text (plan time-controls D14). */
+  time_control: string;
 }
 
 export type HistoryResult =
@@ -56,7 +58,7 @@ const isReason = oneOf<ResultReason>([
 
 function parseEntry(v: unknown): HistoryEntry | null {
   if (!isObject(v) || !isObject(v.opponent)) return null;
-  const { id, color, opponent, result, reason, rating_before, rating_after, started_at, finished_at } = v;
+  const { id, color, opponent, result, reason, rating_before, rating_after, started_at, finished_at, time_control } = v;
   const { name, account } = opponent;
   const valid =
     typeof id === "string" &&
@@ -68,7 +70,8 @@ function parseEntry(v: unknown): HistoryEntry | null {
     isRating(rating_before) &&
     isRating(rating_after) &&
     isDate(started_at) &&
-    isDate(finished_at);
+    isDate(finished_at) &&
+    typeof time_control === "string";
   if (!valid) return null;
   return {
     id,
@@ -80,6 +83,7 @@ function parseEntry(v: unknown): HistoryEntry | null {
     rating_after,
     started_at,
     finished_at,
+    time_control,
   };
 }
 

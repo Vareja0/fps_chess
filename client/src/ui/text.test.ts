@@ -232,6 +232,7 @@ describe("historyRow (plan history-screen T1)", () => {
     rating_after: 1216,
     started_at: "2026-11-21T14:00:00Z",
     finished_at: "2026-11-21T14:30:05Z",
+    time_control: "3+2",
   };
 
   test("a win against an account", () => {
@@ -243,7 +244,9 @@ describe("historyRow (plan history-screen T1)", () => {
       reason: "checkmate",
       rating: "+16 → 1216",
       when: "21 Nov, 14:30",
+      control: "Blitz 3 + 2",
     });
+    expect(historyRow({ ...win, time_control: "9+9" }, "UTC").control).toBe("9+9");
   });
 
   test("a loss, a draw and a guest opponent", () => {
