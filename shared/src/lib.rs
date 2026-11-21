@@ -9,6 +9,7 @@ pub mod chess;
 pub mod hitbox;
 pub mod movement;
 pub mod protocol;
+pub mod time_control;
 pub mod weapons;
 pub mod wire;
 
