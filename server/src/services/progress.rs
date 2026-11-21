@@ -7,7 +7,9 @@ use std::collections::HashMap;
 use shared::chess::{Color, GameResult};
 use uuid::Uuid;
 
-use crate::services::auth::AccountIdentity;
+use chrono::{DateTime, Utc};
+
+use crate::services::{auth::AccountIdentity, history::SideRecord};
 
 /// Elo K-factor (D4).
 const K: f64 = 32.0;
@@ -68,6 +70,39 @@ pub fn updates(sides: [Side; 2], ratings: [i32; 2]) -> Vec<Update> {
             })
         })
         .collect()
+}
+
+/// A finished match as the match task hands it over (plan match-history
+/// D2, D9, D10): white's and black's sides and display names, in that order.
+#[allow(dead_code)] // match history: wired in slice 3 (#31)
+#[derive(Debug, Clone, PartialEq)]
+pub struct FinishedMatch {
+    pub result: GameResult,
+    pub started_at: DateTime<Utc>,
+    pub finished_at: DateTime<Utc>,
+    pub sides: [Side; 2],
+    pub names: [String; 2],
+}
+
+/// White's and black's history sides (plan match-history H1). `before[i]`
+/// is `None` for a guest or an account whose progress row was missing; Elo
+/// counts it as `GUEST_RATING`, and its history ratings stay `None` (D3).
+#[allow(dead_code)] // match history: wired in slice 3 (#31)
+pub fn history_sides(
+    sides: [Side; 2],
+    names: [String; 2],
+    before: [Option<i32>; 2],
+) -> [SideRecord; 2] {
+    let counted = before.map(|r| r.unwrap_or(GUEST_RATING));
+    let (white, black) = elo(counted[0], counted[1], sides[0].score);
+    let [white_name, black_name] = names;
+    let side = |i: usize, name: String, after: i32| SideRecord {
+        account: sides[i].account,
+        name,
+        rating_before: before[i],
+        rating_after: before[i].map(|_| after),
+    };
+    [side(0, white_name, white), side(1, black_name, black)]
 }
 
 /// Record a finished match in PostgreSQL, in one transaction: both rows are
@@ -196,5 +231,92 @@ mod tests {
         assert!(rows.iter().all(|u| !u.won));
         // The stronger side loses rating on a draw.
         assert_eq!((rows[0].rating, rows[1].rating), (1292, 1108));
+    }
+
+    fn account(id: u128, score: f64) -> Side {
+        Side {
+            account: Some(Uuid::from_u128(id)),
+            score,
+        }
+    }
+
+    fn names() -> [String; 2] {
+        ["neo".into(), "bob".into()]
+    }
+
+    #[test]
+    fn a_guest_side_has_a_name_and_no_ratings() {
+        let guest = Side {
+            account: None,
+            score: 0.0,
+        };
+        let [white, black] = history_sides([account(1, 1.0), guest], names(), [Some(1200), None]);
+        assert_eq!(
+            white,
+            SideRecord {
+                account: Some(Uuid::from_u128(1)),
+                name: "neo".into(),
+                rating_before: Some(1200),
+                rating_after: Some(1216),
+            }
+        );
+        assert_eq!(
+            black,
+            SideRecord {
+                account: None,
+                name: "bob".into(),
+                rating_before: None,
+                rating_after: None,
+            }
+        );
+    }
+
+    #[test]
+    fn two_accounts_record_both_ratings() {
+        let [w, b] = history_sides(
+            [account(1, 0.5), account(2, 0.5)],
+            names(),
+            [Some(1300), Some(1100)],
+        );
+        assert_eq!((w.rating_before, w.rating_after), (Some(1300), Some(1292)));
+        assert_eq!((b.rating_before, b.rating_after), (Some(1100), Some(1108)));
+        let [w, b] = history_sides(
+            [account(1, 0.5), account(2, 0.5)],
+            names(),
+            [Some(1200), Some(1200)],
+        );
+        assert_eq!((w.rating_after, b.rating_after), (Some(1200), Some(1200)));
+    }
+
+    #[test]
+    fn a_missing_progress_row_records_no_ratings_but_counts_as_1200() {
+        let [w, b] = history_sides(
+            [account(1, 1.0), account(2, 0.0)],
+            names(),
+            [None, Some(1200)],
+        );
+        assert_eq!((w.rating_before, w.rating_after), (None, None));
+        assert_eq!((b.rating_before, b.rating_after), (Some(1200), Some(1184)));
+        let guest = Side {
+            account: None,
+            score: 0.0,
+        };
+        let [w, b] = history_sides([account(1, 1.0), guest], names(), [None, None]);
+        assert_eq!((w.rating_before, w.rating_after), (None, None));
+        assert_eq!((b.rating_before, b.rating_after), (None, None));
+    }
+
+    #[test]
+    fn history_ratings_match_the_progress_writes() {
+        let sides = [account(1, 1.0), account(2, 0.0)];
+        let before = [Some(1250), Some(1180)];
+        let records = history_sides(sides, names(), before);
+        for update in updates(sides, before.map(|r| r.unwrap_or(GUEST_RATING))) {
+            let record = records
+                .iter()
+                .find(|r| r.account == Some(update.account))
+                .unwrap();
+            assert_eq!(record.rating_after, Some(update.rating));
+        }
     }
 }

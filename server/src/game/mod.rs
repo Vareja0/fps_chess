@@ -8,6 +8,8 @@
 
 use std::collections::HashMap;
 
+use chrono::{DateTime, Utc};
+
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use shared::{
     arena::{self, Arena},
@@ -22,7 +24,10 @@ use tokio::{
 
 use crate::{
     rules::{ChessGame, DuelWinner, MoveError, MoveKind},
-    services::{auth::AccountIdentity, progress},
+    services::{
+        auth::AccountIdentity,
+        progress::{self, FinishedMatch},
+    },
 };
 
 mod duel;
@@ -164,6 +169,14 @@ fn index(side: Color) -> usize {
 }
 
 /// `winner` wins for `reason`.
+/// White first, as in every `[_; 2]` per-side array.
+fn side_index(side: Color) -> usize {
+    match side {
+        Color::White => 0,
+        Color::Black => 1,
+    }
+}
+
 fn win_for(winner: Color, reason: ResultReason) -> GameResult {
     GameResult {
         winner: Some(winner),
@@ -274,6 +287,13 @@ pub struct Match {
     /// Accounts by side, fixed at construction: progress is recorded from
     /// this, not from live clients, which may have left (plan accounts D13).
     accounts: HashMap<Color, AccountIdentity>,
+    /// White's and black's display names, fixed at construction like
+    /// `accounts`: match history names a side even after it left (plan
+    /// match-history D9). `seat` never runs on rejoin, so these never change.
+    names: [String; 2],
+    /// Wall-clock pairing time, for match history (plan match-history D10).
+    #[allow(dead_code)] // match history: wired in slice 3 (#31)
+    started_at: DateTime<Utc>,
     /// Where progress is written at the end; `None` = nowhere (no PostgreSQL).
     db: Option<sqlx::PgPool>,
     /// The arenas a duel may be fought in, the draw and the last one drawn
@@ -323,6 +343,8 @@ impl Match {
             draw_offer: None,
             clients: HashMap::new(),
             accounts: HashMap::new(),
+            names: Default::default(),
+            started_at: Utc::now(),
             db: None,
             // Test builds duel in the crypt unless a test asks for the pool
             // (`with_pool`, D6); production always draws from the full pool.
@@ -368,6 +390,7 @@ impl Match {
     }
 
     fn seat(&mut self, side: Color, seat: Seat) {
+        self.names[side_index(side)] = seat.name.clone();
         if let Some(account) = seat.account {
             self.accounts.insert(side, account);
         }
@@ -544,6 +567,19 @@ impl Match {
         match self.clients.keys().next() {
             Some(winner) => Flow::End(Some(win_for(*winner, ResultReason::OpponentLeft))),
             None => Flow::End(None),
+        }
+    }
+
+    /// This match as finished at `finished_at` with `result`, from the
+    /// construction-time snapshot (plan match-history H4, accounts D13).
+    #[allow(dead_code)] // match history: wired in slice 3 (#31)
+    fn finished(&self, result: GameResult, finished_at: DateTime<Utc>) -> FinishedMatch {
+        FinishedMatch {
+            result,
+            started_at: self.started_at,
+            finished_at,
+            sides: progress::scores(result, &self.accounts),
+            names: self.names.clone(),
         }
     }
 

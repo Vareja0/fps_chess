@@ -2182,3 +2182,46 @@ async fn s2_consecutive_duels_change_arena_and_a_rejoin_keeps_it() {
         "a rejoin keeps the duel's arena"
     );
 }
+
+/// Match history snapshot (plan match-history H4): white account "neo",
+/// black guest "bob".
+fn neo_vs_bob() -> Match {
+    let (mut white, _) = seat("w", "neo");
+    white.account = Some(AccountIdentity {
+        id: uuid::Uuid::from_u128(1),
+        username: "neo".into(),
+    });
+    let (black, _) = seat("b", "bob");
+    Match::new("m1".into(), white, black)
+}
+
+#[test]
+fn a_finished_match_carries_names_accounts_result_and_times() {
+    let before = chrono::Utc::now();
+    let m = neo_vs_bob();
+    let after = chrono::Utc::now();
+    let mate = GameResult {
+        winner: Some(Color::White),
+        reason: ResultReason::Checkmate,
+    };
+    let t = after + chrono::Duration::minutes(5);
+    let done = m.finished(mate, t);
+    assert_eq!(done.names, ["neo".to_string(), "bob".to_string()]);
+    assert_eq!(done.sides[0].account, Some(uuid::Uuid::from_u128(1)));
+    assert_eq!(done.sides[1].account, None);
+    assert_eq!((done.sides[0].score, done.sides[1].score), (1.0, 0.0));
+    assert_eq!(done.result, mate);
+    assert_eq!(done.finished_at, t);
+    assert!(before <= done.started_at && done.started_at <= after);
+}
+
+#[test]
+fn a_forfeited_seat_keeps_its_name_in_the_finished_match() {
+    let mut m = neo_vs_bob();
+    let Flow::End(Some(result)) = m.remove(vec![Color::Black]) else {
+        panic!("removing black should end the match");
+    };
+    let done = m.finished(result, chrono::Utc::now());
+    assert_eq!(done.names[1], "bob");
+    assert_eq!(done.result.reason, ResultReason::OpponentLeft);
+}
