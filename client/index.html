@@ -105,7 +105,7 @@
       .screen input[type="text"], .screen input[type="password"] { font: 17px system-ui, sans-serif; padding: 8px 10px; border: 1px solid var(--line); border-bottom: 2px solid var(--accent-2); background: var(--input-bg); color: var(--text); width: 230px; clip-path: var(--cut-sm); outline: none; }
       .screen input[type="text"]:focus, .screen input[type="password"]:focus { border-color: var(--accent-2); }
       .screen .group { display: flex; flex-direction: column; gap: 8px; align-items: center; }
-      .screen .group.hidden, #menu-logout.hidden { display: none; }
+      .screen .group.hidden, #menu-logout.hidden, #menu-history.hidden { display: none; }
       #menu-login { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
       #menu-login .row { display: flex; gap: 8px; }
       #menu-login button { min-width: 0; font-size: 13px; padding: 7px 14px; border-left-color: var(--accent-2); }
@@ -113,6 +113,19 @@
       .screen .error { color: var(--accent); font: 600 13px system-ui, sans-serif; min-height: 16px; }
       .screen .note { color: var(--muted); font: 600 14px system-ui, sans-serif; min-height: 18px; }
       .screen .body { font: 15px/1.5 system-ui, sans-serif; margin: 0; color: var(--text); }
+      /* History screen (plan history-screen D3): one row per match, badge coloured by result. */
+      #history .panel { width: min(560px, calc(100vw - 32px)); max-width: none; }
+      #history-list { list-style: none; margin: 0; padding: 0; align-self: stretch; display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow-y: auto; }
+      #history-list li { display: grid; grid-template-columns: 32px 1fr auto; gap: 2px 12px; align-items: center; padding: 8px 10px; background: var(--input-bg); border: 1px solid var(--line); clip-path: var(--cut-sm); font: 14px system-ui, sans-serif; }
+      #history-list .badge { grid-row: span 2; font: 900 18px system-ui, sans-serif; text-align: center; }
+      #history-list .win .badge { color: var(--accent-2); }
+      #history-list .loss .badge { color: var(--accent); }
+      #history-list .draw .badge { color: var(--gold); }
+      #history-list .who { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #history-list .tag { margin-left: 6px; color: var(--muted); font: 600 11px system-ui, sans-serif; text-transform: uppercase; letter-spacing: .06em; }
+      #history-list .rating { font-variant-numeric: tabular-nums; text-align: right; }
+      #history-list .reason, #history-list .when { color: var(--muted); font-size: 12px; }
+      #history-list .when { text-align: right; }
       #matchmaking .panel, #rejoining .panel { font: 700 20px system-ui, sans-serif; letter-spacing: .04em; }
       #mm-time { font-variant-numeric: tabular-nums; color: var(--accent-2); }
       #splash .panel { font: 900 34px/1.2 system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--text); text-shadow: 2px 2px 0 var(--accent); }
@@ -187,6 +200,7 @@
           <div class="row"><button id="login-in" type="submit">Log in</button><button id="login-up" type="button">Sign up</button></div>
           <div id="login-error" class="error"></div>
         </form>
+        <button id="menu-history" class="hidden">History</button>
         <button id="menu-logout" class="hidden">Log out</button>
         <div id="menu-note" class="note"></div>
       </div>
@@ -200,6 +214,14 @@
           rifle, queen LMG. Everyone has 100 health and 60 seconds; cover stops bullets.</p>
         <p class="body">In a duel: WASD moves, mouse aims, click fires, R reloads, Space jumps.</p>
         <button id="howto-back">Back</button>
+      </div>
+    </div>
+    <div id="history" class="screen hidden">
+      <div class="panel">
+        <h1>History</h1>
+        <div id="history-status" class="note"></div>
+        <ul id="history-list"></ul>
+        <button id="history-back">Back</button>
       </div>
     </div>
     <div id="matchmaking" class="screen hidden">

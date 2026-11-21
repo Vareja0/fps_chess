@@ -5,7 +5,7 @@
 import { validateName } from "../game/name";
 import type { Settings } from "../game/settings";
 import type { AccountSummary } from "../net/protocol";
-import { accountText, elapsedText } from "./text";
+import { accountText, elapsedText, type HistoryRow } from "./text";
 
 const byId = (id: string) => document.getElementById(id)!;
 
@@ -16,6 +16,10 @@ export interface MenuHandlers {
   onAuth(kind: "login" | "signup", username: string, password: string): Promise<string | null>;
   /** Log out pressed. */
   onLogout(): void;
+  /** History pressed (logged in only, plan history-screen D2). */
+  onHistoryOpen(): void;
+  /** Back pressed on the History screen. */
+  onHistoryBack(): void;
   /** Cancel pressed on the matchmaking screen. */
   onCancelQueue(): void;
   /** The settings to show when the settings screen opens. */
@@ -25,7 +29,7 @@ export interface MenuHandlers {
 }
 
 export class Menu {
-  private screens = ["menu", "howto", "matchmaking", "splash", "rejoining", "settings"].map(byId);
+  private screens = ["menu", "howto", "history", "matchmaking", "splash", "rejoining", "settings"].map(byId);
   private status = byId("status");
   private menu = byId("menu");
   private nameInput = byId("menu-name") as HTMLInputElement;
@@ -53,6 +57,10 @@ export class Menu {
   private loginPass = byId("login-pass") as HTMLInputElement;
   private loginError = byId("login-error");
   private logout = byId("menu-logout");
+  private historyButton = byId("menu-history");
+  private history = byId("history");
+  private historyStatus = byId("history-status");
+  private historyList = byId("history-list");
   /** The logged-in account, or `null` for a guest. */
   private account: AccountSummary | null = null;
   /** When the matchmaking screen was shown, for the elapsed timer. */
@@ -83,6 +91,8 @@ export class Menu {
     });
     byId("login-up").addEventListener("click", () => void auth("signup"));
     this.logout.addEventListener("click", () => h.onLogout());
+    this.historyButton.addEventListener("click", () => h.onHistoryOpen());
+    byId("history-back").addEventListener("click", () => h.onHistoryBack());
     this.nameInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !this.play.disabled) this.play.click();
     });
@@ -135,6 +145,7 @@ export class Menu {
     this.login.classList.toggle("hidden", account !== null);
     this.accountBox.classList.toggle("hidden", account === null);
     this.logout.classList.toggle("hidden", account === null);
+    this.historyButton.classList.toggle("hidden", account === null);
     if (account) {
       this.acctName.textContent = account.username;
       this.acctStats.textContent = accountText(account);
@@ -168,6 +179,28 @@ export class Menu {
     this.showOnly(this.menu);
   }
 
+  /** The History screen, empty, while its list loads (D6). */
+  showHistoryLoading(): void {
+    this.historyList.replaceChildren();
+    this.historyStatus.textContent = "Loading…";
+    this.showOnly(this.history);
+  }
+
+  /** The loaded list; textContent only, names are user-supplied (D11). */
+  showHistory(rows: HistoryRow[]): void {
+    this.historyStatus.textContent = rows.length === 0 ? "No matches yet" : "";
+    this.historyList.replaceChildren(...rows.map(historyItem));
+  }
+
+  showHistoryError(text: string): void {
+    this.historyList.replaceChildren();
+    this.historyStatus.textContent = text;
+  }
+
+  historyVisible(): boolean {
+    return !this.history.classList.contains("hidden");
+  }
+
   showMatchmaking(): void {
     this.queuedAt = performance.now();
     this.mmTime.textContent = "0:00";
@@ -193,4 +226,20 @@ export class Menu {
     if (this.queuedAt === null) return;
     this.mmTime.textContent = elapsedText(now - this.queuedAt);
   }
+}
+
+/** One `<li>`: badge, opponent (+ guest tag), rating change; reason, when. */
+function historyItem(row: HistoryRow): HTMLElement {
+  const span = (cls: string, text: string) => {
+    const el = document.createElement("span");
+    el.className = cls;
+    el.textContent = text;
+    return el;
+  };
+  const who = span("who", `vs ${row.opponent}`);
+  if (row.guest) who.append(span("tag", "guest"));
+  const li = document.createElement("li");
+  li.className = row.tone;
+  li.append(span("badge", row.badge), who, span("rating", row.rating), span("reason", row.reason), span("when", row.when));
+  return li;
 }

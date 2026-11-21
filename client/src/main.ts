@@ -29,12 +29,13 @@ import { GameScene } from "./render/scene";
 import { pieceColor } from "./render/meshes";
 import { Hud } from "./ui/hud";
 import { Menu } from "./ui/menu";
-import { rejoinFailedText, sideName, traitHud, type DrawButtons } from "./ui/text";
+import { historyRow, rejoinFailedText, sideName, traitHud, type DrawButtons } from "./ui/text";
 import { nextRejoinAttempt } from "./net/rejoin";
 import { loadSettings, serializeSettings, SETTINGS_KEY, type Settings } from "./game/settings";
 import { validateName } from "./game/name";
 import { keyStorage } from "./game/keyStorage";
 import { authenticate, logout, parseAuth, type Auth } from "./net/auth";
+import { fetchHistory, historyAction } from "./net/history";
 
 const container = document.getElementById("app")!;
 const scene = new GameScene(container);
@@ -202,6 +203,8 @@ const menu = new Menu({
     if (auth) void logout(auth.token);
     setAuth(null);
   },
+  onHistoryOpen: () => void openHistory(),
+  onHistoryBack: () => menu.showMenu(storedName),
   onSettingsOpen: () => settings,
   onSettings: (next) => {
     applySettings(next);
@@ -222,6 +225,33 @@ function loadAuth(): Auth | null {
     return parseAuth(JSON.parse(raw));
   } catch {
     return null;
+  }
+}
+
+// ---- history screen (plan history-screen D5, D6, D10) ----
+/** Numbers each History open, so a late answer can tell it was superseded. */
+let historySeq = 0;
+
+async function openHistory(): Promise<void> {
+  if (!auth) return;
+  const request = { seq: ++historySeq, token: auth.token };
+  menu.showHistoryLoading();
+  const result = await fetchHistory(request.token);
+  const now = { latestSeq: historySeq, token: auth?.token ?? null, historyVisible: menu.historyVisible() };
+  switch (historyAction(result, request, now)) {
+    case "render":
+      if (result.ok) menu.showHistory(result.matches.map((m) => historyRow(m)));
+      else if (!result.expired) menu.showHistoryError(result.error);
+      break;
+    case "logout-and-menu":
+      setAuth(null);
+      menu.showMenu(storedName, "Login expired — play as guest");
+      break;
+    case "logout":
+      setAuth(null);
+      break;
+    case "ignore":
+      break;
   }
 }
 
