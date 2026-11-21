@@ -106,7 +106,7 @@ Manual (real Postgres + Redis, `docker compose up -d`):
 
 - `server/migrations/0004_duels.sql` (new).
 - `server/src/game/duel/combat.rs`: per-duelist shot/hit counters, accessor.
-- `server/src/game/duel/mod.rs`: `Duel::fought(now) -> Duration` and `Duel::tally(role) -> (shots, hits)` (slice 1); `Duel::record(mv, outcome, now) -> DuelRecord` (slice 3, once the type exists).
+- `server/src/game/duel/mod.rs`: `Duel::fought(now) -> Duration` (slice 1; the counts are read with `Combat::shot_count`); `Duel::record(mv, outcome, now) -> DuelRecord` (slice 3, once the type exists).
 - `server/src/game/mod.rs`: `duels` field, `end_duel` appends, `finished` passes them.
 - `server/src/services/progress.rs`: `FinishedMatch.duels`, duel inserts in `record_result`.
 - `server/src/services/history.rs`: `DuelRecord`, `DuelistRecord`, views, `detail_for`, column tables, `detail` on the store (Pg + memory).

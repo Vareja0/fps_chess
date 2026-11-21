@@ -874,3 +874,34 @@ fn the_time_fought_leaves_out_every_pause() {
     duel.away(Color::Black, t0 + secs(10));
     assert_eq!(duel.fought(t0 + secs(30)), secs(8));
 }
+
+#[test]
+fn a_record_names_the_duel_and_counts_the_time_fought_until_the_kill() {
+    let t0 = Instant::now();
+    let duel = start_with(t0, PieceKind::Queen, [0, 0]);
+    let capture = ChessMove {
+        from: shared::chess::Square::new(4, 3).unwrap(),
+        to: shared::chess::Square::new(3, 4).unwrap(),
+        promotion: None,
+    };
+    let outcome = Outcome {
+        winner: DuelRole::Attacker,
+        reason: DuelEndReason::Eliminated,
+        attacker_health: 82,
+        defender_health: 0,
+    };
+    let record = duel.record(capture, outcome, t0 + Duration::from_millis(7_250));
+    assert_eq!(record.mv, capture);
+    assert_eq!(record.arena, "crypt");
+    assert_eq!(record.attacker, piece(Color::White, PieceKind::Queen));
+    assert_eq!(record.defender, PieceKind::Pawn);
+    assert_eq!(
+        (record.winner, record.reason),
+        (DuelRole::Attacker, DuelEndReason::Eliminated)
+    );
+    assert_eq!(record.duration_ms, 7_250);
+    assert_eq!(
+        record.duelists.map(|d| (d.health, d.shots, d.hits)),
+        [(82, 0, 0), (0, 0, 0)]
+    );
+}

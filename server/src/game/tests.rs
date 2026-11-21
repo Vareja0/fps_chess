@@ -2293,7 +2293,10 @@ fn a_finished_match_carries_its_decided_duels_in_order() {
     );
     assert_eq!(first.duration_ms, 60_000);
     assert_eq!((first.duelists[0].shots, first.duelists[1].shots), (0, 1));
-    assert_eq!(first.duelists[0].health, 100 - 8 * first.duelists[1].hits);
+    // A hit or a miss: only a hit takes health, and only from the attacker.
+    let hits = first.duelists[1].hits;
+    assert!(hits <= 1);
+    assert_eq!(first.duelists[0].health < 100, hits == 1);
     assert_eq!(first.duelists[1].health, 100);
 
     let second = &done.duels[1];

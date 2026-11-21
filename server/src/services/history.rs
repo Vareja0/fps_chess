@@ -289,7 +289,9 @@ pub struct DuelRow {
     pub defender_hits: i32,
 }
 
-/// A count as an `INTEGER`; saturates (no count comes near `i32::MAX`).
+/// A count as an `INTEGER`. Saturating, unlike the checked reads in
+/// `record`: no health, count or duration comes near `i32::MAX` (a duel lasts
+/// at most 60 s), so it never triggers, and a write must not fail on it.
 fn int(n: u32) -> i32 {
     i32::try_from(n).unwrap_or(i32::MAX)
 }
