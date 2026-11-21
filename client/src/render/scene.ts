@@ -29,10 +29,11 @@ import {
   squareCenter,
   TARGET_DISC_MATERIAL,
 } from "./meshes";
-import { EFFECTS, HIGHLIGHT, LIGHTS, PALETTE } from "./palette";
+import { HIGHLIGHT, LIGHTS, PALETTE } from "./palette";
 import { fitGun, GUN_MODEL, gunMuzzle, toonifyGun } from "./guns";
 import { toonify } from "./toon";
 import { loadArenaModel } from "./arenaModel";
+import { Effects, type ImpactOn } from "./effects";
 
 /** Square size in the chess-set model (metres), used to scale board and pieces to the arena. */
 const MODEL_SQUARE_SIZE = 0.0578880906;
@@ -42,14 +43,8 @@ const PIECE_SCALE = SQUARE_SIZE / MODEL_SQUARE_SIZE;
 
 type PieceKey = `${PieceKind}_${Color}`;
 
-/** How long shot effects stay (plan D10). */
-const TRACER_MS = 80;
-const FLASH_MS = 50;
-const FLASH_INTENSITY = 6;
 /** Where the weapon model sits in front of the eye (camera space, plan D3). */
 const WEAPON_POS = { x: 0.25, y: -0.22, z: -0.6 };
-const TRACER_MATERIAL = new THREE.LineBasicMaterial({ color: EFFECTS.tracer });
-TRACER_MATERIAL.userData.outlineParameters = { visible: false };
 
 /** How long a moved piece slides (plan D6). */
 const SLIDE_MS = 200;
@@ -111,14 +106,8 @@ export class GameScene {
   private orbit: OrbitControls;
   /** Orbit camera position saved when a duel starts. */
   private savedOrbit: THREE.Vector3 | null = null;
-  /** Tracers, removed when their time is up. */
-  private effects: { obj: THREE.Object3D; until: number }[] = [];
-  /**
-   * Muzzle flash: one light kept in the scene and switched on and off, so the
-   * light count (and every lit shader) never changes.
-   */
-  private flash = new THREE.PointLight(EFFECTS.flash, 0, 8);
-  private flashUntil = 0;
+  /** Muzzle flashes, tracers, sparks and puffs, with the muzzle light (plan gunfire-effects D16). */
+  private effects = new Effects();
   /** First-person weapon model, a child of the camera (plan: duel-view.md, D3). */
   private weapon = new THREE.Group();
   private lastKick = -Infinity;
@@ -153,7 +142,7 @@ export class GameScene {
     this.scene.add(this.tiles);
     this.scene.add(this.pieces);
     this.scene.add(this.highlights);
-    this.scene.add(this.flash);
+    this.scene.add(this.effects.group);
     this.arenaGroup.visible = false;
     this.scene.add(this.arenaGroup);
     // The camera joins the scene so the weapon model (its child) renders.
@@ -254,6 +243,7 @@ export class GameScene {
   /** Duel over: back to the orbit view and the board. */
   leaveFirstPerson(): void {
     this.weapon.visible = false;
+    this.effects.clear();
     this.tiles.visible = true;
     if (this.frame) this.frame.visible = true;
     this.pieces.visible = true;
@@ -405,13 +395,19 @@ export class GameScene {
     }
   }
 
-  /** A shot's line from `origin` along `dir` for `length` (plan D10). */
-  tracer(origin: [number, number, number], dir: [number, number, number], length: number, now = performance.now()): void {
-    const from = new THREE.Vector3(...origin);
-    const to = from.clone().addScaledVector(new THREE.Vector3(...dir), length);
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([from, to]), TRACER_MATERIAL);
-    this.scene.add(line);
-    this.effects.push({ obj: line, until: now + TRACER_MS });
+  /** A shot's tracer from `origin` along `dir` for `length` (plan gunfire-effects D8). */
+  tracer(origin: Vec3, dir: Vec3, length: number, now = performance.now()): void {
+    this.effects.tracer(origin, dir, length, now);
+  }
+
+  /** The enemy's muzzle flash at its shot's origin (D5). */
+  enemyFlash(origin: Vec3, dir: Vec3, weapon: WeaponKind, now = performance.now()): void {
+    this.effects.flash({ type: "world", at: origin, dir }, weapon, now);
+  }
+
+  /** Sparks and smoke where a shot ended (D9). */
+  impact(at: Vec3, dir: Vec3, on: ImpactOn, weapon: WeaponKind, now = performance.now()): void {
+    this.effects.impact(at, dir, on, weapon, now);
   }
 
   /**
@@ -459,27 +455,17 @@ export class GameScene {
     this.lastKick = now;
   }
 
-  /** A flash of light at the muzzle: the own weapon fired (plan muzzle D2). */
-  muzzleFlash(at: Vec3, now = performance.now()): void {
-    this.flash.position.set(at[0], at[1], at[2]);
-    this.flash.intensity = FLASH_INTENSITY;
-    this.flashUntil = now + FLASH_MS;
-  }
-
-  private updateEffects(now: number): void {
-    if (now >= this.flashUntil) this.flash.intensity = 0;
-    this.effects = this.effects.filter((e) => {
-      if (now < e.until) return true;
-      this.scene.remove(e.obj);
-      if (e.obj instanceof THREE.Line) e.obj.geometry.dispose();
-      return false;
-    });
+  /** The own weapon fired: the cartoon flash rides its barrel end (plan gunfire-effects D5). */
+  muzzleFlash(now = performance.now()): void {
+    if (!this.weaponKind) return;
+    this.effects.flash({ type: "attached", obj: this.weapon, local: this.muzzleLocal }, this.weaponKind, now);
   }
 
   render(now = performance.now()): void {
     this.updateSlides(now);
-    this.updateEffects(now);
+    // The kick first, so an attached flash sits on the kicked gun (D16).
     this.weapon.position.z = WEAPON_POS.z + kickOffset(now - this.lastKick);
+    this.effects.update(now, this.camera);
     this.outline.render(this.scene, this.camera);
   }
 

@@ -72,6 +72,9 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Outcome panel**: the screen after a duel saying who won it and what happened to the board. _Avoid:_ result screen (a **Result** is how the match ended).
 - **Game over screen**: the screen after the match ends: the result, the duel tally, and Play again / Main menu. _Avoid:_ end screen, result screen.
 - **Muzzle**: the point at the barrel end of the first-person weapon where the client's own shot effects (tracer, muzzle flash) start. _Avoid:_ barrel tip.
+- **Muzzle flash**: the round, inked cartoon "bang" drawn at the muzzle when a gun fires, once per trigger pull (a shotgun's pellets share one), held for three drawings, with the muzzle light.
+- **Tracer**: the flat line drawn along a shot, from the muzzle to where the shot ended; it shrinks away in a moment.
+- **Impact**: the sparks (and smoke, on walls and floor) drawn where a shot ended against the arena or the opponent; cosmetic. _Avoid:_ hit (a **Hit** is a shot that struck a duelist and dealt damage).
 - **Debug stats**: the readout of tick, round-trip time and connection state; hidden by default, F3 toggles it. _Avoid:_ debug block, net graph.
 
 ## Networking

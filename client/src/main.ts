@@ -25,6 +25,7 @@ import {
   type StateKey,
 } from "./game/selection";
 import { GameScene } from "./render/scene";
+import { pieceColor } from "./render/meshes";
 import { Hud } from "./ui/hud";
 import { Menu } from "./ui/menu";
 import { rejoinFailedText, sideName, traitHud, type DrawButtons } from "./ui/text";
@@ -496,6 +497,17 @@ function apply(effect: Effect): void {
       // The server measured the shot: tracers end where it ended (arena D5).
       scene.tracer(effect.origin, effect.dir, effect.length);
       break;
+    case "enemyFlash":
+      scene.enemyFlash(effect.origin, effect.dir, effect.weapon);
+      break;
+    case "impact":
+      scene.impact(
+        effect.at,
+        effect.dir,
+        effect.on.type === "body" ? { type: "body", color: pieceColor(effect.on.side) } : effect.on,
+        effect.weapon,
+      );
+      break;
     case "toast":
       hud.showToast(effect.text);
       break;
@@ -583,7 +595,7 @@ function frame(now: number): void {
     const eye: Vec3 = [p[0], p[1] + EYE_HEIGHT + lastFeel.offsetY, p[2]];
     const off = cameraSpaceToWorld(controls.yaw, controls.pitch, lastFeel.roll, scene.muzzleCameraSpace(now));
     const muzzle: Vec3 = [eye[0] + off[0], eye[1] + off[1], eye[2] + off[2]];
-    scene.muzzleFlash(muzzle, now);
+    scene.muzzleFlash(now);
     for (const { yaw, pitch } of fired) {
       // The direction is the aim from the eye, so the tracer converges on the
       // crosshair; its length ends at the first wall, cover or the floor (arena D5).
