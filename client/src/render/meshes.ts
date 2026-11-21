@@ -39,8 +39,8 @@ export function squareAt(x: number, z: number): Square | null {
   return file >= 0 && file < 8 && rank >= 0 && rank < 8 ? { file, rank } : null;
 }
 
-/** A material `OutlineEffect` leaves alone. Only for materials this module owns. */
-function noOutline<M extends THREE.Material>(m: M): M {
+/** A material `OutlineEffect` leaves alone. Only for materials the render modules own. */
+export function noOutline<M extends THREE.Material>(m: M): M {
   m.userData.outlineParameters = { visible: false };
   return m;
 }

@@ -37,7 +37,13 @@ export const LIGHTS = {
 /** Shot effects in the accent colours, so they pop against the dark. */
 export const EFFECTS = {
   tracer: 0xff4a5e,
+  /** Muzzle flash layers, outside in (plan gunfire-effects D1): orange-red, yellow, white-hot. */
   flash: 0xff6a3a,
+  flashMid: 0xffd23a,
+  flashCore: 0xfff6e0,
+  /** Impact sparks on walls and floor, and the smoke puffs (D10, D11). */
+  spark: 0xffb02e,
+  smoke: 0x5a5468,
 } as const;
 
 /** Square highlight colours. */

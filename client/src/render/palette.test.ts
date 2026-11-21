@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { blend, deltaE, HIGHLIGHT, PALETTE, TARGET_OPACITY, TILE_OPACITY } from "./palette";
+import { blend, deltaE, EFFECTS, HIGHLIGHT, PALETTE, TARGET_OPACITY, TILE_OPACITY } from "./palette";
 
 describe("blend", () => {
   test("mixes per channel at the given opacity", () => {
@@ -60,5 +60,17 @@ describe("dark look (issue #32)", () => {
     expect(lightness(PALETTE.arenaSeam)).toBeLessThan(lightness(PALETTE.arenaFloor));
     expect(lightness(PALETTE.arenaWall)).toBeLessThan(lightness(PALETTE.arenaTrim));
     expect(lightness(PALETTE.arenaTrim)).toBeLessThan(lightness(PALETTE.arenaCover));
+  });
+});
+
+describe("gunfire effects (plan gunfire-effects M2)", () => {
+  test("the flash, tracer, spark and smoke colours read on the arena floor and walls", () => {
+    expect(Object.keys(EFFECTS).sort()).toEqual(["flash", "flashCore", "flashMid", "smoke", "spark", "tracer"]);
+    for (const [name, color] of Object.entries(EFFECTS)) {
+      const min = name === "smoke" ? 15 : 30; // smoke is a muted cloud
+      for (const under of [PALETTE.arenaFloor, PALETTE.arenaWall]) {
+        expect(deltaE(color, under), name).toBeGreaterThanOrEqual(min);
+      }
+    }
   });
 });
