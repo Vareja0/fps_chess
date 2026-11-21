@@ -109,6 +109,15 @@
       #menu-login { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
       #menu-login .row { display: flex; gap: 8px; }
       #menu-login button { min-width: 0; font-size: 13px; padding: 7px 14px; border-left-color: var(--accent-2); }
+      /* Hub bar (plan player-hub D2): over every hub page while logged in; screens pad below it and scroll. */
+      #hub-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 11; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 8px 12px; background: linear-gradient(180deg, var(--panel-2), var(--panel)); border-bottom: 2px solid var(--accent); }
+      #hub-bar.hidden { display: none; }
+      #hub-bar button { background: transparent; color: var(--text); font: 700 13px system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; border: 1px solid transparent; padding: 7px 12px; cursor: pointer; }
+      #hub-bar button:hover { background: var(--hover); border-color: var(--line); }
+      #hub-bar button[aria-current="page"] { border-color: var(--accent-2); color: var(--accent-2); }
+      #hub-bar #hub-play { background: var(--accent); color: var(--ink); border-color: var(--accent); }
+      body.hub .screen { padding-top: var(--hub-h, 0px); box-sizing: border-box; overflow-y: auto; align-items: start; }
+      body.hub .screen > .panel { margin: auto; }
       /* Home (plan player-hub D13): the account's stats over Play, its last matches under it. */
       #home-stats { gap: 2px; }
       #home-name { color: var(--accent-2); font: 700 16px system-ui, sans-serif; }
@@ -185,6 +194,14 @@
     <div id="outcome" class="hidden"><div id="outcome-headline"></div><div id="outcome-board"></div></div>
     <div id="damage"></div>
     <div id="crosshair"></div>
+    <nav id="hub-bar" class="hidden" aria-label="Player hub">
+      <button id="hub-play">Play</button>
+      <button data-page="menu">Home</button>
+      <button data-page="history">History</button>
+      <button data-page="howto">How to play</button>
+      <button data-page="settings">Settings</button>
+      <button id="hub-logout">Log out</button>
+    </nav>
     <div id="overlay">Click to play (WASD + mouse)</div>
     <div id="menu" class="screen hidden">
       <div class="panel">
@@ -215,8 +232,6 @@
           <div class="row"><button id="login-in" type="submit">Log in</button><button id="login-up" type="button">Sign up</button></div>
           <div id="login-error" class="error"></div>
         </form>
-        <button id="menu-history" class="hidden">History</button>
-        <button id="menu-logout" class="hidden">Log out</button>
         <div id="menu-note" class="note"></div>
       </div>
     </div>

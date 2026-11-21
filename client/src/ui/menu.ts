@@ -5,6 +5,7 @@
 import { validateName } from "../game/name";
 import type { Settings } from "../game/settings";
 import type { AccountSummary } from "../net/protocol";
+import { hubBar } from "./hub";
 import { elapsedText, playedText, type HistoryRow } from "./text";
 
 const byId = (id: string) => document.getElementById(id)!;
@@ -65,8 +66,8 @@ export class Menu {
   private loginUser = byId("login-user") as HTMLInputElement;
   private loginPass = byId("login-pass") as HTMLInputElement;
   private loginError = byId("login-error");
-  private logout = byId("menu-logout");
-  private historyButton = byId("menu-history");
+  private bar = byId("hub-bar");
+  private guestOnly = ["menu-howto", "menu-settings"].map(byId);
   private history = byId("history");
   private historyStatus = byId("history-status");
   private historyList = byId("history-list");
@@ -101,8 +102,19 @@ export class Menu {
       void auth("login");
     });
     byId("login-up").addEventListener("click", () => void auth("signup"));
-    this.logout.addEventListener("click", () => h.onLogout());
-    this.historyButton.addEventListener("click", () => h.onHistoryOpen());
+    byId("hub-play").addEventListener("click", () => h.onPlay(""));
+    byId("hub-logout").addEventListener("click", () => h.onLogout());
+    const pages: Record<string, () => void> = {
+      menu: () => this.showMenu(),
+      history: () => h.onHistoryOpen(),
+      howto: () => this.showOnly(this.byScreen("howto")),
+      settings: () => this.showSettings(h.onSettingsOpen()),
+    };
+    for (const button of this.bar.querySelectorAll<HTMLElement>("[data-page]")) {
+      button.addEventListener("click", () => pages[button.dataset.page!]());
+    }
+    // The bar wraps on a narrow window: screens pad by its live height (D2).
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => this.measureBar()).observe(this.bar);
     byId("history-back").addEventListener("click", () => h.onHistoryBack());
     byId("home-see-all").addEventListener("click", () => h.onHistoryOpen());
     this.nameInput.addEventListener("keydown", (e) => {
@@ -159,11 +171,31 @@ export class Menu {
     this.account = account;
     const guest = account === null;
     for (const el of [this.guest, this.login, this.nudge]) el.classList.toggle("hidden", !guest);
-    for (const el of [this.homeStats, this.homeRecentBox, this.logout, this.historyButton]) {
-      el.classList.toggle("hidden", guest);
-    }
+    for (const el of [this.homeStats, this.homeRecentBox]) el.classList.toggle("hidden", guest);
+    // The bar has How to play and Settings for an account.
+    for (const el of this.guestOnly) el.classList.toggle("hidden", !guest);
     this.menu.classList.toggle("hub", !guest);
     this.refreshPlay();
+    this.applyBar();
+  }
+
+  /** The hub bar for the screen showing now (plan player-hub D2). */
+  private applyBar(): void {
+    const showing = this.screens.find((s) => !s.classList.contains("hidden"));
+    const { visible, current } = hubBar(showing?.id ?? null, this.account !== null);
+    this.bar.classList.toggle("hidden", !visible);
+    document.body.classList.toggle("hub", visible);
+    for (const button of this.bar.querySelectorAll<HTMLElement>("[data-page]")) {
+      if (button.dataset.page === current) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    }
+    this.measureBar();
+  }
+
+  /** `--hub-h` = the bar's height; a hidden bar measures 0, so it is skipped. */
+  private measureBar(): void {
+    if (this.bar.classList.contains("hidden")) return;
+    document.body.style.setProperty("--hub-h", `${this.bar.offsetHeight}px`);
   }
 
   /** Home's stats from the cached summary while the fresh ones load (D6): record and win rate unknown. */
@@ -193,6 +225,7 @@ export class Menu {
     for (const s of this.screens) s.classList.toggle("hidden", s !== screen);
     this.status.style.visibility = screen === null ? "" : "hidden";
     if (screen !== this.matchmaking) this.queuedAt = null;
+    this.applyBar();
   }
 
   /**
