@@ -379,6 +379,14 @@ describe("Effects walk dust (plan walk-dust D2–D5)", () => {
     });
     fx.update(300, cam);
     expect(balls(fx)).toHaveLength(0);
+    // Walking along +z: the dust drifts towards −z.
+    const fz = effects();
+    fz.footstep(feet.toArray() as Vec3, [0, 1], 0);
+    fz.update(0, cam);
+    const bz = balls(fz);
+    const z0 = bz.map((m) => m.position.z);
+    fz.update(150, cam);
+    bz.forEach((m, k) => expect(m.position.z).toBeLessThan(z0[k]));
   });
 
   test("W6: a landing rings the feet with 5 balls, 6 when hard, moving out and up", () => {
@@ -392,6 +400,12 @@ describe("Effects walk dust (plan walk-dust D2–D5)", () => {
       const r0 = b.map(flat);
       const y0 = b.map((m) => m.position.y);
       for (const r of r0) expect(Math.abs(r - 0.25)).toBeLessThan(1e-6);
+      // Evenly round the ring.
+      const angles = b.map((m) => Math.atan2(m.position.z - feet.z, m.position.x - feet.x)).sort((x, y) => x - y);
+      angles.forEach((a, k) => {
+        const next = k + 1 < n ? angles[k + 1] : angles[0] + 2 * Math.PI;
+        expect(next - a).toBeCloseTo((2 * Math.PI) / n, 6);
+      });
       for (const m of b) expect(colour(m)).toBe(EFFECTS.dust);
       fx.update(150, cam);
       b.forEach((m, k) => {
