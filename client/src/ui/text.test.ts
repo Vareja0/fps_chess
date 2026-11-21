@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { DuelEndReason, DuelRole, GameResult, PieceKind, ResultReason, WeaponKind } from "../net/protocol";
-import { accountText, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, traitHud, traitName, weaponName } from "./text";
+import { accountText, historyRow, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, traitHud, traitName, weaponName } from "./text";
+import type { HistoryEntry } from "../net/history";
 import { DASH_COOLDOWN, readyAbility, type AbilityState } from "../game/movement";
 
 const r = (winner: GameResult["winner"], reason: ResultReason): GameResult => ({ winner, reason });
@@ -228,5 +229,63 @@ describe("traitHud (plan traits D12, C2)", () => {
 
   test("the rook holding the key is sprinting", () => {
     expect(traitHud("sprint", ability({ held: true }))).toMatchObject({ ready: true, active: true, cooldown: null });
+  });
+});
+
+describe("historyRow (plan history-screen T1)", () => {
+  const win: HistoryEntry = {
+    id: "1",
+    color: "white",
+    opponent: { name: "trinity", account: true },
+    result: "win",
+    reason: "checkmate",
+    rating_before: 1200,
+    rating_after: 1216,
+    started_at: "2026-11-21T14:00:00Z",
+    finished_at: "2026-11-21T14:30:05Z",
+  };
+
+  test("a win against an account", () => {
+    expect(historyRow(win, "UTC")).toEqual({
+      badge: "W",
+      tone: "win",
+      opponent: "trinity",
+      guest: false,
+      reason: "checkmate",
+      rating: "+16 → 1216",
+      when: "21 Nov, 14:30",
+    });
+  });
+
+  test("a loss, a draw and a guest opponent", () => {
+    const loss = historyRow({ ...win, result: "loss", rating_after: 1192 }, "UTC");
+    expect([loss.badge, loss.tone, loss.rating]).toEqual(["L", "loss", "-8 → 1192"]);
+    const draw = historyRow({ ...win, result: "draw", reason: "draw_agreement", rating_after: 1200 }, "UTC");
+    expect([draw.badge, draw.tone, draw.rating, draw.reason]).toEqual(["D", "draw", "0 → 1200", "agreement"]);
+    expect(historyRow({ ...win, opponent: { name: "bob", account: false } }, "UTC").guest).toBe(true);
+  });
+
+  test("who left, resigned or ran out of time is told from the player's side", () => {
+    const said = (result: HistoryEntry["result"], reason: ResultReason) =>
+      historyRow({ ...win, result, reason }, "UTC").reason;
+    expect(said("win", "opponent_left")).toBe("opponent left");
+    expect(said("loss", "opponent_left")).toBe("you left");
+    expect(said("win", "resignation")).toBe("opponent resigned");
+    expect(said("loss", "resignation")).toBe("you resigned");
+    expect(said("win", "timeout")).toBe("opponent ran out of time");
+    expect(said("loss", "timeout")).toBe("you ran out of time");
+    expect(said("loss", "king_lost_duel")).toBe("king lost its duel");
+  });
+
+  test("a missing rating shows a dash", () => {
+    expect(historyRow({ ...win, rating_before: null }, "UTC").rating).toBe("—");
+    expect(historyRow({ ...win, rating_after: null }, "UTC").rating).toBe("—");
+  });
+
+  test("dates read the same on every ICU, midnight is 00, time zones apply", () => {
+    const at = (finished_at: string, tz = "UTC") => historyRow({ ...win, finished_at }, tz).when;
+    expect(at("2026-01-03T00:05:00Z")).toBe("3 Jan, 00:05");
+    expect(at("2026-09-09T23:59:00Z")).toBe("9 Sep, 23:59");
+    expect(at("2026-09-09T23:59:00Z", "Asia/Tokyo")).toBe("10 Sep, 08:59");
   });
 });

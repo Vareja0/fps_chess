@@ -12,6 +12,7 @@ import type {
   ResultReason,
   WeaponKind,
 } from "../net/protocol";
+import type { HistoryEntry } from "../net/history";
 
 const PIECE_GLYPH: Record<PieceKind, string> = {
   king: "♚",
@@ -230,4 +231,66 @@ export function fightPrompt(mine: PieceKind, theirs: PieceKind): string {
 export function accountText(a: AccountSummary): string {
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : word.endsWith("h") ? "es" : "s"}`;
   return `Rating ${a.rating} · ${plural(a.matches_won, "win")} in ${plural(a.matches_played, "match")}`;
+}
+
+/** One History screen row (plan history-screen D3). */
+export interface HistoryRow {
+  badge: "W" | "L" | "D";
+  tone: "win" | "loss" | "draw";
+  opponent: string;
+  guest: boolean;
+  reason: string;
+  rating: string;
+  when: string;
+}
+
+/** `entry` as a History screen row; `timeZone` defaults to the browser's (D12). */
+export function historyRow(entry: HistoryEntry, timeZone?: string): HistoryRow {
+  const { rating_before: before, rating_after: after } = entry;
+  const delta = before === null || after === null ? null : after - before;
+  return {
+    badge: HISTORY_BADGE[entry.result],
+    tone: entry.result,
+    opponent: entry.opponent.name,
+    guest: !entry.opponent.account,
+    reason: historyReason(entry),
+    rating: delta === null ? "—" : `${delta > 0 ? "+" : ""}${delta} → ${after}`,
+    when: shortDate(entry.finished_at, timeZone),
+  };
+}
+
+const HISTORY_BADGE: Record<HistoryEntry["result"], HistoryRow["badge"]> = { win: "W", loss: "L", draw: "D" };
+
+/** The words for a reason, as on the game over screen. */
+export function reasonText(reason: ResultReason): string {
+  return REASON_TEXT[reason];
+}
+
+/** The stored reason is the match's own; who left, resigned or ran out of time depends on the side (D13). */
+const SIDED_REASON: Partial<Record<ResultReason, { win: string; loss: string }>> = {
+  opponent_left: { win: "opponent left", loss: "you left" },
+  resignation: { win: "opponent resigned", loss: "you resigned" },
+  timeout: { win: "opponent ran out of time", loss: "you ran out of time" },
+};
+
+function historyReason(entry: HistoryEntry): string {
+  const sided = SIDED_REASON[entry.reason];
+  if (sided && entry.result !== "draw") return sided[entry.result];
+  return reasonText(entry.reason);
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** `21 Nov, 14:30` in `timeZone`, from numeric parts so ICU's month names and punctuation don't leak in (D12). */
+function shortDate(iso: string, timeZone?: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    day: "numeric",
+    month: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(iso));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${Number(part("day"))} ${MONTHS[Number(part("month")) - 1]}, ${part("hour")}:${part("minute")}`;
 }
