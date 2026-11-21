@@ -456,6 +456,98 @@ fn a_move_after_the_flag_fell_is_never_applied() {
     assert_eq!(m.game.board(), Board::standard());
 }
 
+// ---- time controls (plan time-controls) --------------------------------
+
+fn blitz() -> TimeControl {
+    "3+2".parse().unwrap()
+}
+
+/// Spawned match "m1" (alice white, bob black) under `tc`.
+fn start_timed(tc: TimeControl) -> (MatchHandle, Rx, Rx) {
+    let (white, rw) = seat("w", "alice");
+    let (black, rb) = seat("b", "bob");
+    (
+        Match::new("m1".into(), white, black).timed(tc).spawn(),
+        rw,
+        rb,
+    )
+}
+
+/// `MatchStarted`'s time control, then the first `MatchState`.
+async fn started_timed(rx: &mut Rx) -> (TimeControl, State) {
+    assert!(matches!(next_event(rx).await, SessionEvent::Assigned(..)));
+    let tc = match next_event(rx).await {
+        SessionEvent::ToClient(ServerMessage::MatchStarted { time_control, .. }) => time_control,
+        _ => panic!("second event must be MatchStarted"),
+    };
+    (tc, next_state(rx).await)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_timed_match_starts_both_clocks_at_its_minutes() {
+    let (_h, mut rw, mut rb) = start_timed(blitz());
+    for rx in [&mut rw, &mut rb] {
+        let (tc, state) = started_timed(rx).await;
+        assert_eq!(tc, blitz());
+        assert_eq!(
+            state.clocks,
+            Clocks {
+                white_ms: 180_000,
+                black_ms: 180_000,
+                running: Some(Color::White),
+            }
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_untimed_match_announces_the_default_control() {
+    let (_h, mut rw, _rb) = start();
+    let (tc, state) = started_timed(&mut rw).await;
+    assert_eq!(tc, TimeControl::DEFAULT);
+    assert_eq!(state.clocks, FULL_CLOCKS);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_bullet_match_flags_after_one_minute() {
+    let (_h, mut rw, mut rb) = start_timed("1+0".parse().unwrap());
+    started_timed(&mut rw).await;
+    started_timed(&mut rb).await;
+    advance(Duration::from_millis(59_999)).await;
+    tokio::task::yield_now().await;
+    assert!(matches!(
+        rw.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+    advance(Duration::from_millis(1)).await;
+    assert_eq!(
+        expect_ended(&mut rw).await,
+        GameResult {
+            winner: Some(Color::Black),
+            reason: ResultReason::Timeout,
+        }
+    );
+}
+
+#[test]
+fn a_finished_match_carries_its_time_control() {
+    let (white, _rw) = seat("w", "alice");
+    let (black, _rb) = seat("b", "bob");
+    let result = GameResult {
+        winner: None,
+        reason: ResultReason::DrawAgreement,
+    };
+    let timed = Match::new("m1".into(), white, black).timed(blitz());
+    assert_eq!(timed.finished(result, Utc::now()).time_control, blitz());
+    let (white, _rw) = seat("w", "alice");
+    let (black, _rb) = seat("b", "bob");
+    let plain = Match::new("m1".into(), white, black);
+    assert_eq!(
+        plain.finished(result, Utc::now()).time_control,
+        TimeControl::DEFAULT
+    );
+}
+
 // ---- stand-in duel -------------------------------------------------------
 
 use shared::{

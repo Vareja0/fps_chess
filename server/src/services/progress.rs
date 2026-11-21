@@ -5,7 +5,10 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use shared::chess::{Color, GameResult};
+use shared::{
+    chess::{Color, GameResult},
+    time_control::TimeControl,
+};
 use uuid::Uuid;
 
 use crate::services::{
@@ -89,6 +92,8 @@ pub struct FinishedMatch {
     pub names: [String; 2],
     /// Its decided duels, in the order they ended (plan duel-detail D9).
     pub duels: Vec<DuelRecord>,
+    /// Its **Time control** (plan time-controls D13).
+    pub time_control: TimeControl,
 }
 
 /// White's and black's history sides (plan match-history H1). `before[i]`

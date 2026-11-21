@@ -39,9 +39,6 @@ use duel::{Due, Duel, Entrant, Outcome, Tick};
 /// seat's queue has this few or fewer (D17).
 const STATE_RESERVE: usize = 8;
 
-/// Chess clock per side at the start (D7).
-const CLOCK_START: Duration = Duration::from_secs(600);
-
 /// Messages from sessions into a match task.
 pub enum MatchCommand {
     Input {
@@ -178,9 +175,10 @@ fn win_for(winner: Color, reason: ResultReason) -> GameResult {
 }
 
 impl Clocks {
-    fn new() -> Self {
+    /// Both sides at `tc`'s start, nobody running (plan time-controls).
+    fn new(tc: TimeControl) -> Self {
         Self {
-            remaining: [CLOCK_START; 2],
+            remaining: [tc.start(); 2],
             running: None,
         }
     }
@@ -267,6 +265,9 @@ pub struct Match {
     match_id: String,
     game: ChessGame,
     phase: MatchPhase,
+    /// Its **Time control**: the clocks' start and increment (plan
+    /// time-controls D17: set only through `timed`).
+    time_control: TimeControl,
     clocks: Clocks,
     draw_offer: Option<Color>,
     /// Seats by side (D26); a side is missing once it has been removed.
@@ -333,7 +334,8 @@ impl Match {
             next_net_id: 1,
             me: None,
             phase: MatchPhase::Chess,
-            clocks: Clocks::new(),
+            time_control: TimeControl::DEFAULT,
+            clocks: Clocks::new(TimeControl::DEFAULT),
             draw_offer: None,
             clients: HashMap::new(),
             accounts: HashMap::new(),
@@ -373,6 +375,14 @@ impl Match {
     /// Record logged-in seats' progress to `db` when the match ends (D13).
     pub fn recording_to(mut self, db: Option<sqlx::PgPool>) -> Self {
         self.db = db;
+        self
+    }
+
+    /// Played under `tc` instead of the default 10+0 (plan time-controls
+    /// D17). Before `spawn`: the clocks are reset to its start.
+    pub fn timed(mut self, tc: TimeControl) -> Self {
+        self.time_control = tc;
+        self.clocks = Clocks::new(tc);
         self
     }
 
@@ -461,7 +471,7 @@ impl Match {
                     side: *side,
                     opponent_name,
                     rejoin_token: client.rejoin_token.clone(),
-                    time_control: TimeControl::DEFAULT,
+                    time_control: self.time_control,
                 }));
             if is_gone(&assigned) || is_gone(&started) {
                 gone.push(*side);
@@ -576,6 +586,7 @@ impl Match {
             sides: progress::scores(result, &self.accounts),
             names: self.names.clone(),
             duels: self.duels.clone(),
+            time_control: self.time_control,
         }
     }
 
@@ -729,7 +740,7 @@ impl Match {
                 side,
                 opponent_name,
                 rejoin_token: client.rejoin_token.clone(),
-                time_control: TimeControl::DEFAULT,
+                time_control: self.time_control,
             }));
         self.broadcast_state(now)
     }
