@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { fetchHistory, historyAction, parseHistory, type HistoryEntry, type HistoryResult } from "./history";
+import { fetchHistory, parseHistory, type HistoryEntry } from "./history";
 
 const entry: HistoryEntry = {
   id: "00000000-0000-0000-0000-000000000009",
@@ -69,6 +69,12 @@ describe("fetchHistory (plan history-screen N2)", () => {
     expect(new Headers(calls[0].init.headers).get("authorization")).toBe("Bearer tok");
   });
 
+  test("asks for at most `limit` matches when given one (plan player-hub P2)", async () => {
+    const { impl, calls } = fakeFetch(200, JSON.stringify({ matches: [] }));
+    await fetchHistory("tok", impl, 5);
+    expect(calls[0].url).toBe("/api/me/matches?limit=5");
+  });
+
   test("401 is an expired login, whatever the body", async () => {
     for (const body of [null, "not json", JSON.stringify({ error: "not logged in" })]) {
       expect(await fetchHistory("tok", fakeFetch(401, body).impl)).toEqual({ ok: false, expired: true });
@@ -87,37 +93,5 @@ describe("fetchHistory (plan history-screen N2)", () => {
       throw new TypeError("fetch failed");
     }) as unknown as typeof fetch;
     expect(await fetchHistory("tok", offline)).toEqual(error("Can't reach the server"));
-  });
-});
-
-describe("historyAction (plan history-screen G1)", () => {
-  const ok: HistoryResult = { ok: true, matches: [] };
-  const error: HistoryResult = { ok: false, expired: false, error: "x" };
-  const expired: HistoryResult = { ok: false, expired: true };
-  const request = { seq: 2, token: "a" };
-  const current = { latestSeq: 2, token: "a" as string | null, historyVisible: true };
-
-  test("the latest answer on a visible screen renders, or logs out to the menu", () => {
-    expect(historyAction(ok, request, current)).toBe("render");
-    expect(historyAction(error, request, current)).toBe("render");
-    expect(historyAction(expired, request, current)).toBe("logout-and-menu");
-  });
-
-  test("a superseded or hidden answer is ignored, but an expiry still logs out", () => {
-    for (const now of [
-      { ...current, latestSeq: 3 },
-      { ...current, historyVisible: false },
-    ]) {
-      expect(historyAction(ok, request, now)).toBe("ignore");
-      expect(historyAction(error, request, now)).toBe("ignore");
-      expect(historyAction(expired, request, now)).toBe("logout");
-    }
-  });
-
-  test("an expiry never logs out a newer login, or nobody", () => {
-    expect(historyAction(expired, request, { ...current, token: "b" })).toBe("ignore");
-    expect(historyAction(expired, request, { ...current, token: null })).toBe("ignore");
-    expect(historyAction(ok, request, { ...current, token: "b" })).toBe("render");
-    expect(historyAction(ok, request, { ...current, token: "b", latestSeq: 3 })).toBe("ignore");
   });
 });

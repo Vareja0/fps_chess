@@ -83,12 +83,20 @@ function parseEntry(v: unknown): HistoryEntry | null {
   };
 }
 
-/** Fetch the logged-in player's recent matches; never throws (D4–D6, D15). */
-export async function fetchHistory(token: string, fetchImpl: typeof fetch = fetch): Promise<HistoryResult> {
+/**
+ * Fetch the logged-in player's recent matches, at most `limit` (the server's
+ * default 20 without one, player-hub D7); never throws (D4–D6, D15).
+ */
+export async function fetchHistory(
+  token: string,
+  fetchImpl: typeof fetch = fetch,
+  limit?: number,
+): Promise<HistoryResult> {
   const failed = (error: string): HistoryResult => ({ ok: false, expired: false, error });
+  const url = limit === undefined ? "/api/me/matches" : `/api/me/matches?limit=${limit}`;
   let res: Response;
   try {
-    res = await fetchImpl("/api/me/matches", { headers: { authorization: `Bearer ${token}` } });
+    res = await fetchImpl(url, { headers: { authorization: `Bearer ${token}` } });
   } catch {
     return failed("Can't reach the server");
   }
@@ -97,21 +105,4 @@ export async function fetchHistory(token: string, fetchImpl: typeof fetch = fetc
   if (!res.ok) return failed("Something went wrong");
   const matches = parseHistory(await res.json().catch(() => null));
   return matches ? { ok: true, matches } : failed("Something went wrong");
-}
-
-export type HistoryAction = "render" | "logout-and-menu" | "logout" | "ignore";
-
-/** What to do with an answer to `request`, given the state `now` (D10). */
-export function historyAction(
-  result: HistoryResult,
-  request: { seq: number; token: string },
-  now: { latestSeq: number; token: string | null; historyVisible: boolean },
-): HistoryAction {
-  const current = request.seq === now.latestSeq && now.historyVisible;
-  if (!result.ok && result.expired) {
-    // Only the login that sent the request may be logged out by its answer.
-    if (now.token !== request.token) return "ignore";
-    return current ? "logout-and-menu" : "logout";
-  }
-  return current ? "render" : "ignore";
 }

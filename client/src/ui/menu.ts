@@ -197,8 +197,9 @@ export class Menu {
     this.historyStatus.textContent = text;
   }
 
-  historyVisible(): boolean {
-    return !this.history.classList.contains("hidden");
+  /** Whether the screen with this id is the one showing (late answers, player-hub D11). */
+  visible(screenId: string): boolean {
+    return this.screens.some((s) => s.id === screenId && !s.classList.contains("hidden"));
   }
 
   showMatchmaking(): void {

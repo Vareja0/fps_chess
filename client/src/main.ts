@@ -35,7 +35,8 @@ import { loadSettings, serializeSettings, SETTINGS_KEY, type Settings } from "./
 import { validateName } from "./game/name";
 import { keyStorage } from "./game/keyStorage";
 import { authenticate, logout, parseAuth, type Auth } from "./net/auth";
-import { fetchHistory, historyAction } from "./net/history";
+import { answerAction } from "./net/answer";
+import { fetchHistory } from "./net/history";
 
 const container = document.getElementById("app")!;
 const scene = new GameScene(container);
@@ -237,8 +238,8 @@ async function openHistory(): Promise<void> {
   const request = { seq: ++historySeq, token: auth.token };
   menu.showHistoryLoading();
   const result = await fetchHistory(request.token);
-  const now = { latestSeq: historySeq, token: auth?.token ?? null, historyVisible: menu.historyVisible() };
-  switch (historyAction(result, request, now)) {
+  const now = { latestSeq: historySeq, token: auth?.token ?? null, visible: menu.visible("history") };
+  switch (answerAction(result, request, now)) {
     case "render":
       if (result.ok) menu.showHistory(result.matches.map((m) => historyRow(m)));
       else if (!result.expired) menu.showHistoryError(result.error);
