@@ -1,7 +1,6 @@
 // Player-facing text and button states. Pure: no DOM, no three.js.
 import { traitCooldown, type AbilityState, type Trait } from "../game/movement";
 import type {
-  AccountSummary,
   Color,
   DuelEndReason,
   DuelRole,
@@ -225,12 +224,6 @@ export function traitHud(t: Trait, a: AbilityState): TraitHudView {
 /** The click overlay at duel start (plan D7). */
 export function fightPrompt(mine: PieceKind, theirs: PieceKind): string {
   return `Click to fight — your ${mine} vs their ${theirs}`;
-}
-
-/** The logged-in menu's stats line (plan accounts D6). */
-export function accountText(a: AccountSummary): string {
-  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : word.endsWith("h") ? "es" : "s"}`;
-  return `Rating ${a.rating} · ${plural(a.matches_won, "win")} in ${plural(a.matches_played, "match")}`;
 }
 
 /** One History screen row (plan history-screen D3). */

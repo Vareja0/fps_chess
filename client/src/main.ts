@@ -189,8 +189,12 @@ let splashTimer: number | undefined;
 
 const menu = new Menu({
   onPlay: (name) => {
-    storedName = name;
-    nameStorage.set(name);
+    // A logged-in Play sends "" (the token names the player): keep the
+    // saved guest name for after a logout (plan player-hub D2).
+    if (name !== "") {
+      storedName = name;
+      nameStorage.set(name);
+    }
     queueUp(name);
   },
   onCancelQueue: cancelQueue,
@@ -198,14 +202,19 @@ const menu = new Menu({
     const result = await authenticate(kind, username, password);
     if (!result.ok) return result.error;
     setAuth(result.auth);
+    menu.showMenu(storedName);
     return null;
   },
   onLogout: () => {
     if (auth) void logout(auth.token);
     setAuth(null);
+    menu.showMenu(storedName);
   },
   onHistoryOpen: () => void openHistory(),
   onHistoryBack: () => menu.showMenu(storedName),
+  onHomeShown: () => {
+    // Fetching the fresh stats comes with the next slice (plan player-hub 5c).
+  },
   onSettingsOpen: () => settings,
   onSettings: (next) => {
     applySettings(next);

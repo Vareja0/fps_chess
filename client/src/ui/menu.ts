@@ -5,7 +5,7 @@
 import { validateName } from "../game/name";
 import type { Settings } from "../game/settings";
 import type { AccountSummary } from "../net/protocol";
-import { accountText, elapsedText, type HistoryRow } from "./text";
+import { elapsedText, playedText, type HistoryRow } from "./text";
 
 const byId = (id: string) => document.getElementById(id)!;
 
@@ -20,6 +20,8 @@ export interface MenuHandlers {
   onHistoryOpen(): void;
   /** Back pressed on the History screen. */
   onHistoryBack(): void;
+  /** Home just showed for a logged-in account: fetch its fresh stats (plan player-hub D6). */
+  onHomeShown(): void;
   /** Cancel pressed on the matchmaking screen. */
   onCancelQueue(): void;
   /** The settings to show when the settings screen opens. */
@@ -49,9 +51,16 @@ export class Menu {
   private vol = byId("set-vol") as HTMLInputElement;
   private volVal = byId("set-vol-val");
   private guest = byId("menu-guest");
-  private accountBox = byId("menu-account");
-  private acctName = byId("acct-name");
-  private acctStats = byId("acct-stats");
+  private nudge = byId("menu-nudge");
+  private homeStats = byId("home-stats");
+  private homeName = byId("home-name");
+  private homeRating = byId("home-rating");
+  private homeRecord = byId("home-record");
+  private homePlayed = byId("home-played");
+  private homeStatsNote = byId("home-stats-note");
+  private homeRecentBox = byId("home-recent-box");
+  private homeRecentStatus = byId("home-recent-status");
+  private homeRecent = byId("home-recent");
   private login = byId("menu-login") as HTMLFormElement;
   private loginUser = byId("login-user") as HTMLInputElement;
   private loginPass = byId("login-pass") as HTMLInputElement;
@@ -65,8 +74,10 @@ export class Menu {
   private account: AccountSummary | null = null;
   /** When the matchmaking screen was shown, for the elapsed timer. */
   private queuedAt: number | null = null;
+  private onHomeShown: () => void;
 
   constructor(h: MenuHandlers) {
+    this.onHomeShown = h.onHomeShown;
     this.nameInput.addEventListener("input", () => this.refreshPlay());
     this.play.addEventListener("click", () => {
       if (this.account) return h.onPlay("");
@@ -93,13 +104,14 @@ export class Menu {
     this.logout.addEventListener("click", () => h.onLogout());
     this.historyButton.addEventListener("click", () => h.onHistoryOpen());
     byId("history-back").addEventListener("click", () => h.onHistoryBack());
+    byId("home-see-all").addEventListener("click", () => h.onHistoryOpen());
     this.nameInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !this.play.disabled) this.play.click();
     });
     byId("menu-howto").addEventListener("click", () => this.showOnly(this.byScreen("howto")));
-    byId("howto-back").addEventListener("click", () => this.showOnly(this.menu));
+    byId("howto-back").addEventListener("click", () => this.showMenu());
     byId("menu-settings").addEventListener("click", () => this.showSettings(h.onSettingsOpen()));
-    byId("settings-back").addEventListener("click", () => this.showOnly(this.menu));
+    byId("settings-back").addEventListener("click", () => this.showMenu());
     for (const input of [this.sens, this.fov, this.invert, this.vol]) {
       input.addEventListener("input", () => {
         this.updateSettingLabels();
@@ -138,19 +150,31 @@ export class Menu {
     return this.screens.find((s) => s.id === id)!;
   }
 
-  /** Show the logged-in panel for `account`, or the guest name field (plan accounts D6). */
+  /**
+   * Lay the menu out for `account` (Home's stats and recent list) or for a
+   * guest (name field, nudge, login). Writes no stats and never fetches:
+   * `showMenu` and the fetched answers do (plan player-hub D6).
+   */
   setAccount(account: AccountSummary | null): void {
     this.account = account;
-    this.guest.classList.toggle("hidden", account !== null);
-    this.login.classList.toggle("hidden", account !== null);
-    this.accountBox.classList.toggle("hidden", account === null);
-    this.logout.classList.toggle("hidden", account === null);
-    this.historyButton.classList.toggle("hidden", account === null);
-    if (account) {
-      this.acctName.textContent = account.username;
-      this.acctStats.textContent = accountText(account);
+    const guest = account === null;
+    for (const el of [this.guest, this.login, this.nudge]) el.classList.toggle("hidden", !guest);
+    for (const el of [this.homeStats, this.homeRecentBox, this.logout, this.historyButton]) {
+      el.classList.toggle("hidden", guest);
     }
+    this.menu.classList.toggle("hub", !guest);
     this.refreshPlay();
+  }
+
+  /** Home's stats from the cached summary while the fresh ones load (D6): record and win rate unknown. */
+  private showCachedStats(account: AccountSummary): void {
+    this.homeName.textContent = account.username;
+    this.homeRating.textContent = `Rating ${account.rating}`;
+    this.homeRecord.textContent = "—";
+    this.homePlayed.textContent = `${playedText(account.matches_played)} · — win rate`;
+    this.homeStatsNote.textContent = "";
+    this.homeRecent.replaceChildren();
+    this.homeRecentStatus.textContent = "Loading…";
   }
 
   private refreshPlay(): void {
@@ -171,12 +195,18 @@ export class Menu {
     if (screen !== this.matchmaking) this.queuedAt = null;
   }
 
-  /** The main menu; `prefill` sets the name field, `note` sits under the buttons. */
+  /**
+   * The main menu (Home when logged in); `prefill` sets the guest name field,
+   * `note` sits under the buttons. Home shows the cached stats, then asks for
+   * fresh ones (D6).
+   */
   showMenu(prefill: string | null = null, note = ""): void {
     if (prefill !== null) this.nameInput.value = prefill;
     this.note.textContent = note;
     this.refreshPlay();
+    if (this.account) this.showCachedStats(this.account);
     this.showOnly(this.menu);
+    if (this.account) this.onHomeShown();
   }
 
   /** The History screen, empty, while its list loads (D6). */

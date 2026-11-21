@@ -105,27 +105,33 @@
       .screen input[type="text"], .screen input[type="password"] { font: 17px system-ui, sans-serif; padding: 8px 10px; border: 1px solid var(--line); border-bottom: 2px solid var(--accent-2); background: var(--input-bg); color: var(--text); width: 230px; clip-path: var(--cut-sm); outline: none; }
       .screen input[type="text"]:focus, .screen input[type="password"]:focus { border-color: var(--accent-2); }
       .screen .group { display: flex; flex-direction: column; gap: 8px; align-items: center; }
-      .screen .group.hidden, #menu-logout.hidden, #menu-history.hidden { display: none; }
+      .screen .hidden { display: none; }
       #menu-login { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
       #menu-login .row { display: flex; gap: 8px; }
       #menu-login button { min-width: 0; font-size: 13px; padding: 7px 14px; border-left-color: var(--accent-2); }
-      #acct-name { color: var(--accent-2); }
+      /* Home (plan player-hub D13): the account's stats over Play, its last matches under it. */
+      #home-stats { gap: 2px; }
+      #home-name { color: var(--accent-2); font: 700 16px system-ui, sans-serif; }
+      #home-rating { font: 900 30px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+      #home-record { font: 700 16px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+      #home-recent-box { align-self: stretch; }
+      #home-recent-box button { min-width: 0; font-size: 13px; padding: 7px 14px; }
       .screen .error { color: var(--accent); font: 600 13px system-ui, sans-serif; min-height: 16px; }
       .screen .note { color: var(--muted); font: 600 14px system-ui, sans-serif; min-height: 18px; }
       .screen .body { font: 15px/1.5 system-ui, sans-serif; margin: 0; color: var(--text); }
-      /* History screen (plan history-screen D3): one row per match, badge coloured by result. */
-      #history .panel { width: min(560px, calc(100vw - 32px)); max-width: none; }
-      #history-list { list-style: none; margin: 0; padding: 0; align-self: stretch; display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow-y: auto; }
-      #history-list li { display: grid; grid-template-columns: 32px 1fr auto; gap: 2px 12px; align-items: center; padding: 8px 10px; background: var(--input-bg); border: 1px solid var(--line); clip-path: var(--cut-sm); font: 14px system-ui, sans-serif; }
-      #history-list .badge { grid-row: span 2; font: 900 18px system-ui, sans-serif; text-align: center; }
-      #history-list .win .badge { color: var(--accent-2); }
-      #history-list .loss .badge { color: var(--accent); }
-      #history-list .draw .badge { color: var(--gold); }
-      #history-list .who { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      #history-list .tag { margin-left: 6px; color: var(--muted); font: 600 11px system-ui, sans-serif; text-transform: uppercase; letter-spacing: .06em; }
-      #history-list .rating { font-variant-numeric: tabular-nums; text-align: right; }
-      #history-list .reason, #history-list .when { color: var(--muted); font-size: 12px; }
-      #history-list .when { text-align: right; }
+      /* History screen and Home's recent list (plan history-screen D3): one row per match, badge coloured by result. */
+      #history .panel, #menu.hub .panel { width: min(560px, calc(100vw - 32px)); max-width: none; }
+      .match-list { list-style: none; margin: 0; padding: 0; align-self: stretch; display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow-y: auto; }
+      .match-list li { display: grid; grid-template-columns: 32px 1fr auto; gap: 2px 12px; align-items: center; padding: 8px 10px; background: var(--input-bg); border: 1px solid var(--line); clip-path: var(--cut-sm); font: 14px system-ui, sans-serif; }
+      .match-list .badge { grid-row: span 2; font: 900 18px system-ui, sans-serif; text-align: center; }
+      .match-list .win .badge { color: var(--accent-2); }
+      .match-list .loss .badge { color: var(--accent); }
+      .match-list .draw .badge { color: var(--gold); }
+      .match-list .who { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .match-list .tag { margin-left: 6px; color: var(--muted); font: 600 11px system-ui, sans-serif; text-transform: uppercase; letter-spacing: .06em; }
+      .match-list .rating { font-variant-numeric: tabular-nums; text-align: right; }
+      .match-list .reason, .match-list .when { color: var(--muted); font-size: 12px; }
+      .match-list .when { text-align: right; }
       #matchmaking .panel, #rejoining .panel { font: 700 20px system-ui, sans-serif; letter-spacing: .04em; }
       #mm-time { font-variant-numeric: tabular-nums; color: var(--accent-2); }
       #splash .panel { font: 900 34px/1.2 system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--text); text-shadow: 2px 2px 0 var(--accent); }
@@ -187,13 +193,22 @@
           <input id="menu-name" type="text" autocomplete="off" spellcheck="false" aria-label="Display name" />
           <div id="menu-error" class="error"></div>
         </div>
-        <div id="menu-account" class="group hidden">
-          <div>Logged in as <b id="acct-name"></b></div>
-          <div id="acct-stats" class="note"></div>
+        <div id="home-stats" class="group hidden">
+          <div id="home-name"></div>
+          <div id="home-rating"></div>
+          <div id="home-record"></div>
+          <div id="home-played" class="note"></div>
+          <div id="home-stats-note" class="note"></div>
         </div>
         <button id="menu-play">Play</button>
+        <div id="home-recent-box" class="group hidden">
+          <div id="home-recent-status" class="note"></div>
+          <ul id="home-recent" class="match-list"></ul>
+          <button id="home-see-all">See all</button>
+        </div>
         <button id="menu-howto">How to play</button>
         <button id="menu-settings">Settings</button>
+        <div id="menu-nudge" class="note">Log in to keep your rating and match history</div>
         <form id="menu-login" class="group">
           <input id="login-user" type="text" autocomplete="username" spellcheck="false" placeholder="Username" aria-label="Username" />
           <input id="login-pass" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" />
@@ -220,7 +235,7 @@
       <div class="panel">
         <h1>History</h1>
         <div id="history-status" class="note"></div>
-        <ul id="history-list"></ul>
+        <ul id="history-list" class="match-list"></ul>
         <button id="history-back">Back</button>
       </div>
     </div>
