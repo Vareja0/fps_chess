@@ -86,7 +86,7 @@ Server (Rust, no Postgres):
   - `finished(checkmate, t)` carries `names == ["neo", "bob"]`, `sides[0].account == Some(neo)`, `sides[1].account == None`, the result, and `finished_at == t`.
   - `before <= started_at <= after`, where `before` and `after` are `Utc::now()` taken just before and just after `Match::new`.
   - Names survive a forfeit: `remove(vec![Color::Black])`, then `finished(...)` still says "bob".
-- H5. The test holds a local array of all 12 `ResultReason` variants. `result_columns` is a hand-written exhaustive `match`, so a new variant breaks compilation. Each reason's text equals `serde_json::to_value(reason)`, which keeps it the wire name. `result_columns` / `result_from_columns` round-trip every variant, with a white win, a black win and a draw (`winner` `None`). `result_from_columns(Some("red"), "checkmate")` and `(None, "nope")` → `None`.
+- H5. The test holds a local array of all 11 `ResultReason` variants. `result_columns` is a hand-written exhaustive `match`, so a new variant breaks compilation. Each reason's text equals `serde_json::to_value(reason)`, which keeps it the wire name. `result_columns` / `result_from_columns` round-trip every variant, with a white win, a black win and a draw (`winner` `None`). `result_from_columns(Some("red"), "checkmate")` and `(None, "nope")` → `None`.
 - E1. HTTP via `oneshot`, with the memory session and history stores:
   - Valid token, two stored records → 200, newest first. Tie on `finished_at` → higher `id` first.
   - The caller's own ratings and result per D7.
