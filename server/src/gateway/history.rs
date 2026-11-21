@@ -1,25 +1,52 @@
-//! Match history endpoint (plan match-history D5–D7, D15, D16):
-//! `GET /api/me/matches`, authenticated by a session token.
+//! Match history endpoints, authenticated by a session token:
+//! `GET /api/me/matches` (plan match-history D5–D7, D15, D16) and
+//! `GET /api/me/matches/{id}` with its duels (plan duel-detail D3).
 
 use std::{num::IntErrorKind, sync::Arc};
 
 use axum::{
-    extract::{rejection::QueryRejection, Query, State},
+    extract::{rejection::QueryRejection, Path, Query, State},
     http::{HeaderMap, StatusCode},
     routing::get,
     Json, Router,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use uuid::Uuid;
 
 use crate::{
     gateway::auth::bearer,
-    services::history::{entry_for, HistoryUnavailable, DEFAULT_LIMIT, MAX_LIMIT},
+    services::history::{
+        detail_for, entry_for, HistoryUnavailable, MatchHistoryStore, DEFAULT_LIMIT, MAX_LIMIT,
+    },
     AppState,
 };
 
 pub fn routes() -> Router<Arc<AppState>> {
-    Router::new().route("/api/me/matches", get(matches))
+    Router::new()
+        .route("/api/me/matches", get(matches))
+        .route("/api/me/matches/{id}", get(match_detail))
+}
+
+type Reply = (StatusCode, Json<Value>);
+
+/// The history store and the caller's account: 503 when a store is
+/// missing, then 401 for a missing or unknown token (match-history D6).
+async fn caller<'a>(
+    state: &'a AppState,
+    headers: &HeaderMap,
+) -> Result<(&'a dyn MatchHistoryStore, Uuid), Reply> {
+    let (Some(history), Some(sessions)) = (&state.history, &state.sessions) else {
+        return Err(error(StatusCode::SERVICE_UNAVAILABLE, UNAVAILABLE));
+    };
+    let session = match bearer(headers) {
+        Some(token) => sessions.account_for_token(token).await,
+        None => None,
+    };
+    match session {
+        Some(session) => Ok((history.as_ref(), session.account_id)),
+        None => Err(error(StatusCode::UNAUTHORIZED, "not logged in")),
+    }
 }
 
 #[derive(Deserialize)]
@@ -31,16 +58,10 @@ async fn matches(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     query: Result<Query<LimitQuery>, QueryRejection>,
-) -> (StatusCode, Json<Value>) {
-    let (Some(history), Some(sessions)) = (&state.history, &state.sessions) else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, UNAVAILABLE);
-    };
-    let session = match bearer(&headers) {
-        Some(token) => sessions.account_for_token(token).await,
-        None => None,
-    };
-    let Some(session) = session else {
-        return error(StatusCode::UNAUTHORIZED, "not logged in");
+) -> Reply {
+    let (history, account) = match caller(&state, &headers).await {
+        Ok(found) => found,
+        Err(reply) => return reply,
     };
     let limit = match query {
         Ok(Query(LimitQuery { limit: None })) => DEFAULT_LIMIT,
@@ -52,7 +73,6 @@ async fn matches(
         },
         Err(_) => return error(StatusCode::BAD_REQUEST, BAD_LIMIT),
     };
-    let account = session.account_id;
     match history.recent(account, limit).await {
         Ok(records) => {
             let entries: Vec<_> = records
@@ -65,30 +85,59 @@ async fn matches(
     }
 }
 
+/// One of the caller's matches with its duels (duel-detail D3): the id is
+/// parsed here, after the store and token checks, and anything that is not
+/// one of the caller's matches is the same 404.
+async fn match_detail(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Reply {
+    let (history, account) = match caller(&state, &headers).await {
+        Ok(found) => found,
+        Err(reply) => return reply,
+    };
+    let Ok(id) = Uuid::parse_str(&id) else {
+        return error(StatusCode::NOT_FOUND, NOT_FOUND);
+    };
+    match history.detail(account, id).await {
+        Ok(Some((record, duels))) => match detail_for(account, &record, &duels) {
+            Some(detail) => (StatusCode::OK, Json(json!(detail))),
+            None => error(StatusCode::NOT_FOUND, NOT_FOUND),
+        },
+        Ok(None) => error(StatusCode::NOT_FOUND, NOT_FOUND),
+        Err(HistoryUnavailable) => error(StatusCode::SERVICE_UNAVAILABLE, UNAVAILABLE),
+    }
+}
+
+const NOT_FOUND: &str = "match not found";
 const BAD_LIMIT: &str = "limit must be a whole number from 1";
 const UNAVAILABLE: &str = "match history is unavailable";
 
-fn error(status: StatusCode, message: &str) -> (StatusCode, Json<Value>) {
+fn error(status: StatusCode, message: &str) -> Reply {
     (status, Json(json!({ "error": message })))
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::{collections::HashMap, sync::Arc};
 
     use axum::{body::Body, http::Request, http::StatusCode, Router};
     use chrono::{TimeZone, Utc};
     use serde_json::{json, Value};
     use shared::{
-        chess::{Color, GameResult, ResultReason},
-        protocol::AccountSummary,
+        chess::{ChessMove, Color, GameResult, Piece, PieceKind, ResultReason, Square},
+        protocol::{AccountSummary, DuelEndReason, DuelRole},
     };
     use tower::ServiceExt;
     use uuid::Uuid;
 
     use crate::{
         services::{
-            history::{MatchHistoryStore, MatchRecord, MemoryMatchHistoryStore, SideRecord},
+            history::{
+                DuelRecord, DuelistRecord, MatchHistoryStore, MatchRecord, MemoryMatchHistoryStore,
+                SideRecord,
+            },
             matchmaking::Matchmaker,
             session_tokens::{MemorySessionStore, SessionPayload, SessionStore},
         },
@@ -141,6 +190,7 @@ mod tests {
     fn store(records: Vec<MatchRecord>) -> Option<Arc<dyn MatchHistoryStore>> {
         Some(Arc::new(MemoryMatchHistoryStore {
             records,
+            duels: Default::default(),
             failing: false,
         }))
     }
@@ -295,11 +345,171 @@ mod tests {
         );
         let failing: Option<Arc<dyn MatchHistoryStore>> = Some(Arc::new(MemoryMatchHistoryStore {
             records: vec![],
+            duels: Default::default(),
             failing: true,
         }));
         let broken = app(failing, sessions);
         assert_eq!(
             get(&broken, "/api/me/matches", Some(&auth)).await,
+            (StatusCode::SERVICE_UNAVAILABLE, unavailable)
+        );
+    }
+
+    /// Neo's white pawn takes on d5 and wins by elimination in 9.5 s.
+    fn pawn_duel() -> DuelRecord {
+        DuelRecord {
+            mv: ChessMove {
+                from: Square::new(4, 3).unwrap(),
+                to: Square::new(3, 4).unwrap(),
+                promotion: None,
+            },
+            arena: "crypt".into(),
+            attacker: Piece {
+                color: Color::White,
+                kind: PieceKind::Pawn,
+            },
+            defender: PieceKind::Pawn,
+            winner: DuelRole::Attacker,
+            reason: DuelEndReason::Eliminated,
+            duration_ms: 9_500,
+            duelists: [
+                DuelistRecord {
+                    health: 76,
+                    shots: 20,
+                    hits: 13,
+                },
+                DuelistRecord {
+                    health: 0,
+                    shots: 11,
+                    hits: 3,
+                },
+            ],
+        }
+    }
+
+    /// Match 1 has two duels, match 2 none; match 3 is between strangers.
+    fn detail_app(sessions: Option<Arc<dyn SessionStore>>) -> Router {
+        let mut strangers = record(3, 40, None);
+        strangers.white.account = Some(Uuid::from_u128(50));
+        strangers.black.account = Some(Uuid::from_u128(51));
+        let mut timeout = pawn_duel();
+        timeout.reason = DuelEndReason::Timeout;
+        timeout.winner = DuelRole::Defender;
+        let store = MemoryMatchHistoryStore {
+            records: vec![
+                record(1, 5, Some(Color::White)),
+                record(2, 10, None),
+                strangers,
+            ],
+            duels: HashMap::from([
+                (Uuid::from_u128(1), vec![pawn_duel(), timeout]),
+                (Uuid::from_u128(3), vec![pawn_duel()]),
+            ]),
+            failing: false,
+        };
+        app(Some(Arc::new(store)), sessions)
+    }
+
+    #[tokio::test]
+    async fn a_match_comes_with_its_duels_in_order_from_the_callers_side() {
+        let (sessions, token) = logged_in(TRINITY).await;
+        let app = detail_app(sessions);
+        let (status, body) = get(
+            &app,
+            &format!("/api/me/matches/{}", id(1)),
+            Some(&format!("Bearer {token}")),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            (body["id"].clone(), body["color"].clone()),
+            (json!(id(1)), json!("black"))
+        );
+        assert_eq!(body["result"], "loss");
+        let duels = body["duels"].as_array().unwrap();
+        assert_eq!(duels.len(), 2);
+        assert_eq!(
+            duels[0],
+            json!({
+                "order": 1,
+                "move": {"from": {"file": 4, "rank": 3}, "to": {"file": 3, "rank": 4}, "promotion": null},
+                "arena": "crypt",
+                "role": "defender",
+                "won": false,
+                "reason": "eliminated",
+                "duration_ms": 9500,
+                "you": {"piece": "pawn", "health": 0, "shots": 11, "hits": 3, "damage": 24},
+                "opponent": {"piece": "pawn", "health": 76, "shots": 20, "hits": 13, "damage": 100},
+            })
+        );
+        assert_eq!(
+            (duels[1]["order"].clone(), duels[1]["won"].clone()),
+            (json!(2), json!(true))
+        );
+        assert_eq!(duels[1]["reason"], "timeout");
+    }
+
+    #[tokio::test]
+    async fn a_match_recorded_without_duels_has_an_empty_list() {
+        let (sessions, token) = logged_in(NEO).await;
+        let app = detail_app(sessions);
+        let path = format!("/api/me/matches/{}", id(2));
+        let (status, body) = get(&app, &path, Some(&format!("Bearer {token}"))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["duels"], json!([]));
+        assert_eq!(body["result"], "draw");
+    }
+
+    #[tokio::test]
+    async fn someone_elses_an_unknown_or_a_malformed_match_id_is_a_404() {
+        let (sessions, token) = logged_in(NEO).await;
+        let app = detail_app(sessions);
+        let auth = format!("Bearer {token}");
+        for path in [id(3), id(99), "not-a-uuid".into()] {
+            let (status, body) = get(&app, &format!("/api/me/matches/{path}"), Some(&auth)).await;
+            assert_eq!(
+                (status, body),
+                (StatusCode::NOT_FOUND, json!({"error": "match not found"})),
+                "{path}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_detail_answers_401_and_503_like_the_list() {
+        let unavailable = json!({"error": "match history is unavailable"});
+        let (sessions, token) = logged_in(NEO).await;
+        let auth = format!("Bearer {token}");
+        let path = format!("/api/me/matches/{}", id(1));
+        let app_ok = detail_app(sessions.clone());
+        for authorization in [None, Some("Bearer nope")] {
+            assert_eq!(
+                get(&app_ok, &path, authorization).await,
+                (StatusCode::UNAUTHORIZED, json!({"error": "not logged in"}))
+            );
+        }
+        // A malformed id with no token is still a 401: the id is parsed last.
+        assert_eq!(
+            get(&app_ok, "/api/me/matches/zzz", None).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        let no_history = app(None, sessions.clone());
+        assert_eq!(
+            get(&no_history, &path, Some(&auth)).await,
+            (StatusCode::SERVICE_UNAVAILABLE, unavailable.clone())
+        );
+        let no_sessions = detail_app(None);
+        assert_eq!(
+            get(&no_sessions, &path, Some(&auth)).await,
+            (StatusCode::SERVICE_UNAVAILABLE, unavailable.clone())
+        );
+        let failing: Option<Arc<dyn MatchHistoryStore>> = Some(Arc::new(MemoryMatchHistoryStore {
+            records: vec![record(1, 5, None)],
+            duels: Default::default(),
+            failing: true,
+        }));
+        assert_eq!(
+            get(&app(failing, sessions), &path, Some(&auth)).await,
             (StatusCode::SERVICE_UNAVAILABLE, unavailable)
         );
     }

@@ -437,6 +437,14 @@ pub trait MatchHistoryStore: Send + Sync {
         account: Uuid,
         limit: i64,
     ) -> Result<Vec<MatchRecord>, HistoryUnavailable>;
+
+    /// Match `id` and its duel records in order, if `account` played one
+    /// side of it; `None` otherwise (plan duel-detail D11).
+    async fn detail(
+        &self,
+        account: Uuid,
+        id: Uuid,
+    ) -> Result<Option<(MatchRecord, Vec<DuelRecord>)>, HistoryUnavailable>;
 }
 
 pub struct PgMatchHistoryStore {
@@ -447,6 +455,15 @@ impl PgMatchHistoryStore {
     pub fn new(pool: sqlx::PgPool) -> Self {
         Self { pool }
     }
+}
+
+const MATCH_COLUMNS: &str = "id, white_account, black_account, white_name, black_name, \
+     white_rating_before, white_rating_after, black_rating_before, black_rating_after, \
+     winner, reason, started_at, finished_at";
+
+fn unavailable(e: sqlx::Error) -> HistoryUnavailable {
+    tracing::error!(error = %e, "reading match history failed");
+    HistoryUnavailable
 }
 
 /// One `matches` row as selected.
@@ -494,26 +511,67 @@ impl Row {
 
 #[async_trait]
 impl MatchHistoryStore for PgMatchHistoryStore {
+    async fn detail(
+        &self,
+        account: Uuid,
+        id: Uuid,
+    ) -> Result<Option<(MatchRecord, Vec<DuelRecord>)>, HistoryUnavailable> {
+        let row: Option<Row> = sqlx::query_as(&format!(
+            "SELECT {MATCH_COLUMNS} FROM matches \
+             WHERE id = $1 AND (white_account = $2 OR black_account = $2)"
+        ))
+        .bind(id)
+        .bind(account)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let Some(record) = row.and_then(|row| {
+            let record = row.record();
+            if record.is_none() {
+                tracing::warn!(%id, "match row with an unknown result, skipped");
+            }
+            record
+        }) else {
+            return Ok(None);
+        };
+        let rows: Vec<DuelRow> = sqlx::query_as(
+            "SELECT from_file, from_rank, to_file, to_rank, promotion, arena, attacker_color, \
+             attacker_piece, defender_piece, winner, reason, duration_ms, attacker_health, \
+             defender_health, attacker_shots, defender_shots, attacker_hits, defender_hits \
+             FROM duels WHERE match_id = $1 ORDER BY seq",
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let duels = rows
+            .into_iter()
+            .filter_map(|row| {
+                let duel = row.record();
+                if duel.is_none() {
+                    tracing::warn!(%id, "duel row with unknown text or numbers, skipped");
+                }
+                duel
+            })
+            .collect();
+        Ok(Some((record, duels)))
+    }
+
     async fn recent(
         &self,
         account: Uuid,
         limit: i64,
     ) -> Result<Vec<MatchRecord>, HistoryUnavailable> {
-        let rows: Vec<Row> = sqlx::query_as(
-            "SELECT id, white_account, black_account, white_name, black_name, \
-             white_rating_before, white_rating_after, black_rating_before, black_rating_after, \
-             winner, reason, started_at, finished_at FROM matches \
+        let rows: Vec<Row> = sqlx::query_as(&format!(
+            "SELECT {MATCH_COLUMNS} FROM matches \
              WHERE white_account = $1 OR black_account = $1 \
-             ORDER BY finished_at DESC, id DESC LIMIT $2",
-        )
+             ORDER BY finished_at DESC, id DESC LIMIT $2"
+        ))
         .bind(account)
         .bind(limit)
         .fetch_all(&self.pool)
         .await
-        .map_err(|e| {
-            tracing::error!(error = %e, "reading match history failed");
-            HistoryUnavailable
-        })?;
+        .map_err(unavailable)?;
         // Skipped after the LIMIT, so a page may come back short; only rows
         // this code never writes are skipped.
         Ok(rows
@@ -535,6 +593,8 @@ impl MatchHistoryStore for PgMatchHistoryStore {
 #[cfg(test)]
 pub struct MemoryMatchHistoryStore {
     pub records: Vec<MatchRecord>,
+    /// Duel records by match id; a match missing here has none.
+    pub duels: std::collections::HashMap<Uuid, Vec<DuelRecord>>,
     pub failing: bool,
 }
 
@@ -558,6 +618,20 @@ impl MatchHistoryStore for MemoryMatchHistoryStore {
         mine.sort_by_key(|r| std::cmp::Reverse((r.finished_at, r.id)));
         mine.truncate(usize::try_from(limit).unwrap_or(0));
         Ok(mine)
+    }
+
+    async fn detail(
+        &self,
+        account: Uuid,
+        id: Uuid,
+    ) -> Result<Option<(MatchRecord, Vec<DuelRecord>)>, HistoryUnavailable> {
+        if self.failing {
+            return Err(HistoryUnavailable);
+        }
+        let record = self.records.iter().find(|r| {
+            r.id == id && (r.white.account == Some(account) || r.black.account == Some(account))
+        });
+        Ok(record.map(|r| (r.clone(), self.duels.get(&id).cloned().unwrap_or_default())))
     }
 }
 
