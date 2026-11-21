@@ -3,6 +3,7 @@
 //! returns. The row is written by `progress::record_result`, in the same
 //! transaction as progress (D3).
 
+use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use shared::chess::{Color, GameResult, ResultReason};
@@ -144,6 +145,148 @@ pub fn result_from_columns(winner: Option<&str>, reason: &str) -> Option<GameRes
     };
     let reason = REASONS.into_iter().find(|r| reason_text(*r) == reason)?;
     Some(GameResult { winner, reason })
+}
+
+/// Most matches `GET /api/me/matches` returns by default, and at most (D5).
+pub const DEFAULT_LIMIT: i64 = 20;
+pub const MAX_LIMIT: i64 = 50;
+
+/// The history store could not be read (PostgreSQL error, D6: a 503).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HistoryUnavailable;
+
+/// Reading match history behind a seam (D12): the PostgreSQL impl for the
+/// server, the in-memory impl for endpoint tests. Writing is not here: it
+/// happens in the progress transaction (D3).
+#[async_trait]
+pub trait MatchHistoryStore: Send + Sync {
+    /// `account`'s newest `limit` matches, newest first by `finished_at`,
+    /// then `id` descending (D5).
+    async fn recent(
+        &self,
+        account: Uuid,
+        limit: i64,
+    ) -> Result<Vec<MatchRecord>, HistoryUnavailable>;
+}
+
+pub struct PgMatchHistoryStore {
+    pool: sqlx::PgPool,
+}
+
+impl PgMatchHistoryStore {
+    pub fn new(pool: sqlx::PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+/// One `matches` row as selected.
+#[derive(sqlx::FromRow)]
+struct Row {
+    id: Uuid,
+    white_account: Option<Uuid>,
+    black_account: Option<Uuid>,
+    white_name: String,
+    black_name: String,
+    white_rating_before: Option<i32>,
+    white_rating_after: Option<i32>,
+    black_rating_before: Option<i32>,
+    black_rating_after: Option<i32>,
+    winner: Option<String>,
+    reason: String,
+    started_at: DateTime<Utc>,
+    finished_at: DateTime<Utc>,
+}
+
+impl Row {
+    /// `None` for result text `result_columns` never writes.
+    fn record(self) -> Option<MatchRecord> {
+        let result = result_from_columns(self.winner.as_deref(), &self.reason)?;
+        Some(MatchRecord {
+            id: self.id,
+            white: SideRecord {
+                account: self.white_account,
+                name: self.white_name,
+                rating_before: self.white_rating_before,
+                rating_after: self.white_rating_after,
+            },
+            black: SideRecord {
+                account: self.black_account,
+                name: self.black_name,
+                rating_before: self.black_rating_before,
+                rating_after: self.black_rating_after,
+            },
+            result,
+            started_at: self.started_at,
+            finished_at: self.finished_at,
+        })
+    }
+}
+
+#[async_trait]
+impl MatchHistoryStore for PgMatchHistoryStore {
+    async fn recent(
+        &self,
+        account: Uuid,
+        limit: i64,
+    ) -> Result<Vec<MatchRecord>, HistoryUnavailable> {
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT id, white_account, black_account, white_name, black_name, \
+             white_rating_before, white_rating_after, black_rating_before, black_rating_after, \
+             winner, reason, started_at, finished_at FROM matches \
+             WHERE white_account = $1 OR black_account = $1 \
+             ORDER BY finished_at DESC, id DESC LIMIT $2",
+        )
+        .bind(account)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "reading match history failed");
+            HistoryUnavailable
+        })?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| {
+                let id = row.id;
+                let record = row.record();
+                if record.is_none() {
+                    tracing::warn!(%id, "match row with an unknown result, skipped");
+                }
+                record
+            })
+            .collect())
+    }
+}
+
+/// In-memory `MatchHistoryStore` for tests: applies the same order and
+/// limit as the SQL, or fails every read when `failing`.
+#[cfg(test)]
+pub struct MemoryMatchHistoryStore {
+    pub records: Vec<MatchRecord>,
+    pub failing: bool,
+}
+
+#[cfg(test)]
+#[async_trait]
+impl MatchHistoryStore for MemoryMatchHistoryStore {
+    async fn recent(
+        &self,
+        account: Uuid,
+        limit: i64,
+    ) -> Result<Vec<MatchRecord>, HistoryUnavailable> {
+        if self.failing {
+            return Err(HistoryUnavailable);
+        }
+        let mut mine: Vec<MatchRecord> = self
+            .records
+            .iter()
+            .filter(|r| r.white.account == Some(account) || r.black.account == Some(account))
+            .cloned()
+            .collect();
+        mine.sort_by_key(|r| std::cmp::Reverse((r.finished_at, r.id)));
+        mine.truncate(usize::try_from(limit).unwrap_or(0));
+        Ok(mine)
+    }
 }
 
 #[cfg(test)]

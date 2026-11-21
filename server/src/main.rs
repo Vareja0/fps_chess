@@ -21,6 +21,8 @@ pub struct AppState {
     pub accounts: Option<std::sync::Arc<dyn services::accounts::AccountStore>>,
     /// Session tokens (`None` without Redis, D9).
     pub sessions: Option<std::sync::Arc<dyn services::session_tokens::SessionStore>>,
+    /// Match history reads (`None` without PostgreSQL, plan match-history D12).
+    pub history: Option<std::sync::Arc<dyn services::history::MatchHistoryStore>>,
 }
 
 #[tokio::main]
@@ -39,6 +41,10 @@ async fn main() -> anyhow::Result<()> {
         accounts: storage.db.clone().map(|pool| {
             Arc::new(services::accounts::PgAccountStore::new(pool))
                 as Arc<dyn services::accounts::AccountStore>
+        }),
+        history: storage.db.clone().map(|pool| {
+            Arc::new(services::history::PgMatchHistoryStore::new(pool))
+                as Arc<dyn services::history::MatchHistoryStore>
         }),
         sessions: storage.redis.clone().map(|conn| {
             Arc::new(services::session_tokens::RedisSessionStore::new(conn))

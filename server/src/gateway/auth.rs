@@ -130,14 +130,18 @@ async fn login(
     }
 }
 
+/// The session token in an `Authorization: Bearer <token>` header, if any.
+pub(crate) fn bearer(headers: &axum::http::HeaderMap) -> Option<&str> {
+    headers
+        .get("authorization")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+}
+
 /// Idempotent: unknown tokens, missing headers and malformed Authorization
 /// values are all a 204 no-op (D1).
 async fn logout(State(state): State<Arc<AppState>>, headers: axum::http::HeaderMap) -> StatusCode {
-    let token = headers
-        .get("authorization")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "));
-    if let (Some(sessions), Some(token)) = (&state.sessions, token) {
+    if let (Some(sessions), Some(token)) = (&state.sessions, bearer(&headers)) {
         sessions.delete(token).await;
     }
     StatusCode::NO_CONTENT
@@ -170,6 +174,7 @@ mod tests {
             storage: Storage::none(),
             accounts,
             sessions,
+            history: None,
         });
         crate::gateway::router(state, None)
     }
