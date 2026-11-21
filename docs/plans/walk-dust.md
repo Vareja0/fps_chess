@@ -22,6 +22,12 @@ in near-white `0xf2eee8`, balls of 10–16 cm (landing ring 12–20 cm on a 0.3 
 popping at 450 ms, drifting 0.5 m/s up and 0.4 m/s back. The decisions below are updated to match; W1/W2 count puffs
 per distance (≈ 30 in 2 s at full speed, ≈ 15 at half).
 
+Second playtest change (a gentler, hiking-game-like kick): one puff per footstep beside the foot (`FOOT_SIDE` 8 cm,
+left and right in turn) every `DUST_STEP_M` 0.6 m; 8–12 cm; it pops in from half size over 60 ms, then shrinks away to
+nothing by 400 ms (no swell-and-pop), skidding back at 0.8 m/s and up at 0.3 m/s and slowing to a stop. Landings spread
+6 puffs (8 when hard) from a 0.2 m ring outward along the ground at 1.2 m/s, slowing, 10–16 cm, the same pop-in and
+shrink. Impact smoke is unchanged. Where the table below disagrees, this paragraph wins.
+
 ## Decisions
 
 | # | Decision |

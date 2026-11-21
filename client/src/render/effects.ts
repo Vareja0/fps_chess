@@ -185,17 +185,21 @@ const PUFF_SPREAD = 0.08;
 const PUFF_GROW_MS = 200;
 const PUFF_POOL = 48;
 /** Walk dust (plan walk-dust D2, D3). */
-const DUST_MS = 450;
-const DUST_GROW_MS = 300;
+/** A dust puff's life, ms: it pops in over `DUST_POP_MS`, then shrinks away to nothing (playtest). */
+export const DUST_MS = 400;
+const DUST_POP_MS = 60;
 const DUST_LIFT = 0.03;
-const DUST_RISE = 0.5;
-const DUST_BACK = 0.4;
-const STEP_RADIUS = [0.1, 0.16];
-const STEP_SPREAD = 0.06;
-const RING_RADIUS = 0.3;
-const RING_BALL = [0.12, 0.2];
-const RING_OUT = 0.6;
-const RING_RISE = 0.2;
+/** Starting drift of a footstep puff, m/s; it slows to a stop over its life. */
+const DUST_RISE = 0.3;
+const DUST_BACK = 0.8;
+const STEP_RADIUS = [0.08, 0.12];
+/** A footstep puff sits this far beside the walk line, left and right feet in turn, m. */
+export const FOOT_SIDE = 0.08;
+/** The landing ring: its radius, ball size and starting drift. */
+export const RING_RADIUS = 0.2;
+const RING_BALL = [0.1, 0.16];
+const RING_OUT = 1.2;
+const RING_RISE = 0.1;
 const LANDING_HARD = 8;
 
 /** What an impact struck: the arena (sparks and smoke) or a duelist (sparks in its colour; D9). */
@@ -256,6 +260,8 @@ interface Puff extends Timed {
   /** Drift, m/s (dust rises and spreads; impact smoke stays put). */
   drift: THREE.Vector3;
   growMs: number;
+  /** A dust kick: pops in, then shrinks away while its drift slows (else impact smoke: swells, then pops). */
+  kick: boolean;
 }
 
 /** A free item at `now` (never used, or past its life), else the oldest live one (D12). */
@@ -305,6 +311,8 @@ export class Effects {
   private tracers: Tracer[] = [];
   private sparks: Spark[] = [];
   private puffs: Puff[] = [];
+  /** Which foot the next footstep puff is beside: 1 or −1. */
+  private foot = 1;
 
   constructor(private rand: () => number = Math.random) {
     this.group.add(this.light);
@@ -331,7 +339,7 @@ export class Effects {
     }
     for (let i = 0; i < PUFF_POOL; i++) {
       const obj = hidden(new THREE.Mesh(PUFF_GEOMETRY, toonMaterial(EFFECTS.smoke)), "puff");
-      this.puffs.push({ obj, start: -Infinity, live: false, lifeMs: IMPACT_MS, radius: 0, from: new THREE.Vector3(), drift: new THREE.Vector3(), growMs: PUFF_GROW_MS });
+      this.puffs.push({ obj, start: -Infinity, live: false, lifeMs: IMPACT_MS, radius: 0, from: new THREE.Vector3(), drift: new THREE.Vector3(), growMs: PUFF_GROW_MS, kick: false });
     }
   }
 
@@ -373,23 +381,23 @@ export class Effects {
     for (let i = 0; i < count; i++) {
       const radius = PUFF_RADIUS[0] + this.rand() * (PUFF_RADIUS[1] - PUFF_RADIUS[0]);
       const at = this.near(point, PUFF_SPREAD);
-      this.puff(at, radius, new THREE.Vector3(), PUFF_GROW_MS, IMPACT_MS, EFFECTS.smoke, now);
+      this.puff(at, radius, new THREE.Vector3(), PUFF_GROW_MS, IMPACT_MS, EFFECTS.smoke, now, false);
     }
   }
 
-  /** Dust at a footstep: 2 balls drifting up and against the walk `dir` `[x, z]` (plan walk-dust D2). */
+  /** Dust at a footstep: one puff beside the foot, feet in turn, skidding back against the walk `dir` `[x, z]` (plan walk-dust D2). */
   footstep(feet: Vec3, dir: [number, number], now: number): void {
-    const base = new THREE.Vector3(feet[0], feet[1] + DUST_LIFT, feet[2]);
+    this.foot = -this.foot;
+    const side = FOOT_SIDE * this.foot;
+    const at = new THREE.Vector3(feet[0] - dir[1] * side, feet[1] + DUST_LIFT, feet[2] + dir[0] * side);
     const drift = new THREE.Vector3(-dir[0] * DUST_BACK, DUST_RISE, -dir[1] * DUST_BACK);
-    for (let i = 0; i < 2; i++) {
-      const radius = STEP_RADIUS[0] + this.rand() * (STEP_RADIUS[1] - STEP_RADIUS[0]);
-      this.puff(this.near(base, STEP_SPREAD), radius, drift, DUST_GROW_MS, DUST_MS, EFFECTS.dust, now);
-    }
+    const radius = STEP_RADIUS[0] + this.rand() * (STEP_RADIUS[1] - STEP_RADIUS[0]);
+    this.puff(at, radius, drift, DUST_POP_MS, DUST_MS, EFFECTS.dust, now, true);
   }
 
-  /** A ring of dust at a landing, bigger for a harder fall (D3). */
+  /** A ring of dust spreading along the ground at a landing; more puffs and bigger for a harder fall (D3). */
   landing(feet: Vec3, fallSpeed: number, now: number): void {
-    const n = fallSpeed >= LANDING_HARD ? 6 : 5;
+    const n = fallSpeed >= LANDING_HARD ? 8 : 6;
     const size = 0.7 + 0.3 * Math.min(1, fallSpeed / 10);
     const turn = this.rand() * 2 * Math.PI;
     for (let i = 0; i < n; i++) {
@@ -398,7 +406,7 @@ export class Effects {
       const at = new THREE.Vector3(feet[0] + RING_RADIUS * c, feet[1] + DUST_LIFT, feet[2] + RING_RADIUS * s);
       const drift = new THREE.Vector3(RING_OUT * c, RING_RISE, RING_OUT * s);
       const radius = (RING_BALL[0] + this.rand() * (RING_BALL[1] - RING_BALL[0])) * size;
-      this.puff(at, radius, drift, DUST_GROW_MS, DUST_MS, EFFECTS.dust, now);
+      this.puff(at, radius, drift, DUST_POP_MS, DUST_MS, EFFECTS.dust, now, true);
     }
   }
 
@@ -410,7 +418,16 @@ export class Effects {
   }
 
   /** One smoke or dust ball from the pool (D5): its colour, start, drift, swell and life are its own. */
-  private puff(at: THREE.Vector3, radius: number, drift: THREE.Vector3, growMs: number, lifeMs: number, color: number, now: number): void {
+  private puff(
+    at: THREE.Vector3,
+    radius: number,
+    drift: THREE.Vector3,
+    growMs: number,
+    lifeMs: number,
+    color: number,
+    now: number,
+    kick = false,
+  ): void {
     const p = take(this.puffs, now);
     p.obj.material = toonMaterial(color);
     p.radius = radius;
@@ -418,6 +435,7 @@ export class Effects {
     p.drift.copy(drift);
     p.growMs = growMs;
     p.lifeMs = lifeMs;
+    p.kick = kick;
     p.obj.position.copy(at);
     p.obj.scale.setScalar(radius * 0.4);
   }
@@ -495,9 +513,17 @@ export class Effects {
     for (const p of this.puffs) {
       if (!alive(p, now)) continue;
       const age = Math.max(0, now - p.start);
-      const grow = Math.min(1, age / p.growMs);
-      p.obj.position.copy(p.from).addScaledVector(p.drift, age / 1000);
-      p.obj.scale.setScalar(p.radius * (0.4 + 0.6 * grow));
+      if (p.kick) {
+        // Dust: the drift slows to a stop over the life; pop in, then shrink away to nothing.
+        const u = Math.min(1, age / p.lifeMs);
+        p.obj.position.copy(p.from).addScaledVector(p.drift, (p.lifeMs / 1000) * (u - (u * u) / 2));
+        const shrink = Math.max(0, (age - p.growMs) / (p.lifeMs - p.growMs));
+        p.obj.scale.setScalar(p.radius * (age < p.growMs ? 0.5 + 0.5 * (age / p.growMs) : 1 - shrink * shrink));
+      } else {
+        const grow = Math.min(1, age / p.growMs);
+        p.obj.position.copy(p.from).addScaledVector(p.drift, age / 1000);
+        p.obj.scale.setScalar(p.radius * (0.4 + 0.6 * grow));
+      }
     }
     if (latest) {
       const drawing = Math.max(0, Math.floor((now - latest.start) / DRAWING_MS));

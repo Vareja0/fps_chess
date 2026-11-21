@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import type { Vec3 } from "../net/protocol";
-import { BUMP, Effects, FLASH_RADIUS, INK_MARGIN, type FlashSource } from "./effects";
+import { BUMP, DUST_MS, Effects, FLASH_RADIUS, FOOT_SIDE, INK_MARGIN, RING_RADIUS, type FlashSource } from "./effects";
 import { EFFECTS } from "./palette";
 
 /** mulberry32: a small seeded generator, uniform in [0, 1). */
@@ -359,64 +359,64 @@ describe("Effects walk dust (plan walk-dust D2–D5)", () => {
   const feet = new THREE.Vector3(1, 0, -2);
   const cam = cameraAt([4, 2, 3]);
 
-  test("W5: a footstep kicks up 2 big dust balls that rise, drift back and grow, gone at 450 ms", () => {
+  test("W5: a footstep kicks one puff beside the foot, alternating feet; it pops in, skids back slowing, and shrinks away", () => {
     const fx = effects();
     fx.footstep(feet.toArray() as Vec3, [1, 0], 0);
     fx.update(0, cam);
-    const b = balls(fx);
-    expect(b).toHaveLength(2);
-    const start = b.map((m) => m.position.clone());
-    const size = b.map((m) => m.scale.x);
-    for (const m of b) {
-      expect(m.position.distanceTo(feet.clone().add(new THREE.Vector3(0, 0.03, 0)))).toBeLessThanOrEqual(0.06 + 1e-9);
-      expect(m.scale.x).toBeGreaterThanOrEqual(0.4 * 0.1 - 1e-9); // 10–16 cm, starting at 0.4 of it
-      expect(m.scale.x).toBeLessThanOrEqual(0.4 * 0.16 + 1e-9);
-      expect(colour(m)).toBe(EFFECTS.dust);
-    }
-    fx.update(150, cam);
-    b.forEach((m, k) => {
-      expect(m.position.y).toBeGreaterThan(start[k].y);
-      expect(m.position.x).toBeLessThan(start[k].x); // against the walk (+x)
-      expect(m.scale.x).toBeGreaterThan(size[k]);
-    });
-    fx.update(449, cam);
-    expect(balls(fx)).toHaveLength(2);
-    fx.update(450, cam);
+    const [b] = balls(fx);
+    expect(balls(fx)).toHaveLength(1);
+    expect(colour(b)).toBe(EFFECTS.dust);
+    expect(Math.abs(b.position.z - feet.z)).toBeCloseTo(FOOT_SIDE, 9); // beside the walk (+x), on one side
+    expect(b.position.y).toBeCloseTo(feet.y + 0.03, 9);
+    const side = Math.sign(b.position.z - feet.z);
+    const at = (t: number) => (fx.update(t, cam), { pos: b.position.clone(), size: b.scale.x });
+    const s0 = at(0).size;
+    const p30 = at(30);
+    const p60 = at(60);
+    expect(p30.size).toBeGreaterThan(s0); // popping in
+    expect(p60.size).toBeGreaterThanOrEqual(0.08);
+    expect(p60.size).toBeLessThanOrEqual(0.12);
+    const p200 = at(200);
+    const p340 = at(340);
+    expect(p200.size).toBeLessThan(p60.size); // shrinking away
+    expect(p340.size).toBeLessThan(p200.size);
+    expect(p200.pos.x).toBeLessThan(p60.pos.x); // skids back, against the walk
+    expect(p200.pos.y).toBeGreaterThan(p60.pos.y);
+    expect(p60.pos.x - p200.pos.x).toBeGreaterThan(p200.pos.x - p340.pos.x); // slowing
+    fx.update(DUST_MS, cam);
     expect(balls(fx)).toHaveLength(0);
-    // Walking along +z: the dust drifts towards −z.
-    const fz = effects();
-    fz.footstep(feet.toArray() as Vec3, [0, 1], 0);
-    fz.update(0, cam);
-    const bz = balls(fz);
-    const z0 = bz.map((m) => m.position.z);
-    fz.update(150, cam);
-    bz.forEach((m, k) => expect(m.position.z).toBeLessThan(z0[k]));
+    // The next step puffs beside the other foot.
+    fx.footstep(feet.toArray() as Vec3, [1, 0], 1000);
+    fx.update(1000, cam);
+    expect(Math.sign(balls(fx)[0].position.z - feet.z)).toBe(-side);
   });
 
-  test("W6: a landing rings the feet with 5 balls, 6 when hard, moving out and up", () => {
-    for (const [fall, n] of [[5, 5], [9, 6]] as const) {
+  test("W6: a landing spreads a ring of puffs, more when hard; out along the ground, slowing, shrinking away", () => {
+    for (const [fall, n] of [[5, 6], [9, 8]] as const) {
       const fx = effects();
       fx.landing(feet.toArray() as Vec3, fall, 0);
       fx.update(0, cam);
       const b = balls(fx);
       expect(b).toHaveLength(n);
       const flat = (m: THREE.Mesh) => Math.hypot(m.position.x - feet.x, m.position.z - feet.z);
-      const r0 = b.map(flat);
-      const y0 = b.map((m) => m.position.y);
-      for (const r of r0) expect(Math.abs(r - 0.3)).toBeLessThan(1e-6);
+      for (const m of b) expect(Math.abs(flat(m) - RING_RADIUS)).toBeLessThan(1e-6);
+      for (const m of b) expect(colour(m)).toBe(EFFECTS.dust);
       // Evenly round the ring.
       const angles = b.map((m) => Math.atan2(m.position.z - feet.z, m.position.x - feet.x)).sort((x, y) => x - y);
       angles.forEach((a, k) => {
         const next = k + 1 < n ? angles[k + 1] : angles[0] + 2 * Math.PI;
         expect(next - a).toBeCloseTo((2 * Math.PI) / n, 6);
       });
-      for (const m of b) expect(colour(m)).toBe(EFFECTS.dust);
-      fx.update(150, cam);
+      fx.update(100, cam);
+      const r100 = b.map(flat);
+      const size100 = b.map((m) => m.scale.x);
+      fx.update(250, cam);
       b.forEach((m, k) => {
-        expect(flat(m)).toBeGreaterThan(r0[k]);
-        expect(m.position.y).toBeGreaterThan(y0[k]);
+        expect(flat(m)).toBeGreaterThan(r100[k]);
+        expect(m.scale.x).toBeLessThan(size100[k]);
+        expect(m.position.y).toBeLessThan(feet.y + 0.15); // stays low
       });
-      fx.update(450, cam);
+      fx.update(DUST_MS, cam);
       expect(balls(fx)).toHaveLength(0);
     }
   });

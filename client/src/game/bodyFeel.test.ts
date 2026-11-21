@@ -234,8 +234,8 @@ describe("BodyFeel dust events (plan walk-dust D1)", () => {
   test("W1: walking on the ground puffs every DUST_STEP_M walked, along the walk", () => {
     const out = events(walk(120, [MAX_SPEED, 0, 0]));
     const steps = out.filter((e) => e.step !== null);
-    // ≈ 15.4 m in 2 s (the eased start loses ≈ 0.6 m): one puff per DUST_STEP_M (0.5 m) of it.
-    expect(DUST_STEP_M).toBe(0.5);
+    // ≈ 15.4 m in 2 s (the eased start loses ≈ 0.6 m): one puff per DUST_STEP_M of it.
+    expect(DUST_STEP_M).toBe(0.6);
     expect(steps.length * DUST_STEP_M).toBeGreaterThanOrEqual(14.5);
     expect(steps.length * DUST_STEP_M).toBeLessThanOrEqual(16);
     for (const e of steps) {
@@ -249,8 +249,9 @@ describe("BodyFeel dust events (plan walk-dust D1)", () => {
 
   test("W2: at half speed, half the puffs", () => {
     const n = events(walk(120, [0, 0, -MAX_SPEED / 2])).filter((e) => e.step !== null).length;
-    expect(n).toBeGreaterThanOrEqual(14);
-    expect(n).toBeLessThanOrEqual(16);
+    // ≈ 7.7 m walked.
+    expect(n * DUST_STEP_M).toBeGreaterThanOrEqual(7);
+    expect(n * DUST_STEP_M).toBeLessThanOrEqual(8.2);
   });
 
   /** A fall at `speed` for 10 frames, then 3 grounded frames; the events from the landing on. */

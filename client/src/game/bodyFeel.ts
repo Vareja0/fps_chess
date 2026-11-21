@@ -22,7 +22,7 @@ export const SQUASH_RECOVERY_MS = 150;
 /** A landing kicks up dust only from this fall speed, m/s (plan walk-dust D1). */
 export const DUST_MIN_FALL = 2;
 /** Walking on the ground puffs dust every this many metres (plan walk-dust D1, playtest: a trail). */
-export const DUST_STEP_M = 0.5;
+export const DUST_STEP_M = 0.6;
 /** A drawn move longer than this in one frame is a teleport (D7), m. */
 const TELEPORT_M = 2;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
