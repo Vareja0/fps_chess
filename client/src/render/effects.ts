@@ -7,6 +7,7 @@ import * as THREE from "three";
 import type { Vec3, WeaponKind } from "../net/protocol";
 import { noOutline } from "./meshes";
 import { EFFECTS, PALETTE } from "./palette";
+import { toonMaterial } from "./toon";
 
 /** The bang's bumps: radius `1 + BUMP · sin(n·θ + φ)` (D1). */
 export const BUMP = 0.1;
@@ -153,12 +154,124 @@ const tmp = {
   basis: new THREE.Matrix4(),
 };
 
+// ---- tracers, sparks, puffs (D8–D11) ----
+
+const TRACER_MS = 80;
+const TRACER_WIDTH = 0.03;
+const TRACER_POOL = 24;
+const IMPACT_MS = 250;
+const SPARK_SIZE = 0.04;
+const SPARK_INK = 1.3;
+const SPARK_CONE = Math.PI / 3;
+const SPARK_SPEED = [3, 6];
+const GRAVITY = 9.8;
+const SPARK_POOL = 96;
+/** Sparks per impact by weapon (D10); a shotgun impact is one pellet. */
+export const SPARKS: Record<WeaponKind, number> = { pistol: 6, smg: 5, assault_rifle: 7, heavy: 9, shotgun: 2 };
+const PUFF_RADIUS = [0.06, 0.1];
+const PUFF_SPREAD = 0.08;
+const PUFF_GROW_MS = 200;
+const PUFF_POOL = 32;
+
+/** What an impact struck: the arena (sparks and smoke) or a duelist (sparks in its colour; D9). */
+export type ImpactOn = { type: "world" } | { type: "body"; color: number };
+
+/** A unit strip along x from 0 to 1, y from −½ to ½. */
+const STRIP = new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0);
+const TRACER_MATERIAL = noOutline(new THREE.MeshBasicMaterial({ color: EFFECTS.tracer, side: THREE.DoubleSide }));
+
+/** A 4-point star of radius 1 at `z`. */
+function starGeometry(z: number): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  const pos: number[] = [0, 0, z];
+  for (let i = 0; i < 8; i++) {
+    const a = (Math.PI * i) / 4;
+    const r = i % 2 === 0 ? 1 : 0.35;
+    pos.push(r * Math.cos(a), r * Math.sin(a), z);
+  }
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  const index: number[] = [];
+  for (let i = 0; i < 8; i++) index.push(0, 1 + i, 1 + ((i + 1) % 8));
+  g.setIndex(index);
+  return g;
+}
+const STAR = starGeometry(0);
+const STAR_INK = starGeometry(Z.ink).scale(SPARK_INK, SPARK_INK, 1);
+const PUFF_GEOMETRY = new THREE.IcosahedronGeometry(1, 1);
+
+/** One spark material per colour, shared. */
+const sparkMaterials = new Map<number, THREE.MeshBasicMaterial>();
+const sparkMaterial = (color: number) => {
+  let m = sparkMaterials.get(color);
+  if (!m) sparkMaterials.set(color, (m = basic(color)));
+  return m;
+};
+
+interface Timed {
+  obj: THREE.Object3D;
+  start: number;
+  live: boolean;
+}
+interface Tracer extends Timed {
+  origin: THREE.Vector3;
+  dir: THREE.Vector3;
+  length: number;
+}
+interface Spark extends Timed {
+  face: THREE.Mesh;
+  from: THREE.Vector3;
+  vel: THREE.Vector3;
+}
+interface Puff extends Timed {
+  radius: number;
+}
+
+/** A free item at `now` (never used, or past `ms`), else the oldest live one (D12). */
+function take<T extends Timed>(pool: T[], now: number, ms: number): T {
+  const f = pool.find((x) => !x.live || now - x.start >= ms) ?? pool.reduce((a, b) => (b.start < a.start ? b : a));
+  f.start = now;
+  f.live = true;
+  f.obj.visible = true;
+  return f;
+}
+
+/** Hide an item past `ms`; true while it is still showing. */
+function alive(x: Timed, now: number, ms: number): boolean {
+  if (x.live && now - x.start >= ms) {
+    x.live = false;
+    x.obj.visible = false;
+  }
+  return x.live;
+}
+
+/**
+ * Turn a flat shape whose x runs along `along` so its face is towards the
+ * camera as far as it can (axial billboard, D4); on the view line the
+ * camera's up picks the plane.
+ */
+function axialFacing(q: THREE.Quaternion, along: THREE.Vector3, centre: THREE.Vector3, cam: THREE.Vector3, camera: THREE.Camera): void {
+  const x = tmp.x.copy(along);
+  const z = tmp.z.copy(cam).sub(centre);
+  z.addScaledVector(x, -x.dot(z));
+  if (z.lengthSq() < 1e-6 * Math.max(1e-12, cam.distanceToSquared(centre))) {
+    z.set(0, 1, 0).transformDirection(camera.matrixWorld);
+    z.addScaledVector(x, -x.dot(z));
+    if (z.lengthSq() < 1e-12) z.set(Math.abs(x.y) < 0.9 ? 0 : 1, Math.abs(x.y) < 0.9 ? 1 : 0, 0).addScaledVector(x, -x.y);
+  }
+  z.normalize();
+  const y = tmp.y.crossVectors(z, x);
+  q.setFromRotationMatrix(tmp.basis.makeBasis(x, y, z));
+}
+
 export class Effects {
   /** Every effect object; added to the scene once. */
   readonly group = new THREE.Group();
   /** The muzzle light, stepped with the latest flash (D6). */
   readonly light = new THREE.PointLight(EFFECTS.flash, 0, 8);
   private flashes: Flash[] = [];
+  private tracers: Tracer[] = [];
+  private sparks: Spark[] = [];
+  private puffs: Puff[] = [];
 
   constructor(private rand: () => number = Math.random) {
     this.group.add(this.light);
@@ -167,6 +280,85 @@ export class Effects {
       this.flashes.push(f);
       this.group.add(f.root);
     }
+    const hidden = <O extends THREE.Object3D>(o: O, name: string) => {
+      o.name = name;
+      o.visible = false;
+      this.group.add(o);
+      return o;
+    };
+    for (let i = 0; i < TRACER_POOL; i++) {
+      const obj = hidden(new THREE.Mesh(STRIP, TRACER_MATERIAL), "tracer");
+      this.tracers.push({ obj, start: -Infinity, live: false, origin: new THREE.Vector3(), dir: new THREE.Vector3(), length: 0 });
+    }
+    for (let i = 0; i < SPARK_POOL; i++) {
+      const face = new THREE.Mesh(STAR, sparkMaterial(EFFECTS.spark));
+      face.name = "face";
+      const obj = hidden(new THREE.Group().add(new THREE.Mesh(STAR_INK, MATERIALS.ink), face), "spark");
+      this.sparks.push({ obj, face, start: -Infinity, live: false, from: new THREE.Vector3(), vel: new THREE.Vector3() });
+    }
+    for (let i = 0; i < PUFF_POOL; i++) {
+      const obj = hidden(new THREE.Mesh(PUFF_GEOMETRY, toonMaterial(EFFECTS.smoke)), "puff");
+      this.puffs.push({ obj, start: -Infinity, live: false, radius: 0 });
+    }
+  }
+
+  /** A tracer from `origin` along `dir` for `length` m (D8); returns its strip (tests). */
+  tracer(origin: Vec3, dir: Vec3, length: number, now: number): THREE.Object3D {
+    const t = take(this.tracers, now, TRACER_MS);
+    t.origin.set(...origin);
+    t.dir.set(...dir).normalize();
+    t.length = length;
+    return t.obj;
+  }
+
+  /** Sparks, and smoke on the arena, where a shot ended (D9–D11). */
+  impact(at: Vec3, dir: Vec3, on: ImpactOn, weapon: WeaponKind, now: number): void {
+    const point = new THREE.Vector3(...at);
+    const back = new THREE.Vector3(...dir).normalize().negate();
+    // Two axes square to `back`, for the cone.
+    const u = new THREE.Vector3(Math.abs(back.y) < 0.9 ? 0 : 1, Math.abs(back.y) < 0.9 ? 1 : 0, 0).cross(back).normalize();
+    const v = new THREE.Vector3().crossVectors(back, u);
+    const material = sparkMaterial(on.type === "body" ? on.color : EFFECTS.spark);
+    for (let i = 0; i < SPARKS[weapon]; i++) {
+      const s = take(this.sparks, now, IMPACT_MS);
+      s.face.material = material;
+      const cosA = 1 - this.rand() * (1 - Math.cos(SPARK_CONE));
+      const sinA = Math.sqrt(1 - cosA * cosA);
+      const around = this.rand() * 2 * Math.PI;
+      const speed = SPARK_SPEED[0] + this.rand() * (SPARK_SPEED[1] - SPARK_SPEED[0]);
+      s.vel
+        .copy(back)
+        .multiplyScalar(cosA)
+        .addScaledVector(u, sinA * Math.cos(around))
+        .addScaledVector(v, sinA * Math.sin(around))
+        .multiplyScalar(speed);
+      s.from.copy(point);
+      s.obj.position.copy(point);
+    }
+    if (on.type !== "world") return;
+    const count = weapon === "shotgun" ? 1 : 2 + Math.floor(this.rand() * 2);
+    for (let i = 0; i < count; i++) {
+      const p = take(this.puffs, now, IMPACT_MS);
+      p.radius = PUFF_RADIUS[0] + this.rand() * (PUFF_RADIUS[1] - PUFF_RADIUS[0]);
+      // A random point within PUFF_SPREAD of the impact.
+      const d = new THREE.Vector3(this.rand() * 2 - 1, this.rand() * 2 - 1, this.rand() * 2 - 1);
+      if (d.lengthSq() > 1) d.normalize();
+      p.obj.position.copy(point).addScaledVector(d, PUFF_SPREAD);
+      p.obj.scale.setScalar(p.radius * 0.4);
+    }
+  }
+
+  /** Hide every effect (leaving a duel). */
+  clear(): void {
+    for (const f of this.flashes) {
+      f.live = false;
+      f.root.visible = false;
+    }
+    for (const x of [...this.tracers, ...this.sparks, ...this.puffs]) {
+      x.live = false;
+      x.obj.visible = false;
+    }
+    this.light.intensity = 0;
   }
 
   /** A muzzle flash from `source`, sized for `weapon`; returns its root (tests). */
@@ -211,6 +403,26 @@ export class Effects {
       f.flares.visible = drawing === 0;
       f.flares.scale.setScalar(f.radius);
     }
+    for (const t of this.tracers) {
+      if (!alive(t, now, TRACER_MS)) continue;
+      const age = Math.max(0, now - t.start);
+      t.obj.position.copy(t.origin);
+      axialFacing(t.obj.quaternion, t.dir, tmp.centre.copy(t.origin).addScaledVector(t.dir, t.length / 2), cam, camera);
+      t.obj.scale.set(t.length, TRACER_WIDTH * (1 - age / TRACER_MS), 1);
+    }
+    for (const s of this.sparks) {
+      if (!alive(s, now, IMPACT_MS)) continue;
+      const sec = Math.max(0, now - s.start) / 1000;
+      s.obj.position.copy(s.from).addScaledVector(s.vel, sec);
+      s.obj.position.y -= 0.5 * GRAVITY * sec * sec;
+      s.obj.lookAt(cam);
+      s.obj.scale.setScalar(SPARK_SIZE * (1 - (sec * 1000) / IMPACT_MS));
+    }
+    for (const p of this.puffs) {
+      if (!alive(p, now, IMPACT_MS)) continue;
+      const grow = Math.min(1, Math.max(0, now - p.start) / PUFF_GROW_MS);
+      p.obj.scale.setScalar(p.radius * (0.4 + 0.6 * grow));
+    }
     if (latest) {
       const drawing = Math.max(0, Math.floor((now - latest.start) / DRAWING_MS));
       this.light.position.copy(latest.root.position);
@@ -238,17 +450,6 @@ export class Effects {
     f.root.updateMatrixWorld(true);
     f.bang.lookAt(cam);
 
-    // Flares: x along the shot, z the view turned square to it (axial billboard).
-    const x = tmp.x.copy(dir);
-    const z = tmp.z.copy(cam).sub(centre);
-    z.addScaledVector(x, -x.dot(z));
-    if (z.lengthSq() < 1e-6 * Math.max(1e-12, cam.distanceToSquared(centre))) {
-      z.set(0, 1, 0).transformDirection(camera.matrixWorld); // on the shot line: the camera's up
-      z.addScaledVector(x, -x.dot(z));
-      if (z.lengthSq() < 1e-12) z.set(Math.abs(x.y) < 0.9 ? 0 : 1, Math.abs(x.y) < 0.9 ? 1 : 0, 0).addScaledVector(x, -x.y);
-    }
-    z.normalize();
-    const y = tmp.y.crossVectors(z, x);
-    f.flares.quaternion.setFromRotationMatrix(tmp.basis.makeBasis(x, y, z));
+    axialFacing(f.flares.quaternion, dir, centre, cam, camera);
   }
 }

@@ -201,3 +201,108 @@ describe("Effects flash placement (plan gunfire-effects D4, D5)", () => {
     expect(descendants(fx.group)).toBe(fresh);
   });
 });
+
+describe("Effects tracer (plan gunfire-effects D8)", () => {
+  test("E9: a flat strip from origin to the shot's end, shrinking to nothing in 80 ms", () => {
+    const fx = effects();
+    const cam = cameraAt([5, 3, 2]);
+    const origin: Vec3 = [1, 1.5, 0];
+    const dir: Vec3 = [0, 0.6, -0.8];
+    const t = fx.tracer(origin, dir, 10, 0);
+    fx.update(0, cam);
+    const start = new THREE.Vector3(0, 0, 0).applyMatrix4(t.matrixWorld);
+    const end = new THREE.Vector3(1, 0, 0).applyMatrix4(t.matrixWorld);
+    expect(start.distanceTo(new THREE.Vector3(...origin))).toBeLessThan(1e-9);
+    expect(end.distanceTo(new THREE.Vector3(1, 7.5, -8))).toBeLessThan(1e-6);
+    expect(t.scale.y).toBeCloseTo(0.03, 9);
+    expect(((t as THREE.Mesh).material as THREE.Material).userData.outlineParameters).toEqual({ visible: false });
+    fx.update(40, cam);
+    expect(t.scale.y).toBeCloseTo(0.015, 9);
+    fx.update(80, cam);
+    expect(t.visible).toBe(false);
+  });
+
+  test("E9: seen from its own line, the strip stays finite", () => {
+    const fx = effects();
+    const t = fx.tracer([0, 1, 0], [0, 0, -1], 30, 0);
+    fx.update(0, cameraAt([0, 1, 2], [0, 1, -10]));
+    for (const v of t.matrixWorld.elements) expect(Number.isFinite(v)).toBe(true);
+    expect(t.visible).toBe(true);
+  });
+});
+
+describe("Effects impacts (plan gunfire-effects D9–D11)", () => {
+  const visibleNamed = (fx: Effects, name: string) => {
+    const out: THREE.Object3D[] = [];
+    fx.group.traverse((o) => o.name === name && o.visible && out.push(o));
+    return out;
+  };
+  const at: Vec3 = [2, 1, -5];
+  const dir: Vec3 = [0, 0, -1];
+
+  test("E10: a pistol shot into a wall throws 6 sparks off it, falling, and 2–3 growing puffs; gone by 250 ms", () => {
+    const fx = effects();
+    const cam = cameraAt([5, 3, 2]);
+    fx.impact(at, dir, { type: "world" }, "pistol", 0);
+    fx.update(0, cam);
+    const sparks = visibleNamed(fx, "spark");
+    const puffs = visibleNamed(fx, "puff");
+    expect(sparks).toHaveLength(6);
+    expect(puffs.length).toBeGreaterThanOrEqual(2);
+    expect(puffs.length).toBeLessThanOrEqual(3);
+    for (const p of puffs) expect(p.position.distanceTo(new THREE.Vector3(...at))).toBeLessThanOrEqual(0.08 + 1e-9);
+    const sizes0 = puffs.map((p) => p.scale.x);
+
+    const ys: number[][] = [];
+    for (const t of [0, 100, 200]) {
+      fx.update(t, cam);
+      ys.push(sparks.map((s) => s.position.y));
+      if (t > 0) {
+        for (const s of sparks) expect(s.position.clone().sub(new THREE.Vector3(...at)).dot(new THREE.Vector3(...dir))).toBeLessThan(0);
+      }
+    }
+    sparks.forEach((_, k) => expect(ys[2][k] - ys[1][k]).toBeLessThan(ys[1][k] - ys[0][k])); // gravity
+    puffs.forEach((p, k) => expect(p.scale.x).toBeGreaterThan(sizes0[k]));
+
+    fx.update(250, cam);
+    expect(visibleNamed(fx, "spark")).toHaveLength(0);
+    expect(visibleNamed(fx, "puff")).toHaveLength(0);
+  });
+
+  test("E10: a shotgun pellet gives 2 sparks and 1 puff", () => {
+    const fx = effects();
+    fx.impact(at, dir, { type: "world" }, "shotgun", 0);
+    fx.update(0, cameraAt([5, 3, 2]));
+    expect(visibleNamed(fx, "spark")).toHaveLength(2);
+    expect(visibleNamed(fx, "puff")).toHaveLength(1);
+  });
+
+  test("E10: a body impact throws sparks in the piece's colour and no smoke", () => {
+    const fx = effects();
+    fx.impact(at, dir, { type: "body", color: 0x6e2a3a }, "assault_rifle", 0);
+    fx.update(0, cameraAt([5, 3, 2]));
+    const sparks = visibleNamed(fx, "spark");
+    expect(sparks).toHaveLength(7);
+    for (const s of sparks) {
+      const face = mesh(s, "face").material as THREE.MeshBasicMaterial;
+      expect(face.color.getHex()).toBe(0x6e2a3a);
+    }
+    expect(visibleNamed(fx, "puff")).toHaveLength(0);
+  });
+
+  test("E11: pools never grow; clear() hides everything and darkens the light", () => {
+    const fx = effects();
+    const cam = cameraAt([5, 3, 2]);
+    const fresh = descendants(fx.group);
+    for (let k = 0; k < 500; k++) {
+      fx.tracer([0, 1, 0], [0, 0, -1], 20, k);
+      fx.impact(at, dir, { type: "world" }, "heavy", k);
+      if (k % 10 === 0) fx.flash(world([0, 1, 0], [0, 0, -1]), "heavy", k);
+      fx.update(k, cam);
+    }
+    expect(descendants(fx.group)).toBe(fresh);
+    fx.clear();
+    expect(fx.light.intensity).toBe(0);
+    for (const c of fx.group.children) if (c !== fx.light) expect(c.visible).toBe(false);
+  });
+});
