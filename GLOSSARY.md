@@ -57,7 +57,9 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Guest**: a player without an **Account**; chooses a **Display name** each visit; no progress is saved.
 - **Username**: an **Account**'s unique name (3–20 characters of `A–Z a–z 0–9 _ -`, unique case-insensitively); also that **Account**'s **Display name**. _Avoid:_ login, handle.
 - **Session token**: the opaque secret a client sends in `join` to play as an **Account**; created by signup or login, stored in Redis, expires after 30 days without use. Despite the name, unrelated to a **Session** (one WebSocket connection) and to the per-match rejoin **token**. _Avoid:_ JWT, API key.
-- **Progress**: an **Account**'s persistent record: matches played, matches won and **Rating**.
+- **Progress**: an **Account**'s persistent record: matches played, won and drawn, and its **Rating**.
+- **Record**: an **Account**'s wins, losses and draws, from its **Progress** (losses = played − won − drawn). _Avoid:_ score, stats.
+- **Win rate**: wins as a whole percentage of matches played; none while nothing has been played.
 - **Rating**: a number tracking an **Account**'s strength, updated after every match; a **Guest** counts as rating 1200. _Avoid:_ Elo (an implementation choice, ADR-0009), MMR.
 - **Match history**: an **Account**'s record of its finished matches, newest first: when, the opponent's **Display name** (or that they were a **Guest**), the **Result** from the account's side, and its **Rating** before and after. Matches between two **Guests**, and matches that end with no **Result**, are not in anyone's history. _Avoid:_ game log, match log, replay (a replay would re-show the play itself).
 - **Duel record**: what **Match history** keeps about one decided duel of a match: its place in the match, the capture move, the arena, both pieces, which duelist won and why, both final **Health**s, how long it was fought, and each duelist's **Shot**s and **Hit**s. A duel cut short by the match ending has no record. _Avoid:_ duel log, replay.
@@ -70,7 +72,12 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Duel HUD**: the on-screen information during a duel: matchup, time left, both healths, weapon and ammo.
 - **Matchup banner**: the duel HUD banner naming the duel's pieces, e.g. ♝ vs ♟. _Avoid:_ versus screen, fight card.
 - **Player card**: the board-view panel for one player: **Display name**, side, **Captured pieces** and the **Chess clock**; highlights the side to move and carries the check badge. _Avoid:_ player panel, status card.
-- **Menu**: the screens around a match — main menu (title, name, Play, How to play, Settings, and History when logged in), matchmaking and the match-found splash. _Avoid:_ lobby, frontend.
+- **Menu**: the screens around a match — main menu (title, name, Play, How to play, Settings), matchmaking and the match-found splash; for a logged-in **Account** the main menu is the **Player hub**. _Avoid:_ lobby, frontend.
+- **Player hub**: the **Menu** as a logged-in **Account** sees it: a **Hub bar** over **Home**, the **Profile page**, the **History screen**, How to play and Settings. **Guests** keep the plain main menu. _Avoid:_ dashboard, lobby.
+- **Hub bar**: the bar across the top of every **Player hub** page: Play, Home, Profile, History, How to play, Settings, Log out. _Avoid:_ navbar, sidebar.
+- **Home**: the **Player hub**'s first page: a big Play button, the **Rating**, the **Record** and **Win rate**, and the last few matches of the **Match history**. _Avoid:_ dashboard, main page.
+- **Profile page**: the **Player hub** page about the **Account** itself: **Username**, member since, **Rating**, **Record** and the **Rating graph**. Only your own. _Avoid:_ account page, stats page.
+- **Rating graph**: the line of an **Account**'s **Rating** over its recent **Match history**, oldest first. _Avoid:_ chart, Elo graph.
 - **History screen**: the menu screen listing a logged-in **Account**'s **Match history**, newest first: win, loss or draw, opponent, reason, **Rating** change and when. _Avoid:_ match list, games tab.
 - **Settings**: the player's local preferences, stored in the browser: mouse sensitivity, invert Y, field of view, volume.
 - **Outcome panel**: the screen after a duel saying who won it and what happened to the board. _Avoid:_ result screen (a **Result** is how the match ended).
