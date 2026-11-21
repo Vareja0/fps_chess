@@ -65,12 +65,18 @@ describe("dark look (issue #32)", () => {
 
 describe("gunfire effects (plan gunfire-effects M2)", () => {
   test("the flash, tracer, spark and smoke colours read on the arena floor and walls", () => {
-    expect(Object.keys(EFFECTS).sort()).toEqual(["flash", "flashCore", "flashMid", "smoke", "spark", "tracer"]);
+    expect(Object.keys(EFFECTS).sort()).toEqual(["dust", "flash", "flashCore", "flashMid", "smoke", "spark", "tracer"]);
     for (const [name, color] of Object.entries(EFFECTS)) {
-      const min = name === "smoke" ? 15 : 30; // smoke is a muted cloud
+      const min = name === "smoke" || name === "dust" ? 15 : 30; // smoke and dust are muted clouds
       for (const under of [PALETTE.arenaFloor, PALETTE.arenaWall]) {
         expect(deltaE(color, under), name).toBeGreaterThanOrEqual(min);
       }
     }
+  });
+});
+
+describe("walk dust (plan walk-dust W8)", () => {
+  test("dust is lighter than gunsmoke", () => {
+    expect(deltaE(EFFECTS.dust, 0x000000)).toBeGreaterThan(deltaE(EFFECTS.smoke, 0x000000));
   });
 });

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import type { Vec3 } from "../net/protocol";
 import { BUMP, Effects, FLASH_RADIUS, INK_MARGIN, type FlashSource } from "./effects";
+import { EFFECTS } from "./palette";
 
 /** mulberry32: a small seeded generator, uniform in [0, 1). */
 function mulberry32(seed: number): () => number {
@@ -345,5 +346,83 @@ describe("Effects impacts (plan gunfire-effects D9–D11)", () => {
     fx.clear();
     expect(fx.light.intensity).toBe(0);
     for (const c of fx.group.children) if (c !== fx.light) expect(c.visible).toBe(false);
+  });
+});
+
+describe("Effects walk dust (plan walk-dust D2–D5)", () => {
+  const balls = (fx: Effects) => {
+    const out: THREE.Mesh[] = [];
+    fx.group.traverse((o) => o.name === "puff" && o.visible && out.push(o as THREE.Mesh));
+    return out;
+  };
+  const colour = (m: THREE.Mesh) => (m.material as THREE.MeshToonMaterial).color.getHex();
+  const feet = new THREE.Vector3(1, 0, -2);
+  const cam = cameraAt([4, 2, 3]);
+
+  test("W5: a footstep kicks up 2 dust balls that rise, drift back and grow, gone at 300 ms", () => {
+    const fx = effects();
+    fx.footstep(feet.toArray() as Vec3, [1, 0], 0);
+    fx.update(0, cam);
+    const b = balls(fx);
+    expect(b).toHaveLength(2);
+    const start = b.map((m) => m.position.clone());
+    const size = b.map((m) => m.scale.x);
+    for (const m of b) {
+      expect(m.position.distanceTo(feet.clone().add(new THREE.Vector3(0, 0.03, 0)))).toBeLessThanOrEqual(0.04 + 1e-9);
+      expect(colour(m)).toBe(EFFECTS.dust);
+    }
+    fx.update(150, cam);
+    b.forEach((m, k) => {
+      expect(m.position.y).toBeGreaterThan(start[k].y);
+      expect(m.position.x).toBeLessThan(start[k].x); // against the walk (+x)
+      expect(m.scale.x).toBeGreaterThan(size[k]);
+    });
+    fx.update(300, cam);
+    expect(balls(fx)).toHaveLength(0);
+  });
+
+  test("W6: a landing rings the feet with 5 balls, 6 when hard, moving out and up", () => {
+    for (const [fall, n] of [[5, 5], [9, 6]] as const) {
+      const fx = effects();
+      fx.landing(feet.toArray() as Vec3, fall, 0);
+      fx.update(0, cam);
+      const b = balls(fx);
+      expect(b).toHaveLength(n);
+      const flat = (m: THREE.Mesh) => Math.hypot(m.position.x - feet.x, m.position.z - feet.z);
+      const r0 = b.map(flat);
+      const y0 = b.map((m) => m.position.y);
+      for (const r of r0) expect(Math.abs(r - 0.25)).toBeLessThan(1e-6);
+      for (const m of b) expect(colour(m)).toBe(EFFECTS.dust);
+      fx.update(150, cam);
+      b.forEach((m, k) => {
+        expect(flat(m)).toBeGreaterThan(r0[k]);
+        expect(m.position.y).toBeGreaterThan(y0[k]);
+      });
+      fx.update(300, cam);
+      expect(balls(fx)).toHaveLength(0);
+    }
+  });
+
+  test("W7: impact smoke stays put, in smoke colour, and pops at 250 ms; the pool never grows", () => {
+    const fx = effects();
+    const fresh = descendants(fx.group);
+    // Dust first, so the smoke reuses no stale colour.
+    fx.footstep([0, 0, 0], [1, 0], 0);
+    fx.update(400, cam);
+    fx.impact([2, 1, -5], [0, 0, -1], { type: "world" }, "pistol", 400);
+    fx.update(400, cam);
+    const smoke = balls(fx);
+    const at = smoke.map((m) => m.position.clone());
+    for (const m of smoke) expect(colour(m)).toBe(EFFECTS.smoke);
+    fx.update(600, cam);
+    smoke.forEach((m, k) => expect(m.position.distanceTo(at[k])).toBe(0));
+    fx.update(650, cam);
+    expect(balls(fx)).toHaveLength(0);
+    for (let k = 0; k < 500; k++) {
+      fx.footstep([0, 0, 0], [1, 0], 1000 + k);
+      fx.landing([0, 0, 0], 9, 1000 + k);
+      fx.update(1000 + k, cam);
+    }
+    expect(descendants(fx.group)).toBe(fresh);
   });
 });

@@ -44,6 +44,8 @@ export const EFFECTS = {
   /** Impact sparks on walls and floor, and the smoke puffs (D10, D11). */
   spark: 0xffb02e,
   smoke: 0x5a5468,
+  /** Walk dust (plan walk-dust D4): lighter than the gunsmoke. */
+  dust: 0x7a7090,
 } as const;
 
 /** Square highlight colours. */

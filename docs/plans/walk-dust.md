@@ -20,10 +20,10 @@ Per-trait trails (Q4); footstep sounds; dust on the board view; own walk puffs (
 | --- | --- |
 | D1 | **Events** (Q1, Q5): `BodyFeel.update` also records, for that call only, `step: [dx, dz] \| null` (a hop touched down this frame: the hop phase crossed a multiple of π on the ground; the unit horizontal walking direction from the eased velocity) and `landing: number \| null` (the fall speed, m/s, on the landing frame, only if ≥ `DUST_MIN_FALL` 2 m/s). The landing frame is never also a step (the phase restarts at 0). A zero step (`dtMs ≤ 0`) records neither. Exposed as `lastStep` and `lastLanding`. |
 | D2 | **Footstep puff** (Q2): `Effects.footstep(feet, dir, now)`: 2 balls of radius 5–8 cm, each within 4 cm of the feet (y + 3 cm), drifting at 0.4 m/s up and 0.3 m/s against `dir`; they swell from 0.4 to 1 of their size over 240 ms and pop (hide) at `DUST_MS` 300 ms. |
-| D3 | **Landing ring** (Q2): `Effects.landing(feet, fallSpeed, now)`: 5 balls (6 when `fallSpeed` ≥ 8 m/s) evenly round a 0.25 m ring at the feet (random start angle), radius `(6–10 cm) · (0.7 + 0.3 · min(1, fallSpeed / 10))`, drifting outward at 0.6 m/s and up at 0.2 m/s; same swell and 300 ms life. |
+| D3 | **Landing ring** (Q2): `Effects.landing(feet, fallSpeed, now)`: 5 balls (6 when `fallSpeed` ≥ 8 m/s) evenly round a 0.25 m ring at the feet, 3 cm up, no jitter (random start angle), radius `(6–10 cm) · (0.7 + 0.3 · min(1, fallSpeed / 10))`, drifting outward at 0.6 m/s and up at 0.2 m/s; same swell and 300 ms life. |
 | D4 | **Colour** (Q2): `EFFECTS.dust` 0x7a7090, lighter than `smoke`; toon material, outlined like any mesh (as the impact puffs). |
-| D5 | **Pool** (Q5): the puff pool grows from 32 to 48 and serves impact smoke and dust alike; each puff carries its own start point, drift, swell time, life and material. Oldest-reuse as before. |
-| D6 | **Whose feet** (Q3): the opponent: `Scene.sync` steps the body's `BodyFeel`, then calls `footstep` on `lastStep` and `landing` on `lastLanding`, at the entity's `pos` (its feet). Own: `main.ts` keeps a `BodyFeel` fed with the drawn own position, yaw, `onGround` and the frame step, reset at a duel start, and calls `scene.landing` on its `lastLanding` (never footsteps). `Scene.sync` takes `now` for the effects (default `performance.now()`). |
+| D5 | **Pool** (Q5): the puff pool grows from 32 to 48 and serves impact smoke and dust alike; `Puff` gains `from`, `drift` (m/s), `growMs`, `lifeMs`; `take` and `alive` read each puff's `lifeMs` (impact smoke 200/250 ms, no drift; dust 240/300 ms), and every `take` sets the mesh material (smoke or dust), so a reused ball never keeps the wrong colour. Oldest-reuse as before. |
+| D6 | **Whose feet** (Q3): the opponent: `Scene.sync` steps the body's `BodyFeel`, then calls `footstep` on `lastStep` and `landing` on `lastLanding`, at the entity's `pos` (its feet). Own: `main.ts` keeps a `BodyFeel` fed with the drawn own position, yaw, `onGround` and the frame step, reset at a duel start, and calls `scene.landing` on its `lastLanding` (never footsteps). `Scene.sync(entities, skip, dtMs, now)` takes the frame's rAF `now` as a 4th parameter (default `performance.now()`); `main.ts` passes it, the same clock `render(now)` steps effects with. New `Scene.footstep(feet, dir, now)` and `Scene.landing(feet, fallSpeed, now)` delegate to `Effects`. The own `BodyFeel` is reset where `cameraFeel.reset()` is called. `DUST_MIN_FALL` is exported from `bodyFeel.ts`. |
 | D7 | **Traits** (Q4): no special handling; the hop rate already scales with speed (capped at `MAX_SPEED`). |
 
 ## Expected behaviours
@@ -43,7 +43,7 @@ Per-trait trails (Q4); footstep sounds; dust on the board view; own walk puffs (
   risen and moved against `dir`, and grown; all hidden at 300 ms.
 - W6 (D3): a landing at 5 m/s shows 5 balls, at 9 m/s 6, each 0.25 m (±1e-6) from the feet horizontally; they move
   outward and up; hidden at 300 ms.
-- W7 (D5): impact smoke still pops at 250 ms and does not drift; 500 footsteps and landings later the descendant count
+- W7 (D5): impact smoke still pops at 250 ms and its position stays put; 500 footsteps and landings later the descendant count
   is unchanged.
 
 `client/src/render/palette.test.ts`: W8 (D4) `dust` reads on the arena floor and walls (`deltaE` ≥ 15) and is lighter
@@ -52,7 +52,8 @@ than `smoke`.
 ## Edge cases
 
 - Paused (`dtMs` 0): no new dust; live dust still ends on time.
-- Teleport (blink): the body feel keeps its velocity (body-animation D7); no special dust.
+- Teleport (blink): the body feel keeps its velocity (body-animation D7); a blink onto the ground right after airborne frames lands with the stale fall speed, as the squash does. Accepted.
+- Own reconciliation snaps: the drawn own position can jump; the teleport guard and the 2 m/s floor keep stray landings rare. Accepted.
 - Leaving a duel: `Effects.clear()` hides the dust with everything else.
 
 ## Affected files
