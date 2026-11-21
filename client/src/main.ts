@@ -29,6 +29,7 @@ import { GameScene } from "./render/scene";
 import { pieceColor } from "./render/meshes";
 import { Hud } from "./ui/hud";
 import { Menu } from "./ui/menu";
+import { ratingPoints } from "./ui/graph";
 import { historyRow, rejoinFailedText, sideName, traitHud, type DrawButtons } from "./ui/text";
 import { nextRejoinAttempt } from "./net/rejoin";
 import { loadSettings, serializeSettings, SETTINGS_KEY, type Settings } from "./game/settings";
@@ -318,18 +319,27 @@ function cacheProfile(token: string, profile: Profile): void {
   setAuth({ token, account: { username, matches_played, matches_won, rating } });
 }
 
-/** The Profile page: the fresh profile, each answer on its own (D7, D11). */
+/** The Profile page: the fresh profile and the rating graph, each answer on its own (D7, D11). */
 async function openProfile(): Promise<void> {
   if (!auth) return;
   const request = { seq: ++profileSeq, token: auth.token };
   menu.showProfileLoading(auth.account);
-  const result = await fetchProfile(request.token);
-  settle(result, request, "profile", profileSeq, () => {
-    if (result.ok) {
-      menu.showProfile(result.profile);
-      cacheProfile(request.token, result.profile);
-    } else if (!result.expired) menu.showProfileError(result.error);
-  });
+  const profile = fetchProfile(request.token).then((result) =>
+    settle(result, request, "profile", profileSeq, () => {
+      if (result.ok) {
+        menu.showProfile(result.profile);
+        cacheProfile(request.token, result.profile);
+      } else if (!result.expired) menu.showProfileError(result.error);
+    }),
+  );
+  // The graph's matches: the endpoint's maximum page (match-history D5, player-hub D12).
+  const graph = fetchHistory(request.token, fetch, 50).then((result) =>
+    settle(result, request, "profile", profileSeq, () => {
+      if (result.ok) menu.showProfileGraph(ratingPoints(result.matches));
+      else if (!result.expired) menu.showProfileError(result.error);
+    }),
+  );
+  await Promise.all([profile, graph]);
 }
 
 /** Log in (cache the session), refresh its summary, or log out (`null`). */

@@ -123,6 +123,11 @@
       #profile-name { color: var(--accent-2); overflow-wrap: anywhere; }
       #profile-rating { font: 900 30px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
       #profile-record { font: 700 16px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+      /* Rating graph (plan player-hub D12). */
+      #profile-graph { align-self: stretch; color: var(--muted); font: 600 14px system-ui, sans-serif; text-align: center; }
+      #profile-graph svg { display: block; width: 100%; height: auto; background: var(--input-bg); border: 1px solid var(--line); }
+      #profile-graph polyline { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+      #profile-graph text { fill: var(--muted); font: 700 10px system-ui, sans-serif; }
       /* Home (plan player-hub D13): the account's stats over Play, its last matches under it. */
       #home-stats { gap: 2px; }
       #home-name { color: var(--accent-2); font: 700 16px system-ui, sans-serif; }
@@ -267,6 +272,7 @@
         <div id="profile-rating"></div>
         <div id="profile-record"></div>
         <div id="profile-winrate" class="note"></div>
+        <div id="profile-graph"></div>
         <div id="profile-status" class="note"></div>
       </div>
     </div>

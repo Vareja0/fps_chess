@@ -6,6 +6,7 @@ import { validateName } from "../game/name";
 import type { Settings } from "../game/settings";
 import type { Profile } from "../net/profile";
 import type { AccountSummary } from "../net/protocol";
+import { graphLine } from "./graph";
 import { hubBar } from "./hub";
 import {
   accountRecordText,
@@ -79,6 +80,7 @@ export class Menu {
   private profileRecord = byId("profile-record");
   private profileWinRate = byId("profile-winrate");
   private profileStatus = byId("profile-status");
+  private profileGraph = byId("profile-graph");
   private login = byId("menu-login") as HTMLFormElement;
   private loginUser = byId("login-user") as HTMLInputElement;
   private loginPass = byId("login-pass") as HTMLInputElement;
@@ -292,6 +294,7 @@ export class Menu {
     this.profileRecord.textContent = "—";
     this.profileWinRate.textContent = "— win rate";
     this.profileStatus.textContent = "Loading…";
+    this.profileGraph.replaceChildren();
     this.showOnly(this.profile);
   }
 
@@ -303,6 +306,15 @@ export class Menu {
     this.profileRecord.textContent = accountRecordText(p);
     this.profileWinRate.textContent = `${playedText(p.matches_played)} · ${winRateText(p)} win rate`;
     this.profileStatus.textContent = "";
+  }
+
+  /** The **Rating graph** for oldest-first `points`, or its note with fewer than 2 (D12). */
+  showProfileGraph(points: number[]): void {
+    if (points.length < 2) {
+      this.profileGraph.textContent = "Play a match to see your rating over time";
+      return;
+    }
+    this.profileGraph.replaceChildren(ratingGraph(points));
   }
 
   /** Either half failed: its reason in the status line; the rest stays (D11). */
@@ -379,4 +391,33 @@ function historyItem(row: HistoryRow): HTMLElement {
   li.className = row.tone;
   li.append(span("badge", row.badge), who, span("rating", row.rating), span("reason", row.reason), span("when", row.when));
   return li;
+}
+
+const SVG = "http://www.w3.org/2000/svg";
+const GRAPH = { width: 300, height: 120, pad: 8 };
+
+/** The rating line as SVG: numbers only, labels via textContent (D12, D15). */
+function ratingGraph(points: number[]): SVGSVGElement {
+  const { width, height, pad } = GRAPH;
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Rating over recent matches");
+  const line = document.createElementNS(SVG, "polyline");
+  line.setAttribute("points", graphLine(points, width, height, pad).map(([x, y]) => `${x},${y}`).join(" "));
+  svg.append(line);
+  const label = (value: number, y: number, baseline: string) => {
+    const text = document.createElementNS(SVG, "text");
+    text.setAttribute("x", String(width - pad));
+    text.setAttribute("y", String(y));
+    text.setAttribute("text-anchor", "end");
+    text.setAttribute("dominant-baseline", baseline);
+    text.textContent = String(value);
+    svg.append(text);
+  };
+  const high = Math.max(...points);
+  const low = Math.min(...points);
+  label(high, pad, "hanging");
+  if (low !== high) label(low, height - pad, "auto");
+  return svg;
 }
