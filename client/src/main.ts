@@ -11,6 +11,7 @@ import { ownTracerLength } from "./game/arena";
 import { aimDir, cameraSpaceToWorld, EYE_HEIGHT } from "./game/aim";
 import { advance } from "./game/fixedStep";
 import { abilityFromWire, frameFor, traitFor, type Trait } from "./game/movement";
+import { BodyFeel } from "./game/bodyFeel";
 import { CameraFeel } from "./game/cameraFeel";
 import { diffMoves } from "./game/boardDiff";
 import { kingSquare } from "./game/board";
@@ -45,6 +46,8 @@ const conn = new Connection();
 
 /** First-person bob, landing dip, strafe roll and FOV kick (cosmetic). */
 const cameraFeel = new CameraFeel();
+/** The own body's motion, only for its landing dust (plan walk-dust D6). */
+const ownFeet = new BodyFeel();
 /** The match as this client sees it (pure; tested in clientMatch.test.ts). */
 const match = new ClientMatch();
 
@@ -468,6 +471,7 @@ function apply(effect: Effect): void {
       hud.setCrosshair(true);
       predictor.reset(effect.spawnPos);
       cameraFeel.reset();
+      ownFeet.reset();
       interp.clear();
       controls.yaw = effect.spawnYaw;
       controls.pitch = 0;
@@ -530,6 +534,7 @@ function apply(effect: Effect): void {
 function leaveFirstPerson(): void {
   predictor.dropPending();
   cameraFeel.reset();
+  ownFeet.reset();
   lastFeel = { offsetY: 0, roll: 0, fovDelta: 0 };
   interp.clear();
   duelBoxes = [];
@@ -608,11 +613,15 @@ function frame(now: number): void {
   // Frozen while paused; capped after a stall so the bob and the bodies'
   // animation don't jump (plan body-animation D9).
   const feelDt = match.paused ? 0 : Math.min(100, now - frameStart);
-  scene.sync(seen.entities, match.myId, feelDt);
+  scene.sync(seen.entities, match.myId, feelDt, now);
   if (match.myId !== undefined) {
     const feel = cameraFeel.update(predictor.state, controls.yaw, feelDt);
     lastFeel = feel;
-    scene.setView(predictor.drawn(frameStep.alpha), controls.yaw, controls.pitch, feel);
+    const drawn = predictor.drawn(frameStep.alpha);
+    scene.setView(drawn, controls.yaw, controls.pitch, feel);
+    // Own landings ring the feet with dust; own footsteps are off-screen (plan walk-dust D6).
+    ownFeet.update(drawn, controls.yaw, predictor.state.onGround, feelDt);
+    if (ownFeet.lastLanding !== null) scene.landing(drawn, ownFeet.lastLanding, now);
   }
   scene.render(now);
   const view = match.view(now);

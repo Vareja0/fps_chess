@@ -367,9 +367,10 @@ export class GameScene {
 
   /**
    * Sync meshes to entity states. `skip` hides the local player's body;
-   * `dtMs` steps the bodies' animation (0: frozen; plan body-animation D9).
+   * `dtMs` steps the bodies' animation (0: frozen; plan body-animation D9);
+   * `now` times their dust (plan walk-dust D6).
    */
-  sync(entities: EntityState[], skip?: NetId, dtMs = 0): void {
+  sync(entities: EntityState[], skip?: NetId, dtMs = 0, now = performance.now()): void {
     const seen = new Set<NetId>();
     for (const e of entities) {
       if (e.id === skip) continue;
@@ -385,6 +386,9 @@ export class GameScene {
       let feel = this.feels.get(e.id);
       if (!feel) this.feels.set(e.id, (feel = new BodyFeel()));
       applyBodyPose(mesh, feel.update(e.pos, e.yaw, e.on_ground, dtMs));
+      // Dust at its feet: each hop's touchdown and hard landings (plan walk-dust D6).
+      if (feel.lastStep) this.effects.footstep(e.pos, feel.lastStep, now);
+      if (feel.lastLanding !== null) this.effects.landing(e.pos, feel.lastLanding, now);
     }
     for (const [id, mesh] of this.meshes) {
       if (!seen.has(id)) {
@@ -393,6 +397,11 @@ export class GameScene {
         this.feels.delete(id);
       }
     }
+  }
+
+  /** A ring of dust where the own player landed (plan walk-dust D6). */
+  landing(feet: Vec3, fallSpeed: number, now = performance.now()): void {
+    this.effects.landing(feet, fallSpeed, now);
   }
 
   /** A shot's tracer from `origin` along `dir` for `length` (plan gunfire-effects D8). */
