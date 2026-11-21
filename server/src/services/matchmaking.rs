@@ -1,11 +1,13 @@
-//! Matchmaking: a first-come-first-served queue that pairs players two at a
-//! time into their own match. In memory, one server process.
+//! Matchmaking: one first-come-first-served queue per **Time control** that
+//! pairs players two at a time into their own match (plan time-controls D7).
+//! In memory, one server process.
 
 use std::{
     collections::{HashMap, VecDeque},
     sync::Mutex,
 };
 
+use shared::time_control::TimeControl;
 use tokio::sync::mpsc;
 
 use crate::{
@@ -17,7 +19,8 @@ use crate::{
 type Coin = Box<dyn Fn() -> bool + Send + Sync>;
 
 pub struct Matchmaker {
-    queue: Mutex<VecDeque<Seat>>,
+    /// One queue per time control; strict, never mixed (D7).
+    queues: Mutex<HashMap<TimeControl, VecDeque<Seat>>>,
     /// Rejoin token -> its match (ADR-0006). Weak, so it never keeps a match
     /// alive; routing data, not match state.
     rejoin: Mutex<HashMap<String, WeakMatchHandle>>,
@@ -36,18 +39,26 @@ impl Matchmaker {
     /// Matchmaker with a chosen coin (tests).
     pub fn with_coin(coin: impl Fn() -> bool + Send + Sync + 'static, storage: Storage) -> Self {
         Self {
-            queue: Mutex::new(VecDeque::new()),
+            queues: Mutex::new(HashMap::new()),
             rejoin: Mutex::new(HashMap::new()),
             coin: Box::new(coin),
             storage,
         }
     }
 
-    /// Queue a session. When two are waiting, start a match for them; the
-    /// match tells both sessions through `tx`. Must run inside tokio.
-    pub fn join(&self, session_id: String, who: Identity, tx: mpsc::Sender<SessionEvent>) {
+    /// Queue a session for `tc`. When two are waiting for it, start a match
+    /// for them under `tc`; the match tells both sessions through `tx`. Must
+    /// run inside tokio.
+    pub fn join(
+        &self,
+        session_id: String,
+        who: Identity,
+        tc: TimeControl,
+        tx: mpsc::Sender<SessionEvent>,
+    ) {
         let pair = {
-            let mut queue = self.queue.lock().expect("matchmaker queue poisoned");
+            let mut queues = self.queues.lock().expect("matchmaker queue poisoned");
+            let queue = queues.entry(tc).or_default();
             queue.push_back(Seat {
                 session_id,
                 name: who.display_name,
@@ -84,6 +95,7 @@ impl Matchmaker {
             tracing::info!(%match_id, white = %white.name, black = %black.name, "match started");
             let tokens = [white.rejoin_token.clone(), black.rejoin_token.clone()];
             let handle = Match::new(match_id, white, black)
+                .timed(tc)
                 .recording_to(self.storage.db.clone())
                 .spawn()
                 .downgrade();
@@ -108,10 +120,12 @@ impl Matchmaker {
     /// Take a session out of the queue. `true` if it was queued; `false` if
     /// it was not (or was already paired off — pairing happens inside `join`).
     pub fn leave(&self, session_id: &str) -> bool {
-        let mut queue = self.queue.lock().expect("matchmaker queue poisoned");
-        let before = queue.len();
-        queue.retain(|seat| seat.session_id != session_id);
-        queue.len() < before
+        let mut queues = self.queues.lock().expect("matchmaker queue poisoned");
+        queues.values_mut().any(|queue| {
+            let before = queue.len();
+            queue.retain(|seat| seat.session_id != session_id);
+            queue.len() < before
+        })
     }
 }
 
@@ -129,9 +143,57 @@ mod tests {
     };
 
     fn join(mm: &Matchmaker, session_id: &str, name: &str) -> mpsc::Receiver<SessionEvent> {
+        join_on(mm, session_id, name, TimeControl::DEFAULT)
+    }
+
+    /// Queue a guest for time control `tc`.
+    fn join_on(
+        mm: &Matchmaker,
+        session_id: &str,
+        name: &str,
+        tc: TimeControl,
+    ) -> mpsc::Receiver<SessionEvent> {
         let (tx, rx) = mpsc::channel(64);
-        mm.join(session_id.into(), auth::guest(name), tx);
+        mm.join(session_id.into(), auth::guest(name), tc, tx);
         rx
+    }
+
+    fn tc(id: &str) -> TimeControl {
+        id.parse().unwrap()
+    }
+
+    /// The time control of the match `rx` was paired into.
+    async fn paired_control(rx: &mut mpsc::Receiver<SessionEvent>) -> TimeControl {
+        assert!(matches!(next_event(rx).await, SessionEvent::Assigned(..)));
+        match next_event(rx).await {
+            SessionEvent::ToClient(ServerMessage::MatchStarted { time_control, .. }) => {
+                time_control
+            }
+            _ => panic!("second event must be MatchStarted"),
+        }
+    }
+
+    #[tokio::test]
+    async fn only_players_of_the_same_time_control_are_paired() {
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
+        let mut a = join_on(&mm, "a", "alice", tc("3+2"));
+        let mut b = join_on(&mm, "b", "bob", tc("5+0"));
+        assert_still_waiting(&mut a).await;
+        assert_still_waiting(&mut b).await;
+
+        let mut c = join_on(&mm, "c", "carol", tc("3+2"));
+        assert_eq!(paired_control(&mut a).await, tc("3+2"));
+        assert_eq!(paired_control(&mut c).await, tc("3+2"));
+        assert_still_waiting(&mut b).await;
+    }
+
+    #[tokio::test]
+    async fn leaving_works_from_any_time_controls_queue() {
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
+        let _a = join_on(&mm, "a", "alice", tc("1+0"));
+        assert!(mm.leave("a"));
+        let mut b = join_on(&mm, "b", "bob", tc("1+0"));
+        assert_still_waiting(&mut b).await;
     }
 
     /// Queue a session logged in as account `id`.
@@ -145,6 +207,7 @@ mod tests {
         mm.join(
             session_id.into(),
             auth::account(uuid::Uuid::from_u128(id), name.into()),
+            TimeControl::DEFAULT,
             tx,
         );
         rx

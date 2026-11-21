@@ -123,7 +123,7 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                     }
                 };
                 let reply = match (msg, &session) {
-                    (ClientMessage::Join { name, token, .. }, State::Idle) => {
+                    (ClientMessage::Join { name, token, time_control }, State::Idle) => {
                         match identify(&state, &name, token.as_deref()).await {
                             None => Some(ServerMessage::AuthFailed),
                             Some((who, account)) => {
@@ -135,7 +135,7 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                                 if !send(&mut sink, &welcome).await { break; }
                                 let (tx, events) = mpsc::channel(EVENT_BUFFER);
                                 session = State::Queued { events };
-                                state.matchmaker.join(session_id.clone(), who, tx);
+                                state.matchmaker.join(session_id.clone(), who, time_control, tx);
                                 None
                             }
                         }
