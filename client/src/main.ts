@@ -37,7 +37,7 @@ import { keyStorage } from "./game/keyStorage";
 import { authenticate, logout, parseAuth, type Auth } from "./net/auth";
 import { answerAction, lateLogoutSteps, type Answer } from "./net/answer";
 import { fetchHistory } from "./net/history";
-import { fetchProfile } from "./net/profile";
+import { fetchProfile, type Profile } from "./net/profile";
 
 const container = document.getElementById("app")!;
 const scene = new GameScene(container);
@@ -214,6 +214,7 @@ const menu = new Menu({
   onHistoryOpen: () => void openHistory(),
   onHistoryBack: () => menu.showMenu(storedName),
   onHomeShown: () => void openHome(),
+  onProfileOpen: () => void openProfile(),
   onSettingsOpen: () => settings,
   onSettings: (next) => {
     applySettings(next);
@@ -242,6 +243,7 @@ const EXPIRED_NOTE = "Login expired — play as guest";
 /** Numbers each open of a page, so a late answer can tell it was superseded. */
 let historySeq = 0;
 let homeSeq = 0;
+let profileSeq = 0;
 
 /** Judge one answer for `page` (D11) and run its outcome; `render` draws only that half. */
 function settle(
@@ -297,8 +299,7 @@ async function openHome(): Promise<void> {
     settle(result, request, "menu", homeSeq, () => {
       if (result.ok) {
         menu.showHomeStats(result.profile);
-        const { username, matches_played, matches_won, rating } = result.profile;
-        setAuth({ token: request.token, account: { username, matches_played, matches_won, rating } });
+        cacheProfile(request.token, result.profile);
       } else if (!result.expired) menu.showHomeStatsError(result.error);
     }),
   );
@@ -309,6 +310,26 @@ async function openHome(): Promise<void> {
     }),
   );
   await Promise.all([profile, recent]);
+}
+
+/** A rendered fresh profile refreshes the cached summary (D11; no fetch, `setAccount` writes no stats). */
+function cacheProfile(token: string, profile: Profile): void {
+  const { username, matches_played, matches_won, rating } = profile;
+  setAuth({ token, account: { username, matches_played, matches_won, rating } });
+}
+
+/** The Profile page: the fresh profile, each answer on its own (D7, D11). */
+async function openProfile(): Promise<void> {
+  if (!auth) return;
+  const request = { seq: ++profileSeq, token: auth.token };
+  menu.showProfileLoading(auth.account);
+  const result = await fetchProfile(request.token);
+  settle(result, request, "profile", profileSeq, () => {
+    if (result.ok) {
+      menu.showProfile(result.profile);
+      cacheProfile(request.token, result.profile);
+    } else if (!result.expired) menu.showProfileError(result.error);
+  });
 }
 
 /** Log in (cache the session), refresh its summary, or log out (`null`). */

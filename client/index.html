@@ -118,6 +118,11 @@
       #hub-bar #hub-play { background: var(--accent); color: var(--ink); border-color: var(--accent); }
       body.hub .screen { padding-top: var(--hub-h, 0px); box-sizing: border-box; overflow-y: auto; align-items: start; }
       body.hub .screen > .panel { margin: auto; }
+      /* Profile page (plan player-hub D14). */
+      #profile .panel { width: min(460px, calc(100vw - 32px)); max-width: none; }
+      #profile-name { color: var(--accent-2); overflow-wrap: anywhere; }
+      #profile-rating { font: 900 30px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+      #profile-record { font: 700 16px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
       /* Home (plan player-hub D13): the account's stats over Play, its last matches under it. */
       #home-stats { gap: 2px; }
       #home-name { color: var(--accent-2); font: 700 16px system-ui, sans-serif; }
@@ -197,6 +202,7 @@
     <nav id="hub-bar" class="hidden" aria-label="Player hub">
       <button id="hub-play">Play</button>
       <button data-page="menu">Home</button>
+      <button data-page="profile">Profile</button>
       <button data-page="history">History</button>
       <button data-page="howto">How to play</button>
       <button data-page="settings">Settings</button>
@@ -252,6 +258,16 @@
         <div id="history-status" class="note"></div>
         <ul id="history-list" class="match-list"></ul>
         <button id="history-back">Back</button>
+      </div>
+    </div>
+    <div id="profile" class="screen hidden">
+      <div class="panel">
+        <h1 id="profile-name"></h1>
+        <div id="profile-since" class="note"></div>
+        <div id="profile-rating"></div>
+        <div id="profile-record"></div>
+        <div id="profile-winrate" class="note"></div>
+        <div id="profile-status" class="note"></div>
       </div>
     </div>
     <div id="matchmaking" class="screen hidden">

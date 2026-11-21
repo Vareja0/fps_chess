@@ -7,7 +7,14 @@ import type { Settings } from "../game/settings";
 import type { Profile } from "../net/profile";
 import type { AccountSummary } from "../net/protocol";
 import { hubBar } from "./hub";
-import { accountRecordText, elapsedText, playedText, winRateText, type HistoryRow } from "./text";
+import {
+  accountRecordText,
+  elapsedText,
+  memberSinceText,
+  playedText,
+  winRateText,
+  type HistoryRow,
+} from "./text";
 
 const byId = (id: string) => document.getElementById(id)!;
 
@@ -24,6 +31,8 @@ export interface MenuHandlers {
   onHistoryBack(): void;
   /** Home just showed for a logged-in account: fetch its fresh stats (plan player-hub D6). */
   onHomeShown(): void;
+  /** Profile pressed in the hub bar (D7). */
+  onProfileOpen(): void;
   /** Cancel pressed on the matchmaking screen. */
   onCancelQueue(): void;
   /** The settings to show when the settings screen opens. */
@@ -33,7 +42,7 @@ export interface MenuHandlers {
 }
 
 export class Menu {
-  private screens = ["menu", "howto", "history", "matchmaking", "splash", "rejoining", "settings"].map(byId);
+  private screens = ["menu", "profile", "howto", "history", "matchmaking", "splash", "rejoining", "settings"].map(byId);
   private status = byId("status");
   private menu = byId("menu");
   private nameInput = byId("menu-name") as HTMLInputElement;
@@ -63,6 +72,13 @@ export class Menu {
   private homeRecentBox = byId("home-recent-box");
   private homeRecentStatus = byId("home-recent-status");
   private homeRecent = byId("home-recent");
+  private profile = byId("profile");
+  private profileName = byId("profile-name");
+  private profileSince = byId("profile-since");
+  private profileRating = byId("profile-rating");
+  private profileRecord = byId("profile-record");
+  private profileWinRate = byId("profile-winrate");
+  private profileStatus = byId("profile-status");
   private login = byId("menu-login") as HTMLFormElement;
   private loginUser = byId("login-user") as HTMLInputElement;
   private loginPass = byId("login-pass") as HTMLInputElement;
@@ -107,6 +123,7 @@ export class Menu {
     byId("hub-logout").addEventListener("click", () => h.onLogout());
     const pages: Record<string, () => void> = {
       menu: () => this.showMenu(),
+      profile: () => h.onProfileOpen(),
       history: () => h.onHistoryOpen(),
       howto: () => this.showOnly(this.byScreen("howto")),
       settings: () => this.showSettings(h.onSettingsOpen()),
@@ -265,6 +282,32 @@ export class Menu {
   showHomeRecentError(text: string): void {
     this.homeRecent.replaceChildren();
     this.homeRecentStatus.textContent = text;
+  }
+
+  /** The Profile page with what the cache knows, while the fresh profile loads (D7). */
+  showProfileLoading(cached: AccountSummary): void {
+    this.profileName.textContent = cached.username;
+    this.profileSince.textContent = "Member since —";
+    this.profileRating.textContent = `Rating ${cached.rating}`;
+    this.profileRecord.textContent = "—";
+    this.profileWinRate.textContent = "— win rate";
+    this.profileStatus.textContent = "Loading…";
+    this.showOnly(this.profile);
+  }
+
+  /** The fresh profile (D10, D14). */
+  showProfile(p: Profile): void {
+    this.profileName.textContent = p.username;
+    this.profileSince.textContent = `Member since ${memberSinceText(p.member_since)}`;
+    this.profileRating.textContent = `Rating ${p.rating}`;
+    this.profileRecord.textContent = accountRecordText(p);
+    this.profileWinRate.textContent = `${playedText(p.matches_played)} · ${winRateText(p)} win rate`;
+    this.profileStatus.textContent = "";
+  }
+
+  /** Either half failed: its reason in the status line; the rest stays (D11). */
+  showProfileError(text: string): void {
+    this.profileStatus.textContent = text;
   }
 
   /** The History screen, empty, while its list loads (D6). */
