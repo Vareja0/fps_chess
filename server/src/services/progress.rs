@@ -165,8 +165,8 @@ pub async fn record_result(db: &sqlx::PgPool, done: FinishedMatch) -> sqlx::Resu
     sqlx::query(
         "INSERT INTO matches (id, white_account, black_account, white_name, black_name, \
          white_rating_before, white_rating_after, black_rating_before, black_rating_after, \
-         winner, reason, started_at, finished_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+         winner, reason, started_at, finished_at, time_control) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
     )
     .bind(match_id)
     .bind(white.account)
@@ -181,6 +181,7 @@ pub async fn record_result(db: &sqlx::PgPool, done: FinishedMatch) -> sqlx::Resu
     .bind(reason)
     .bind(done.started_at)
     .bind(done.finished_at)
+    .bind(done.time_control.to_string())
     .execute(&mut *tx)
     .await?;
     for (duel, seq) in done.duels.iter().zip(1_i16..) {

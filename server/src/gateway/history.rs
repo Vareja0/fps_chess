@@ -170,6 +170,7 @@ mod tests {
             },
             started_at: Utc.with_ymd_and_hms(2026, 11, 21, 9, 0, 0).unwrap(),
             finished_at: Utc.with_ymd_and_hms(2026, 11, 21, 10, minute, 0).unwrap(),
+            time_control: "3+2".into(),
         }
     }
 
@@ -426,6 +427,7 @@ mod tests {
             (json!(id(1)), json!("black"))
         );
         assert_eq!(body["result"], "loss");
+        assert_eq!(body["time_control"], "3+2");
         let duels = body["duels"].as_array().unwrap();
         assert_eq!(duels.len(), 2);
         assert_eq!(

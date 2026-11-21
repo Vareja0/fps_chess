@@ -33,6 +33,9 @@ pub struct MatchRecord {
     pub result: GameResult,
     pub started_at: DateTime<Utc>,
     pub finished_at: DateTime<Utc>,
+    /// Its **Time control** id as stored (`"3+2"`); plain text, so a dropped
+    /// preset never hides a match (plan time-controls D13).
+    pub time_control: String,
 }
 
 /// The match **Result** seen from one side (D7).
@@ -65,6 +68,7 @@ pub struct HistoryEntry {
     pub rating_after: Option<i32>,
     pub started_at: DateTime<Utc>,
     pub finished_at: DateTime<Utc>,
+    pub time_control: String,
 }
 
 /// `record` as `account` sees it; `None` if the account played neither
@@ -95,6 +99,7 @@ pub fn entry_for(account: Uuid, record: &MatchRecord) -> Option<HistoryEntry> {
         rating_after: me.rating_after,
         started_at: record.started_at,
         finished_at: record.finished_at,
+        time_control: record.time_control.clone(),
     })
 }
 
@@ -461,7 +466,7 @@ impl PgMatchHistoryStore {
 
 const MATCH_COLUMNS: &str = "id, white_account, black_account, white_name, black_name, \
      white_rating_before, white_rating_after, black_rating_before, black_rating_after, \
-     winner, reason, started_at, finished_at";
+     winner, reason, started_at, finished_at, time_control";
 
 fn unavailable(e: sqlx::Error) -> HistoryUnavailable {
     tracing::error!(error = %e, "reading match history failed");
@@ -484,6 +489,7 @@ struct Row {
     reason: String,
     started_at: DateTime<Utc>,
     finished_at: DateTime<Utc>,
+    time_control: String,
 }
 
 impl Row {
@@ -507,6 +513,7 @@ impl Row {
             result,
             started_at: self.started_at,
             finished_at: self.finished_at,
+            time_control: self.time_control,
         })
     }
 }
@@ -666,6 +673,7 @@ mod tests {
             },
             started_at: Utc.with_ymd_and_hms(2026, 11, 21, 10, 0, 0).unwrap(),
             finished_at: Utc.with_ymd_and_hms(2026, 11, 21, 10, 12, 30).unwrap(),
+            time_control: "3+2".into(),
         }
     }
 
@@ -750,8 +758,33 @@ mod tests {
                 "rating_after": 1216,
                 "started_at": "2026-11-21T10:00:00Z",
                 "finished_at": "2026-11-21T10:12:30Z",
+                "time_control": "3+2",
             })
         );
+    }
+
+    /// A stored control that is no preset (any more) is kept as is, never
+    /// skipped (plan time-controls D13).
+    #[test]
+    fn a_row_keeps_whatever_time_control_it_stored() {
+        let record = neo_beats_trinity();
+        let row = Row {
+            id: record.id,
+            white_account: Some(NEO),
+            black_account: Some(TRINITY),
+            white_name: "neo".into(),
+            black_name: "trinity".into(),
+            white_rating_before: Some(1200),
+            white_rating_after: Some(1216),
+            black_rating_before: Some(1200),
+            black_rating_after: Some(1184),
+            winner: Some("white".into()),
+            reason: "checkmate".into(),
+            started_at: record.started_at,
+            finished_at: record.finished_at,
+            time_control: "4+0".into(),
+        };
+        assert_eq!(row.record().unwrap().time_control, "4+0");
     }
 
     const ALL_REASONS: [ResultReason; 11] = [
@@ -965,6 +998,7 @@ mod tests {
                 "rating_after": 1216,
                 "started_at": "2026-11-21T10:00:00Z",
                 "finished_at": "2026-11-21T10:12:30Z",
+                "time_control": "3+2",
                 "duels": [{
                     "order": 1,
                     "move": {
