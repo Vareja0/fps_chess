@@ -1105,6 +1105,104 @@ async fn a_king_exposed_by_a_failed_capture_is_taken_without_a_duel() {
     );
 }
 
+/// `start_from` under `tc`.
+async fn start_timed_from(fen: &str, tc: TimeControl) -> (MatchHandle, Rx, Rx) {
+    let (white, mut rw) = seat("w", "alice");
+    let (black, mut rb) = seat("b", "bob");
+    let h = Match::with_game("m1".into(), white, black, ChessGame::from_fen(fen))
+        .timed(tc)
+        .spawn();
+    started(&mut rw, Color::White, "bob").await;
+    started(&mut rb, Color::Black, "alice").await;
+    (h, rw, rb)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_quiet_move_earns_the_increment() {
+    let (h, mut rw, _rb) = start_timed_from(
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        blitz(),
+    )
+    .await;
+    advance(Duration::from_secs(5)).await;
+    propose(&h, "w", "e2e4").await;
+    assert_eq!(
+        next_state(&mut rw).await.clocks,
+        Clocks {
+            white_ms: 177_000,
+            black_ms: 180_000,
+            running: Some(Color::Black),
+        }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_capture_earns_the_increment_once_when_its_duel_starts() {
+    let (h, mut rw, mut rb) = start_timed_from("k7/8/8/3p4/4P3/8/8/4K3 w - - 0 1", blitz()).await;
+    advance(Duration::from_secs(4)).await;
+    let duel = white_captures(&h, &mut rw, &mut rb, "e4d5").await;
+    assert_eq!(duel.clocks.white_ms, 178_000);
+    assert_eq!(duel.clocks.running, None);
+    let after = until_chess_state(&mut rw).await; // the duel times out
+    assert_eq!(
+        after.clocks.white_ms, 178_000,
+        "no increment after the duel"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_mating_move_earns_no_increment() {
+    let (h, mut rw, _rb) = start_timed_from("k7/8/1K6/8/8/8/8/7R w - - 0 1", blitz()).await;
+    advance(Duration::from_secs(5)).await;
+    propose(&h, "w", "h1h8").await;
+    let last = next_state(&mut rw).await;
+    assert_eq!(last.clocks.white_ms, 175_000);
+    assert_eq!(expect_ended(&mut rw).await.reason, ResultReason::Checkmate);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_king_capture_earns_no_increment() {
+    // White's knight fails to take the checking rook; black then takes the
+    // exposed king (as in `a_king_exposed_by_a_failed_capture_...`).
+    let (h, mut rw, mut rb) = start_timed_from("k7/8/8/4r3/2N5/8/8/4K3 w - - 0 1", blitz()).await;
+    white_captures(&h, &mut rw, &mut rb, "c4e5").await;
+    win_duel(&h, "b", 1).await;
+    expect_duel_ended(&mut rb).await;
+    next_state(&mut rb).await;
+    advance(Duration::from_secs(3)).await;
+    propose(&h, "b", "e5e1").await;
+    let last = next_state(&mut rb).await;
+    assert_eq!(last.clocks.black_ms, 177_000);
+    assert_eq!(
+        expect_ended(&mut rb).await.reason,
+        ResultReason::KingCapture
+    );
+}
+
+#[test]
+fn the_increment_never_rescues_a_fallen_flag() {
+    let (white, _rw) = seat("w", "alice");
+    let (black, _rb) = seat("b", "bob");
+    let mut m = Match::new("m1".into(), white, black).timed(blitz());
+    let t0 = Instant::now();
+    m.clocks.start(Color::White, t0);
+    let flow = m.handle(
+        MatchCommand::ProposeMove {
+            session_id: "w".into(),
+            mv: mv("e2e4"),
+        },
+        t0 + Duration::from_secs(181),
+    );
+    assert!(matches!(
+        flow,
+        Flow::End(Some(GameResult {
+            winner: Some(Color::Black),
+            reason: ResultReason::Timeout
+        }))
+    ));
+    assert_eq!(m.game.board(), Board::standard());
+}
+
 #[tokio::test(start_paused = true)]
 async fn en_passant_is_a_duel_against_the_pawn_taken() {
     let (h, mut rw, mut rb) = start_both().await;

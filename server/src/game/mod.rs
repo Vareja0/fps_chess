@@ -204,6 +204,11 @@ impl Clocks {
         self.running = Some((side, now));
     }
 
+    /// Give `side` extra time (the **Increment**, plan time-controls D5).
+    fn add(&mut self, side: Color, extra: Duration) {
+        self.remaining[index(side)] += extra;
+    }
+
     /// When the running clock reaches zero.
     fn deadline(&self) -> Option<Instant> {
         self.running
@@ -788,6 +793,10 @@ impl Match {
             .play(&mv, None)
             .expect("move was checked legal just above");
         self.clocks.stop(now);
+        // A move that ends the game earns nothing (plan time-controls D5).
+        if self.game.result().is_none() {
+            self.clocks.add(side, self.time_control.increment());
+        }
         self.after_move(now)
     }
 
@@ -813,6 +822,10 @@ impl Match {
         now: Instant,
     ) -> Flow {
         self.clocks.stop(now);
+        // The capture is accepted: its increment now, before the duel and
+        // whoever wins it (plan time-controls D5).
+        self.clocks
+            .add(self.game.side_to_move(), self.time_control.increment());
         let entrants = [Color::White, Color::Black].map(|side| {
             let client = &self.clients[&side];
             let net_id = self.next_net_id;
