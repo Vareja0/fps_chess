@@ -41,8 +41,11 @@ The more valuable the piece, the better its gun, and each piece moves in the due
   like king and bishop against king are not drawn, because a duel can still decide them.
 - Server validates every move; clients only propose moves.
 - Played on the 3D board (`chess-set.glb`). Camera is a free/orbit view over the board, not first person.
-- **Chess clock**: 10 minutes per side, no increment. The clock runs only in the chess phase and is
-  paused during duels. Running out of time loses the game (standard chess flag rules).
+- **Chess clock**: each side starts with the match's **Time control** minutes, picked before Play from the
+  presets 1+0, 2+1 (Bullet), 3+0, 3+2, 5+0 (Blitz), 10+0 (default), 15+10 (Rapid); players are paired only with
+  someone who picked the same one. The **Increment** is added to the mover's clock when a move is accepted (a
+  capture gets it when its duel starts; a move that ends the game gets none). The clock runs only in the chess
+  phase and is paused during duels. Running out of time loses the game (standard chess flag rules).
 - Offering a draw works as in normal chess, during the chess phase. Resigning is allowed at any time,
   including during a duel.
 
