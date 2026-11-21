@@ -95,6 +95,8 @@
       #crosshair.weapon-shotgun.hit { background: transparent; border-color: var(--accent); }
       /* Menu screens (plan interface D3): angular dark panels over the rendered scene. */
       .screen { position: fixed; inset: 0; display: grid; place-items: center; z-index: 10; background: radial-gradient(ellipse at center, rgba(29, 18, 51, .35), rgba(5, 4, 8, .75)); }
+      /* Full pages (plan player-hub D20): the menu is the first thing seen; the board only once a match is on. */
+      .screen.page { background: radial-gradient(ellipse at top, var(--panel-2), var(--bg) 70%); }
       .screen.hidden { display: none; }
       .screen .panel { background: linear-gradient(160deg, var(--panel-2), var(--panel) 60%); color: var(--text); border: 1px solid var(--line); border-top: 3px solid var(--accent); clip-path: var(--cut); padding: 28px 36px; display: flex; flex-direction: column; gap: 14px; align-items: center; min-width: 300px; max-width: 520px; }
       .screen h1 { margin: 0; font: 900 42px/1.05 system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--text); text-shadow: 2px 2px 0 var(--accent), -1px -1px 0 var(--ink); }
@@ -214,7 +216,7 @@
       <button id="hub-logout">Log out</button>
     </nav>
     <div id="overlay">Click to play (WASD + mouse)</div>
-    <div id="menu" class="screen hidden">
+    <div id="menu" class="screen page hidden">
       <div class="panel">
         <h1>FPS Chess</h1>
         <div id="menu-guest" class="group">
@@ -246,7 +248,7 @@
         <div id="menu-note" class="note"></div>
       </div>
     </div>
-    <div id="howto" class="screen hidden">
+    <div id="howto" class="screen page hidden">
       <div class="panel">
         <h1>How to play</h1>
         <p class="body">Chess as usual — click a piece, then a highlighted square — but every capture is a
@@ -257,7 +259,7 @@
         <button id="howto-back">Back</button>
       </div>
     </div>
-    <div id="history" class="screen hidden">
+    <div id="history" class="screen page hidden">
       <div class="panel">
         <h1>History</h1>
         <div id="history-status" class="note"></div>
@@ -265,7 +267,7 @@
         <button id="history-back">Back</button>
       </div>
     </div>
-    <div id="profile" class="screen hidden">
+    <div id="profile" class="screen page hidden">
       <div class="panel">
         <h1 id="profile-name"></h1>
         <div id="profile-since" class="note"></div>
@@ -276,15 +278,15 @@
         <div id="profile-status" class="note"></div>
       </div>
     </div>
-    <div id="matchmaking" class="screen hidden">
+    <div id="matchmaking" class="screen page hidden">
       <div class="panel">
         <div>Looking for an opponent… <span id="mm-time">0:00</span></div>
         <button id="mm-cancel">Cancel</button>
       </div>
     </div>
-    <div id="splash" class="screen hidden"><div class="panel" id="splash-text"></div></div>
+    <div id="splash" class="screen page hidden"><div class="panel" id="splash-text"></div></div>
     <div id="rejoining" class="screen hidden"><div class="panel">Rejoining match…</div></div>
-    <div id="settings" class="screen hidden">
+    <div id="settings" class="screen page hidden">
       <div class="panel">
         <h1>Settings</h1>
         <label>Mouse sensitivity <span id="set-sens-val"></span>

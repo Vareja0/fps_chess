@@ -7,7 +7,7 @@ import type { Settings } from "../game/settings";
 import type { Profile } from "../net/profile";
 import type { AccountSummary } from "../net/protocol";
 import { graphLine } from "./graph";
-import { hubBar } from "./hub";
+import { coversGame, hubBar } from "./hub";
 import {
   accountRecordText,
   elapsedText,
@@ -343,6 +343,11 @@ export class Menu {
   showHistoryError(text: string): void {
     this.historyList.replaceChildren();
     this.historyStatus.textContent = text;
+  }
+
+  /** A full page hides the game: the scene need not render (D20). */
+  coversGame(): boolean {
+    return coversGame(this.showing());
   }
 
   /** The id of the screen showing, or `null` (the game). */

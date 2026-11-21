@@ -751,7 +751,8 @@ function frame(now: number): void {
     ownFeet.update(drawn, controls.yaw, predictor.state.onGround, feelDt);
     if (ownFeet.lastLanding !== null) scene.landing(drawn, ownFeet.lastLanding, now);
   }
-  scene.render(now);
+  // Behind a full page (the hub, matchmaking, the splash) nothing of the game shows: skip the draw (player-hub D20).
+  if (!menu.coversGame()) scene.render(now);
   const view = match.view(now);
   // Null clears the line: the player cards replaced it, so it is not rewritten every frame (plan hud, D12).
   hud.setStatus(view.status ?? "");

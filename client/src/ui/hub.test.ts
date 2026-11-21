@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { hubBar } from "./hub";
+import { coversGame, hubBar } from "./hub";
 
 const PAGES = ["menu", "profile", "history", "howto", "settings"];
 
@@ -13,5 +13,18 @@ describe("hubBar (plan player-hub P6)", () => {
     for (const screen of ["matchmaking", "splash", "rejoining", null]) {
       expect(hubBar(screen, true)).toEqual({ visible: false, current: null });
     }
+  });
+});
+
+describe("coversGame (plan player-hub P8)", () => {
+  test("menu pages, matchmaking and the splash are full pages: the board is not shown", () => {
+    for (const screen of ["menu", "profile", "history", "howto", "settings", "matchmaking", "splash"]) {
+      expect(coversGame(screen)).toBe(true);
+    }
+  });
+
+  test("in a match (no screen) or rejoining it, the game shows", () => {
+    expect(coversGame(null)).toBe(false);
+    expect(coversGame("rejoining")).toBe(false);
   });
 });
