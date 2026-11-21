@@ -2,6 +2,7 @@
 // player bodies and highlight materials, in the cartoon look
 // (plan: docs/plans/cartoon-look.md, D1, D4, D5, D11).
 import * as THREE from "three";
+import type { BodyPose } from "../game/bodyFeel";
 import type { Arena, Color, PieceKind, Square, WeaponKind } from "../net/protocol";
 import { SQUARE_SIZE } from "../net/protocol";
 import { HIGHLIGHT, PALETTE, TARGET_OPACITY, TILE_OPACITY } from "./palette";
@@ -124,6 +125,19 @@ export function duelBody(template: THREE.Object3D | null, kind: PieceKind, color
   body.userData.pose = pose;
   body.position.y = TILE_TOP; // feet on the board surface (#21)
   return body;
+}
+
+/**
+ * Pose a duel body (plan body-animation D9): its pose group is lifted, its
+ * top tipped forward (towards −z, the facing at yaw 0) and right (+x), and
+ * scaled, about the feet. A body without a pose group is left alone.
+ */
+export function applyBodyPose(body: THREE.Object3D, p: BodyPose): void {
+  const pose = body.userData.pose as THREE.Object3D | undefined;
+  if (!pose) return;
+  pose.position.y = p.offsetY;
+  pose.rotation.set(-p.forward, 0, -p.right);
+  pose.scale.set(p.scaleXZ, p.scaleY, p.scaleXZ);
 }
 
 const tints = new Map<number, THREE.MeshBasicMaterial>();

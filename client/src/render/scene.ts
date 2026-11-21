@@ -21,6 +21,7 @@ import {
   pieceColor,
   placeholderPiece,
   boardFrameMaterial,
+  applyBodyPose,
   duelBody,
   kickOffset,
   weaponMesh,
@@ -393,13 +394,7 @@ export class GameScene {
       mesh.rotation.y = e.yaw;
       let feel = this.feels.get(e.id);
       if (!feel) this.feels.set(e.id, (feel = new BodyFeel()));
-      const pose = mesh.userData.pose as THREE.Object3D | undefined;
-      const p = feel.update(e.pos, e.yaw, e.on_ground, dtMs);
-      if (pose) {
-        pose.position.y = p.offsetY;
-        pose.rotation.set(-p.forward, 0, -p.right);
-        pose.scale.set(p.scaleXZ, p.scaleY, p.scaleXZ);
-      }
+      applyBodyPose(mesh, feel.update(e.pos, e.yaw, e.on_ground, dtMs));
     }
     for (const [id, mesh] of this.meshes) {
       if (!seen.has(id)) {

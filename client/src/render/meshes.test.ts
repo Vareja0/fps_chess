@@ -7,6 +7,7 @@ import {
   buildArenaModel,
   disposeBlockout,
   buildBoard,
+  applyBodyPose,
   duelBody,
   kickOffset,
   weaponMesh,
@@ -121,6 +122,26 @@ describe("duel bodies", () => {
     pose.scale.set(1, 0.88, 1);
     expect(height(body).h).toBeCloseTo(1.8 * 0.88, 5);
     expect(height(body).min).toBeCloseTo(TILE_TOP, 5); // squashed towards the feet
+  });
+
+  test("B13: a pose lifts the body, tips its top forward (−z at yaw 0) and right (+x), and scales it", () => {
+    const top = (pose: Parameters<typeof applyBodyPose>[1]) => {
+      const body = duelBody(tall(3.3), "king", "black");
+      applyBodyPose(body, pose);
+      body.updateMatrixWorld(true);
+      return new THREE.Box3().setFromObject(body);
+    };
+    const still = { offsetY: 0, forward: 0, right: 0, scaleY: 1, scaleXZ: 1 };
+    const base = top(still);
+    expect(top({ ...still, offsetY: 0.1 }).min.y).toBeCloseTo(base.min.y + 0.1, 5);
+    const fwd = top({ ...still, forward: 0.2 });
+    expect(fwd.min.z).toBeLessThan(base.min.z - 0.1); // the top swings towards −z
+    expect(fwd.max.z).toBeLessThan(base.max.z + 0.1);
+    const right = top({ ...still, right: 0.2 });
+    expect(right.max.x).toBeGreaterThan(base.max.x + 0.1); // the top swings towards +x
+    const squashed = top({ ...still, scaleY: 0.88, scaleXZ: 1 / Math.sqrt(0.88) });
+    expect(squashed.max.y - squashed.min.y).toBeCloseTo(1.8 * 0.88, 5);
+    expect(squashed.max.x - squashed.min.x).toBeGreaterThan(base.max.x - base.min.x);
   });
 
   test("without the chess set, the placeholder shape stands in", () => {
