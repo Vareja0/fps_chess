@@ -67,6 +67,29 @@ describe("Effects flash shape (plan gunfire-effects D1)", () => {
     });
   });
 
+  test("E1: flat layers are stacked by draw order, not depth (no z-fighting at range)", () => {
+    const fx = effects();
+    const flash = fx.flash(world([0, 1, 0], [0, 0, -1]), "pistol", 0);
+    const order = ["ink", "outer", "mid", "core"].map((n) => mesh(flash, n));
+    for (let k = 1; k < order.length; k++) expect(order[k].renderOrder).toBeGreaterThan(order[k - 1].renderOrder);
+    const layered: THREE.Mesh[] = [];
+    fx.group.traverse((o) => o instanceof THREE.Mesh && o.name !== "puff" && layered.push(o));
+    for (const m of layered) {
+      expect((m.material as THREE.Material).depthWrite).toBe(false);
+      expect(m.renderOrder).toBeGreaterThan(0);
+    }
+    for (const f of part(flash, "flares").children) {
+      const [ink, outer] = f.children as THREE.Mesh[];
+      expect(outer.renderOrder).toBeGreaterThan(ink.renderOrder);
+    }
+    fx.impact([0, 0, 0], [0, 0, -1], { type: "body", color: 0x123456 }, "pistol", 0);
+    const spark = fx.group.getObjectByName("spark")!;
+    const face = mesh(spark, "face");
+    const ink = spark.children.find((c) => c !== face) as THREE.Mesh;
+    expect(face.renderOrder).toBeGreaterThan(ink.renderOrder);
+    expect((face.material as THREE.Material).depthWrite).toBe(false);
+  });
+
   test("E2: each shot gets its own bumps; a seed repeats them", () => {
     const shape = (seed: number) => rim(mesh(effects(seed).flash(world([0, 0, 0], [0, 0, -1]), "pistol", 0), "outer")).map((v) => v.r);
     expect(shape(1)).toEqual(shape(1));
@@ -288,6 +311,15 @@ describe("Effects impacts (plan gunfire-effects D9–D11)", () => {
       expect(face.color.getHex()).toBe(0x6e2a3a);
     }
     expect(visibleNamed(fx, "puff")).toHaveLength(0);
+  });
+
+  test("E11: an item past its time is free again even if no frame ran", () => {
+    const fx = effects();
+    const first = fx.tracer([0, 1, 0], [0, 0, -1], 10, 0);
+    const busy = Array.from({ length: 23 }, (_, k) => fx.tracer([0, 1, 0], [0, 0, -1], 10, 1 + k));
+    expect(busy).not.toContain(first);
+    // 80 ms after the first, it is the one taken; the others are still showing.
+    expect(fx.tracer([0, 1, 0], [0, 0, -1], 10, 80)).toBe(first);
   });
 
   test("E11: pools never grow; clear() hides everything and darkens the light", () => {

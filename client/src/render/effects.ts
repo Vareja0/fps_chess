@@ -34,7 +34,11 @@ const FLASH_POOL = 4;
 /** Where a flash is: a world point and direction, or a point on an object (the own gun, shooting along its −z; D5). */
 export type FlashSource = { type: "world"; at: Vec3; dir: Vec3 } | { type: "attached"; obj: THREE.Object3D; local: Vec3 };
 
-const basic = (color: number) => noOutline(new THREE.MeshBasicMaterial({ color }));
+/**
+ * Flat, unlit, no depth writes: stacked layers are ordered by `renderOrder`
+ * (LAYER), not by depth gaps, which would fight at duel range (review).
+ */
+const basic = (color: number) => noOutline(new THREE.MeshBasicMaterial({ color, depthWrite: false }));
 const MATERIALS = {
   ink: basic(PALETTE.outline),
   outer: basic(EFFECTS.flash),
@@ -52,33 +56,36 @@ function fanGeometry(): THREE.BufferGeometry {
   return g;
 }
 
-/** Set a fan's rim to radius `r(θ)` at `z`. */
-function setRim(g: THREE.BufferGeometry, r: (theta: number) => number, z: number): void {
+/** Set a fan's rim to the points `at(θ)` (its centre stays at the origin). */
+function setFan(g: THREE.BufferGeometry, at: (theta: number) => [number, number]): void {
   const pos = g.getAttribute("position") as THREE.BufferAttribute;
-  pos.setXYZ(0, 0, 0, z);
+  pos.setXYZ(0, 0, 0, 0);
   for (let i = 0; i < SEGMENTS; i++) {
-    const theta = (2 * Math.PI * i) / SEGMENTS;
-    pos.setXYZ(1 + i, r(theta) * Math.cos(theta), r(theta) * Math.sin(theta), z);
+    const [x, y] = at((2 * Math.PI * i) / SEGMENTS);
+    pos.setXYZ(1 + i, x, y, 0);
   }
   pos.needsUpdate = true;
   g.computeBoundingSphere();
 }
 
+/** Set a fan's rim to radius `r(θ)`. */
+const setRim = (g: THREE.BufferGeometry, r: (theta: number) => number) =>
+  setFan(g, (t) => [r(t) * Math.cos(t), r(t) * Math.sin(t)]);
+
 /** An ellipse fan, `a` along x from its centre, `b` across (D3). */
-function ellipse(a: number, b: number, z: number): THREE.BufferGeometry {
+function ellipse(a: number, b: number): THREE.BufferGeometry {
   const g = fanGeometry();
-  const pos = g.getAttribute("position") as THREE.BufferAttribute;
-  pos.setXYZ(0, 0, 0, z);
-  for (let i = 0; i < SEGMENTS; i++) {
-    const theta = (2 * Math.PI * i) / SEGMENTS;
-    pos.setXYZ(1 + i, a * Math.cos(theta), b * Math.sin(theta), z);
-  }
-  g.computeBoundingSphere();
+  setFan(g, (t) => [a * Math.cos(t), b * Math.sin(t)]);
   return g;
 }
 
-/** Layer depths in the bang's frame, so the flat layers never fight (front: core). */
-const Z = { ink: -0.003, outer: 0, mid: 0.003, core: 0.006 };
+/** Draw order of the flat layers, back to front (after the scene's opaque meshes). */
+const LAYER = { ink: 1, outer: 2, mid: 3, core: 4 };
+/** A mesh drawn as layer `layer`. */
+function layer<M extends THREE.Mesh>(m: M, at: keyof typeof LAYER): M {
+  m.renderOrder = LAYER[at];
+  return m;
+}
 
 /** A flare: an ellipse of length `len` and width `wid` (bang radii) from the bang's centre at angle `angle`, inked. */
 function flare(len: number, wid: number, angle: number): THREE.Object3D {
@@ -86,8 +93,8 @@ function flare(len: number, wid: number, angle: number): THREE.Object3D {
   g.name = "flare";
   const a = len / 2;
   const b = wid / 2;
-  const ink = new THREE.Mesh(ellipse(a + INK_MARGIN, b + INK_MARGIN, Z.ink), MATERIALS.ink);
-  const outer = new THREE.Mesh(ellipse(a, b, Z.outer), MATERIALS.outer);
+  const ink = layer(new THREE.Mesh(ellipse(a + INK_MARGIN, b + INK_MARGIN), MATERIALS.ink), "ink");
+  const outer = layer(new THREE.Mesh(ellipse(a, b), MATERIALS.outer), "outer");
   g.add(ink, outer);
   g.rotation.z = angle;
   g.position.set(a * Math.cos(angle), a * Math.sin(angle), 0);
@@ -96,7 +103,7 @@ function flare(len: number, wid: number, angle: number): THREE.Object3D {
 
 const CORE_GEOMETRY = (() => {
   const g = fanGeometry();
-  setRim(g, () => CORE_SCALE, Z.core);
+  setRim(g, () => CORE_SCALE);
   return g;
 })();
 /** The three flares, in a group whose x is the shot direction (D3). */
@@ -126,11 +133,11 @@ interface Flash {
 function makeFlash(): Flash {
   const geometry = { ink: fanGeometry(), outer: fanGeometry(), mid: fanGeometry() };
   const named = (m: THREE.Mesh, name: string) => ((m.name = name), m);
-  const core = named(new THREE.Mesh(CORE_GEOMETRY, MATERIALS.core), "core");
+  const core = named(layer(new THREE.Mesh(CORE_GEOMETRY, MATERIALS.core), "core"), "core");
   const spin = new THREE.Group().add(
-    named(new THREE.Mesh(geometry.ink, MATERIALS.ink), "ink"),
-    named(new THREE.Mesh(geometry.outer, MATERIALS.outer), "outer"),
-    named(new THREE.Mesh(geometry.mid, MATERIALS.mid), "mid"),
+    named(layer(new THREE.Mesh(geometry.ink, MATERIALS.ink), "ink"), "ink"),
+    named(layer(new THREE.Mesh(geometry.outer, MATERIALS.outer), "outer"), "outer"),
+    named(layer(new THREE.Mesh(geometry.mid, MATERIALS.mid), "mid"), "mid"),
     core,
   );
   spin.name = "spin";
@@ -178,16 +185,16 @@ export type ImpactOn = { type: "world" } | { type: "body"; color: number };
 
 /** A unit strip along x from 0 to 1, y from −½ to ½. */
 const STRIP = new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0);
-const TRACER_MATERIAL = noOutline(new THREE.MeshBasicMaterial({ color: EFFECTS.tracer, side: THREE.DoubleSide }));
+const TRACER_MATERIAL = noOutline(new THREE.MeshBasicMaterial({ color: EFFECTS.tracer, side: THREE.DoubleSide, depthWrite: false }));
 
-/** A 4-point star of radius 1 at `z`. */
-function starGeometry(z: number): THREE.BufferGeometry {
+/** A flat 4-point star of radius 1. */
+function starGeometry(): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
-  const pos: number[] = [0, 0, z];
+  const pos: number[] = [0, 0, 0];
   for (let i = 0; i < 8; i++) {
     const a = (Math.PI * i) / 4;
     const r = i % 2 === 0 ? 1 : 0.35;
-    pos.push(r * Math.cos(a), r * Math.sin(a), z);
+    pos.push(r * Math.cos(a), r * Math.sin(a), 0);
   }
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   const index: number[] = [];
@@ -195,8 +202,8 @@ function starGeometry(z: number): THREE.BufferGeometry {
   g.setIndex(index);
   return g;
 }
-const STAR = starGeometry(0);
-const STAR_INK = starGeometry(Z.ink).scale(SPARK_INK, SPARK_INK, 1);
+const STAR = starGeometry();
+const STAR_INK = starGeometry().scale(SPARK_INK, SPARK_INK, 1);
 const PUFF_GEOMETRY = new THREE.IcosahedronGeometry(1, 1);
 
 /** One spark material per colour, shared. */
@@ -256,7 +263,8 @@ function axialFacing(q: THREE.Quaternion, along: THREE.Vector3, centre: THREE.Ve
   if (z.lengthSq() < 1e-6 * Math.max(1e-12, cam.distanceToSquared(centre))) {
     z.set(0, 1, 0).transformDirection(camera.matrixWorld);
     z.addScaledVector(x, -x.dot(z));
-    if (z.lengthSq() < 1e-12) z.set(Math.abs(x.y) < 0.9 ? 0 : 1, Math.abs(x.y) < 0.9 ? 1 : 0, 0).addScaledVector(x, -x.y);
+    if (z.lengthSq() < 1e-12) z.set(Math.abs(x.y) < 0.9 ? 0 : 1, Math.abs(x.y) < 0.9 ? 1 : 0, 0);
+    z.addScaledVector(x, -x.dot(z)); // square to the shot, whichever fallback
   }
   z.normalize();
   const y = tmp.y.crossVectors(z, x);
@@ -287,13 +295,13 @@ export class Effects {
       return o;
     };
     for (let i = 0; i < TRACER_POOL; i++) {
-      const obj = hidden(new THREE.Mesh(STRIP, TRACER_MATERIAL), "tracer");
+      const obj = hidden(layer(new THREE.Mesh(STRIP, TRACER_MATERIAL), "outer"), "tracer");
       this.tracers.push({ obj, start: -Infinity, live: false, origin: new THREE.Vector3(), dir: new THREE.Vector3(), length: 0 });
     }
     for (let i = 0; i < SPARK_POOL; i++) {
-      const face = new THREE.Mesh(STAR, sparkMaterial(EFFECTS.spark));
+      const face = layer(new THREE.Mesh(STAR, sparkMaterial(EFFECTS.spark)), "outer");
       face.name = "face";
-      const obj = hidden(new THREE.Group().add(new THREE.Mesh(STAR_INK, MATERIALS.ink), face), "spark");
+      const obj = hidden(new THREE.Group().add(layer(new THREE.Mesh(STAR_INK, MATERIALS.ink), "ink"), face), "spark");
       this.sparks.push({ obj, face, start: -Infinity, live: false, from: new THREE.Vector3(), vel: new THREE.Vector3() });
     }
     for (let i = 0; i < PUFF_POOL; i++) {
@@ -369,9 +377,9 @@ export class Effects {
     const n = 6 + Math.floor(this.rand() * 3);
     const phi = this.rand() * 2 * Math.PI;
     const r = (theta: number) => 1 + BUMP * Math.sin(n * theta + phi);
-    setRim(f.geometry.outer, r, Z.outer);
-    setRim(f.geometry.mid, (t) => MID_SCALE * r(t), Z.mid);
-    setRim(f.geometry.ink, (t) => r(t) + INK_MARGIN, Z.ink);
+    setRim(f.geometry.outer, r);
+    setRim(f.geometry.mid, (t) => MID_SCALE * r(t));
+    setRim(f.geometry.ink, (t) => r(t) + INK_MARGIN);
     f.spin0 = this.rand() * 2 * Math.PI;
     f.spin1 = ((20 + this.rand() * 20) * Math.PI) / 180;
     f.source = source;

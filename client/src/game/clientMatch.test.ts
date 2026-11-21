@@ -237,6 +237,40 @@ describe("ClientMatch", () => {
       expect(ofType(fx, "enemyShot")).toHaveLength(2);
     });
 
+    test("my shotgun-style volley on the opponent: a body impact per pellet, my own weapon, one hit marker", () => {
+      const m = new ClientMatch();
+      m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);
+      m.receive(state(duelPhase({ weapon: shotgun })), 0);
+      const mine = pellet({ shooter: 1, origin: [0, 1.7, -20], dir: [0, 0, 1], hit: 2, damage: 8, length: 39.6 });
+      const fx = m.receive(snapshot([player(1, 100), player(2, 36)], Array.from({ length: 8 }, () => mine)), 0);
+      const impacts = ofType(fx, "impact");
+      expect(impacts).toHaveLength(8);
+      for (const i of impacts) expect(i).toMatchObject({ weapon: "shotgun", on: { type: "body", side: "black" } });
+      expect(ofType(fx, "enemyFlash")).toHaveLength(0);
+      expect(ofType(fx, "hitMarker")).toHaveLength(1);
+    });
+
+    test("my miss: a world impact with my weapon where it struck, none at full range", () => {
+      const fx = duel().receive(
+        snapshot([player(1, 100), player(2, 100)], [
+          pellet({ shooter: 1, origin: [0, 1.7, -20], dir: [0, 0, 1], length: 12 }),
+          pellet({ shooter: 1, origin: [0, 1.7, -20], dir: [0, 0, 1], length: 100 }),
+        ]),
+        0,
+      );
+      expect(ofType(fx, "impact")).toEqual([
+        { type: "impact", at: [0, 1.7, -8], dir: [0, 0, 1], weapon: "pistol", on: { type: "world" } },
+      ]);
+    });
+
+    test("after the duel ends, shots leave no flash or impact", () => {
+      const m = duel();
+      m.receive(state({ type: "chess" }, "black"), 0);
+      const fx = m.receive(snapshot([], [pellet()]), 0);
+      expect(ofType(fx, "enemyFlash")).toHaveLength(0);
+      expect(ofType(fx, "impact")).toHaveLength(0);
+    });
+
     test("outside a duel: no flash or impact", () => {
       const m = new ClientMatch();
       m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t" }, 0);

@@ -26,8 +26,8 @@ import {
   type DrawButtons,
   type DuelHudView,
 } from "../ui/text";
-import { capturedBy } from "./captured";
 import { MAX_SHOT_RANGE } from "./arena";
+import { capturedBy } from "./captured";
 import { damageFlash } from "./damage";
 import { WeaponModel } from "./weapon";
 
