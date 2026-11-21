@@ -286,6 +286,44 @@ mod tests {
         assert_eq!(started_b["opponent_name"], "alice");
     }
 
+    /// Plan time-controls D8: an unknown control is an error and leaves the
+    /// session free to join again; a picked control reaches the match.
+    #[tokio::test]
+    async fn an_unknown_time_control_is_refused_and_a_valid_one_is_played() {
+        let url = serve().await;
+        let mut a = connect(&url).await;
+        let mut b = connect(&url).await;
+
+        send(
+            &mut a,
+            json!({"type": "join", "name": "alice", "time_control": "4+0"}),
+        )
+        .await;
+        let err = next_of(&mut a, "error").await;
+        assert!(err["message"].as_str().unwrap().contains("4+0"), "{err}");
+
+        send(
+            &mut a,
+            json!({"type": "join", "name": "alice", "time_control": "3+2"}),
+        )
+        .await;
+        next_of(&mut a, "welcome").await;
+        send(
+            &mut b,
+            json!({"type": "join", "name": "bob", "time_control": "3+2"}),
+        )
+        .await;
+        next_of(&mut b, "welcome").await;
+        assert_eq!(
+            next_of(&mut a, "match_started").await["time_control"],
+            "3+2"
+        );
+        assert_eq!(
+            next_of(&mut b, "match_started").await["time_control"],
+            "3+2"
+        );
+    }
+
     /// Join both clients and wait until they are paired.
     async fn paired_pair(url: &str) -> (Client, Client) {
         let mut a = connect(url).await;
