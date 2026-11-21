@@ -246,6 +246,16 @@ impl Duel {
         }
     }
 
+    /// How long the duel has been fought at `now`: the time limit used up,
+    /// so pauses never count and it stops at the limit (plan duel-detail D8).
+    pub fn fought(&self, now: Instant) -> Duration {
+        let left = match self.ends_at {
+            Some(at) => at.saturating_duration_since(now),
+            None => self.time_left,
+        };
+        DUEL_TIME_LIMIT.saturating_sub(left)
+    }
+
     /// The ticker runs only while nobody is away.
     pub fn ticking(&self) -> bool {
         self.ends_at.is_some()

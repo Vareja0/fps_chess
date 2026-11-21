@@ -854,3 +854,23 @@ fn h1b_a_reloading_enemy_is_not_shown_reloading() {
         }
     ));
 }
+
+#[test]
+fn the_time_fought_runs_with_the_time_limit_and_stops_at_it() {
+    let t0 = Instant::now();
+    let duel = start(t0);
+    assert_eq!(duel.fought(t0 + secs(2)), secs(2));
+    assert_eq!(duel.fought(t0 + DUEL_TIME_LIMIT), DUEL_TIME_LIMIT);
+    assert_eq!(duel.fought(t0 + secs(70)), DUEL_TIME_LIMIT, "a late wake");
+}
+
+#[test]
+fn the_time_fought_leaves_out_every_pause() {
+    let t0 = Instant::now();
+    let mut duel = start(t0);
+    duel.away(Color::White, t0 + secs(5));
+    assert_eq!(duel.fought(t0 + secs(19)), secs(5), "abandoned at 5 s");
+    duel.back(Color::White, t0 + secs(7));
+    duel.away(Color::Black, t0 + secs(10));
+    assert_eq!(duel.fought(t0 + secs(30)), secs(8));
+}

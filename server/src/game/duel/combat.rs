@@ -33,6 +33,14 @@ pub struct Outcome {
     pub defender_health: u32,
 }
 
+/// A duelist's shots fired and hits so far in this duel (plan duel-detail
+/// D7): every shotgun pellet is a shot.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ShotCount {
+    pub shots: u32,
+    pub hits: u32,
+}
+
 /// One shot fired this tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shot {
@@ -99,6 +107,7 @@ struct Duelist {
     /// Lag compensation: feet positions by the match tick the snapshots
     /// carry, oldest first (plan lag-compensation D5).
     history: std::collections::VecDeque<(u64, [f32; 3])>,
+    count: ShotCount,
 }
 
 impl Duelist {
@@ -113,6 +122,7 @@ impl Duelist {
             reload_until: None,
             ready_at: 1,
             history: std::collections::VecDeque::new(),
+            count: ShotCount::default(),
         }
     }
 
@@ -176,6 +186,10 @@ impl Combat {
 
     pub fn health(&self, role: DuelRole) -> u32 {
         self.duelists[role.index()].health
+    }
+
+    pub fn shot_count(&self, role: DuelRole) -> ShotCount {
+        self.duelists[role.index()].count
     }
 
     pub fn weapon(&self, role: DuelRole) -> WeaponKind {
@@ -245,6 +259,9 @@ impl Combat {
                         0
                     };
                     damage[target] += dealt;
+                    let count = &mut self.duelists[shooter].count;
+                    count.shots += 1;
+                    count.hits += u32::from(hit);
                     shots.push(Shot {
                         shooter: ROLES[shooter],
                         origin,
@@ -1386,5 +1403,62 @@ mod tests {
             (o.winner, o.reason),
             (DuelRole::Defender, DuelEndReason::Abandoned)
         );
+    }
+
+    #[test]
+    fn every_shot_and_every_hit_is_counted_for_its_shooter() {
+        let (a, b) = close(5.0);
+        let mut d = duel(Rook, Pawn);
+        d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true), false);
+        let pulls = (0..2 * rifle())
+            .filter(|_| !d.tick(1, a, b, &[], &[]).shots.is_empty())
+            .count() as u32;
+        assert_eq!(pulls, 2);
+        assert_eq!(d.shot_count(DuelRole::Attacker), ShotCount { shots: 2, hits: 2 });
+        assert_eq!(d.shot_count(DuelRole::Defender), ShotCount { shots: 0, hits: 0 });
+    }
+
+    #[test]
+    fn a_miss_or_a_shot_stopped_by_cover_counts_as_a_shot_without_a_hit() {
+        let mut d = duel(Pawn, Pawn);
+        d.aim(DuelRole::Attacker, &frame(0.0, 0.0, true), false); // facing away
+        d.tick(1, WHITE, BLACK, &[], &[]);
+        assert_eq!(d.shot_count(DuelRole::Attacker), ShotCount { shots: 1, hits: 0 });
+
+        let blocker = [Aabb {
+            min: [-1.0, 0.0, -1.0],
+            max: [1.0, 3.0, 1.0],
+        }];
+        let mut d = duel(Pawn, Pawn);
+        d.aim(DuelRole::Attacker, &frame(PI, chest(40.0), true), false);
+        assert!(!d.tick(1, WHITE, BLACK, &blocker, &[]).shots[0].hit);
+        assert_eq!(d.shot_count(DuelRole::Attacker), ShotCount { shots: 1, hits: 0 });
+    }
+
+    #[test]
+    fn a_shotgun_pull_counts_every_pellet_and_every_pellet_that_lands() {
+        let (a, b) = close(3.0);
+        let mut d = duel(Knight, Knight);
+        d.aim(DuelRole::Attacker, &frame(0.0, chest(3.0), true), false);
+        d.tick(1, a, b, &[], &[]);
+        assert_eq!(d.shot_count(DuelRole::Attacker), ShotCount { shots: 8, hits: 8 });
+
+        let mut d = duel(Knight, Pawn);
+        d.aim(DuelRole::Attacker, &frame(PI, chest(40.0), true), false);
+        d.tick(1, WHITE, BLACK, &[], &[]);
+        assert_eq!(d.shot_count(DuelRole::Attacker), ShotCount { shots: 8, hits: 1 });
+    }
+
+    #[test]
+    fn the_fatal_ticks_shots_are_counted_for_both_duelists() {
+        let (a, b) = close(5.0);
+        let mut d = duel(Queen, Queen);
+        d.aim(DuelRole::Attacker, &frame(0.0, chest(5.0), true), false);
+        d.aim(DuelRole::Defender, &frame(PI, chest(5.0), true), false);
+        let outcome = (0..10 * rifle()).find_map(|_| d.tick(1, a, b, &[], &[]).outcome);
+        assert_eq!(outcome.map(|o| o.winner), Some(DuelRole::Defender));
+        // 18 a shot: the 6th pull of each is the fatal one.
+        assert_eq!(d.shot_count(DuelRole::Attacker), ShotCount { shots: 6, hits: 6 });
+        assert_eq!(d.shot_count(DuelRole::Defender), ShotCount { shots: 6, hits: 6 });
     }
 }
