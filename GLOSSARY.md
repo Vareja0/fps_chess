@@ -6,7 +6,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 ## Game
 
 - **Match**: one game between two players (white and black), from first move to game over. _Avoid:_ room, game (ambiguous), lobby.
-- **Queue**: players waiting to be paired into a match, first come first served. _Avoid:_ lobby, waiting room.
+- **Queue**: players waiting to be paired into a match, first come first served; one queue per **Time control**. _Avoid:_ lobby, waiting room.
 - **Opponent**: the other player in a player's match.
 - **Side**: white or black; the player controlling those pieces. _Avoid:_ team.
 - **Chess phase**: turn-based part of a match where the side to move picks a move on the board.
@@ -40,7 +40,10 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Trait**: the one movement ability a piece has in duels (e.g. knight double jump). _Avoid:_ skill, power.
 - **Cooldown**: the wait after using a trait before it can be used again. _Avoid:_ recharge.
 - **King capture**: taking an exposed king; wins the game instantly, no duel.
-- **Chess clock**: per-side thinking time (10 min); runs in the chess phase, paused during duels.
+- **Chess clock**: per-side thinking time, starting at the **Time control**'s minutes; runs in the chess phase, paused during duels.
+- **Time control**: a match's clock rule, written `minutes+increment` (e.g. `3+2`); one of the presets 1+0, 2+1, 3+0, 3+2, 5+0, 10+0 (the default), 15+10. Both players of a match picked the same one. _Avoid:_ time format, game speed, time mode.
+- **Increment**: seconds added to the mover's **Chess clock** each time one of their moves is accepted, except a move that ends the game. A capture gets it before its duel.
+- **Bullet / Blitz / Rapid**: the **Time control** categories: Bullet 1+0 and 2+1; Blitz 3+0, 3+2 and 5+0; Rapid 10+0 and 15+10.
 - **Grace period**: time a duel waits, paused, for a disconnected duelist to return before they lose it. 15 s per duelist per duel, used up across all their disconnects in that duel.
 - **Away**: a duelist whose connection is gone during a duel; the duel is paused until they rejoin or their grace period runs out.
 - **Rejoin**: a disconnected player's new connection taking back their seat in the match. Until #15 only possible during their grace period in a duel. _Avoid:_ reconnect (the client's act of opening a new socket).
