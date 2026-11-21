@@ -23,8 +23,9 @@ popping at 450 ms, drifting 0.5 m/s up and 0.4 m/s back. The decisions below are
 per distance (≈ 30 in 2 s at full speed, ≈ 15 at half).
 
 Second playtest change (a gentler, hiking-game-like kick): one puff per footstep beside the foot (`FOOT_SIDE` 8 cm,
-left and right in turn) every `DUST_STEP_M` 0.6 m; 8–12 cm; it pops in from half size over 60 ms, then shrinks away to
-nothing by 400 ms (no swell-and-pop), skidding back at 0.8 m/s and up at 0.3 m/s and slowing to a stop. Landings spread
+left and right in turn) every `DUST_STEP_M` 0.6 m; 8–12 cm; it pops in from half size over 60 ms (eased), holds puffy
+while swelling 10% until 180 ms, then vanishes along a smoothstep (slow, fast, tapering; third playtest: not
+linear) to nothing by 400 ms (no swell-and-pop), skidding back at 0.8 m/s and up at 0.3 m/s and slowing to a stop. Landings spread
 6 puffs (8 when hard) from a 0.2 m ring outward along the ground at 1.2 m/s, slowing, 10–16 cm, the same pop-in and
 shrink. Impact smoke is unchanged. Where the table below disagrees, this paragraph wins.
 

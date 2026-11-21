@@ -376,10 +376,17 @@ describe("Effects walk dust (plan walk-dust D2–D5)", () => {
     expect(p30.size).toBeGreaterThan(s0); // popping in
     expect(p60.size).toBeGreaterThanOrEqual(0.08);
     expect(p60.size).toBeLessThanOrEqual(0.12);
+    const p150 = at(150);
+    expect(p150.size).toBeGreaterThanOrEqual(p60.size); // holds puffy, swelling a little
+    expect(p150.size).toBeLessThanOrEqual(p60.size * 1.1 + 1e-9);
+    // Then vanishes eased, not linearly: slow to start, fastest mid-way, tapering at the end.
+    const size = [180, 220, 270, 310, 360, 399].map((t) => at(t).size);
+    const drop = (k: number) => size[k] - size[k + 1];
+    expect(drop(0)).toBeGreaterThan(0);
+    expect(drop(2)).toBeGreaterThan(drop(0) * 1.5);
+    expect(drop(2)).toBeGreaterThan(drop(4) * 1.5);
     const p200 = at(200);
     const p340 = at(340);
-    expect(p200.size).toBeLessThan(p60.size); // shrinking away
-    expect(p340.size).toBeLessThan(p200.size);
     expect(p200.pos.x).toBeLessThan(p60.pos.x); // skids back, against the walk
     expect(p200.pos.y).toBeGreaterThan(p60.pos.y);
     expect(p60.pos.x - p200.pos.x).toBeGreaterThan(p200.pos.x - p340.pos.x); // slowing

@@ -188,6 +188,9 @@ const PUFF_POOL = 48;
 /** A dust puff's life, ms: it pops in over `DUST_POP_MS`, then shrinks away to nothing (playtest). */
 export const DUST_MS = 400;
 const DUST_POP_MS = 60;
+/** It stays puffy, swelling by `DUST_SWELL`, until this age, then vanishes eased in and out (playtest: not linear). */
+const DUST_HOLD_MS = 180;
+const DUST_SWELL = 0.1;
 const DUST_LIFT = 0.03;
 /** Starting drift of a footstep puff, m/s; it slows to a stop over its life. */
 const DUST_RISE = 0.3;
@@ -262,6 +265,20 @@ interface Puff extends Timed {
   growMs: number;
   /** A dust kick: pops in, then shrinks away while its drift slows (else impact smoke: swells, then pops). */
   kick: boolean;
+}
+
+/**
+ * A dust kick's size over its life, as a fraction of its radius: pops in from
+ * half size (eased out) over `popMs`, holds puffy while swelling by
+ * `DUST_SWELL` until `DUST_HOLD_MS`, then vanishes along a smoothstep, slow to
+ * start, fastest mid-way, tapering to nothing at `lifeMs`.
+ */
+function kickScale(age: number, popMs: number, lifeMs: number): number {
+  const easeOut = (t: number) => 1 - (1 - t) * (1 - t);
+  if (age < popMs) return 0.5 + 0.5 * easeOut(age / popMs);
+  if (age < DUST_HOLD_MS) return 1 + DUST_SWELL * easeOut((age - popMs) / (DUST_HOLD_MS - popMs));
+  const v = Math.min(1, (age - DUST_HOLD_MS) / (lifeMs - DUST_HOLD_MS));
+  return (1 + DUST_SWELL) * (1 - v * v * (3 - 2 * v));
 }
 
 /** A free item at `now` (never used, or past its life), else the oldest live one (D12). */
@@ -517,8 +534,7 @@ export class Effects {
         // Dust: the drift slows to a stop over the life; pop in, then shrink away to nothing.
         const u = Math.min(1, age / p.lifeMs);
         p.obj.position.copy(p.from).addScaledVector(p.drift, (p.lifeMs / 1000) * (u - (u * u) / 2));
-        const shrink = Math.max(0, (age - p.growMs) / (p.lifeMs - p.growMs));
-        p.obj.scale.setScalar(p.radius * (age < p.growMs ? 0.5 + 0.5 * (age / p.growMs) : 1 - shrink * shrink));
+        p.obj.scale.setScalar(p.radius * kickScale(age, p.growMs, p.lifeMs));
       } else {
         const grow = Math.min(1, age / p.growMs);
         p.obj.position.copy(p.from).addScaledVector(p.drift, age / 1000);
