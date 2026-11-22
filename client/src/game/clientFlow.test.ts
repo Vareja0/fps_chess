@@ -174,3 +174,140 @@ describe("login (F10–F12)", () => {
     expect(run(f, 0, { type: "socketOpen" })).toEqual([]);
   });
 });
+
+const ENTRY = {
+  id: "1",
+  color: "white" as const,
+  opponent: { name: "trinity", account: true },
+  result: "win" as const,
+  reason: "checkmate" as const,
+  rating_before: 1200,
+  rating_after: 1216,
+  started_at: "2026-11-21T14:00:00Z",
+  finished_at: "2026-11-21T14:30:05Z",
+  time_control: "10+0",
+};
+const PROFILE = { ...NEO.account, member_since: "2026-11-01T00:00:00Z", matches_drawn: 0 };
+const EXPIRED = { ok: false, expired: true } as const;
+
+/** The fetch requests among `cmds`. */
+const fetches = (cmds: Command[]) =>
+  cmds.flatMap((c) => (c.type === "fetch" ? [c.request] : []));
+
+describe("hub pages and late answers (F13–F18b)", () => {
+  test("F13 History loads, then shows its list or its error", () => {
+    const f = booted({ auth: NEO });
+    const [req] = fetches(run(f, 0, { type: "openPage", page: "history" }));
+    expect(req).toEqual({ page: "history", half: "list", what: "history", token: "tok-neo", seq: 1 });
+    expect([f.view().screen, f.view().history]).toEqual(["history", { state: "loading" }]);
+    run(f, 0, { type: "answered", request: req, result: { ok: true, matches: [ENTRY] } });
+    expect(f.view().history).toEqual({ state: "ok", value: [ENTRY] });
+    const [again] = fetches(run(f, 0, { type: "openPage", page: "history" }));
+    run(f, 0, { type: "answered", request: again, result: { ok: false, expired: false, error: "down" } });
+    expect(f.view().history).toEqual({ state: "error", text: "down" });
+  });
+
+  test("F14 Profile asks for the profile and 50 matches on one seq", () => {
+    const f = booted({ auth: NEO });
+    const [profile, graph] = fetches(run(f, 0, { type: "openPage", page: "profile" }));
+    expect([profile.half, profile.what, graph.half, graph.what, graph.limit, profile.seq === graph.seq]).toEqual([
+      "profile", "profile", "graph", "history", 50, true,
+    ]);
+    run(f, 0, { type: "answered", request: graph, result: { ok: true, matches: [ENTRY] } });
+    expect(f.view().profile).toEqual({ profile: { state: "loading" }, graph: { state: "ok", value: [ENTRY] } });
+  });
+
+  test("F14b reopening a page shows it loading again", () => {
+    const f = booted({ auth: NEO });
+    const [req] = fetches(run(f, 0, { type: "openPage", page: "history" }));
+    run(f, 0, { type: "answered", request: req, result: { ok: true, matches: [] } });
+    run(f, 0, { type: "openPage", page: "menu" }, { type: "openPage", page: "history" });
+    expect(f.view().history).toEqual({ state: "loading" });
+  });
+
+  test("F15 superseded, hidden or other-login answers are ignored, even a 401", () => {
+    const f = booted({ auth: NEO });
+    const [old] = fetches(run(f, 0, { type: "openPage", page: "history" }));
+    run(f, 0, { type: "openPage", page: "history" });
+    expect(run(f, 0, { type: "answered", request: old, result: { ok: true, matches: [ENTRY] } })).toEqual([]);
+    expect(f.view().history).toEqual({ state: "loading" });
+
+    const [hidden] = fetches(run(f, 0, { type: "openPage", page: "history" }));
+    run(f, 0, { type: "openPage", page: "settings" });
+    expect(run(f, 0, { type: "answered", request: hidden, result: { ok: true, matches: [ENTRY] } })).toEqual([]);
+
+    const [other] = fetches(run(f, 0, { type: "openPage", page: "menu" }));
+    expect(run(f, 0, { type: "answered", request: { ...other, token: "tok-old" }, result: EXPIRED })).toEqual([]);
+    expect(f.view().account).toEqual(NEO.account);
+  });
+
+  test("F16 a current 401: logged out, guest menu with the note", () => {
+    const f = booted({ auth: NEO });
+    const [req] = fetches(run(f, 0, { type: "openPage", page: "history" }));
+    expect(run(f, 0, { type: "answered", request: req, result: EXPIRED })).toEqual([
+      { type: "persist", key: "auth", value: null },
+    ]);
+    expect([f.view().screen, f.view().account, f.view().note]).toEqual(["menu", null, "Login expired — play as guest"]);
+  });
+
+  test("F17 a stale 401 depends on where the player went", () => {
+    // Queued with the join sent: leave the queue, guest menu.
+    const sent = booted({ auth: NEO }, true);
+    const [a] = fetches(run(sent, 0, { type: "openPage", page: "history" }));
+    run(sent, 0, { type: "openPage", page: "menu" }, { type: "play", name: "" });
+    expect(run(sent, 0, { type: "answered", request: a, result: EXPIRED })).toEqual([
+      { type: "persist", key: "auth", value: null },
+      { type: "send", msg: { type: "leave_queue" } },
+    ]);
+    expect([sent.view().stage, sent.view().note]).toEqual(["menu", "Login expired — play as guest"]);
+
+    // Queued with the join waiting: never sent as a guest.
+    const waiting = booted({ auth: NEO });
+    const [b] = fetches(run(waiting, 0, { type: "openPage", page: "history" }));
+    run(waiting, 0, { type: "openPage", page: "menu" }, { type: "play", name: "" });
+    run(waiting, 0, { type: "answered", request: b, result: EXPIRED });
+    expect(run(waiting, 0, { type: "socketOpen" })).toEqual([]);
+    expect(waiting.view().stage).toBe("menu");
+
+    // On Settings: only the logout.
+    const settings = booted({ auth: NEO });
+    const [c] = fetches(run(settings, 0, { type: "openPage", page: "history" }));
+    run(settings, 0, { type: "openPage", page: "settings" });
+    expect(run(settings, 0, { type: "answered", request: c, result: EXPIRED })).toEqual([
+      { type: "persist", key: "auth", value: null },
+    ]);
+    expect(settings.view().screen).toBe("settings");
+
+    // History's 401 after going back to Home: guest menu with the note.
+    const home = booted({ auth: NEO });
+    const [d] = fetches(run(home, 0, { type: "openPage", page: "history" }));
+    run(home, 0, { type: "openPage", page: "menu" });
+    run(home, 0, { type: "answered", request: d, result: EXPIRED });
+    expect([home.view().account, home.view().note]).toEqual([null, "Login expired — play as guest"]);
+  });
+
+  test("F18 a fresh profile refreshes the cached summary only when it changed", () => {
+    const f = booted({ auth: NEO });
+    const [stats] = fetches(run(f, 0, { type: "openPage", page: "menu" }));
+    expect(run(f, 0, { type: "answered", request: stats, result: { ok: true, profile: PROFILE } })).toEqual([]);
+    expect(f.view().home.stats).toEqual({ state: "ok", value: PROFILE });
+    const [again] = fetches(run(f, 0, { type: "openPage", page: "menu" }));
+    const cmds = run(f, 0, { type: "answered", request: again, result: { ok: true, profile: { ...PROFILE, rating: 1230 } } });
+    expect(persistedAuth(cmds).map((v) => JSON.parse(v!))).toEqual([{ token: "tok-neo", account: { ...NEO.account, rating: 1230 } }]);
+    expect(f.view().account?.rating).toBe(1230);
+  });
+
+  test("F18b the name field resets on menu entries, not on going back to Home", () => {
+    const f = booted();
+    const boot = f.view().menuEntry;
+    run(f, 0, { type: "openPage", page: "howto" }, { type: "openPage", page: "menu" });
+    expect(f.view().menuEntry).toBe(boot);
+    run(f, 0, login(), loggedIn);
+    expect(f.view().menuEntry).toBe(boot + 1);
+    const home = f.view().menuEntry;
+    expect(fetches(run(f, 0, { type: "openPage", page: "howto" }, { type: "openPage", page: "menu" }))).toHaveLength(2);
+    expect(f.view().menuEntry).toBe(home);
+    run(f, 0, { type: "logout" });
+    expect(f.view().menuEntry).toBe(home + 1);
+  });
+});

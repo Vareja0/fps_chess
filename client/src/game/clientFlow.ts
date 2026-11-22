@@ -185,6 +185,9 @@ export class ClientFlow {
       case "openPage":
         if (this.stage === "menu") this.openPage(event.page);
         break;
+      case "answered":
+        this.answered(event.request, event.result);
+        break;
       case "timeControl":
         if (this.stage !== "menu" || event.id === this.timeControl) break;
         this.timeControl = event.id;
@@ -243,7 +246,72 @@ export class ClientFlow {
 
   private openPage(page: "menu" | "profile" | "history" | "howto" | "settings"): void {
     if (page === "menu") return this.enterMenu(false);
+    if (page === "howto" || page === "settings") {
+      this.screen = page;
+      return;
+    }
+    if (!this.auth) return;
     this.screen = page;
+    const token = this.auth.token;
+    const seq = ++this.seq[page];
+    if (page === "history") {
+      this.history = LOADING;
+      this.fetch({ page, half: "list", what: "history", token, seq });
+    } else {
+      this.profile = { profile: LOADING, graph: LOADING };
+      this.fetch({ page, half: "profile", what: "profile", token, seq });
+      this.fetch({ page, half: "graph", what: "history", limit: 50, token, seq });
+    }
+  }
+
+  /**
+   * A hub answer (D7): only the login that asked may act on it; it renders
+   * only as its page's latest open while that page shows; a 401 logs out.
+   */
+  private answered(request: FetchRequest, result: HistoryResult | ProfileResult): void {
+    if (!this.auth || request.token !== this.auth.token) return;
+    const current = request.seq === this.seq[request.page] && this.stage === "menu" && this.screen === request.page;
+    if (!result.ok && result.expired) {
+      if (current) {
+        this.setAuth(null);
+        this.enterMenu(true, EXPIRED_NOTE);
+      } else this.expired(true);
+      return;
+    }
+    if (!current) return;
+    const half = <T>(value: () => T): Half<T> => (result.ok ? { state: "ok", value: value() } : { state: "error", text: (result as { error: string }).error });
+    const matches = () => (result as { matches: HistoryEntry[] }).matches;
+    const profile = () => (result as { profile: Profile }).profile;
+    switch (request.half) {
+      case "stats":
+        this.home = { ...this.home, stats: half(profile) };
+        break;
+      case "recent":
+        this.home = { ...this.home, recent: half(matches) };
+        break;
+      case "profile":
+        this.profile = { ...this.profile, profile: half(profile) };
+        break;
+      case "graph":
+        this.profile = { ...this.profile, graph: half(matches) };
+        break;
+      case "list":
+        this.history = half(matches);
+        break;
+    }
+    if (result.ok && (request.half === "stats" || request.half === "profile")) this.cacheProfile(profile());
+  }
+
+  /** A fresh profile refreshes the cached summary when any of its four fields changed (D11). */
+  private cacheProfile(p: Profile): void {
+    const cached = this.auth!.account;
+    const { username, matches_played, matches_won, rating } = p;
+    const same =
+      cached.username === username &&
+      cached.matches_played === matches_played &&
+      cached.matches_won === matches_won &&
+      cached.rating === rating;
+    if (!same) this.setAuth({ token: this.auth!.token, account: { username, matches_played, matches_won, rating } });
   }
 
   /** Queued: matchmaking shows; join now, or reconnect and join on open (D12). */
