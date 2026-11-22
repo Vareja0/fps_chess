@@ -524,6 +524,7 @@ function frame(now: number): void {
       open: conn.open,
       paused: match.paused,
       locked: controls.locked,
+      countingDown: match.countingDown(now),
     });
     if (kind === "none") {
       controls.dropPresses(); // R / Space pressed while frozen are forgotten

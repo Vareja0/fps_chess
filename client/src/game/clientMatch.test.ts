@@ -460,6 +460,19 @@ describe("ClientMatch", () => {
     });
   });
 
+  describe("duel countdown (plan duel-countdown)", () => {
+    test("C2: counting down while the countdown received has time left, never paused or in chess", () => {
+      const m = inDuel();
+      m.receive(state(duelPhase({ countdown_ms: 3_000 })), 0);
+      expect(m.countingDown(2_999)).toBe(true);
+      expect(m.countingDown(3_000)).toBe(false);
+      m.receive(state(duelPhase({ countdown_ms: 3_000, waiting_for: "black", grace_ms: 15_000 })), 0);
+      expect(m.countingDown(0)).toBe(false);
+      m.receive(state({ type: "chess" }), 0);
+      expect(m.countingDown(0)).toBe(false);
+    });
+  });
+
   test("reset forgets the match", () => {
     const m = inDuel();
     m.reset();

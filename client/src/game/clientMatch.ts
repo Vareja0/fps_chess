@@ -112,6 +112,12 @@ export class ClientMatch {
   get paused(): boolean {
     return this._paused;
   }
+  /** The duel countdown runs at `now`: a running duel whose countdown has time left (plan duel-countdown D7). */
+  countingDown(now: number): boolean {
+    const s = this.shown;
+    if (!s || s.phase.type !== "duel" || this._paused) return false;
+    return s.phase.countdown_ms - (now - s.at) > 0;
+  }
   /** Duels won and lost so far this match (a copy). */
   get record(): { won: number; lost: number } {
     return { ...this.tally };

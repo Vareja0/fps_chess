@@ -387,7 +387,14 @@ export function neutralFrame(seq: number, yaw: number, pitch: number): InputFram
  * What this tick sends (plan D11): every tick of a running duel sends a
  * frame so physics never stalls; the pointer lock only picks real vs neutral.
  */
-export function frameFor(s: { inDuel: boolean; open: boolean; paused: boolean; locked: boolean }): "real" | "neutral" | "none" {
+export function frameFor(s: {
+  inDuel: boolean;
+  open: boolean;
+  paused: boolean;
+  locked: boolean;
+  /** The duel countdown runs: aim only (plan duel-countdown D7). */
+  countingDown: boolean;
+}): "real" | "neutral" | "none" {
   if (!s.inDuel || !s.open || s.paused) return "none";
-  return s.locked ? "real" : "neutral";
+  return s.locked && !s.countingDown ? "real" : "neutral";
 }

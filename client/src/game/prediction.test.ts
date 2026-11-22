@@ -202,11 +202,19 @@ describe("frames while in a duel", () => {
   });
 
   test("every running-duel tick sends a frame: real when locked, neutral when not", () => {
-    const base = { inDuel: true, open: true, paused: false, locked: true };
+    const base = { inDuel: true, open: true, paused: false, locked: true, countingDown: false };
     expect(frameFor(base)).toBe("real");
     expect(frameFor({ ...base, locked: false })).toBe("neutral");
     expect(frameFor({ ...base, paused: true })).toBe("none");
     expect(frameFor({ ...base, open: false })).toBe("none");
+    expect(frameFor({ ...base, inDuel: false })).toBe("none");
+  });
+
+  test("C1: the duel countdown sends neutral frames even when locked (plan duel-countdown D7)", () => {
+    const base = { inDuel: true, open: true, paused: false, locked: true, countingDown: true };
+    expect(frameFor(base)).toBe("neutral");
+    expect(frameFor({ ...base, countingDown: false })).toBe("real");
+    expect(frameFor({ ...base, paused: true })).toBe("none");
     expect(frameFor({ ...base, inDuel: false })).toBe("none");
   });
 });
