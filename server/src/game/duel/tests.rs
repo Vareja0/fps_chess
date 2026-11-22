@@ -10,11 +10,22 @@ fn piece(color: Color, kind: PieceKind) -> Piece {
 }
 
 /// White pawn takes black pawn; white = alice (net id 1, ack 0), black = bob (2, 0).
+/// Its **Duel countdown** ended at `now`: the fight is on.
 fn start(now: Instant) -> Duel {
     start_with(now, PieceKind::Pawn, [0, 0])
 }
 
+/// As `start`, fought from `now` (opened a countdown earlier).
 fn start_with(now: Instant, attacker: PieceKind, acks: [u32; 2]) -> Duel {
+    open_with(now - DUEL_COUNTDOWN, attacker, acks)
+}
+
+/// White pawn takes black pawn, opened at `now`: the countdown runs.
+fn open(now: Instant) -> Duel {
+    open_with(now, PieceKind::Pawn, [0, 0])
+}
+
+fn open_with(now: Instant, attacker: PieceKind, acks: [u32; 2]) -> Duel {
     Duel::start(
         piece(Color::White, attacker),
         piece(Color::Black, PieceKind::Pawn),
@@ -221,15 +232,15 @@ fn a_full_queue_drops_inputs_and_the_budget_applies_a_cap_then_one_per_tick() {
     for seq in 1..=q + 8 {
         duel.input(Color::White, frame(seq, 0.0, PI, false));
     }
-    snapshot(duel.tick(1));
+    snapshot(duel.tick(1, t0));
     assert_eq!(duel.ack(Color::White), b, "a full budget applies the cap");
-    snapshot(duel.tick(2));
+    snapshot(duel.tick(2, t0));
     assert_eq!(duel.ack(Color::White), b + 1, "then one per tick");
     for tick in 3..=u64::from(q - b + 1) {
-        snapshot(duel.tick(tick));
+        snapshot(duel.tick(tick, t0));
     }
     assert_eq!(duel.ack(Color::White), q);
-    snapshot(duel.tick(u64::from(q - b + 2)));
+    snapshot(duel.tick(u64::from(q - b + 2), t0));
     assert_eq!(duel.ack(Color::White), q, "later inputs were dropped");
 }
 
@@ -241,27 +252,27 @@ fn each_empty_tick_banks_one_frame_up_to_the_cap() {
     for seq in 1..=b {
         duel.input(Color::White, frame(seq, 0.0, PI, false));
     }
-    snapshot(duel.tick(1));
+    snapshot(duel.tick(1, Instant::now()));
     for tick in 2..=4 {
-        snapshot(duel.tick(tick));
+        snapshot(duel.tick(tick, Instant::now()));
     }
     for seq in b + 1..=b + 12 {
         duel.input(Color::White, frame(seq, 0.0, PI, false));
     }
-    snapshot(duel.tick(5));
+    snapshot(duel.tick(5, Instant::now()));
     assert_eq!(duel.ack(Color::White), b + 4, "3 banked + 1");
     // After more empty ticks than the cap the bank is full: the cap applies
     // at once, one more waits.
     let mut duel = start(Instant::now());
     for tick in 1..=u64::from(b + 2) {
-        snapshot(duel.tick(tick));
+        snapshot(duel.tick(tick, Instant::now()));
     }
     for seq in 1..=b + 1 {
         duel.input(Color::White, frame(seq, 0.0, PI, false));
     }
-    snapshot(duel.tick(u64::from(b + 3)));
+    snapshot(duel.tick(u64::from(b + 3), Instant::now()));
     assert_eq!(duel.ack(Color::White), b);
-    snapshot(duel.tick(u64::from(b + 4)));
+    snapshot(duel.tick(u64::from(b + 4), Instant::now()));
     assert_eq!(duel.ack(Color::White), b + 1);
 }
 
@@ -274,12 +285,12 @@ fn a_takeover_of_a_present_seat_refills_its_budget() {
     for seq in 1..=b {
         duel.input(Color::White, frame(seq, 0.0, PI, false));
     }
-    snapshot(duel.tick(1));
+    snapshot(duel.tick(1, t0));
     duel.back(Color::White, t0);
     for seq in 1..=b {
         duel.input(Color::White, frame(seq, 0.0, PI, false));
     }
-    snapshot(duel.tick(2));
+    snapshot(duel.tick(2, t0));
     assert_eq!(duel.ack(Color::White), b);
 }
 
@@ -290,7 +301,7 @@ fn a_non_finite_frame_spends_the_budget_like_any_frame() {
     for seq in 1..=cap() + 1 {
         duel.input(Color::White, frame(seq, f32::NAN, PI, false));
     }
-    snapshot(duel.tick(1));
+    snapshot(duel.tick(1, Instant::now()));
     assert_eq!(duel.ack(Color::White), cap());
 }
 
@@ -302,10 +313,10 @@ fn frames_over_the_budget_are_applied_on_later_ticks() {
     for seq in 1..=b + 4 {
         duel.input(Color::White, frame(seq, 0.0, PI, false));
     }
-    snapshot(duel.tick(1));
+    snapshot(duel.tick(1, Instant::now()));
     assert_eq!(duel.ack(Color::White), b);
     for tick in 2..=5u32 {
-        snapshot(duel.tick(u64::from(tick)));
+        snapshot(duel.tick(u64::from(tick), Instant::now()));
         assert_eq!(duel.ack(Color::White), b - 1 + tick);
     }
 }
@@ -320,7 +331,7 @@ fn z_after_flooding(per_tick: u32, ticks: u32) -> f32 {
             seq += 1;
             duel.input(Color::White, frame(seq, 1.0, PI, false));
         }
-        let (entities, _) = snapshot(duel.tick(u64::from(tick)));
+        let (entities, _) = snapshot(duel.tick(u64::from(tick), Instant::now()));
         z = pos_of(&entities, 1)[2];
     }
     z
@@ -356,7 +367,7 @@ fn flooding_frames_does_not_recharge_a_trait_faster() {
             seq += 1;
             duel.input(Color::White, press(seq, tick % 2 == 1));
         }
-        let (entities, _) = snapshot(duel.tick(u64::from(tick)));
+        let (entities, _) = snapshot(duel.tick(u64::from(tick), Instant::now()));
         let cooldown = body(&entities, 1).ability.cooldown;
         if cooldown > before {
             starts += 1;
@@ -376,7 +387,7 @@ fn a_returning_seat_gets_a_full_budget_and_the_other_keeps_its_own() {
         duel.input(Color::White, frame(seq, 0.0, PI, false));
         duel.input(Color::Black, frame(seq, 0.0, 0.0, false));
     }
-    snapshot(duel.tick(1));
+    snapshot(duel.tick(1, t0));
     assert_eq!(duel.ack(Color::Black), b);
     duel.away(Color::White, t0);
     duel.back(Color::White, t0 + secs(1));
@@ -385,7 +396,7 @@ fn a_returning_seat_gets_a_full_budget_and_the_other_keeps_its_own() {
     }
     duel.input(Color::Black, frame(b + 1, 0.0, 0.0, false));
     duel.input(Color::Black, frame(b + 2, 0.0, 0.0, false));
-    snapshot(duel.tick(2));
+    snapshot(duel.tick(2, t0));
     assert_eq!(
         duel.ack(Color::White),
         b,
@@ -405,7 +416,7 @@ fn a_fire_on_an_earlier_frame_of_a_tick_still_fires() {
     for seq in 1..=cap() {
         duel.input(Color::White, frame(seq, 0.0, PI, seq == 3));
     }
-    let (_, shots) = snapshot(duel.tick(1));
+    let (_, shots) = snapshot(duel.tick(1, Instant::now()));
     assert_eq!(shots.len(), 1);
     assert_eq!(shots[0].shooter, 1);
     assert_eq!(shots[0].origin, [0.0, 1.7, -20.0]);
@@ -424,7 +435,7 @@ fn a_non_finite_frame_never_fires_but_still_steps_the_weapon() {
             f.yaw = f32::NAN;
         }
         duel.input(Color::White, f);
-        let (_, shots) = snapshot(duel.tick(u64::from(seq)));
+        let (_, shots) = snapshot(duel.tick(u64::from(seq), Instant::now()));
         if !shots.is_empty() {
             pulls.push(seq);
         }
@@ -441,7 +452,7 @@ fn a_pull_starts_where_its_frame_left_the_shooter() {
         for seq in 1..=frames {
             duel.input(Color::White, frame(seq, 1.0, PI, seq == 1));
         }
-        snapshot(duel.tick(1))
+        snapshot(duel.tick(1, Instant::now()))
     };
     let (one, _) = after(1);
     let (two, shots) = after(2);
@@ -470,9 +481,9 @@ fn a_fire_frame_over_the_budget_fires_on_a_later_tick() {
             ..frame(b + 1, 0.0, PI, true)
         },
     );
-    let (_, shots) = snapshot(duel.tick(1));
+    let (_, shots) = snapshot(duel.tick(1, Instant::now()));
     assert!(shots.is_empty(), "the frame over the cap waits");
-    let (_, shots) = snapshot(duel.tick(2));
+    let (_, shots) = snapshot(duel.tick(2, Instant::now()));
     assert_eq!(shots.len(), 1);
     assert_eq!(shots[0].shooter, 1);
 }
@@ -482,7 +493,7 @@ fn inputs_move_their_duelist_and_are_acknowledged() {
     let t0 = Instant::now();
     let mut duel = start(t0);
     duel.input(Color::White, frame(1, 1.0, PI, false));
-    let (entities, _) = snapshot(duel.tick(1));
+    let (entities, _) = snapshot(duel.tick(1, t0));
     assert!(pos_of(&entities, 1)[2] > -20.0, "white moved towards +z");
     assert_eq!(pos_of(&entities, 2), [0.0, 0.0, 20.0]);
     assert_eq!(duel.ack(Color::White), 1);
@@ -493,12 +504,12 @@ fn stale_inputs_and_inputs_while_paused_are_dropped() {
     let t0 = Instant::now();
     let mut duel = start_with(t0, PieceKind::Pawn, [5, 0]);
     duel.input(Color::White, frame(3, 1.0, PI, false)); // already acked
-    let (entities, _) = snapshot(duel.tick(1));
+    let (entities, _) = snapshot(duel.tick(1, t0));
     assert_eq!(pos_of(&entities, 1), [0.0, 0.0, -20.0]);
     duel.away(Color::Black, t0);
     duel.input(Color::White, frame(6, 1.0, PI, false)); // paused
     duel.back(Color::Black, t0 + secs(1));
-    let (entities, _) = snapshot(duel.tick(2));
+    let (entities, _) = snapshot(duel.tick(2, t0));
     assert_eq!(pos_of(&entities, 1), [0.0, 0.0, -20.0]);
     assert_eq!(duel.ack(Color::White), 5);
 }
@@ -511,7 +522,7 @@ fn a_rejoined_seat_counts_inputs_from_one_again() {
     duel.back(Color::White, t0 + secs(1));
     assert_eq!(duel.ack(Color::White), 0);
     duel.input(Color::White, frame(1, 1.0, PI, false));
-    snapshot(duel.tick(1));
+    snapshot(duel.tick(1, t0));
     assert_eq!(duel.ack(Color::White), 1);
 }
 
@@ -524,7 +535,7 @@ fn shots_are_reported_by_net_id_and_a_kill_ends_the_duel() {
     let mut z = -20.0;
     for seq in 1..=walk {
         duel.input(Color::White, frame(seq, 1.0, PI, false));
-        let (entities, _) = snapshot(duel.tick(u64::from(seq)));
+        let (entities, _) = snapshot(duel.tick(u64::from(seq), t0));
         z = pos_of(&entities, 1)[2];
     }
     let mut fire = frame(walk + 1, 0.0, PI, true);
@@ -532,7 +543,7 @@ fn shots_are_reported_by_net_id_and_a_kill_ends_the_duel() {
     // The processing tick: rewind 0, today's geometry (plan G2).
     fire.view_tick = u64::from(walk + 1);
     duel.input(Color::White, fire.clone());
-    let first = duel.tick(u64::from(walk + 1));
+    let first = duel.tick(u64::from(walk + 1), t0);
     let (_, shots) = snapshot(first);
     assert_eq!(shots.len(), 1);
     assert_eq!((shots[0].shooter, shots[0].hit), (1, Some(2)));
@@ -543,7 +554,7 @@ fn shots_are_reported_by_net_id_and_a_kill_ends_the_duel() {
         held.pitch = fire.pitch;
         held.view_tick = u64::from(seq);
         duel.input(Color::White, held);
-        match duel.tick(u64::from(seq)) {
+        match duel.tick(u64::from(seq), t0) {
             Tick::Over(o) => Some(o),
             Tick::Snapshot { .. } => None,
         }
@@ -587,7 +598,7 @@ fn walking_builds_up_speed_instead_of_starting_at_full_speed() {
     let t0 = Instant::now();
     let mut duel = start(t0);
     duel.input(Color::White, frame(1, 1.0, PI, false));
-    let (entities, _) = snapshot(duel.tick(1));
+    let (entities, _) = snapshot(duel.tick(1, t0));
     let white = body(&entities, 1);
     // One tick of ground acceleration (60 m/s²).
     let dv = movement::GROUND_ACCEL * TICK_DT;
@@ -605,7 +616,7 @@ fn a_jump_lifts_the_body_and_neutral_frames_bring_it_down_after_0_65_s() {
     let t0 = Instant::now();
     let mut duel = start(t0);
     duel.input(Color::White, jump(1));
-    let (entities, _) = snapshot(duel.tick(1));
+    let (entities, _) = snapshot(duel.tick(1, t0));
     let white = body(&entities, 1);
     let dt = TICK_DT;
     assert!(
@@ -617,7 +628,7 @@ fn a_jump_lifts_the_body_and_neutral_frames_bring_it_down_after_0_65_s() {
     let mut landed = None;
     for seq in 2..=ticks(1500) {
         duel.input(Color::White, frame(seq, 0.0, PI, false)); // neutral
-        let (entities, _) = snapshot(duel.tick(u64::from(seq)));
+        let (entities, _) = snapshot(duel.tick(u64::from(seq), t0));
         if body(&entities, 1).on_ground {
             landed = Some(seq);
             break;
@@ -633,11 +644,11 @@ fn a_frame_with_a_non_finite_value_still_lets_gravity_act() {
     let t0 = Instant::now();
     let mut duel = start(t0);
     duel.input(Color::White, jump(1));
-    snapshot(duel.tick(1));
+    snapshot(duel.tick(1, t0));
     let mut broken = frame(2, 1.0, f32::NAN, false);
     broken.jump = true;
     duel.input(Color::White, broken);
-    let (entities, _) = snapshot(duel.tick(2));
+    let (entities, _) = snapshot(duel.tick(2, t0));
     let white = body(&entities, 1);
     assert!(white.pos.iter().all(|v| v.is_finite()));
     assert!(
@@ -663,7 +674,7 @@ fn the_server_enforces_trait_cooldowns_however_often_the_key_is_pressed() {
     let mut starts = Vec::new();
     for seq in 1..=ticks(4000) {
         duel.input(Color::White, press(seq, seq % 2 == 1));
-        let (entities, _) = snapshot(duel.tick(u64::from(seq)));
+        let (entities, _) = snapshot(duel.tick(u64::from(seq), t0));
         if body(&entities, 1).ability.cooldown == movement::DASH_COOLDOWN {
             starts.push(seq);
         }
@@ -676,7 +687,7 @@ fn each_seat_moves_with_its_own_pieces_trait() {
     let after_one_press = |kind| {
         let mut duel = start_with(Instant::now(), kind, [0, 0]);
         duel.input(Color::White, press(1, true));
-        let (entities, _) = snapshot(duel.tick(1));
+        let (entities, _) = snapshot(duel.tick(1, Instant::now()));
         let me = body(&entities, 1);
         (me.pos[2], me.ability.cooldown)
     };
@@ -700,7 +711,7 @@ fn a_non_finite_frame_never_starts_a_trait() {
         ..press(1, true)
     };
     duel.input(Color::White, bad);
-    let (entities, _) = snapshot(duel.tick(1));
+    let (entities, _) = snapshot(duel.tick(1, Instant::now()));
     let me = body(&entities, 1);
     assert_eq!(me.ability.cooldown, 0, "no dash from a bad frame");
     assert!(!me.ability.held, "a neutral frame holds nothing");
@@ -731,7 +742,7 @@ fn a_duelist_walks_up_a_crypt_ramp_onto_its_platform() {
                 ..frame(seq, 0.0, PI, false)
             },
         );
-        let (entities, _) = snapshot(duel.tick(u64::from(seq)));
+        let (entities, _) = snapshot(duel.tick(u64::from(seq), Instant::now()));
         let body = body(&entities, 1);
         assert!(body.on_ground, "tick {seq} at {:?}", body.pos);
         me = body.pos;
@@ -755,7 +766,7 @@ fn h1_each_side_sees_its_own_trait_and_magazine_but_not_the_enemys() {
             ..frame(1, 0.0, PI, true)
         },
     );
-    let (entities, _) = snapshot(duel.tick(1));
+    let (entities, _) = snapshot(duel.tick(1, t0));
     let white = duel.visible_to(Color::White, &entities);
     let me = body(&white, 1);
     assert_eq!(me.ability.cooldown, movement::DASH_COOLDOWN);
@@ -794,7 +805,7 @@ fn h2_both_views_agree_on_what_is_public() {
     let t0 = Instant::now();
     let mut duel = start_with(t0, PieceKind::Queen, [0, 0]);
     duel.input(Color::White, frame(1, 1.0, PI, true));
-    let (entities, _) = snapshot(duel.tick(1));
+    let (entities, _) = snapshot(duel.tick(1, t0));
     let public = |e: &EntityState| {
         let EntityKind::Player { name, health, .. } = &e.kind;
         (
@@ -827,7 +838,7 @@ fn h1b_a_reloading_enemy_is_not_shown_reloading() {
     // White's queen fires once (59 rounds), then asks for a reload.
     let mut duel = start_with(Instant::now(), PieceKind::Queen, [0, 0]);
     duel.input(Color::White, frame(1, 0.0, PI, true));
-    snapshot(duel.tick(1));
+    snapshot(duel.tick(1, Instant::now()));
     duel.input(
         Color::White,
         InputFrame {
@@ -835,7 +846,7 @@ fn h1b_a_reloading_enemy_is_not_shown_reloading() {
             ..frame(2, 0.0, PI, false)
         },
     );
-    let (entities, _) = snapshot(duel.tick(2));
+    let (entities, _) = snapshot(duel.tick(2, Instant::now()));
     let own = duel.visible_to(Color::White, &entities);
     assert!(matches!(
         body(&own, 1).kind,
@@ -904,4 +915,79 @@ fn a_record_names_the_duel_and_counts_the_time_fought_until_the_kill() {
         record.duelists.map(|d| (d.health, d.shots, d.hits)),
         [(82, 0, 0), (0, 0, 0)]
     );
+}
+
+// --- Duel countdown (plan duel-countdown) ---
+
+fn ms(m: u64) -> Duration {
+    Duration::from_millis(m)
+}
+
+fn white(duel: &mut Duel, now: Instant, tick: u64) -> EntityState {
+    let (entities, _) = snapshot(duel.tick(tick, now));
+    entities.into_iter().find(|e| e.id == 1).expect("white")
+}
+
+#[test]
+fn s1_during_the_countdown_inputs_are_acked_and_only_aim() {
+    let t0 = Instant::now();
+    let mut duel = open(t0);
+    duel.input(Color::White, frame(1, 1.0, 0.5, true));
+    let (entities, shots) = snapshot(duel.tick(1, t0 + secs(1)));
+    assert_eq!(duel.ack(Color::White), 1);
+    let w = entities.iter().find(|e| e.id == 1).unwrap();
+    assert_eq!(w.pos, [0.0, 0.0, -20.0], "frozen at the spawn");
+    assert_eq!(w.yaw, 0.5, "aim kept");
+    assert!(shots.is_empty(), "no shot");
+}
+
+#[test]
+fn s2_once_the_countdown_is_over_inputs_move() {
+    let t0 = Instant::now();
+    let mut duel = open(t0);
+    duel.input(Color::White, frame(1, 1.0, PI, false));
+    let w = white(&mut duel, t0 + DUEL_COUNTDOWN, 1);
+    assert_ne!(w.pos, [0.0, 0.0, -20.0]);
+}
+
+#[test]
+fn s3_the_time_limit_starts_when_the_countdown_ends() {
+    let t0 = Instant::now();
+    let duel = open(t0);
+    assert_eq!(duel.deadline(), Some(t0 + secs(63)));
+    assert_eq!(duel.due(t0 + ms(62_900)), None);
+    assert!(matches!(duel.due(t0 + secs(63)), Some(Due::Over(_))));
+}
+
+#[test]
+fn s4_the_view_shows_the_countdown_then_the_time_limit() {
+    let t0 = Instant::now();
+    let duel = open(t0);
+    let v = duel.view(Color::White, t0 + secs(1));
+    assert_eq!((v.countdown, v.time_left), (secs(2), secs(60)));
+    let v = duel.view(Color::White, t0 + secs(13));
+    assert_eq!((v.countdown, v.time_left), (Duration::ZERO, secs(50)));
+}
+
+#[test]
+fn s5_the_countdown_is_not_fought_time() {
+    let t0 = Instant::now();
+    let duel = open(t0);
+    assert_eq!(duel.fought(t0 + secs(2)), Duration::ZERO);
+    assert_eq!(duel.fought(t0 + secs(13)), secs(10));
+}
+
+#[test]
+fn s7b_the_duel_ticks_during_the_countdown() {
+    let t0 = Instant::now();
+    assert!(open(t0).ticking());
+}
+
+#[test]
+fn s8_a_non_finite_frame_in_the_countdown_keeps_the_current_yaw() {
+    let t0 = Instant::now();
+    let mut duel = open(t0);
+    duel.input(Color::White, frame(1, 1.0, f32::NAN, false));
+    let w = white(&mut duel, t0 + secs(1), 1);
+    assert_eq!((w.pos, w.yaw), ([0.0, 0.0, -20.0], PI));
 }

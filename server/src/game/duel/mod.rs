@@ -28,8 +28,11 @@ mod components;
 pub use combat::Outcome;
 use combat::{Combat, Fired};
 
-/// A duel's time limit (capture-duel D6).
+/// A duel's time limit (capture-duel D6), counted from the end of its countdown.
 pub const DUEL_TIME_LIMIT: Duration = Duration::from_secs(60);
+/// The **Duel countdown** opening every duel: both duelists can only aim
+/// (plan duel-countdown D1).
+pub const DUEL_COUNTDOWN: Duration = Duration::from_secs(3);
 /// Grace per duelist per duel (capture-duel D15).
 pub const GRACE_PERIOD: Duration = Duration::from_secs(15);
 /// Max queued inputs per duelist (≈ 1 s); later ones are dropped.
@@ -86,7 +89,10 @@ pub struct DuelView {
     pub entity_id: u64,
     pub spawn_pos: [f32; 3],
     pub spawn_yaw: f32,
+    /// Time limit left (the full limit while the countdown runs).
     pub time_left: Duration,
+    /// Countdown left: while paused, the countdown the resume will run.
+    pub countdown: Duration,
     /// The away side and its grace left, while paused.
     pub waiting: Option<(Color, Duration)>,
     pub weapon: WeaponKind,
@@ -117,16 +123,22 @@ pub struct Duel {
     world: hecs::World,
     /// By role: index 0 attacker, 1 defender.
     seats: [Seat; 2],
-    /// When the time limit runs out; `None` while paused.
+    /// When the time limit runs out; `None` while paused. While running it
+    /// is `fight_at + ` the time limit left (plan duel-countdown D3b).
     ends_at: Option<Instant>,
     /// Time limit left when last paused.
     time_left: Duration,
+    /// When the countdown ends (or ended) while running.
+    fight_at: Instant,
+    /// Paused during the countdown: the resume runs it again in full (D4).
+    countdown_on_resume: bool,
     /// Bumped at start and at each resume, so the ticker restarts.
     runs: u64,
 }
 
 impl Duel {
-    /// A capture's duel starts now in `arena`, running, both at their spawns.
+    /// A capture's duel starts now in `arena`, running, both at their spawns,
+    /// with its countdown.
     pub fn start(
         attacker: Piece,
         defender: Piece,
@@ -180,8 +192,10 @@ impl Duel {
             arena,
             world,
             seats: [a, d],
-            ends_at: Some(now + DUEL_TIME_LIMIT),
+            ends_at: Some(now + DUEL_COUNTDOWN + DUEL_TIME_LIMIT),
             time_left: DUEL_TIME_LIMIT,
+            fight_at: now + DUEL_COUNTDOWN,
+            countdown_on_resume: false,
             runs: 1,
         }
     }
@@ -220,8 +234,10 @@ impl Duel {
         for s in &mut self.seats {
             s.pending.clear();
         }
-        if let Some(at) = self.ends_at.take() {
-            self.time_left = at.saturating_duration_since(now);
+        if self.ends_at.is_some() {
+            self.time_left = self.time_left_at(now);
+            self.countdown_on_resume = now < self.fight_at;
+            self.ends_at = None;
         }
         true
     }
@@ -243,7 +259,14 @@ impl Duel {
         seat.budget = INPUT_BUDGET_CAP;
         seat.pending.clear();
         if !self.paused() && self.ends_at.is_none() {
-            self.ends_at = Some(now + self.time_left);
+            let countdown = if self.countdown_on_resume {
+                DUEL_COUNTDOWN
+            } else {
+                Duration::ZERO
+            };
+            self.countdown_on_resume = false;
+            self.fight_at = now + countdown;
+            self.ends_at = Some(self.fight_at + self.time_left);
             self.runs += 1;
         }
     }
@@ -251,11 +274,25 @@ impl Duel {
     /// How long the duel has been fought at `now`: the time limit used up,
     /// so pauses never count and it stops at the limit (plan duel-detail D8).
     pub fn fought(&self, now: Instant) -> Duration {
-        let left = match self.ends_at {
-            Some(at) => at.saturating_duration_since(now),
+        DUEL_TIME_LIMIT.saturating_sub(self.time_left_at(now))
+    }
+
+    /// The time limit left at `now`: the full limit while counting down,
+    /// frozen while paused.
+    fn time_left_at(&self, now: Instant) -> Duration {
+        match self.ends_at {
+            Some(at) => at.saturating_duration_since(now).min(DUEL_TIME_LIMIT),
             None => self.time_left,
-        };
-        DUEL_TIME_LIMIT.saturating_sub(left)
+        }
+    }
+
+    /// The countdown left at `now`; while paused, the one the resume will run.
+    fn countdown_at(&self, now: Instant) -> Duration {
+        match self.ends_at {
+            Some(_) => self.fight_at.saturating_duration_since(now),
+            None if self.countdown_on_resume => DUEL_COUNTDOWN,
+            None => Duration::ZERO,
+        }
     }
 
     /// This duel's **Duel record**, ended at `now` with `outcome`; `mv` is
@@ -326,13 +363,15 @@ impl Duel {
     /// One fixed tick (only while running): move both duelists by their
     /// queued inputs, as many as each one's input budget allows, shoot, and
     /// report. `match_tick` is the tick the snapshots carry; hit detection
-    /// rewinds to it (plan lag-compensation).
-    pub fn tick(&mut self, match_tick: u64) -> Tick {
+    /// rewinds to it (plan lag-compensation). Before `fight_at` (the
+    /// countdown) inputs only aim (plan duel-countdown D2).
+    pub fn tick(&mut self, match_tick: u64, now: Instant) -> Tick {
+        let aim_only = now < self.fight_at;
         let mut pos = [[0.0; 3]; 2];
         let mut frames: [Vec<Fired>; 2] = Default::default();
         for (i, seat) in self.seats.iter_mut().enumerate() {
             seat.budget = (seat.budget + 1).min(INPUT_BUDGET_CAP);
-            frames[i] = apply_inputs(&mut self.world, seat, &self.arena);
+            frames[i] = apply_inputs(&mut self.world, seat, &self.arena, aim_only);
             if let Ok(t) = self.world.get::<&Transform>(seat.entity) {
                 pos[i] = t.motion.pos;
             }
@@ -382,10 +421,8 @@ impl Duel {
             entity_id: self.seat(side).net_id,
             spawn_pos,
             spawn_yaw,
-            time_left: match self.ends_at {
-                Some(at) => at.saturating_duration_since(now),
-                None => self.time_left,
-            },
+            time_left: self.time_left_at(now),
+            countdown: self.countdown_at(now),
             waiting: self.seats.iter().find_map(|s| {
                 s.away_since
                     .map(|since| (s.side, s.grace_left.saturating_sub(now - since)))
@@ -469,8 +506,15 @@ fn spawn(side: Color) -> ([f32; 3], f32) {
 /// (plan per-frame-fire D5). A frame with a non-finite value is acknowledged
 /// and stepped as a neutral input (no movement, jump, aim change, fire or
 /// reload), so it can never put a NaN into the world and gravity never skips
-/// a tick (plan D6); it still steps the weapon, as on the client.
-fn apply_inputs(world: &mut hecs::World, seat: &mut Seat, arena: &Arena) -> Vec<Fired> {
+/// a tick (plan D6); it still steps the weapon, as on the client. With
+/// `aim_only` (the countdown) a finite frame is stepped as a neutral one that
+/// keeps its aim (plan duel-countdown D2).
+fn apply_inputs(
+    world: &mut hecs::World,
+    seat: &mut Seat,
+    arena: &Arena,
+    aim_only: bool,
+) -> Vec<Fired> {
     let (boxes, ramps, trait_) = (&arena.boxes, &arena.ramps, seat.trait_);
     let Ok(mut t) = world.get::<&mut Transform>(seat.entity) else {
         seat.pending.clear();
@@ -484,10 +528,12 @@ fn apply_inputs(world: &mut hecs::World, seat: &mut Seat, arena: &Arena) -> Vec<
         seat.budget -= 1;
         seat.ack = input.seq;
         let values = [input.move_x, input.move_z, input.yaw, input.pitch];
-        let input = if values.iter().all(|v| v.is_finite()) {
-            input
-        } else {
+        let input = if !values.iter().all(|v| v.is_finite()) {
             InputFrame::neutral(input.seq, t.yaw, 0.0)
+        } else if aim_only {
+            InputFrame::neutral(input.seq, input.yaw, input.pitch)
+        } else {
+            input
         };
         t.motion = movement::step(t.motion, &input, TICK_DT, boxes, Some(trait_), ramps);
         t.yaw = input.yaw;

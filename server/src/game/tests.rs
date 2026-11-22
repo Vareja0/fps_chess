@@ -563,13 +563,40 @@ fn pawn(color: Color) -> Piece {
     }
 }
 
-/// `e2e4 d7d5`, then white proposes `e4d5`; returns both duel-start states.
+/// `e2e4 d7d5`, then white proposes `e4d5`; returns both duel-start states,
+/// with the **Duel countdown** waited out (its snapshots drained): the fight is on.
 async fn to_duel(h: &MatchHandle, rw: &mut Rx, rb: &mut Rx) -> (State, State) {
+    let states = to_countdown(h, rw, rb).await;
+    past_countdown(rw, rb).await;
+    states
+}
+
+/// As `to_duel`, but returns as the duel opens: the countdown runs.
+async fn to_countdown(h: &MatchHandle, rw: &mut Rx, rb: &mut Rx) -> (State, State) {
     play_line(h, rw, rb, &["e2e4", "d7d5"]).await;
     next_state(rw).await;
     next_state(rb).await;
     propose(h, "w", "e4d5").await;
     (next_state(rw).await, next_state(rb).await)
+}
+
+/// Let the countdown run out, dropping the snapshots it sent.
+async fn past_countdown(rw: &mut Rx, rb: &mut Rx) {
+    let step = Duration::from_millis(100);
+    let mut waited = Duration::ZERO;
+    while waited < duel::DUEL_COUNTDOWN {
+        advance(step).await;
+        tokio::task::yield_now().await;
+        waited += step;
+        for rx in [&mut *rw, &mut *rb] {
+            while let Ok(e) = rx.try_recv() {
+                assert!(
+                    matches!(e, SessionEvent::ToClient(ServerMessage::Snapshot { .. })),
+                    "only snapshots during the countdown"
+                );
+            }
+        }
+    }
 }
 
 /// Own entity id in a duel-phase state.
@@ -2419,7 +2446,7 @@ fn a_forfeited_seat_keeps_its_name_in_the_finished_match() {
 
 // ---- duel records (plan duel-detail G1-G3) -----------------------------
 
-use duel::DUEL_TIME_LIMIT;
+use duel::{DUEL_COUNTDOWN, DUEL_TIME_LIMIT};
 
 /// Plays `moves` (uci) alternately, white first, at `now`.
 fn play_at(m: &mut Match, moves: &[&str], now: Instant) {
@@ -2442,19 +2469,21 @@ fn a_finished_match_carries_its_decided_duels_in_order() {
     let (black, _rb) = seat("b", "bob");
     let mut m = Match::new("m1".into(), white, black).with_pool(arena::pool());
     let t0 = Instant::now();
-    // Duel 1: white pawn takes d5; the defender fires once, then time runs
-    // out: a hit or a tie, the defender wins either way.
+    // Duel 1: white pawn takes d5; after the countdown the defender fires
+    // once, then time runs out: a hit or a tie, the defender wins either way.
     play_at(&mut m, &["e2e4", "d7d5", "e4d5"], t0);
+    let fight = t0 + DUEL_COUNTDOWN;
     assert!(matches!(
-        m.handle(trigger("b", 1, true), t0),
+        m.handle(trigger("b", 1, true), fight),
         Flow::Continue
     ));
-    assert!(matches!(m.on_tick(t0), Flow::Continue));
-    assert!(matches!(m.before(t0 + DUEL_TIME_LIMIT), Flow::Continue));
+    assert!(matches!(m.on_tick(fight), Flow::Continue));
+    assert!(matches!(m.before(fight + DUEL_TIME_LIMIT), Flow::Continue));
     assert!(matches!(m.phase, MatchPhase::Chess), "duel 1 over");
     assert_eq!(m.game.side_to_move(), Color::Black);
-    // Duel 2: black pawn takes c3; white is gone at 5 s and never returns.
-    let t1 = t0 + DUEL_TIME_LIMIT;
+    // Duel 2: black pawn takes c3; white is gone 5 s into the fight and
+    // never returns.
+    let t1 = fight + DUEL_TIME_LIMIT;
     for (session, uci) in [("b", "d5d4"), ("w", "c2c3"), ("b", "d4c3")] {
         let cmd = MatchCommand::ProposeMove {
             session_id: session.into(),
@@ -2466,9 +2495,9 @@ fn a_finished_match_carries_its_decided_duels_in_order() {
     let leave = MatchCommand::Leave {
         session_id: "w".into(),
     };
-    let flow = m.handle(leave, t1 + Duration::from_secs(5));
+    let flow = m.handle(leave, t1 + DUEL_COUNTDOWN + Duration::from_secs(5));
     assert!(matches!(flow, Flow::Continue));
-    let Flow::End(Some(result)) = m.before(t1 + Duration::from_secs(20)) else {
+    let Flow::End(Some(result)) = m.before(t1 + DUEL_COUNTDOWN + Duration::from_secs(20)) else {
         panic!("white never came back: the match should end");
     };
     let done = m.finished(result, chrono::Utc::now());
