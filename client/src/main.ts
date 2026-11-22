@@ -29,17 +29,21 @@ import { GameScene } from "./render/scene";
 import { pieceColor } from "./render/meshes";
 import { Hud } from "./ui/hud";
 import { Menu } from "./ui/menu";
-import { ratingPoints } from "./ui/graph";
-import { historyRow, rejoinFailedText, sideName, traitHud, type DrawButtons } from "./ui/text";
-import { nextRejoinAttempt } from "./net/rejoin";
+import { traitHud, type DrawButtons } from "./ui/text";
 import { loadSettings, serializeSettings, SETTINGS_KEY, type Settings } from "./game/settings";
-import { validateName } from "./game/name";
 import { keyStorage } from "./game/keyStorage";
-import { storedTimeControl, timeControlLabel } from "./game/timeControl";
+import {
+  ClientFlow,
+  type Command,
+  type FetchRequest,
+  type FlowEvent,
+  type FlowView,
+  type PersistKey,
+  type TimerId,
+} from "./game/clientFlow";
 import { authenticate, logout, parseAuth, type Auth } from "./net/auth";
-import { answerAction, lateLogoutSteps, type Answer } from "./net/answer";
 import { fetchHistory } from "./net/history";
-import { fetchProfile, type Profile } from "./net/profile";
+import { fetchProfile } from "./net/profile";
 
 const container = document.getElementById("app")!;
 const scene = new GameScene(container);
@@ -160,21 +164,6 @@ document.addEventListener("pointerlockchange", updateOverlay);
 updateOverlay();
 hud.setCrosshair(false);
 
-// ---- menu (plan interface D3, D8) ----
-const NAME_KEY = "fps-chess-name";
-const nameStorage = keyStorage(() => localStorage, NAME_KEY);
-const suggestedName = () => `player-${Math.floor(Math.random() * 1000)}`;
-// A stored name is used only if it still validates; anything else gets a
-// fresh suggestion (plan interface edge case).
-const storedRaw = nameStorage.get();
-const storedCheck = storedRaw === null ? null : validateName(storedRaw);
-let storedName = storedCheck?.ok ? storedCheck.name : suggestedName();
-
-// ---- time control (plan time-controls D10, D11): remembered per browser ----
-const TIME_CONTROL_KEY = "fps-chess-time-control";
-const timeControlStorage = keyStorage(() => localStorage, TIME_CONTROL_KEY);
-let timeControl = storedTimeControl(timeControlStorage.get());
-
 // ---- settings (plan interface D5): stored locally, applied live ----
 const settingsStorage = keyStorage(() => localStorage, SETTINGS_KEY);
 let settings: Settings = loadSettings(settingsStorage.get());
@@ -187,62 +176,17 @@ function applySettings(next: Settings): void {
 }
 applySettings(settings);
 
-/** Non-null while the matchmaking screen is up (queueUp until paired/cancelled/closed). */
-let inQueue = false;
-/** A join waiting for the socket to open (queued intent, D8). */
-let wantJoin: string | null = null;
-/** The match-found splash defers the board view (D4). */
-const SPLASH_MS = 2000;
-let splashTimer: number | undefined;
+// ---- the client stage (plan client-flow): ClientFlow decides, this adapter does ----
+const stores: Record<PersistKey, ReturnType<typeof keyStorage>> = {
+  name: keyStorage(() => localStorage, "fps-chess-name"),
+  timeControl: keyStorage(() => localStorage, "fps-chess-time-control"),
+  auth: keyStorage(() => localStorage, "fps-chess-auth"),
+  rejoinToken: keyStorage(() => sessionStorage, "fps-chess-rejoin-token"),
+};
 
-const menu = new Menu({
-  onPlay: (name) => {
-    // A logged-in Play sends "" (the token names the player): keep the
-    // saved guest name for after a logout (plan player-hub D2).
-    if (name !== "") {
-      storedName = name;
-      nameStorage.set(name);
-    }
-    queueUp(name);
-  },
-  onCancelQueue: cancelQueue,
-  onTimeControl: (id) => {
-    timeControl = id;
-    timeControlStorage.set(id);
-    menu.selectTimeControl(id);
-  },
-  onAuth: async (kind, username, password) => {
-    const result = await authenticate(kind, username, password);
-    if (!result.ok) return result.error;
-    setAuth(result.auth);
-    menu.showMenu(storedName);
-    return null;
-  },
-  onLogout: () => {
-    if (auth) void logout(auth.token);
-    setAuth(null);
-    menu.showMenu(storedName);
-  },
-  onHistoryOpen: () => void openHistory(),
-  onHistoryBack: () => menu.showMenu(storedName),
-  onHomeShown: () => void openHome(),
-  onProfileOpen: () => void openProfile(),
-  onSettingsOpen: () => settings,
-  onSettings: (next) => {
-    applySettings(next);
-    settingsStorage.set(serializeSettings(next));
-  },
-});
-menu.selectTimeControl(timeControl);
-
-// ---- account (plan accounts D6, D15): cached session token + summary ----
-const AUTH_KEY = "fps-chess-auth";
-const authStorage = keyStorage(() => localStorage, AUTH_KEY);
-let auth: Auth | null = loadAuth();
-menu.setAccount(auth?.account ?? null);
-
-function loadAuth(): Auth | null {
-  const raw = authStorage.get();
+/** The stored login, parsed (D23); anything unreadable is no login. */
+function storedAuth(): Auth | null {
+  const raw = stores.auth.get();
   if (raw === null) return null;
   try {
     return parseAuth(JSON.parse(raw));
@@ -251,164 +195,115 @@ function loadAuth(): Auth | null {
   }
 }
 
-// ---- hub pages: History, Home (plan history-screen D5, D6, D10; player-hub D6, D11) ----
-const EXPIRED_NOTE = "Login expired — play as guest";
-/** Numbers each open of a page, so a late answer can tell it was superseded. */
-let historySeq = 0;
-let homeSeq = 0;
-let profileSeq = 0;
+const flow = new ClientFlow({
+  name: stores.name.get(),
+  timeControl: stores.timeControl.get(),
+  auth: storedAuth(),
+  rejoinToken: stores.rejoinToken.get(),
+});
+const timers: Partial<Record<TimerId, number>> = {};
+/** The game over screen last shown, so it is drawn once per result. */
+let shownGameOver: FlowView["gameOver"] = null;
 
-/** Judge one answer for `page` (D11) and run its outcome; `render` draws only that half. */
-function settle(
-  result: Answer,
-  request: { seq: number; token: string },
-  page: string,
-  latestSeq: () => number,
-  render: () => void,
-): void {
-  const now = { latestSeq: latestSeq(), token: auth?.token ?? null, visible: menu.visible(page) };
-  switch (answerAction(result, request, now)) {
-    case "render":
-      render();
+/** Feed the flow one event, run what it asks for in order, then draw its view (D15). */
+function dispatch(event: FlowEvent): void {
+  for (const command of flow.dispatch(event, Date.now())) run(command);
+  render();
+}
+
+function run(command: Command): void {
+  switch (command.type) {
+    case "send":
+      conn.send(command.msg);
       break;
-    case "logout-and-menu":
-      expiredToGuestMenu();
+    case "reconnect":
+      conn.reconnect();
       break;
-    case "logout":
-      lateLogout();
+    case "persist":
+      stores[command.key].set(command.value);
       break;
-    case "ignore":
+    case "startTimer":
+      clearTimeout(timers[command.id]);
+      timers[command.id] = window.setTimeout(() => {
+        timers[command.id] = undefined;
+        dispatch({ type: "timer", id: command.id });
+      }, Math.max(0, command.at - Date.now()));
+      break;
+    case "cancelTimer":
+      clearTimeout(timers[command.id]);
+      timers[command.id] = undefined;
+      break;
+    case "fetch":
+      void answer(command.request);
+      break;
+    case "authenticate":
+      void authenticate(command.kind, command.username, command.password).then((result) =>
+        dispatch({ type: "authAnswered", result }),
+      );
+      break;
+    case "logoutRequest":
+      void logout(command.token);
+      break;
+    case "matchInfo":
+      match.setName(command.name);
+      hud.setTimeControl(command.control);
+      break;
+    case "startBoardView":
+      scene.startBoardView(command.side);
+      break;
+    case "resetGame":
+      // The one reset path (D15): Play again, Main menu and a failed rejoin.
+      match.reset();
+      hud.hideOutcome();
+      resetBoardInput();
+      hud.reset();
+      scene.clearBoard();
+      myTrait = null;
+      leaveFirstPerson();
+      current = null;
+      refreshHighlights();
+      break;
+    case "endMatch":
+      // Keep the final last-move / check highlights on the game-over screen.
+      resetBoardInput();
+      refreshHighlights();
+      current = null;
+      hud.clearToast();
       break;
   }
 }
 
-/** A 401 for a page no longer showing: log out, then leave the queue or the account's page (D11). */
-function lateLogout(): void {
-  const steps = lateLogoutSteps({ inQueue, joinSent: wantJoin === null, screen: menu.showing() });
-  if (steps.leaveQueue) conn.send({ type: "leave_queue" });
-  if (steps.clearJoin) wantJoin = null;
-  if (steps.leaveQueue || steps.clearJoin) inQueue = false;
-  if (steps.toGuestMenu) expiredToGuestMenu();
-  else setAuth(null);
+/** Ask the endpoint a hub fetch names and hand the answer back (D6). */
+async function answer(request: FetchRequest): Promise<void> {
+  const result =
+    request.what === "profile" ? await fetchProfile(request.token) : await fetchHistory(request.token, fetch, request.limit);
+  dispatch({ type: "answered", request, result });
 }
 
-/** The login expired: log out and show the guest menu with the note. */
-function expiredToGuestMenu(): void {
-  setAuth(null);
-  menu.showMenu(storedName, EXPIRED_NOTE);
+function render(): void {
+  const view = flow.view();
+  menu.render(view);
+  if (view.gameOver !== shownGameOver) {
+    shownGameOver = view.gameOver;
+    if (view.gameOver) {
+      hud.showGameOver(
+        view.gameOver.text,
+        view.gameOver.record,
+        () => dispatch({ type: "playAgain" }),
+        () => dispatch({ type: "mainMenu" }),
+      );
+    }
+  }
 }
 
-async function openHistory(): Promise<void> {
-  if (!auth) return;
-  const request = { seq: ++historySeq, token: auth.token };
-  menu.showHistoryLoading();
-  const result = await fetchHistory(request.token);
-  settle(result, request, "history", () => historySeq, () => {
-    if (result.ok) menu.showHistory(result.matches.map((m) => historyRow(m)));
-    else if (!result.expired) menu.showHistoryError(result.error);
-  });
-}
-
-/** Home's fresh stats and last 5 matches, each half on its own (D6, D11). */
-async function openHome(): Promise<void> {
-  if (!auth) return;
-  const request = { seq: ++homeSeq, token: auth.token };
-  const profile = fetchProfile(request.token).then((result) =>
-    settle(result, request, "menu", () => homeSeq, () => {
-      if (result.ok) {
-        menu.showHomeStats(result.profile);
-        cacheProfile(request.token, result.profile);
-      } else if (!result.expired) menu.showHomeStatsError(result.error);
-    }),
-  );
-  const recent = fetchHistory(request.token, fetch, 5).then((result) =>
-    settle(result, request, "menu", () => homeSeq, () => {
-      if (result.ok) menu.showHomeRecent(result.matches.map((m) => historyRow(m)));
-      else if (!result.expired) menu.showHomeRecentError(result.error);
-    }),
-  );
-  await Promise.all([profile, recent]);
-}
-
-/** A rendered fresh profile refreshes the cached summary (D11; no fetch, `setAccount` writes no stats). */
-function cacheProfile(token: string, profile: Profile): void {
-  const { username, matches_played, matches_won, rating } = profile;
-  const cached = auth?.account;
-  const same =
-    cached?.username === username &&
-    cached.matches_played === matches_played &&
-    cached.matches_won === matches_won &&
-    cached.rating === rating;
-  if (!same) setAuth({ token, account: { username, matches_played, matches_won, rating } });
-}
-
-/** The Profile page: the fresh profile and the rating graph, each answer on its own (D7, D11). */
-async function openProfile(): Promise<void> {
-  if (!auth) return;
-  const request = { seq: ++profileSeq, token: auth.token };
-  menu.showProfileLoading(auth.account);
-  const profile = fetchProfile(request.token).then((result) =>
-    settle(result, request, "profile", () => profileSeq, () => {
-      if (result.ok) {
-        menu.showProfile(result.profile);
-        cacheProfile(request.token, result.profile);
-      } else if (!result.expired) menu.showProfileError(result.error);
-    }),
-  );
-  // The graph's matches: the endpoint's maximum page (match-history D5, player-hub D12).
-  const graph = fetchHistory(request.token, fetch, 50).then((result) =>
-    settle(result, request, "profile", () => profileSeq, () => {
-      if (result.ok) menu.showProfileGraph(ratingPoints(result.matches));
-      else if (!result.expired) menu.showProfileGraphError(result.error);
-    }),
-  );
-  await Promise.all([profile, graph]);
-}
-
-/** Log in (cache the session), refresh its summary, or log out (`null`). */
-function setAuth(next: Auth | null): void {
-  auth = next;
-  authStorage.set(next ? JSON.stringify(next) : null);
-  menu.setAccount(next?.account ?? null);
-}
-
-/** Queue for a match: show matchmaking and send `join`, reconnecting first if the socket is down (D8). */
-function queueUp(name: string): void {
-  inQueue = true;
-  menu.showMatchmaking(timeControlLabel(timeControl));
-  wantJoin = name;
-  if (!conn.open) conn.reconnect();
-  else sendJoin();
-}
-
-function sendJoin(): void {
-  if (wantJoin === null) return;
-  // Logged in: the token decides who we are and the name is ignored (D12).
-  const time_control = timeControl;
-  conn.send(
-    auth
-      ? { type: "join", name: "", token: auth.token, time_control }
-      : { type: "join", name: wantJoin, time_control },
-  );
-  wantJoin = null;
-}
-
-/** Cancel (matchmaking screen): leave the queue, back to the menu (D1). */
-function cancelQueue(): void {
-  inQueue = false;
-  wantJoin = null;
-  conn.send({ type: "leave_queue" });
-  menu.showMenu(storedName);
-}
-
-/** The splash defers the board view; a duel or game over during it ends it immediately (D4). */
-function endSplash(): void {
-  if (splashTimer === undefined) return;
-  clearTimeout(splashTimer);
-  splashTimer = undefined;
-  menu.hideScreens();
-  if (match.mySide) scene.startBoardView(match.mySide);
-}
+const menu = new Menu({
+  dispatch,
+  onSettingsOpen: () => settings,
+  onSettings: (next) => {
+    applySettings(next);
+    settingsStorage.set(serializeSettings(next));
+  },
+});
 
 hud.onButtons({
   resign: () => conn.send({ type: "resign" }),
@@ -424,97 +319,19 @@ function resetBoardInput(): void {
   closePromotion();
 }
 
-/** Play again (plan D13): clean client, back into the queue. */
-function playAgain(): void {
-  match.reset();
-  hud.hideOutcome();
-  resetBoardInput();
-  hud.reset();
-  scene.clearBoard();
-  current = null;
-  refreshHighlights();
-  queueUp(storedName);
-}
-
-/** Main menu (from the game over screen): clean client, back to the menu. */
-function goMenu(): void {
-  match.reset();
-  hud.hideOutcome();
-  resetBoardInput();
-  hud.reset();
-  scene.clearBoard();
-  current = null;
-  refreshHighlights();
-  menu.showMenu(storedName);
-}
-
-// ---- rejoin (plan D23) ----
-const TOKEN_KEY = "fps-chess-rejoin-token";
-const storage = keyStorage(() => sessionStorage, TOKEN_KEY);
-let rejoinToken = storage.get();
-/** Set while trying to rejoin after the socket dropped in a duel. */
-let droppedAt: number | null = null;
-let retryTimer: number | undefined;
-
-// Boot: a stored rejoin token goes straight back into the match (D7);
-// anything else lands on the main menu.
-if (rejoinToken) menu.showRejoining();
-else menu.showMenu(storedName);
-
-function setToken(token: string | null): void {
-  rejoinToken = token;
-  storage.set(token);
-}
-
-/** Rejoin failed: the match is lost to us. */
-function rejoinFailed(): void {
-  menu.hideScreens();
-  match.reset();
-  hud.hideOutcome();
-  droppedAt = null;
-  clearTimeout(retryTimer);
-  setToken(null);
-  leaveFirstPerson();
-  resetBoardInput();
-  current = null;
-  hud.showGameOver(rejoinFailedText(), { won: 0, lost: 0 }, playAgain, goMenu);
-}
-
-function scheduleRejoin(): void {
-  if (droppedAt === null) return;
-  const at = nextRejoinAttempt(droppedAt, Date.now());
-  if (at === null) return rejoinFailed();
-  retryTimer = window.setTimeout(() => {
-    if (droppedAt === null) return;
-    conn.reconnect();
-    scheduleRejoin();
-  }, at - Date.now());
-}
+// Boot before the socket handlers, so a boot rejoin's open arrives while rejoining (D23).
+dispatch({ type: "boot" });
+if (conn.open) dispatch({ type: "socketOpen" });
 
 conn.onClose(() => {
-  if (inQueue) {
-    // The socket dropped while matchmaking: back to the menu (D8). The
-    // server drops a queued seat whose socket died on its own.
-    inQueue = false;
-    wantJoin = null;
-    menu.showMenu(storedName, "Connection lost");
-    return;
-  }
-  if (!rejoinToken || droppedAt !== null) return;
-  // Only a duel is worth rejoining; inputs stop until the rejoin's state restarts the duel view.
-  if (!match.socketClosed()) return;
-  droppedAt = Date.now();
-  scheduleRejoin();
+  // `socketClosed()` forgets the duel id: ask it only in a match (D17b).
+  const stage = flow.view().stage;
+  const inDuel = (stage === "splash" || stage === "inMatch") && match.socketClosed();
+  dispatch({ type: "socketClosed", inDuel, record: match.record });
 });
-
-conn.onOpen(() => {
-  if (rejoinToken) {
-    conn.send({ type: "rejoin", token: rejoinToken });
-    return;
-  }
-  sendJoin();
-});
+conn.onOpen(() => dispatch({ type: "socketOpen" }));
 setInterval(() => conn.send({ type: "ping", t: performance.now() }), 1000);
+
 
 conn.onMessage((msg) => {
   // Board input (selection, promotion) follows the raw state; everything
@@ -547,15 +364,12 @@ conn.onMessage((msg) => {
       // `GET /api/me`: it never overwrites the cache (plan player-hub D16).
       break;
     case "auth_failed":
-      // Expired or unknown token: back to the menu as a guest (D2).
-      inQueue = false;
-      wantJoin = null;
-      setAuth(null);
-      menu.showMenu(storedName, "Login expired — play as guest");
+      // Expired or unknown token: back to the menu as a guest (D2, client-flow D8).
+      dispatch({ type: "authFailed" });
       return;
     case "rejoin_rejected":
       // Unknown token, or the duel is over: nothing left to rejoin.
-      rejoinFailed();
+      dispatch({ type: "rejoinRejected" });
       return;
     case "snapshot": {
       serverTick = msg.tick;
@@ -582,28 +396,21 @@ conn.onMessage((msg) => {
 /** Do what the match asks for. */
 function apply(effect: Effect): void {
   switch (effect.type) {
-    case "matchStarted": {
-      droppedAt = null;
-      clearTimeout(retryTimer);
-      setToken(effect.rejoinToken);
-      inQueue = false;
-      match.setName(auth ? auth.account.username : storedName);
-      // The splash stands for SPLASH_MS, then the board view starts (D4).
-      const control = timeControlLabel(effect.timeControl);
-      hud.setTimeControl(control);
-      menu.showSplash(`You are ${sideName(effect.side)} vs ${effect.opponentName} · ${control}`);
-      splashTimer = window.setTimeout(() => {
-        splashTimer = undefined;
-        menu.hideScreens();
-        scene.startBoardView(effect.side);
-      }, SPLASH_MS);
+    case "matchStarted":
+      // The splash, the rejoin token and the board view are the flow's (client-flow D13).
+      dispatch({
+        type: "matchStarted",
+        side: effect.side,
+        opponentName: effect.opponentName,
+        rejoinToken: effect.rejoinToken,
+        timeControl: effect.timeControl,
+      });
       break;
-    }
     case "board":
       scene.setBoard(effect.board, diffMoves(effect.previous, effect.board));
       break;
     case "enterDuel":
-      endSplash();
+      dispatch({ type: "duelEntered" }); // ends a splash still showing (interface D4)
       // First person at our spawn, as the opponent's piece faces us.
       hud.setOverlayText(effect.prompt);
       scene.setDuelOpponent(effect.opponent);
@@ -663,16 +470,7 @@ function apply(effect: Effect): void {
       hud.showToast(effect.text);
       break;
     case "gameOver":
-      endSplash();
-      droppedAt = null;
-      clearTimeout(retryTimer);
-      setToken(null);
-      // Keep the final last-move / check highlights on the game-over screen.
-      resetBoardInput();
-      refreshHighlights();
-      current = null;
-      hud.clearToast();
-      hud.showGameOver(effect.text, effect.record, playAgain, goMenu);
+      dispatch({ type: "gameOver", text: effect.text, record: effect.record });
       break;
   }
 }
@@ -780,7 +578,7 @@ function frame(now: number): void {
   hud.setTrait(view.duelHud && myTrait ? traitHud(myTrait, predictor.state.ability) : null);
   if (view.buttons !== shownButtons) hud.setButtons((shownButtons = view.buttons));
   hud.setStats({ tick: serverTick, rtt: `${rttMs.toFixed(0)}ms`, connected: conn.open ? "yes" : "no" });
-  menu.tick(now);
+  menu.tick(Date.now()); // the flow's clock (client-flow D3)
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
