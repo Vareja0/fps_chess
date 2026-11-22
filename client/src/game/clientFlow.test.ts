@@ -113,3 +113,64 @@ describe("queue (F5–F9)", () => {
     expect(run(f, 0, { type: "socketOpen" })).toEqual([]);
   });
 });
+
+const login = (kind: "login" | "signup" = "login"): FlowEvent => ({ type: "auth", kind, username: "neo", password: "pw" });
+const loggedIn: FlowEvent = { type: "authAnswered", result: { ok: true, auth: NEO } };
+const persistedAuth = (cmds: Command[]) =>
+  cmds.filter((c) => c.type === "persist" && c.key === "auth").map((c) => (c as { value: string | null }).value);
+
+describe("login (F10–F12)", () => {
+  test("F10 a login asks, then stores the session and opens Home; an error shows and stays guest", () => {
+    const f = booted();
+    expect(run(f, 0, login())).toEqual([{ type: "authenticate", kind: "login", username: "neo", password: "pw" }]);
+    expect(f.view().login.busy).toBe(true);
+    const cmds = run(f, 0, loggedIn);
+    expect(persistedAuth(cmds)).toEqual([JSON.stringify(NEO)]);
+    expect(types(cmds)).toEqual(["persist", "fetch", "fetch"]);
+    expect([f.view().account, f.view().screen, f.view().login.busy]).toEqual([NEO.account, "menu", false]);
+
+    const g = booted();
+    run(g, 0, login());
+    expect(run(g, 0, { type: "authAnswered", result: { ok: false, error: "Wrong password" } })).toEqual([]);
+    expect([g.view().login.error, g.view().login.busy, g.view().account]).toEqual(["Wrong password", false, null]);
+  });
+
+  test("F10b a login answered after queueing logs in but leaves the screen; a second login while busy does nothing", () => {
+    const f = booted({}, true);
+    run(f, 0, login());
+    expect(run(f, 0, login())).toEqual([]);
+    run(f, 0, { type: "play", name: "player-7" });
+    const cmds = run(f, 0, loggedIn);
+    expect(types(cmds)).toEqual(["persist"]);
+    expect([f.view().account, f.view().screen]).toEqual([NEO.account, "matchmaking"]);
+  });
+
+  test("F10c a login answered on How to play goes Home; menu-only events outside the menu are ignored", () => {
+    const f = booted();
+    run(f, 0, { type: "openPage", page: "howto" }, login());
+    expect(types(run(f, 0, loggedIn))).toEqual(["persist", "fetch", "fetch"]);
+    expect(f.view().screen).toBe("menu");
+
+    const q = booted({}, true);
+    run(q, 0, { type: "play", name: "player-7" });
+    expect(run(q, 0, { type: "play", name: "x" }, { type: "logout" }, { type: "openPage", page: "history" })).toEqual([]);
+  });
+
+  test("F11 logout tells the server, forgets the session and shows the guest menu", () => {
+    const f = booted({ auth: NEO });
+    const entry = f.view().menuEntry;
+    expect(run(f, 0, { type: "logout" })).toEqual([
+      { type: "logoutRequest", token: "tok-neo" },
+      { type: "persist", key: "auth", value: null },
+    ]);
+    expect([f.view().account, f.view().screen, f.view().menuEntry]).toEqual([null, "menu", entry + 1]);
+  });
+
+  test("F12 auth_failed while queued: logged out, guest menu with the note, no join later", () => {
+    const f = booted({ auth: NEO });
+    run(f, 0, { type: "play", name: "" });
+    expect(run(f, 0, { type: "authFailed" })).toEqual([{ type: "persist", key: "auth", value: null }]);
+    expect([f.view().stage, f.view().account, f.view().note]).toEqual(["menu", null, "Login expired — play as guest"]);
+    expect(run(f, 0, { type: "socketOpen" })).toEqual([]);
+  });
+});

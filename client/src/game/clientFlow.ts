@@ -110,6 +110,7 @@ export class ClientFlow {
   private joinPending = false;
   private joinSent = false;
   private queuedAt: number | null = null;
+  private login = { busy: false, error: "" };
   private home: FlowView["home"] = { stats: LOADING, recent: LOADING };
   private profile: FlowView["profile"] = { profile: LOADING, graph: LOADING };
   private history: FlowView["history"] = LOADING;
@@ -157,6 +158,33 @@ export class ClientFlow {
         this.dropQueue();
         this.enterMenu(true);
         break;
+      case "auth":
+        if (this.stage !== "menu" || this.login.busy) break;
+        this.login = { busy: true, error: "" };
+        this.out.push({ type: "authenticate", kind: event.kind, username: event.username, password: event.password });
+        break;
+      case "authAnswered":
+        // The exception to "menu events only in the menu" (D9, D19b).
+        if (!event.result.ok) {
+          this.login = { busy: false, error: event.result.error };
+          break;
+        }
+        this.login = { busy: false, error: "" };
+        this.setAuth(event.result.auth);
+        if (this.stage === "menu") this.enterMenu(true);
+        break;
+      case "logout":
+        if (this.stage !== "menu" || !this.auth) break;
+        this.out.push({ type: "logoutRequest", token: this.auth.token });
+        this.setAuth(null);
+        this.enterMenu(true);
+        break;
+      case "authFailed":
+        this.expired(false);
+        break;
+      case "openPage":
+        if (this.stage === "menu") this.openPage(event.page);
+        break;
       case "timeControl":
         if (this.stage !== "menu" || event.id === this.timeControl) break;
         this.timeControl = event.id;
@@ -174,7 +202,7 @@ export class ClientFlow {
       prefill: this.name,
       note: this.note,
       timeControl: this.timeControl,
-      login: { busy: false, error: "" },
+      login: this.login,
       home: this.home,
       profile: this.profile,
       history: this.history,
@@ -190,6 +218,32 @@ export class ClientFlow {
 
   private persist(key: PersistKey, value: string | null): void {
     this.out.push({ type: "persist", key, value });
+  }
+
+  private setAuth(next: Auth | null): void {
+    this.auth = next;
+    this.persist("auth", next ? JSON.stringify(next) : null);
+  }
+
+  /**
+   * The login expired (D7, D8): log out; when queued or on a page only an
+   * account has (Home, Profile, History), leave the queue and show the guest
+   * menu with the note; elsewhere the logout is all. `leave` = tell the
+   * server to drop a join it accepted (not for its own `auth_failed`).
+   */
+  private expired(leave: boolean): void {
+    this.setAuth(null);
+    const accountPage = this.stage === "menu" && (this.screen === "menu" || this.screen === "profile" || this.screen === "history");
+    if (this.stage === "queued") {
+      if (leave && this.joinSent) this.send({ type: "leave_queue" });
+      this.dropQueue();
+    } else if (!accountPage) return;
+    this.enterMenu(true, EXPIRED_NOTE);
+  }
+
+  private openPage(page: "menu" | "profile" | "history" | "howto" | "settings"): void {
+    if (page === "menu") return this.enterMenu(false);
+    this.screen = page;
   }
 
   /** Queued: matchmaking shows; join now, or reconnect and join on open (D12). */
@@ -252,6 +306,8 @@ export class ClientFlow {
     this.out.push({ type: "startTimer", id: "rejoin", at: now + RETRY_EVERY_MS });
   }
 }
+
+export const EXPIRED_NOTE = "Login expired — play as guest";
 
 /** How long a rejoin is worth trying: the server's grace period (D16). */
 export const REJOIN_WINDOW_MS = 15_000;
