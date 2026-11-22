@@ -111,6 +111,8 @@ export interface DuelHudView {
   timer: string;
   /** True in the last 10 s of a running duel (pulse); never during the waiting-grace line. */
   urgent: boolean;
+  /** The duel countdown's big centred text: "3", "2", "1", then "Fight!"; null otherwise (plan duel-countdown D8). */
+  countdown: string | null;
   /** null = not known yet (shown as a dash). */
   myHealth: number | null;
   enemyHealth: number | null;
@@ -126,6 +128,8 @@ export function duelHud(input: {
   enemyHealth: number | null;
   timeLeftMs: number;
   waitingGraceMs: number | null;
+  /** Duel countdown left (ms, ≤ 0 once over); null when the duel state had none or is paused. */
+  countdownMs: number | null;
   weapon: { kind: WeaponKind; ammo: number | null; magazine: number; reloadProgress: number | null };
 }): DuelHudView {
   const health = (h: number | null) => (h === null ? null : Math.max(0, Math.min(100, h)));
@@ -137,6 +141,7 @@ export function duelHud(input: {
         ? clockText(input.timeLeftMs)
         : `Waiting for opponent ${clockText(input.waitingGraceMs)}`,
     urgent: input.waitingGraceMs === null && input.timeLeftMs <= 10_000,
+    countdown: countdownText(input.countdownMs),
     myHealth: health(input.myHealth),
     enemyHealth: health(input.enemyHealth),
     weapon: {
@@ -147,6 +152,15 @@ export function duelHud(input: {
       reloadProgress: input.weapon.reloadProgress,
     },
   };
+}
+
+/** How long "Fight!" shows after the countdown (plan duel-countdown D8). */
+export const FIGHT_SHOWN_MS = 500;
+
+function countdownText(ms: number | null): string | null {
+  if (ms === null) return null;
+  if (ms > 0) return String(Math.ceil(ms / 1000));
+  return ms > -FIGHT_SHOWN_MS ? "Fight!" : null;
 }
 
 /** "♝ vs ♟" — the matchup banner's text form; the visible banner is tinted glyph spans (plan hud, D4). */

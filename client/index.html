@@ -68,6 +68,9 @@
       #duel-banner .vs { font-size: .45em; color: var(--muted); letter-spacing: .12em; }
       #duel-timer { font: 700 clamp(16px, 1.6vw, 20px) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
       #duel-timer.urgent { color: var(--accent); animation: lowtime 1s ease-in-out infinite; }
+      #duel-countdown { position: fixed; top: 38%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; font: 900 clamp(64px, 9vw, 128px)/1 system-ui, sans-serif; color: var(--gold); text-shadow: 0 2px 12px #000; letter-spacing: .04em; text-transform: uppercase; }
+      #duel-countdown.fight { color: var(--accent); }
+      #duel-countdown.hidden { display: none; }
       .bar { position: relative; width: clamp(200px, 18vw, 260px); height: 20px; background: rgba(5, 4, 8, .75); border: 1px solid var(--line); clip-path: var(--cut-sm); overflow: hidden; }
       .bar .fill { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #157a55, #3dffa0); transition: width .15s; }
       .bar .chip { position: absolute; inset: 0 auto 0 0; background: var(--accent); opacity: 0; pointer-events: none; }
@@ -203,6 +206,7 @@
         <div id="duel-timer"></div>
         <div id="enemy-health" class="bar"><div class="chip"></div><div class="fill"></div><div class="value"></div></div>
       </div>
+      <div id="duel-countdown" class="hidden"></div>
       <div id="my-health" class="bar"><div class="chip"></div><div class="fill"></div><div class="value"></div></div>
       <div id="duel-weapon">
         <div id="trait-row"><span id="trait-key">SHIFT</span><span id="trait-name"></span><span id="trait-ring" class="hidden"></span></div>

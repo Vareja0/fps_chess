@@ -98,6 +98,7 @@ describe("duelHud", () => {
     enemyHealth: 60,
     timeLeftMs: 42_000,
     waitingGraceMs: null,
+    countdownMs: null,
     weapon,
   } as const;
 
@@ -106,6 +107,7 @@ describe("duelHud", () => {
       banner: { attacker: { color: "white", kind: "bishop" }, defender: { color: "black", kind: "pawn" } },
       timer: "0:42",
       urgent: false,
+      countdown: null,
       myHealth: 80,
       enemyHealth: 60,
       weapon: { kind: "pistol", name: "Pistol", ammo: 7, magazine: 8, reloadProgress: null },

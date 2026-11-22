@@ -471,6 +471,34 @@ describe("ClientMatch", () => {
       m.receive(state({ type: "chess" }), 0);
       expect(m.countingDown(0)).toBe(false);
     });
+
+    test("C3: 3, 2, 1 (seconds left rounded up), then Fight! for 0.5 s", () => {
+      const m = inDuel();
+      m.receive(state(duelPhase({ countdown_ms: 3_000 })), 0);
+      const at = (t: number) => m.view(t).duelHud?.countdown;
+      expect([at(0), at(1), at(1_000), at(2_999)]).toEqual(["3", "3", "2", "1"]);
+      expect([at(3_000), at(3_499), at(3_500)]).toEqual(["Fight!", "Fight!", null]);
+    });
+
+    test("C4: no countdown received, no Fight!", () => {
+      const m = inDuel();
+      m.receive(state(duelPhase({ countdown_ms: 0 })), 0);
+      expect(m.view(0).duelHud?.countdown).toBeNull();
+    });
+
+    test("C5: the time left is frozen at 1:00 while counting down", () => {
+      const m = inDuel();
+      m.receive(state(duelPhase({ countdown_ms: 3_000, time_left_ms: 60_000 })), 0);
+      expect(m.view(2_000).duelHud?.timer).toBe("1:00");
+      expect(m.view(4_000).duelHud?.timer).toBe("0:59");
+    });
+
+    test("C6: never shown while paused (the waiting line shows)", () => {
+      const m = inDuel();
+      m.receive(state(duelPhase({ countdown_ms: 3_000, waiting_for: "black", grace_ms: 15_000 })), 0);
+      expect(m.view(0).duelHud?.countdown).toBeNull();
+      expect(m.view(0).duelHud?.timer).toBe("Waiting for opponent 0:15");
+    });
   });
 
   test("reset forgets the match", () => {

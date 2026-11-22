@@ -166,6 +166,7 @@ export class Hud {
   private duel = byId("duel-hud");
   private duelBanner = byId("duel-banner");
   private duelTimer = byId("duel-timer");
+  private duelCountdown = byId("duel-countdown");
   private enemyBar = byId("enemy-health");
   private myBar = byId("my-health");
   private weaponName = byId("weapon-name");
@@ -203,6 +204,10 @@ export class Hud {
     this.setBanner(view);
     if (this.duelTimer.textContent !== view.timer) this.duelTimer.textContent = view.timer;
     this.duelTimer.classList.toggle("urgent", view.urgent);
+    const countdown = view.countdown ?? "";
+    if (this.duelCountdown.textContent !== countdown) this.duelCountdown.textContent = countdown;
+    this.duelCountdown.classList.toggle("hidden", view.countdown === null);
+    this.duelCountdown.classList.toggle("fight", view.countdown === "Fight!");
     const prev = this.barMemory ?? {};
     this.setBar(this.enemyBar, view.enemyHealth, prev.enemy);
     this.setBar(this.myBar, view.myHealth, prev.my);

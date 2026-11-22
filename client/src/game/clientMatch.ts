@@ -362,8 +362,10 @@ export class ClientMatch {
       defender: p.defender,
       myHealth: this.healths.me,
       enemyHealth: this.healths.enemy,
-      timeLeftMs: p.waiting_for === null ? p.time_left_ms - elapsed : p.time_left_ms,
+      // The time limit runs after the countdown (plan duel-countdown D8).
+      timeLeftMs: p.waiting_for === null ? p.time_left_ms - Math.max(0, elapsed - p.countdown_ms) : p.time_left_ms,
       waitingGraceMs: p.grace_ms === null ? null : p.grace_ms - elapsed,
+      countdownMs: p.waiting_for === null && p.countdown_ms > 0 ? p.countdown_ms - elapsed : null,
       weapon: {
         kind: p.weapon.kind,
         ammo: this.ammo === null ? null : this.weapon.ammo,
