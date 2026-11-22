@@ -16,7 +16,7 @@ export type Screen = "menu" | "profile" | "history" | "howto" | "settings" | "ma
 export type Half<T> = { state: "loading" } | { state: "ok"; value: T } | { state: "error"; text: string };
 export type Page = "menu" | "profile" | "history";
 export type HalfName = "stats" | "recent" | "profile" | "graph" | "list";
-type Record = { won: number; lost: number };
+type Tally = { won: number; lost: number };
 
 /** What the browser had stored, raw (D4); `auth` already parsed by the adapter (D23). */
 export interface Stored {
@@ -50,7 +50,7 @@ export interface FlowView {
   queuedAt: number | null;
   searching: string;
   splash: string;
-  gameOver: { text: string; record: Record } | null;
+  gameOver: { text: string; record: Tally } | null;
   /** Bumped on every menu entry that resets the name field (D20). */
   menuEntry: number;
 }
@@ -68,12 +68,12 @@ export type FlowEvent =
   | { type: "playAgain" }
   | { type: "mainMenu" }
   | { type: "socketOpen" }
-  | { type: "socketClosed"; inDuel: boolean; record: Record }
+  | { type: "socketClosed"; inDuel: boolean; record: Tally }
   | { type: "authFailed" }
   | { type: "rejoinRejected" }
   | { type: "matchStarted"; side: Color; opponentName: string; rejoinToken: string; timeControl: string }
   | { type: "duelEntered" }
-  | { type: "gameOver"; text: string; record: Record }
+  | { type: "gameOver"; text: string; record: Tally }
   | { type: "timer"; id: TimerId };
 
 export type TimerId = "splash" | "rejoin";
@@ -163,6 +163,7 @@ export class ClientFlow {
         break;
       case "play":
         if (this.stage !== "menu") break;
+        if (!this.auth && !validateName(event.name).ok) break;
         if (!this.auth && event.name !== this.name) {
           this.name = event.name;
           this.persist("name", event.name);
@@ -206,7 +207,8 @@ export class ClientFlow {
         this.answered(event.request, event.result);
         break;
       case "matchStarted":
-        if (this.stage === "queued" || this.stage === "rejoining") this.matchStarted(event, now);
+        // From the menu too: a Cancel racing the pairing loses, the join was accepted (code review).
+        if (this.stage === "queued" || this.stage === "rejoining" || this.stage === "menu") this.matchStarted(event, now);
         break;
       case "timer":
         if (event.id === "splash" && this.stage === "splash") this.boardView();
@@ -307,7 +309,7 @@ export class ClientFlow {
   }
 
   /** The match is over for us (D14, D16, D17): stop the timers, forget the rejoin token, show the result. */
-  private endMatch(text: string, record: Record): void {
+  private endMatch(text: string, record: Tally): void {
     this.out.push({ type: "cancelTimer", id: "splash" }, { type: "cancelTimer", id: "rejoin" });
     this.rejoinToken = null;
     this.rejoined = false;

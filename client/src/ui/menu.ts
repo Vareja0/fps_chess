@@ -137,11 +137,13 @@ export class Menu {
     if (view.account) {
       if (!last || last.home.stats !== view.home.stats || last.account !== view.account) this.renderHomeStats(view.home.stats, view.account);
       if (!last || last.home.recent !== view.home.recent) this.renderList(view.home.recent, this.homeRecent, this.homeRecentStatus);
-      if (!last || last.profile.profile !== view.profile.profile) this.renderProfile(view.profile.profile, view.account);
+      if (!last || last.profile.profile !== view.profile.profile || last.account !== view.account) this.renderProfile(view.profile.profile, view.account);
       if (!last || last.profile.graph !== view.profile.graph) this.renderGraph(view.profile.graph);
     }
     if (!last || last.history !== view.history) this.renderList(view.history, this.historyList, this.historyStatus);
     this.mmControl.textContent = view.searching;
+    // A new search starts at 0:00, not at the last search's time.
+    if (view.queuedAt !== null && last?.queuedAt !== view.queuedAt) this.mmTime.textContent = elapsedText(0);
     this.splashText.textContent = view.splash;
     if (view.screen === "settings" && last?.screen !== "settings") this.fillSettings(this.h.onSettingsOpen());
     if (!last || last.screen !== view.screen) this.showOnly(view.screen);

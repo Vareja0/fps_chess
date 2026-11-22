@@ -498,3 +498,33 @@ describe("connection lost (F28–F29)", () => {
     expect(run(f, 0, chessDrop)).toEqual([]);
   });
 });
+
+describe("code review", () => {
+  test("a match paired just as the player cancelled still starts (the join was accepted)", () => {
+    const f = queued();
+    run(f, 0, { type: "cancel" });
+    expect(types(run(f, 10, started()))).toEqual(["persist", "startTimer", "matchInfo"]);
+    expect(f.view().stage).toBe("splash");
+  });
+
+  test("a guest Play with an empty name changes nothing", () => {
+    const f = booted({}, true);
+    expect(run(f, 0, { type: "play", name: "" })).toEqual([]);
+    expect([f.view().stage, f.view().prefill]).toEqual(["menu", "player-7"]);
+  });
+
+  test("the Profile page's fresh profile refreshes the cache too", () => {
+    const f = booted({ auth: NEO });
+    const [profile] = fetches(run(f, 0, { type: "openPage", page: "profile" }));
+    const cmds = run(f, 0, { type: "answered", request: profile, result: { ok: true, profile: { ...PROFILE, matches_won: 3 } } });
+    expect(persistedAuth(cmds)).toHaveLength(1);
+    expect(f.view().account?.matches_won).toBe(3);
+  });
+
+  test("after a rejoin's splash, a chess-phase drop is a lost connection again", () => {
+    const f = playing();
+    run(f, 0, duelDrop, { type: "socketOpen" }, started(), { type: "timer", id: "splash" });
+    run(f, 0, chessDrop);
+    expect(f.view().gameOver?.text).toBe("Connection lost — match lost");
+  });
+});

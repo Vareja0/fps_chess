@@ -112,11 +112,11 @@ export class ClientMatch {
   get paused(): boolean {
     return this._paused;
   }
-  /** My side, once the match has started. */
   /** Duels won and lost so far this match (a copy). */
   get record(): { won: number; lost: number } {
     return { ...this.tally };
   }
+  /** My side, once the match has started. */
 
   get mySide(): Color | undefined {
     return this._mySide;
