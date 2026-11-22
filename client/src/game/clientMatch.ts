@@ -114,9 +114,18 @@ export class ClientMatch {
   }
   /** The duel countdown runs at `now`: a running duel whose countdown has time left (plan duel-countdown D7). */
   countingDown(now: number): boolean {
+    const left = this.countdownLeft(now);
+    return left !== null && left > 0;
+  }
+
+  /**
+   * Duel countdown left at `now` (ms, ≤ 0 once over), from the latest duel
+   * state; null when that state had none, is paused or is not a duel (D8).
+   */
+  private countdownLeft(now: number): number | null {
     const s = this.shown;
-    if (!s || s.phase.type !== "duel" || this._paused) return false;
-    return s.phase.countdown_ms - (now - s.at) > 0;
+    if (!s || s.phase.type !== "duel" || s.phase.waiting_for !== null || s.phase.countdown_ms <= 0) return null;
+    return s.phase.countdown_ms - (now - s.at);
   }
   /** Duels won and lost so far this match (a copy). */
   get record(): { won: number; lost: number } {
@@ -239,7 +248,7 @@ export class ClientMatch {
     if (!s || !this._mySide) return { status: null, cards: null, duelHud: null, buttons: "hidden" };
     const elapsed = now - s.at;
     const buttons = drawButtons({ inMatch: true, phase: s.phase.type, drawOffer: s.drawOffer, mySide: this._mySide });
-    if (s.phase.type === "duel") return { status: "", cards: null, duelHud: this.hud(s.phase, elapsed), buttons };
+    if (s.phase.type === "duel") return { status: "", cards: null, duelHud: this.hud(s.phase, elapsed, now), buttons };
     const left = (c: Color) => {
       const base = c === "white" ? s.clocks.white_ms : s.clocks.black_ms;
       return s.clocks.running === c ? base - elapsed : base;
@@ -355,7 +364,7 @@ export class ClientMatch {
     return fx;
   }
 
-  private hud(p: DuelPhase, elapsed: number): DuelHudView | null {
+  private hud(p: DuelPhase, elapsed: number, now: number): DuelHudView | null {
     if (!this.weapon) return null;
     return duelHud({
       attacker: p.attacker,
@@ -365,7 +374,7 @@ export class ClientMatch {
       // The time limit runs after the countdown (plan duel-countdown D8).
       timeLeftMs: p.waiting_for === null ? p.time_left_ms - Math.max(0, elapsed - p.countdown_ms) : p.time_left_ms,
       waitingGraceMs: p.grace_ms === null ? null : p.grace_ms - elapsed,
-      countdownMs: p.waiting_for === null && p.countdown_ms > 0 ? p.countdown_ms - elapsed : null,
+      countdownMs: this.countdownLeft(now),
       weapon: {
         kind: p.weapon.kind,
         ammo: this.ammo === null ? null : this.weapon.ammo,

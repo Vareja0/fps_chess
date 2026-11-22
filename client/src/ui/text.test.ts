@@ -118,6 +118,19 @@ describe("duelHud", () => {
     expect(bannerText(base.attacker, base.defender)).toBe("♝ vs ♟");
   });
 
+  test("the duel countdown: whole seconds rounded up, then Fight! for 0.5 s (plan duel-countdown D8)", () => {
+    const at = (countdownMs: number | null) => duelHud({ ...base, countdownMs }).countdown;
+    expect([at(3_000), at(2_001), at(1), at(0), at(-499), at(-500), at(null)]).toEqual([
+      "3",
+      "3",
+      "1",
+      "Fight!",
+      "Fight!",
+      null,
+      null,
+    ]);
+  });
+
   test("a paused duel shows the grace countdown, never urgent", () => {
     expect(duelHud({ ...base, waitingGraceMs: 12_000 })).toMatchObject({
       timer: "Waiting for opponent 0:12",

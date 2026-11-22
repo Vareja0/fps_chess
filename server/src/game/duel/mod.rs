@@ -128,7 +128,8 @@ pub struct Duel {
     ends_at: Option<Instant>,
     /// Time limit left when last paused.
     time_left: Duration,
-    /// When the countdown ends (or ended) while running.
+    /// When the countdown ends (or ended). Meaningful only while running
+    /// (`ends_at` is `Some`); `back` sets it again on resume.
     fight_at: Instant,
     /// Paused during the countdown: the resume runs it again in full (D4).
     countdown_on_resume: bool,
