@@ -100,24 +100,31 @@ The app binds to `127.0.0.1:3000` by default: put a TLS reverse proxy in front
 
 `.github/workflows/docker.yml` runs on every push to `main`: CI (the reusable
 `ci.yml`) → build and push `varejao/fps-chess:latest` and `:sha-<commit>` to
-Docker Hub → SSH into the EC2 host, copy `docker-compose.prod.yml` there, pull
-`sha-<commit>` and restart with `up -d --wait` (the job fails if the app does
-not turn healthy). `v*` tags build and push without deploying.
+Docker Hub → deploy through AWS Systems Manager Run Command (no SSH, port 22
+can stay closed): the job assumes an AWS role over GitHub OIDC (no stored AWS
+keys), sends the host a script that writes `docker-compose.prod.yml`, pulls
+`sha-<commit>` and restarts with `up -d --wait`, and fails if the app does not
+turn healthy. `v*` tags build and push without deploying.
 
-Settings in the `fps-chess` GitHub environment:
+Variables in the `fps-chess` GitHub environment (secrets: `DOCKERHUB_USERNAME`,
+`DOCKERHUB_TOKEN`):
 
-| Name | Kind | Value |
-|---|---|---|
-| `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | secret | Docker Hub push |
-| `EC2_HOST` | secret | public DNS / IP |
-| `EC2_USER` | secret | e.g. `ec2-user` or `ubuntu` |
-| `EC2_SSH_KEY` | secret | private key allowed in the host's `authorized_keys` |
-| `EC2_KNOWN_HOSTS` | secret | output of `ssh-keyscan <host>` |
-| `EC2_APP_DIR` | variable | optional, default `~/fps_chess` |
+| Variable | Value |
+|---|---|
+| `AWS_ROLE_ARN` | the deploy role below |
+| `AWS_REGION` | the instance's region, e.g. `us-east-1` |
+| `EC2_INSTANCE_ID` | `i-...` |
+| `EC2_APP_DIR` | absolute dir on the host holding `.env.prod` (the script runs as root) |
 
-One-time host setup: Docker with the compose plugin, the SSH user in the
-`docker` group, `.env.prod` in `EC2_APP_DIR`, port 22 open to GitHub Actions,
-and `docker login` if the Docker Hub repository is private.
+One-time AWS setup (see `docs/deploy-ssm.md` for the exact commands):
+
+1. Instance: SSM agent running (preinstalled on Amazon Linux and Ubuntu AMIs),
+   an instance profile with `AmazonSSMManagedInstanceCore`, outbound HTTPS.
+   It shows as *Online* in Systems Manager → Fleet Manager.
+2. IAM OIDC provider `token.actions.githubusercontent.com`.
+3. Role `fps-chess-deploy` trusted only by this repo's `fps-chess` environment,
+   allowed only `ssm:SendCommand` (`AWS-RunShellScript` on this instance) and
+   `ssm:GetCommandInvocation`.
 
 ## 3D models
 
