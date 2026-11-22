@@ -1,0 +1,200 @@
+// The **Client stage** machine (plan client-flow): menu, queued, splash, in
+// match, rejoining, game over — with the login, the hub page fetches and
+// their late answers, the rejoin retries and the stored choices. Pure: time
+// comes in as `now`, everything it wants done goes out as commands; the
+// adapter (`main.ts`) owns the socket, fetch, timers, storage and DOM.
+import type { Auth, AuthResult } from "../net/auth";
+import type { HistoryEntry, HistoryResult } from "../net/history";
+import type { Profile, ProfileResult } from "../net/profile";
+import type { AccountSummary, ClientMessage, Color } from "../net/protocol";
+import { rejoinFailedText, sideName } from "../ui/text";
+import { validateName } from "./name";
+import { storedTimeControl, timeControlLabel } from "./timeControl";
+
+export type Stage = "menu" | "queued" | "splash" | "inMatch" | "rejoining" | "gameOver";
+export type Screen = "menu" | "profile" | "history" | "howto" | "settings" | "matchmaking" | "splash" | "rejoining" | null;
+export type Half<T> = { state: "loading" } | { state: "ok"; value: T } | { state: "error"; text: string };
+export type Page = "menu" | "profile" | "history";
+export type HalfName = "stats" | "recent" | "profile" | "graph" | "list";
+type Record = { won: number; lost: number };
+
+/** What the browser had stored, raw (D4); `auth` already parsed by the adapter (D23). */
+export interface Stored {
+  name: string | null;
+  timeControl: string | null;
+  auth: Auth | null;
+  rejoinToken: string | null;
+}
+
+/** One hub fetch (D6): `half` decides where the answer goes, `what` which endpoint the adapter calls. */
+export interface FetchRequest {
+  page: Page;
+  half: HalfName;
+  what: "profile" | "history";
+  limit?: number;
+  token: string;
+  seq: number;
+}
+
+export interface FlowView {
+  stage: Stage;
+  screen: Screen;
+  account: AccountSummary | null;
+  prefill: string;
+  note: string;
+  timeControl: string;
+  login: { busy: boolean; error: string };
+  home: { stats: Half<Profile>; recent: Half<HistoryEntry[]> };
+  profile: { profile: Half<Profile>; graph: Half<HistoryEntry[]> };
+  history: Half<HistoryEntry[]>;
+  queuedAt: number | null;
+  searching: string;
+  splash: string;
+  gameOver: { text: string; record: Record } | null;
+  /** Bumped on every menu entry that resets the name field (D20). */
+  menuEntry: number;
+}
+
+export type FlowEvent =
+  | { type: "boot" }
+  | { type: "play"; name: string }
+  | { type: "cancel" }
+  | { type: "timeControl"; id: string }
+  | { type: "auth"; kind: "login" | "signup"; username: string; password: string }
+  | { type: "authAnswered"; result: AuthResult }
+  | { type: "logout" }
+  | { type: "openPage"; page: "menu" | "profile" | "history" | "howto" | "settings" }
+  | { type: "answered"; request: FetchRequest; result: HistoryResult | ProfileResult }
+  | { type: "playAgain" }
+  | { type: "mainMenu" }
+  | { type: "socketOpen" }
+  | { type: "socketClosed"; inDuel: boolean; record: Record }
+  | { type: "authFailed" }
+  | { type: "rejoinRejected" }
+  | { type: "matchStarted"; side: Color; opponentName: string; rejoinToken: string; timeControl: string }
+  | { type: "duelEntered" }
+  | { type: "gameOver"; text: string; record: Record }
+  | { type: "timer"; id: TimerId };
+
+export type TimerId = "splash" | "rejoin";
+export type PersistKey = "name" | "timeControl" | "auth" | "rejoinToken";
+
+export type Command =
+  | { type: "send"; msg: ClientMessage }
+  | { type: "reconnect" }
+  | { type: "persist"; key: PersistKey; value: string | null }
+  | { type: "startTimer"; id: TimerId; at: number }
+  | { type: "cancelTimer"; id: TimerId }
+  | { type: "fetch"; request: FetchRequest }
+  | { type: "authenticate"; kind: "login" | "signup"; username: string; password: string }
+  | { type: "logoutRequest"; token: string }
+  | { type: "matchInfo"; name: string; control: string }
+  | { type: "startBoardView"; side: Color }
+  | { type: "resetGame" }
+  | { type: "endMatch" };
+
+const LOADING = { state: "loading" } as const;
+
+export class ClientFlow {
+  private stage: Stage = "menu";
+  private screen: Screen = "menu";
+  private auth: Auth | null;
+  private name: string;
+  private timeControl: string;
+  private note = "";
+  private menuEntry = 0;
+  private rejoinToken: string | null;
+  private socketOpen = false;
+  private droppedAt = 0;
+  private home: FlowView["home"] = { stats: LOADING, recent: LOADING };
+  private profile: FlowView["profile"] = { profile: LOADING, graph: LOADING };
+  private history: FlowView["history"] = LOADING;
+  private seq: { [p in Page]: number } = { menu: 0, profile: 0, history: 0 };
+  private out: Command[] = [];
+
+  constructor(stored: Stored, suggestName: () => string = () => `player-${Math.floor(Math.random() * 1000)}`) {
+    const checked = stored.name === null ? null : validateName(stored.name);
+    this.name = checked?.ok ? checked.name : suggestName();
+    this.timeControl = storedTimeControl(stored.timeControl);
+    this.auth = stored.auth;
+    this.rejoinToken = stored.rejoinToken;
+  }
+
+  dispatch(event: FlowEvent, now: number): Command[] {
+    this.out = [];
+    switch (event.type) {
+      case "boot":
+        if (this.rejoinToken) this.enterRejoining(now);
+        else this.enterMenu(true);
+        break;
+      case "socketOpen":
+        this.socketOpen = true;
+        if (this.stage === "rejoining" && this.rejoinToken) this.send({ type: "rejoin", token: this.rejoinToken });
+        break;
+    }
+    return this.out;
+  }
+
+  view(): FlowView {
+    return {
+      stage: this.stage,
+      screen: this.screen,
+      account: this.auth?.account ?? null,
+      prefill: this.name,
+      note: this.note,
+      timeControl: this.timeControl,
+      login: { busy: false, error: "" },
+      home: this.home,
+      profile: this.profile,
+      history: this.history,
+      queuedAt: null,
+      searching: "",
+      splash: "",
+      gameOver: null,
+      menuEntry: this.menuEntry,
+    };
+  }
+
+  // ---- steps ----
+
+  private send(msg: ClientMessage): void {
+    this.out.push({ type: "send", msg });
+  }
+
+  /** To the menu screen; `reset` = an entry that resets the name field (D20). Home fetches with an account (D10). */
+  private enterMenu(reset: boolean, note = ""): void {
+    this.stage = "menu";
+    this.screen = "menu";
+    this.note = note;
+    if (reset) this.menuEntry++;
+    if (this.auth) this.openHome();
+  }
+
+  private openHome(): void {
+    const token = this.auth!.token;
+    const seq = ++this.seq.menu;
+    this.home = { stats: LOADING, recent: LOADING };
+    this.fetch({ page: "menu", half: "stats", what: "profile", token, seq });
+    this.fetch({ page: "menu", half: "recent", what: "history", limit: 5, token, seq });
+  }
+
+  private fetch(request: FetchRequest): void {
+    this.out.push({ type: "fetch", request });
+  }
+
+  private enterRejoining(now: number): void {
+    this.stage = "rejoining";
+    this.screen = "rejoining";
+    this.droppedAt = now;
+    this.out.push({ type: "startTimer", id: "rejoin", at: now + RETRY_EVERY_MS });
+  }
+}
+
+/** How long a rejoin is worth trying: the server's grace period (D16). */
+export const REJOIN_WINDOW_MS = 15_000;
+const RETRY_EVERY_MS = 1_000;
+
+// Used by later slices.
+void timeControlLabel;
+void sideName;
+void rejoinFailedText;
