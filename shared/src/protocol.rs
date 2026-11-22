@@ -231,8 +231,13 @@ pub enum PhaseView {
         entity_id: NetId,
         spawn_pos: [f32; 3],
         spawn_yaw: f32,
-        /// Time limit left, whole ms (floored), when this was sent.
+        /// Time limit left, whole ms (floored), when this was sent; the full
+        /// limit while the countdown runs (it starts after it).
         time_left_ms: u64,
+        /// **Duel countdown** left, whole ms (floored), when this was sent; 0
+        /// once fought. While paused, the countdown the resume will run
+        /// (plan duel-countdown D6).
+        countdown_ms: u64,
         /// The side the paused duel waits for; none while it runs.
         waiting_for: Option<Color>,
         /// That side's grace left, whole ms (floored), when this was sent.
@@ -651,6 +656,7 @@ mod tests {
             spawn_pos: [0.0, 0.0, -20.0],
             spawn_yaw: 0.5,
             time_left_ms: 60_000,
+            countdown_ms: 3_000,
             waiting_for,
             grace_ms,
             weapon: WeaponView::of(WeaponKind::Pistol),
@@ -667,7 +673,7 @@ mod tests {
                 "defender":{{"color":"black","kind":"pawn"}},
                 "arena":{{"name":"placeholder","boxes":[{{"min":[0.0,0.0,0.0],"max":[1.0,2.0,3.0]}}],"ramps":[]}},
                 "entity_id":7,"spawn_pos":[0.0,0.0,-20.0],"spawn_yaw":0.5,
-                "time_left_ms":60000,"waiting_for":null,"grace_ms":null,
+                "time_left_ms":60000,"countdown_ms":3000,"waiting_for":null,"grace_ms":null,
                 "weapon":{{"kind":"pistol","interval_ticks":{},"magazine":8,"reload_ticks":{}}},
                 "enemy_weapon":{{"kind":"heavy","interval_ticks":{},"magazine":60,"reload_ticks":{}}}}}"#,
             t(400),

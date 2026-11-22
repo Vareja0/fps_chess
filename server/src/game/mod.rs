@@ -509,6 +509,7 @@ impl Match {
                     spawn_pos: v.spawn_pos,
                     spawn_yaw: v.spawn_yaw,
                     time_left_ms: v.time_left.as_millis() as u64,
+                    countdown_ms: v.countdown.as_millis() as u64,
                     waiting_for: v.waiting.map(|(side, _)| side),
                     grace_ms: v.waiting.map(|(_, grace)| grace.as_millis() as u64),
                     weapon: WeaponView::of(v.weapon),

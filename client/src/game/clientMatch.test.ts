@@ -31,6 +31,7 @@ function duelPhase(over: Partial<Extract<PhaseView, { type: "duel" }>> = {}): Ph
     spawn_pos: [0, 0, -20],
     spawn_yaw: Math.PI,
     time_left_ms: 60_000,
+    countdown_ms: 0,
     waiting_for: null,
     grace_ms: null,
     weapon: pistol,

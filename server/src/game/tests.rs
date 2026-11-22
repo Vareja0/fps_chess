@@ -674,6 +674,7 @@ async fn a_capture_starts_a_duel_instead_of_capturing() {
             spawn_pos: [0.0, 0.0, -20.0],
             spawn_yaw: PI,
             time_left_ms: 60_000,
+            countdown_ms: 3_000,
             waiting_for: None,
             grace_ms: None,
             weapon: WeaponView::of(WeaponKind::Pistol),
@@ -690,6 +691,7 @@ async fn a_capture_starts_a_duel_instead_of_capturing() {
             spawn_pos: [0.0, 0.0, 20.0],
             spawn_yaw: 0.0,
             time_left_ms: 60_000,
+            countdown_ms: 3_000,
             waiting_for: None,
             grace_ms: None,
             weapon: WeaponView::of(WeaponKind::Pistol),
@@ -1840,6 +1842,45 @@ async fn expect_rejoin_rejected(rx: &mut Rx) {
         next_event(rx).await,
         SessionEvent::ToClient(ServerMessage::RejoinRejected)
     ));
+}
+
+/// `(countdown_ms, time_left_ms, waiting_for)` of a duel-phase state.
+fn countdown_of(state: &State) -> (u64, u64, Option<Color>) {
+    match state.phase {
+        PhaseView::Duel {
+            countdown_ms,
+            time_left_ms,
+            waiting_for,
+            ..
+        } => (countdown_ms, time_left_ms, waiting_for),
+        PhaseView::Chess => panic!("expected the duel phase"),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn s9_a_duel_opens_with_its_countdown() {
+    let (h, mut rw, mut rb) = start_both().await;
+    let (white, black) = to_countdown(&h, &mut rw, &mut rb).await;
+    assert_eq!(countdown_of(&white), (3_000, 60_000, None));
+    assert_eq!(countdown_of(&black), (3_000, 60_000, None));
+}
+
+#[tokio::test(start_paused = true)]
+async fn s10_a_rejoin_during_the_countdown_restarts_it_for_both() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_countdown(&h, &mut rw, &mut rb).await;
+    advance(Duration::from_secs(1)).await;
+    h.send(leave("w")).await.unwrap();
+    let paused = next_state_skipping_snapshots(&mut rb).await;
+    assert_eq!(countdown_of(&paused), (3_000, 60_000, Some(Color::White)));
+    advance(Duration::from_secs(2)).await;
+    let mut rw2 = rejoin(&h, "token-w", "w2").await;
+    let resumed = rejoined(&mut rw2, Color::White, "bob", "token-w").await;
+    assert_eq!(countdown_of(&resumed), (3_000, 60_000, None));
+    assert_eq!(
+        countdown_of(&next_state(&mut rb).await),
+        (3_000, 60_000, None)
+    );
 }
 
 #[tokio::test(start_paused = true)]

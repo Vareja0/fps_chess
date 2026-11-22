@@ -163,6 +163,8 @@ export type PhaseView =
       spawn_pos: Vec3;
       spawn_yaw: number;
       time_left_ms: number;
+      /** Duel countdown left (ms) when sent; 0 once fought; while paused, the one the resume runs. */
+      countdown_ms: number;
       waiting_for: Color | null;
       grace_ms: number | null;
       weapon: WeaponView;
