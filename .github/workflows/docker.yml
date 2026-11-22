@@ -77,11 +77,25 @@ jobs:
         env:
           SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+          HOST: ${{ secrets.EC2_HOST }}
+          USER_: ${{ secrets.EC2_USER }}
         run: |
+          missing=""
+          for v in SSH_KEY:EC2_SSH_KEY KNOWN_HOSTS:EC2_KNOWN_HOSTS HOST:EC2_HOST USER_:EC2_USER; do
+            name=${v%%:*}
+            [ -n "${!name}" ] || missing="$missing ${v#*:}"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::missing secrets in the fps-chess environment:$missing"
+            exit 1
+          fi
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # Fail in seconds, not minutes, when the host is unreachable;
+          # runners have no IPv6, so force IPv4.
+          printf 'Host *\n  IdentityFile ~/.ssh/id_deploy\n  ConnectTimeout 20\n  AddressFamily inet\n  ServerAliveInterval 15\n' > ~/.ssh/config
 
       - uses: actions/checkout@v4
         with:
@@ -92,14 +106,14 @@ jobs:
         env:
           TARGET: ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}
         run: |
-          ssh -i ~/.ssh/id_deploy "$TARGET" "mkdir -p $APP_DIR"
-          scp -i ~/.ssh/id_deploy docker-compose.prod.yml "$TARGET:$APP_DIR/docker-compose.prod.yml"
+          ssh "$TARGET" "mkdir -p $APP_DIR"
+          scp docker-compose.prod.yml "$TARGET:$APP_DIR/docker-compose.prod.yml"
 
       - name: Pull the new image and restart the app
         env:
           TARGET: ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}
         run: |
-          ssh -i ~/.ssh/id_deploy "$TARGET" bash -se <<EOF
+          ssh "$TARGET" bash -se <<EOF
           set -euo pipefail
           cd $APP_DIR
           export APP_TAG=$APP_TAG
