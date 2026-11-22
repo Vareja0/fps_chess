@@ -151,6 +151,10 @@ export class ClientFlow {
           if (event.inDuel || (this.stage === "splash" && this.rejoined)) {
             this.out.push({ type: "cancelTimer", id: "splash" });
             this.enterRejoining(now);
+          } else {
+            // The server drops a chess-phase seat whose socket died (D17).
+            this.endMatch(CONNECTION_LOST, event.record);
+            this.out.push({ type: "resetGame" });
           }
         }
         break;
@@ -471,6 +475,7 @@ export class ClientFlow {
   }
 }
 
+export const CONNECTION_LOST = "Connection lost — match lost";
 export const EXPIRED_NOTE = "Login expired — play as guest";
 
 /** How long a rejoin is worth trying: the server's grace period (D16). */

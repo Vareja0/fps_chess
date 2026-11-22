@@ -402,7 +402,7 @@ describe("splash, game over and reset (F19–F22)", () => {
 const duelDrop: FlowEvent = { type: "socketClosed", inDuel: true, record: { won: 0, lost: 0 } };
 const chessDrop: FlowEvent = { type: "socketClosed", inDuel: false, record: { won: 1, lost: 0 } };
 const tick: FlowEvent = { type: "timer", id: "rejoin" };
-const failed = [
+const failed: Command[] = [
   { type: "cancelTimer", id: "splash" },
   { type: "cancelTimer", id: "rejoin" },
   { type: "persist", key: "rejoinToken", value: null },
@@ -478,5 +478,23 @@ describe("rejoin (F23–F27)", () => {
     expect(run(f, 150, { type: "socketClosed", inDuel: false, record: { won: 0, lost: 0 } })).toEqual([]);
     expect(run(f, 1100, tick)).toEqual([{ type: "reconnect" }, { type: "startTimer", id: "rejoin", at: 2100 }]);
     expect(types(run(f, 15_100, tick))).toEqual(types(failed));
+  });
+});
+
+describe("connection lost (F28–F29)", () => {
+  test("F28 a chess-phase drop loses the match with a clean game and the tally so far", () => {
+    const f = playing();
+    expect(run(f, 0, chessDrop)).toEqual(failed);
+    expect(f.view().gameOver).toEqual({ text: "Connection lost — match lost", record: { won: 1, lost: 0 } });
+    const s = queued();
+    run(s, 0, started());
+    expect(run(s, 10, chessDrop)).toEqual(failed);
+  });
+
+  test("F29 a drop on the menu or the game over screen does nothing", () => {
+    expect(run(booted(), 0, chessDrop)).toEqual([]);
+    const f = playing();
+    run(f, 0, over);
+    expect(run(f, 0, chessDrop)).toEqual([]);
   });
 });
