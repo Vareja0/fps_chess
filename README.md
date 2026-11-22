@@ -96,6 +96,29 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 The app binds to `127.0.0.1:3000` by default: put a TLS reverse proxy in front
 (the client uses `wss://` under https), or set `APP_BIND=0.0.0.0`.
 
+### Continuous deployment (EC2)
+
+`.github/workflows/docker.yml` runs on every push to `main`: CI (the reusable
+`ci.yml`) → build and push `varejao/fps-chess:latest` and `:sha-<commit>` to
+Docker Hub → SSH into the EC2 host, copy `docker-compose.prod.yml` there, pull
+`sha-<commit>` and restart with `up -d --wait` (the job fails if the app does
+not turn healthy). `v*` tags build and push without deploying.
+
+Settings in the `fps-chess` GitHub environment:
+
+| Name | Kind | Value |
+|---|---|---|
+| `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | secret | Docker Hub push |
+| `EC2_HOST` | secret | public DNS / IP |
+| `EC2_USER` | secret | e.g. `ec2-user` or `ubuntu` |
+| `EC2_SSH_KEY` | secret | private key allowed in the host's `authorized_keys` |
+| `EC2_KNOWN_HOSTS` | secret | output of `ssh-keyscan <host>` |
+| `EC2_APP_DIR` | variable | optional, default `~/fps_chess` |
+
+One-time host setup: Docker with the compose plugin, the SSH user in the
+`docker` group, `.env.prod` in `EC2_APP_DIR`, port 22 open to GitHub Actions,
+and `docker login` if the Docker Hub repository is private.
+
 ## 3D models
 
 Source models live uncompressed in `client/assets-src/`. The game loads compressed copies from

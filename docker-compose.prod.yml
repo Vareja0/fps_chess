@@ -16,8 +16,10 @@ x-logging: &logging
 
 services:
   app:
+    # CI pushes this image and deploys a pinned tag (APP_TAG=sha-<commit>);
+    # `build` stays for building on the host instead.
     build: .
-    image: fps-chess:latest
+    image: ${APP_IMAGE:-varejao/fps-chess}:${APP_TAG:-latest}
     restart: unless-stopped
     ports: ["${APP_BIND:-127.0.0.1}:${APP_PORT:-3000}:3000"]
     environment:

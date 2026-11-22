@@ -1,12 +1,13 @@
 name: CI
 
+# Pushes to main run this through the Docker workflow (test -> publish ->
+# deploy), so main is gated by it without running it twice.
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

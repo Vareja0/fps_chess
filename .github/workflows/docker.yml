@@ -1,5 +1,7 @@
 name: Docker
 
+# main: test -> build and push the image -> deploy it to the EC2 host.
+# Tags (v*): test -> build and push (no deploy). Manual runs do all three.
 on:
   push:
     branches: [main]
@@ -17,8 +19,13 @@ env:
   IMAGE_NAME: varejao/fps-chess
 
 jobs:
+  test:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
   publish:
     name: Build and push to Docker Hub
+    needs: test
     runs-on: ubuntu-latest
     environment: fps-chess
     steps:
@@ -38,7 +45,7 @@ jobs:
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=tag
-            type=sha
+            type=sha,format=long
 
       - uses: docker/build-push-action@v6
         with:
@@ -50,3 +57,55 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy to EC2
+    needs: publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: fps-chess
+    # One deploy at a time; a newer push waits for the running one.
+    concurrency:
+      group: deploy-ec2
+      cancel-in-progress: false
+    env:
+      APP_TAG: sha-${{ github.sha }}
+      # Directory on the host holding docker-compose.prod.yml and .env.prod.
+      APP_DIR: ${{ vars.EC2_APP_DIR || '~/fps_chess' }}
+    steps:
+      - name: SSH key and known host
+        env:
+          SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: docker-compose.prod.yml
+          sparse-checkout-cone-mode: false
+
+      - name: Copy the compose file
+        env:
+          TARGET: ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}
+        run: |
+          ssh -i ~/.ssh/id_deploy "$TARGET" "mkdir -p $APP_DIR"
+          scp -i ~/.ssh/id_deploy docker-compose.prod.yml "$TARGET:$APP_DIR/docker-compose.prod.yml"
+
+      - name: Pull the new image and restart the app
+        env:
+          TARGET: ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}
+        run: |
+          ssh -i ~/.ssh/id_deploy "$TARGET" bash -se <<EOF
+          set -euo pipefail
+          cd $APP_DIR
+          export APP_TAG=$APP_TAG
+          compose="docker compose -f docker-compose.prod.yml --env-file .env.prod"
+          \$compose pull app
+          \$compose up -d --no-build --wait --wait-timeout 120
+          docker image prune -f
+          echo "deployed $APP_TAG"
+          EOF
