@@ -17,7 +17,7 @@ Current code: queued players are paired, per **time control** (#42: seven preset
 - Client: `cd client && npm run dev` (port 5173, proxies `/ws`)
 - Tests: `cargo test --workspace`
 - Lint (CI fails on any finding): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`
-- Client unit tests (Vitest, pure modules in `client/src/game`, `client/src/net` (REST clients, late-answer guard), `client/src/ui/text.ts`, `client/src/ui/hub.ts` / `graph.ts`, `client/src/render` palette / toon materials / meshes without WebGL, shipped-model and arena-model-fits-boxes checks in `client/scripts`): `cd client && npm test`
+- Client unit tests (Vitest, pure modules in `client/src/game` (incl. `clientFlow.ts`, the client stage machine), `client/src/net` (REST clients), `client/src/ui/text.ts`, `client/src/ui/hub.ts` / `graph.ts`, `client/src/render` palette / toon materials / meshes without WebGL, shipped-model and arena-model-fits-boxes checks in `client/scripts`): `cd client && npm test`
 - Client typecheck + build: `cd client && npm run build`
 - Hitboxes (after changing the chess set): `cd client && node scripts/measure-hitboxes.mjs`, then retune `shared/src/hitbox.rs`
 - Kit arenas (after changing a layout in `client/assets-src/arenas/` or a kit piece): `cd client && npm run optimize:models` (composes the model and regenerates `shared/arenas/<name>.json`); top-down map: `node scripts/arena-map.mjs ../shared/arenas/<name>.json`
