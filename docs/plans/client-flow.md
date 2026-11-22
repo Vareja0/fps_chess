@@ -252,7 +252,7 @@ commands, a fake `now`; tests dispatch `socketOpen` explicitly when they need an
 Boot and storage
 - **F1** no stored values → stage menu, screen menu, guest, prefill `player-7`, timeControl `10+0`; `boot` emits no
   commands.
-- **F2** stored invalid name `"a"` → suggestion; stored `"4+0"` → `10+0`; stored valid values kept.
+- **F2** stored invalid name `"a<b>"` → suggestion; stored `"4+0"` → `10+0`; stored valid values kept.
 - **F3** stored auth → `boot` emits Home's two fetches (stats profile, recent history limit 5, same seq, the token);
   `home.stats` loading, `view.account` = cached summary.
 - **F4** stored rejoin token (with stored auth too) → stage rejoining, screen rejoining, `startTimer rejoin`, no Home
