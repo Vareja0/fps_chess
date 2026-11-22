@@ -22,7 +22,7 @@ import {
   type MotionState,
   type Trait,
 } from "./movement";
-import type { Aabb, Ramp } from "../net/protocol";
+import type { Aabb, Ramp, Vec3 } from "../net/protocol";
 import { rampSurface } from "./arena";
 
 const DT = 1 / 30;
@@ -592,4 +592,107 @@ describe("ramps: more shapes (review)", () => {
     for (let i = 0; i < 30; i++) s = step(s, input(0, 0), DT, [], null, [low, RAMP]);
     expect(s.pos[1]).toBeCloseTo(under(0), 3);
   });
+});
+
+// --- Wall flicker (plan wall-flicker D3, M6) ---
+
+/** A kit arena's boxes and ramps, from the shared JSON the server embeds. */
+function kitArena(name: string): { boxes: Aabb[]; ramps: Ramp[] } {
+  return JSON.parse(readFileSync(new URL(`../../../shared/arenas/${name}.json`, import.meta.url), "utf8"));
+}
+
+const EPS = 1e-4;
+/** The step's box overlap with the plan's tolerance (D1): used only to pick the faces to test. */
+const overlapsTol = (p: Vec3, b: Aabb) =>
+  p[0] - BODY_HALF < b.max[0] - EPS &&
+  p[0] + BODY_HALF > b.min[0] + EPS &&
+  p[2] - BODY_HALF < b.max[2] - EPS &&
+  p[2] + BODY_HALF > b.min[2] + EPS &&
+  p[1] < b.max[1] - EPS &&
+  p[1] + BODY_HEIGHT > b.min[1] + EPS;
+/** Does a body's footprint at `p` overlap a ramp's (the filter only: ramps change the height). */
+const onRamp = (p: Vec3, r: Ramp) =>
+  p[0] - BODY_HALF < r.max[0] && p[0] + BODY_HALF > r.min[0] && p[2] - BODY_HALF < r.max[2] && p[2] + BODY_HALF > r.min[2];
+
+/** A world direction (dx, dz) as a frame at yaw 0 (wish = (move_x, -move_z)). */
+const toward = (dx: number, dz: number) => input(dx, -dz);
+
+interface Face {
+  label: string;
+  start: Vec3;
+  normal: 0 | 2;
+  /** Unit direction out of the box along the normal. */
+  out: 1 | -1;
+}
+
+/** Every reachable x/z face of `arena`, the body flush at the server's f32 push-out position. */
+function faces(name: string): { arena: { boxes: Aabb[]; ramps: Ramp[] }; tested: Face[]; total: number } {
+  const arena = kitArena(name);
+  const f = Math.fround;
+  const tested: Face[] = [];
+  let total = 0;
+  arena.boxes.forEach((b, i) => {
+    for (const normal of [0, 2] as const) {
+      for (const out of [-1, 1] as const) {
+        if (b.max[1] <= 0 || b.min[1] >= BODY_HEIGHT) continue; // never touches a body on the floor
+        total++;
+        const tangent = normal === 0 ? 2 : 0;
+        const start: Vec3 = [0, 0, 0];
+        start[normal] = out < 0 ? f(f(b.min[normal]) - f(BODY_HALF)) : f(f(b.max[normal]) + f(BODY_HALF));
+        start[tangent] = f((b.min[tangent] + b.max[tangent]) / 2);
+        const blocked = arena.boxes.some((o, j) => j !== i && overlapsTol(start, o)) || arena.ramps.some((r) => onRamp(start, r));
+        if (blocked) continue;
+        tested.push({ label: `${name} box ${i} ${normal === 0 ? "x" : "z"}${out < 0 ? "min" : "max"}`, start, normal, out });
+      }
+    }
+  });
+  return { arena, tested, total };
+}
+
+describe("box overlap tolerance (plan wall-flicker D1)", () => {
+  // Box x 0..2 (floor to 2 m, z -5..5); a body at rest `overlap` m inside its x min face.
+  const box: Aabb = { min: [0, 0, -5], max: [2, 2, 5] };
+  const sliver = (overlap: number) => atRest([-BODY_HALF + overlap, 0, 0]);
+
+  test("M4: an overlap thinner than the tolerance is touching: nothing moves", () => {
+    const s = sliver(5e-5);
+    expect(step(s, input(0, 0), TICK_DT, [box]).pos).toEqual(s.pos);
+  });
+
+  test("M4: an overlap thicker than the tolerance is pushed out", () => {
+    const s = sliver(2e-4);
+    expect(step(s, input(0, 0), TICK_DT, [box]).pos[0]).not.toBe(s.pos[0]);
+  });
+});
+
+describe("a duelist against a wall stays flush (plan wall-flicker M6)", () => {
+  for (const name of ["crypt", "courtyard"]) {
+    test(`${name}: standing, pushing in and sliding along every face, from the server's f32 position`, () => {
+      const { arena, tested, total } = faces(name);
+      expect(tested.length).toBeGreaterThan(total / 3);
+      const failures: string[] = [];
+      for (const face of tested) {
+        const into = face.normal === 0 ? toward(-face.out, 0) : toward(0, -face.out);
+        const along = (s: 1 | -1) => (face.normal === 0 ? toward(0, s) : toward(s, 0));
+        const cases: [string, InputFrame, boolean][] = [
+          ["standing", input(0, 0), true],
+          ["into", into, true],
+          ["along+", along(1), false],
+          ["along-", along(-1), false],
+        ];
+        for (const [what, frame, flat] of cases) {
+          let s = atRest(face.start);
+          for (let t = 0; t < ticks(1000); t++) {
+            s = step(s, frame, TICK_DT, arena.boxes, null, arena.ramps);
+            const off = Math.abs(s.pos[face.normal] - face.start[face.normal]);
+            if (off > 0.01 || (flat && s.pos[1] > face.start[1])) {
+              failures.push(`${face.label} ${what}: tick ${t} at [${s.pos.map((v) => v.toFixed(3))}]`);
+              break;
+            }
+          }
+        }
+      }
+      expect(failures).toEqual([]);
+    });
+  }
 });

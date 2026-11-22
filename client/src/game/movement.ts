@@ -18,7 +18,7 @@ export const BODY_HEIGHT = 1.8;
 
 /** The most a ramp lifts a body in one move, and how far below the feet a walking body snaps down (ramps D4). */
 export const STEP_UP = 0.35;
-/** Footprint overlaps thinner than this are touching, not overlapping. */
+/** Overlaps thinner than this (ramp footprints, boxes on any axis) are touching, not overlapping. */
 const OVERLAP_EPS = 1e-4;
 
 /**
@@ -129,15 +129,19 @@ export function atRest(pos: Vec3): MotionState {
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-/** Does a duelist standing at `feet` overlap `b` (touching faces don't count)? */
+/**
+ * Does a duelist standing at `feet` overlap `b`? Touching faces don't count, nor overlaps thinner than
+ * `OVERLAP_EPS` on any axis: replaying from the server's f32 flush position must stay touching, not
+ * inside (plan wall-flicker D1).
+ */
 function overlaps(feet: Vec3, b: Aabb): boolean {
   return (
-    feet[0] - BODY_HALF < b.max[0] &&
-    feet[0] + BODY_HALF > b.min[0] &&
-    feet[2] - BODY_HALF < b.max[2] &&
-    feet[2] + BODY_HALF > b.min[2] &&
-    feet[1] < b.max[1] &&
-    feet[1] + BODY_HEIGHT > b.min[1]
+    feet[0] - BODY_HALF < b.max[0] - OVERLAP_EPS &&
+    feet[0] + BODY_HALF > b.min[0] + OVERLAP_EPS &&
+    feet[2] - BODY_HALF < b.max[2] - OVERLAP_EPS &&
+    feet[2] + BODY_HALF > b.min[2] + OVERLAP_EPS &&
+    feet[1] < b.max[1] - OVERLAP_EPS &&
+    feet[1] + BODY_HEIGHT > b.min[1] + OVERLAP_EPS
   );
 }
 

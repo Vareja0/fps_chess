@@ -53,7 +53,7 @@ jitter, no teleport, on the server and in client prediction.
   feet, are skipped. The filter reuses the new tolerant `overlaps` and the ramp test `in_ramp` (both
   private to the step's module: the server test lives in `movement.rs`'s test module; the client test
   copies the two small predicates in the test file, or the module exports them for tests). Skipped faces
-  are counted, and at least half the faces of each arena must be tested (no vacuous pass). Three inputs, each held for 1 s of ticks (60 ticks of `TICK_DT`):
+  are counted, and more than a third of each arena's floor-reachable faces must be tested (no vacuous pass). (Planned as half; implementing showed the perimeter wall segments overlap their neighbours by 9 cm at both ends, so their end faces are buried and skipped: 140 of 304 crypt faces are tested.) Three inputs, each held for 1 s of ticks (60 ticks of `TICK_DT`):
   - standing (no movement input),
   - pushing into the face,
   - sliding along it (both directions), with no movement into the face,
@@ -87,6 +87,9 @@ Client, `client/src/game/movement.test.ts`:
 - **M6** (D3) every face of both arenas, the client step from the server's f32 flush position. Today it
   fails on hundreds of faces. M3 (server) is expected to fail today too, on the few faces whose f32
   push-out leaves a sliver; if it passes before the fix, the test is checked against those faces.
+  Result: M3 passed before the fix. The server's 4 sliver faces per arena are the end faces of perimeter
+  wall segments (boxes 12–15), buried inside the neighbouring segment, so no body reaches them; the
+  flicker is the client replay (M6 failed on 118 crypt and 101 courtyard cases before the fix).
 
 Existing tests (walls stop a duelist, dashes slide and stop at walls, blink stops before walls, ramps)
 stay green.

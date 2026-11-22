@@ -25,20 +25,24 @@ pub const JUMP_SPEED: f32 = 6.5;
 /// m/s².
 pub const GRAVITY: f32 = 20.0;
 
-/// Does a duelist standing at `feet` overlap `b` (strictly: touching faces don't count)?
+/// Does a duelist standing at `feet` overlap `b`? Touching faces don't
+/// count, nor overlaps thinner than `OVERLAP_EPS` on any axis: a body pushed
+/// flush against a face, whose position a client then replays from in other
+/// precision, stays touching rather than inside (plan wall-flicker D1).
 fn overlaps(feet: [f32; 3], b: &Aabb) -> bool {
-    feet[0] - BODY_HALF < b.max[0]
-        && feet[0] + BODY_HALF > b.min[0]
-        && feet[2] - BODY_HALF < b.max[2]
-        && feet[2] + BODY_HALF > b.min[2]
-        && feet[1] < b.max[1]
-        && feet[1] + BODY_HEIGHT > b.min[1]
+    feet[0] - BODY_HALF < b.max[0] - OVERLAP_EPS
+        && feet[0] + BODY_HALF > b.min[0] + OVERLAP_EPS
+        && feet[2] - BODY_HALF < b.max[2] - OVERLAP_EPS
+        && feet[2] + BODY_HALF > b.min[2] + OVERLAP_EPS
+        && feet[1] < b.max[1] - OVERLAP_EPS
+        && feet[1] + BODY_HEIGHT > b.min[1] + OVERLAP_EPS
 }
 
 /// The most a ramp lifts a body in one move, and the furthest below the
 /// feet a walking body snaps down onto one (plan ramps D4), metres.
 pub const STEP_UP: f32 = 0.35;
-/// Footprint overlaps thinner than this are touching, not overlapping.
+/// Overlaps thinner than this (ramp footprints, boxes on any axis) are
+/// touching, not overlapping.
 const OVERLAP_EPS: f32 = 1e-4;
 
 /// The ramp's highest surface point under a body standing at `feet`: over
@@ -1365,5 +1369,132 @@ mod tests {
             s = step(s, &input(0.0, 0.0, false), DT, &[]);
             assert_eq!((s.pos[1], s.vel[1], s.on_ground), (0.0, 0.0, true));
         }
+    }
+}
+
+/// Plan wall-flicker D3 (M3): a duelist against any face of a real arena
+/// stays flush with it, standing, pushing in or sliding along.
+#[cfg(test)]
+mod wall_flicker {
+    use super::*;
+    use crate::{arena, TICK_DT};
+
+    fn toward(dx: f32, dz: f32) -> InputFrame {
+        // At yaw 0 the wish is (move_x, -move_z).
+        InputFrame {
+            seq: 0,
+            move_x: dx,
+            move_z: -dz,
+            yaw: 0.0,
+            pitch: 0.0,
+            fire: false,
+            reload: false,
+            jump: false,
+            ability: false,
+            view_tick: 0,
+        }
+    }
+
+    fn on_ramp(p: [f32; 3], r: &Ramp) -> bool {
+        p[0] - BODY_HALF < r.max[0]
+            && p[0] + BODY_HALF > r.min[0]
+            && p[2] - BODY_HALF < r.max[2]
+            && p[2] + BODY_HALF > r.min[2]
+    }
+
+    fn check(arena: arena::Arena) {
+        let (mut total, mut tested) = (0, 0);
+        let mut failures = Vec::new();
+        for (i, b) in arena.boxes.iter().enumerate() {
+            if b.max[1] <= 0.0 || b.min[1] >= BODY_HEIGHT {
+                continue; // never touches a body on the floor
+            }
+            for normal in [0usize, 2] {
+                for out in [-1.0f32, 1.0] {
+                    total += 1;
+                    let tangent = 2 - normal;
+                    let mut start = [0.0f32; 3];
+                    start[normal] = if out < 0.0 {
+                        b.min[normal] - BODY_HALF
+                    } else {
+                        b.max[normal] + BODY_HALF
+                    };
+                    start[tangent] = (b.min[tangent] + b.max[tangent]) / 2.0;
+                    let blocked = arena
+                        .boxes
+                        .iter()
+                        .enumerate()
+                        .any(|(j, o)| j != i && overlaps(start, o))
+                        || arena.ramps.iter().any(|r| on_ramp(start, r));
+                    if blocked {
+                        continue;
+                    }
+                    tested += 1;
+                    let mut into = [0.0f32; 2];
+                    into[normal / 2] = -out;
+                    let along = |s: f32| {
+                        let mut d = [0.0f32; 2];
+                        d[tangent / 2] = s;
+                        toward(d[0], d[1])
+                    };
+                    let cases = [
+                        ("standing", toward(0.0, 0.0), true),
+                        ("into", toward(into[0], into[1]), true),
+                        ("along+", along(1.0), false),
+                        ("along-", along(-1.0), false),
+                    ];
+                    for (what, frame, flat) in cases {
+                        let mut s = MotionState::at_rest(start);
+                        for t in 0..crate::ticks(1000) {
+                            s = step(s, &frame, TICK_DT, &arena.boxes, None, &arena.ramps);
+                            let off = (s.pos[normal] - start[normal]).abs();
+                            if off > 0.01 || (flat && s.pos[1] > start[1]) {
+                                failures.push(format!(
+                                    "{} box {i} axis {normal} out {out} {what}: tick {t} at {:?}",
+                                    arena.name, s.pos
+                                ));
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(tested * 3 > total, "{tested} of {total} faces tested");
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    /// Box x 0..2 (floor to 2 m, z -5..5); a body at rest with its right
+    /// side `overlap` metres inside the box's x min face.
+    fn sliver(overlap: f32) -> (MotionState, Vec<Aabb>) {
+        let b = Aabb {
+            min: [0.0, 0.0, -5.0],
+            max: [2.0, 2.0, 5.0],
+        };
+        (MotionState::at_rest([-BODY_HALF + overlap, 0.0, 0.0]), vec![b])
+    }
+
+    #[test]
+    fn m1_an_overlap_thinner_than_the_tolerance_is_touching() {
+        let (s, boxes) = sliver(5e-5);
+        let after = step(s, &toward(0.0, 0.0), TICK_DT, &boxes, None, &[]);
+        assert_eq!(after.pos, s.pos);
+    }
+
+    #[test]
+    fn m1b_an_overlap_thicker_than_the_tolerance_is_pushed_out() {
+        let (s, boxes) = sliver(2e-4);
+        let after = step(s, &toward(0.0, 0.0), TICK_DT, &boxes, None, &[]);
+        assert_ne!(after.pos[0], s.pos[0]);
+    }
+
+    #[test]
+    fn m3_crypt() {
+        check(arena::crypt());
+    }
+
+    #[test]
+    fn m3_courtyard() {
+        check(arena::courtyard());
     }
 }
