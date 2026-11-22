@@ -57,7 +57,7 @@ aws iam create-role --role-name fps-chess-deploy --assume-role-policy-document "
     \"Action\": \"sts:AssumeRoleWithWebIdentity\",
     \"Condition\": {\"StringEquals\": {
       \"token.actions.githubusercontent.com:aud\": \"sts.amazonaws.com\",
-      \"token.actions.githubusercontent.com:sub\": \"repo:Vareja0/fps_chess:environment:fps-chess\"
+      \"token.actions.githubusercontent.com:sub\": \"repo:Vareja0@163042408/fps_chess@1458271334:environment:fps-chess\"
     }}
   }]
 }"
@@ -73,6 +73,10 @@ aws iam put-role-policy --role-name fps-chess-deploy --policy-name ssm-deploy --
   ]
 }"
 ```
+
+The repo uses GitHub's immutable subject (`owner@id/repo@id`); check it with
+`gh api repos/Vareja0/fps_chess/actions/oidc/customization/sub`. If `$ACCOUNT`
+or `$REGION` is empty, the ARNs come out with `:::` and AWS refuses the role.
 
 ## 3. GitHub environment variables
 
@@ -107,4 +111,4 @@ aws ssm send-command --region $REGION --instance-ids $INSTANCE \
 aws ssm get-command-invocation --region $REGION --instance-id $INSTANCE --command-id <id>
 ```
 
-Then re-run the workflow: Actions → Docker → Run workflow (or `gh workflow run Docker`).
+Then re-run the deploy: push to `production`, or `gh workflow run Docker --ref production`.

@@ -98,14 +98,21 @@ The app binds to `127.0.0.1:3000` by default: put a TLS reverse proxy in front
 
 ### Continuous deployment (EC2)
 
-`.github/workflows/docker.yml` runs on every push to `main`: CI (the reusable
+Pushes to `main` (and pull requests) only run the tests (`ci.yml`). Releasing
+is merging `main` into the `production` branch:
+
+```sh
+git checkout production && git merge --ff-only main && git push origin production
+```
+
+`.github/workflows/docker.yml` runs on every push to `production`: CI (the reusable
 `ci.yml`) → build and push `varejao/fps-chess:latest` and `:sha-<commit>` to
 Docker Hub → deploy through AWS Systems Manager Run Command (no SSH, port 22
 can stay closed): the job assumes an AWS role over GitHub OIDC (no stored AWS
 keys) and has the host run, in `EC2_APP_DIR`, `docker compose pull` and
 `up -d --wait` with its own compose file and `.env` (never overwritten), with
 `APP_TAG=sha-<commit>` exported; the job fails if the stack does not turn
-healthy. `v*` tags build and push without deploying.
+healthy.
 
 Variables in the `fps-chess` GitHub environment (secrets: `DOCKERHUB_USERNAME`,
 `DOCKERHUB_TOKEN`):

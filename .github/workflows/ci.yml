@@ -1,8 +1,10 @@
 name: CI
 
-# Pushes to main run this through the Docker workflow (test -> publish ->
-# deploy), so main is gated by it without running it twice.
+# main and pull requests: tests only. The production branch runs this
+# through the Docker workflow (test -> publish -> deploy).
 on:
+  push:
+    branches: [main]
   pull_request:
   workflow_call:
 

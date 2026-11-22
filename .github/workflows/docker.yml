@@ -1,12 +1,11 @@
 name: Docker
 
-# main: test -> build and push the image -> deploy it to the EC2 host.
-# Tags (v*): test -> build and push (no deploy). Manual runs do all three.
+# production: test -> build and push the image -> deploy it to the EC2 host.
+# Release by merging main into production. Nothing here runs on main (CI does).
 on:
   push:
-    branches: [main]
-    tags: ['v*']
-  workflow_dispatch:
+    branches: [production]
+  workflow_dispatch: # manual re-deploy; runs only from the production branch
 
 concurrency:
   group: docker-${{ github.ref }}
@@ -21,6 +20,7 @@ env:
 jobs:
   test:
     name: CI
+    if: github.ref == 'refs/heads/production'
     uses: ./.github/workflows/ci.yml
 
   publish:
@@ -43,8 +43,7 @@ jobs:
         with:
           images: ${{ env.IMAGE_NAME }}
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=ref,event=tag
+            type=raw,value=latest
             type=sha,format=long
 
       - uses: docker/build-push-action@v6
@@ -61,7 +60,6 @@ jobs:
   deploy:
     name: Deploy to EC2
     needs: publish
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: fps-chess
     permissions:
