@@ -62,11 +62,15 @@ The only exception is [king capture](#king-capture).
 - Both players move into the [arena](#arena) in first person, with the [weapon](#weapon-tiers) and
   [trait](#movement-traits) of the piece they are playing.
 - Both start with **full, equal health** in every duel. Health does not carry over between duels.
+- **Duel countdown: 3 s.** Every duel opens with a countdown (3, 2, 1, Fight!). Both duelists stand at
+  their spawns and can only aim: no moving, jumping, traits, shooting or reloading. The time limit starts
+  when it ends. A duelist who drops during it pauses the duel as usual, and the countdown restarts in full
+  when it resumes; a drop later in the duel resumes the fight at once.
 
 ### Duel end
 
 - A duelist reaching 0 health loses.
-- **Time limit: 60 s.** On timeout the duelist with more health remaining wins; an exact tie goes to the defender.
+- **Time limit: 60 s**, after the countdown. On timeout the duelist with more health remaining wins; an exact tie goes to the defender.
 - No respawns inside a duel.
 
 ### Outcomes

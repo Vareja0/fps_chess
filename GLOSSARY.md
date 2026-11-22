@@ -73,7 +73,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 
 - **Board view**: the client's chess-phase view: orbit camera over the board, click to select and move pieces.
 - **First-person view**: the client's duel view: you are the piece, WASD + mouse.
-- **Duel HUD**: the on-screen information during a duel: matchup, time left, both healths, weapon and ammo.
+- **Duel HUD**: the on-screen information during a duel: matchup, time left, both healths, weapon and ammo, and the **Duel countdown** while it runs.
 - **Matchup banner**: the duel HUD banner naming the duel's pieces, e.g. ♝ vs ♟. _Avoid:_ versus screen, fight card.
 - **Player card**: the board-view panel for one player: **Display name**, side, **Captured pieces** and the **Chess clock**; highlights the side to move and carries the check badge. _Avoid:_ player panel, status card.
 - **Menu**: the screens around a match — main menu (title, name, Play, How to play, Settings), matchmaking and the match-found splash; for a logged-in **Account** the main menu is the **Player hub**. _Avoid:_ lobby, frontend.
