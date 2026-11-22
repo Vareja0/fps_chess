@@ -41,20 +41,28 @@ jitter, no teleport, on the server and in client prediction.
   velocity is exactly 0, it is pushed to the **nearer** face: the `min` side if the body's centre
   (`pos[axis]`) is below the box's centre (`(min + max) / 2`), else the `max` side (a tie goes to `max`).
   Moving bodies keep today's rule (pushed back against the way they moved). The vertical axis is
-  unchanged. Both sides.
+  unchanged. Both sides. With zero velocity the step cannot know which side the body came from;
+  "nearer by centre" is the best guess and never worse than today's always-`max`. On a wall thinner than
+  the body (0.8 m) whose middle the body's centre has passed, it lands on the far side, as today; no
+  arena box is that thin in a way a body can reach at zero velocity, and D3 covers the real ones.
 - **D3 Regression tests over the real arenas**: for every x/z face of every box of the crypt and the
   courtyard (`shared::arena::crypt()` / `courtyard()` on the server, `shared/arenas/<name>.json` in the
   client), a duelist starts flush against the face at the server's f32 position, on the floor or the
   box's bottom, at the face's middle along the other horizontal axis. Faces whose flush start overlaps
   another box or a ramp (with the tolerance), or whose box is entirely above head height or below the
-  feet, are skipped. Three inputs, each held for 1 s of ticks (60 ticks of `TICK_DT`):
+  feet, are skipped. The filter reuses the new tolerant `overlaps` and the ramp test `in_ramp` (both
+  private to the step's module: the server test lives in `movement.rs`'s test module; the client test
+  copies the two small predicates in the test file, or the module exports them for tests). Skipped faces
+  are counted, and at least half the faces of each arena must be tested (no vacuous pass). Three inputs, each held for 1 s of ticks (60 ticks of `TICK_DT`):
   - standing (no movement input),
   - pushing into the face,
   - sliding along it (both directions), with no movement into the face,
   and after every tick the position on the face's normal axis stays within 1 cm of the flush position and
   the height never rises above the start (no pop onto the box). Server: the shared step in f32. Client:
   the client step starting from the server's f32 flush position (`Math.fround(Math.fround(face) ∓
-  Math.fround(BODY_HALF))`), as a reconcile replay does.
+  Math.fround(BODY_HALF))`), as a reconcile replay does. The client reads the arena JSON with
+  `readFileSync` like the existing `ARENA` fixture in `movement.test.ts` (`{ boxes: Aabb[], ramps: Ramp[] }`,
+  `min`/`max` arrays, the same shape as `Aabb`).
 - **D4 Docs**: no glossary term, no ADR (a tolerance is easy to change). The movement step's doc comments
   name the tolerance; the plan is the record.
 
@@ -62,19 +70,23 @@ jitter, no teleport, on the server and in client prediction.
 
 Server, `shared/src/movement.rs` tests:
 
-- **M1** A body whose footprint overlaps a box by 5e-5 m on x (less than `OVERLAP_EPS`), standing still,
-  is not moved by a step (x, z, y unchanged apart from staying on the floor).
+- **M1** A body at rest on the floor (y 0) whose footprint overlaps a box by 5e-5 m on x (less than
+  `OVERLAP_EPS`), no input → after a step its x and z equal the start exactly, y is 0.
+- **M1b** The same body overlapping by 2e-4 m (more than `OVERLAP_EPS`) is pushed out (x changes).
 - **M2** A body overlapping a box deeply on x with zero x velocity, its centre on the box's `min` side
   (box x 0..2, body centre x 0.2, no input) → after a step its x is `0 - BODY_HALF` (today: `2 + BODY_HALF`).
   Mirror case on the `max` side (centre 1.8 → `2 + BODY_HALF`).
+- **M2b** Thin wall (x 0..0.2), body centre at x 0.15 (past the middle), zero velocity → `0.2 + BODY_HALF`
+  (the far side; documented, D2).
 - **M3** (D3) every face of the crypt and the courtyard, standing / into / sliding, server f32 step.
 
 Client, `client/src/game/movement.test.ts`:
 
-- **M4** = M1 in the client step.
-- **M5** = M2 in the client step.
+- **M4** = M1, M1b in the client step.
+- **M5** = M2, M2b in the client step.
 - **M6** (D3) every face of both arenas, the client step from the server's f32 flush position. Today it
-  fails on hundreds of faces.
+  fails on hundreds of faces. M3 (server) is expected to fail today too, on the few faces whose f32
+  push-out leaves a sliver; if it passes before the fix, the test is checked against those faces.
 
 Existing tests (walls stop a duelist, dashes slide and stop at walls, blink stops before walls, ramps)
 stay green.
@@ -86,10 +98,15 @@ stay green.
 - A body landing on a box top: y unchanged except the tolerance (`feet[1] < b.max[1] - OVERLAP_EPS`); a
   body standing on a top at exactly `b.max[1]` already didn't overlap.
 
+- Blink: its landing check uses `overlaps`, so a blink may now end up to 0.1 mm inside a box face;
+  accepted. The existing blink tests stay green.
+
 ## Affected files
 
 - `shared/src/movement.rs`: `overlaps` (tolerance), the x/z push-out (D2), tests M1–M3.
 - `client/src/game/movement.ts`: the mirror; tests M4–M6 in `movement.test.ts`.
+- Doc comments on `overlaps` and the push-out change on both sides. `CLAUDE.md` / `AGENTS.md` need no
+  change (the mirrored pair is already listed).
 
 ## Slices
 
