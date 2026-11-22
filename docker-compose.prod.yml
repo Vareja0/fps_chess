@@ -1,0 +1,66 @@
+# Production stack: the app image (server + built client) with PostgreSQL
+# and Redis on a private network. Only the app port is published; put a
+# TLS-terminating reverse proxy in front of it (the client switches to wss://
+# under https by itself).
+#
+#   cp .env.prod.example .env.prod   # then set POSTGRES_PASSWORD
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+#
+# The server applies migrations at startup. Data lives in the named volumes
+# `pgdata` and `redisdata`.
+name: fps-chess-prod
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  app:
+    build: .
+    image: fps-chess:latest
+    restart: unless-stopped
+    ports: ["${APP_BIND:-127.0.0.1}:${APP_PORT:-3000}:3000"]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-fps_chess}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.prod}@postgres:5432/${POSTGRES_DB:-fps_chess}
+      REDIS_URL: redis://redis:6379
+      RUST_LOG: ${RUST_LOG:-info}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      # The runtime image has no curl; bash's /dev/tcp checks the port is open.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3000"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    logging: *logging
+
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fps_chess}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.prod}
+      POSTGRES_DB: ${POSTGRES_DB:-fps_chess}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 20
+    logging: *logging
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+    logging: *logging
+
+volumes:
+  pgdata:
+  redisdata:

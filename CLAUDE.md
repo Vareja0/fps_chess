@@ -24,6 +24,7 @@ Current code: queued players are paired, per **time control** (#42: seven preset
 - Placeholder arena model (after changing `shared::arena::placeholder()`): `cargo test -p shared write_placeholder_fixture -- --ignored`, then `cd client && npm run build:arena && npm run optimize:models`
 - Infra: `docker compose up -d` (Postgres, Redis)
 - Whole app in Docker (server serves the built client via `STATIC_DIR`): `docker compose --profile app up --build`
+- Production stack (Postgres/Redis private, restart, volumes; secrets in git-ignored `.env.prod`, template `.env.prod.example`): `docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build`
 
 ## Rules
 

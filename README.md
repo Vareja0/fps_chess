@@ -82,6 +82,20 @@ docker compose --profile app up --build        # with them; http://localhost:300
 
 The server applies migrations at startup, so the compose stack needs no extra step.
 
+### Production
+
+`docker-compose.prod.yml` runs the same image with PostgreSQL and Redis on a
+private network (no database ports published), restart policies, healthchecks,
+persistent volumes and capped logs. Secrets come from `.env.prod` (git-ignored):
+
+```sh
+cp .env.prod.example .env.prod                # set POSTGRES_PASSWORD
+docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+```
+
+The app binds to `127.0.0.1:3000` by default: put a TLS reverse proxy in front
+(the client uses `wss://` under https), or set `APP_BIND=0.0.0.0`.
+
 ## 3D models
 
 Source models live uncompressed in `client/assets-src/`. The game loads compressed copies from

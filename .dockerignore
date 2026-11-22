@@ -4,3 +4,4 @@ target
 client/dist
 .env
 docs
+.env.prod
