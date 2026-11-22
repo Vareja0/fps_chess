@@ -311,3 +311,90 @@ describe("hub pages and late answers (F13–F18b)", () => {
     expect(f.view().menuEntry).toBe(home + 1);
   });
 });
+
+const started = (rejoinToken = "rj"): FlowEvent => ({
+  type: "matchStarted",
+  side: "white",
+  opponentName: "bob",
+  rejoinToken,
+  timeControl: "3+2",
+});
+const over: FlowEvent = { type: "gameOver", text: "You win — checkmate", record: { won: 1, lost: 0 } };
+
+/** Booted, socket open, queued as the guest player-7. */
+function queued(stored: Partial<Stored> = {}): ClientFlow {
+  const f = booted(stored, true);
+  run(f, 0, { type: "play", name: "player-7" });
+  return f;
+}
+
+describe("splash, game over and reset (F19–F22)", () => {
+  test("F19 a match start shows the splash, then the board view once", () => {
+    const f = queued();
+    expect(run(f, 1000, started())).toEqual([
+      { type: "persist", key: "rejoinToken", value: "rj" },
+      { type: "startTimer", id: "splash", at: 3000 },
+      { type: "matchInfo", name: "player-7", control: "Blitz 3 + 2" },
+    ]);
+    expect([f.view().stage, f.view().screen, f.view().splash]).toEqual(["splash", "splash", "You are White vs bob · Blitz 3 + 2"]);
+    expect(run(f, 3000, { type: "timer", id: "splash" })).toEqual([{ type: "startBoardView", side: "white" }]);
+    expect([f.view().stage, f.view().screen]).toEqual(["inMatch", null]);
+    expect(run(f, 3001, { type: "timer", id: "splash" })).toEqual([]);
+  });
+
+  test("F20 a duel during the splash ends it at once", () => {
+    const f = queued();
+    run(f, 0, started());
+    expect(run(f, 10, { type: "duelEntered" })).toEqual([
+      { type: "cancelTimer", id: "splash" },
+      { type: "startBoardView", side: "white" },
+    ]);
+    expect(f.view().screen).toBe(null);
+  });
+
+  test("F21 game over stops the timers, forgets the rejoin token and shows the result", () => {
+    const f = queued();
+    run(f, 0, started(), { type: "timer", id: "splash" });
+    expect(run(f, 0, over)).toEqual([
+      { type: "cancelTimer", id: "splash" },
+      { type: "cancelTimer", id: "rejoin" },
+      { type: "persist", key: "rejoinToken", value: null },
+      { type: "endMatch" },
+    ]);
+    expect([f.view().stage, f.view().screen, f.view().gameOver]).toEqual([
+      "gameOver", null, { text: "You win — checkmate", record: { won: 1, lost: 0 } },
+    ]);
+  });
+
+  test("F21b game over during the splash starts the board view first; outside a match it is ignored", () => {
+    const f = queued();
+    run(f, 0, started());
+    expect(types(run(f, 0, over))[0]).toBe("startBoardView");
+    expect(run(booted(), 0, over)).toEqual([]);
+  });
+
+  test("F21c a stale 401 on the game over screen logs out; Play again then joins as the guest", () => {
+    const f = booted({ auth: NEO }, true);
+    const [req] = fetches(run(f, 0, { type: "openPage", page: "history" }));
+    run(f, 0, { type: "openPage", page: "menu" }, { type: "play", name: "" }, started(), over);
+    expect(run(f, 0, { type: "answered", request: req, result: EXPIRED })).toEqual([{ type: "persist", key: "auth", value: null }]);
+    expect([f.view().account, f.view().stage]).toEqual([null, "gameOver"]);
+    expect(run(f, 0, { type: "playAgain" })).toEqual([
+      { type: "resetGame" },
+      { type: "send", msg: { type: "join", name: "player-7", time_control: "10+0" } },
+    ]);
+  });
+
+  test("F22 Play again and Main menu both reset the game first", () => {
+    const f = queued();
+    run(f, 0, started(), over);
+    expect(types(run(f, 5, { type: "playAgain" }))).toEqual(["resetGame", "send"]);
+    expect([f.view().stage, f.view().gameOver]).toEqual(["queued", null]);
+
+    const g = booted({ auth: NEO }, true);
+    run(g, 0, { type: "play", name: "" }, started(), over);
+    const entry = g.view().menuEntry;
+    expect(types(run(g, 0, { type: "mainMenu" }))).toEqual(["resetGame", "fetch", "fetch"]);
+    expect([g.view().screen, g.view().gameOver, g.view().menuEntry]).toEqual(["menu", null, entry + 1]);
+  });
+});

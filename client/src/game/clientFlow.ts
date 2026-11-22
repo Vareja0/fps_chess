@@ -111,6 +111,11 @@ export class ClientFlow {
   private joinSent = false;
   private queuedAt: number | null = null;
   private login = { busy: false, error: "" };
+  private side: Color = "white";
+  private splash = "";
+  private gameOver: FlowView["gameOver"] = null;
+  /** Set by a match start while rejoining: the duel state has not arrived yet (D17c). */
+  private rejoined = false;
   private home: FlowView["home"] = { stats: LOADING, recent: LOADING };
   private profile: FlowView["profile"] = { profile: LOADING, graph: LOADING };
   private history: FlowView["history"] = LOADING;
@@ -188,6 +193,33 @@ export class ClientFlow {
       case "answered":
         this.answered(event.request, event.result);
         break;
+      case "matchStarted":
+        if (this.stage === "queued" || this.stage === "rejoining") this.matchStarted(event, now);
+        break;
+      case "timer":
+        if (event.id === "splash" && this.stage === "splash") this.boardView();
+        break;
+      case "duelEntered":
+        if (this.stage !== "splash") break;
+        this.out.push({ type: "cancelTimer", id: "splash" });
+        this.boardView();
+        break;
+      case "gameOver":
+        if (this.stage !== "splash" && this.stage !== "inMatch" && this.stage !== "rejoining") break;
+        if (this.stage === "splash") this.out.push({ type: "startBoardView", side: this.side });
+        this.endMatch(event.text, event.record);
+        this.out.push({ type: "endMatch" });
+        break;
+      case "playAgain":
+        if (this.stage !== "gameOver") break;
+        this.leaveGameOver();
+        this.queueUp(now);
+        break;
+      case "mainMenu":
+        if (this.stage !== "gameOver") break;
+        this.leaveGameOver();
+        this.enterMenu(true);
+        break;
       case "timeControl":
         if (this.stage !== "menu" || event.id === this.timeControl) break;
         this.timeControl = event.id;
@@ -211,8 +243,8 @@ export class ClientFlow {
       history: this.history,
       queuedAt: this.stage === "queued" ? this.queuedAt : null,
       searching: timeControlLabel(this.timeControl),
-      splash: "",
-      gameOver: null,
+      splash: this.splash,
+      gameOver: this.gameOver,
       menuEntry: this.menuEntry,
     };
   }
@@ -221,6 +253,45 @@ export class ClientFlow {
 
   private persist(key: PersistKey, value: string | null): void {
     this.out.push({ type: "persist", key, value });
+  }
+
+  /** Paired (D13): the splash stands for SPLASH_MS, then the board view. */
+  private matchStarted(event: Extract<FlowEvent, { type: "matchStarted" }>, now: number): void {
+    this.rejoined = this.stage === "rejoining";
+    if (this.rejoined) this.out.push({ type: "cancelTimer", id: "rejoin" });
+    this.dropQueue();
+    this.rejoinToken = event.rejoinToken;
+    this.persist("rejoinToken", event.rejoinToken);
+    this.stage = "splash";
+    this.screen = "splash";
+    this.side = event.side;
+    const control = timeControlLabel(event.timeControl);
+    this.splash = `You are ${sideName(event.side)} vs ${event.opponentName} · ${control}`;
+    this.out.push({ type: "startTimer", id: "splash", at: now + SPLASH_MS });
+    this.out.push({ type: "matchInfo", name: this.auth ? this.auth.account.username : this.name, control });
+  }
+
+  private boardView(): void {
+    this.stage = "inMatch";
+    this.screen = null;
+    this.out.push({ type: "startBoardView", side: this.side });
+  }
+
+  /** The match is over for us (D14, D16, D17): stop the timers, forget the rejoin token, show the result. */
+  private endMatch(text: string, record: Record): void {
+    this.out.push({ type: "cancelTimer", id: "splash" }, { type: "cancelTimer", id: "rejoin" });
+    this.rejoinToken = null;
+    this.rejoined = false;
+    this.persist("rejoinToken", null);
+    this.stage = "gameOver";
+    this.screen = null;
+    this.gameOver = { text, record };
+  }
+
+  /** Off the game over screen: the one reset path (D15). */
+  private leaveGameOver(): void {
+    this.out.push({ type: "resetGame" });
+    this.gameOver = null;
   }
 
   private setAuth(next: Auth | null): void {
@@ -380,6 +451,8 @@ export const EXPIRED_NOTE = "Login expired — play as guest";
 /** How long a rejoin is worth trying: the server's grace period (D16). */
 export const REJOIN_WINDOW_MS = 15_000;
 const RETRY_EVERY_MS = 1_000;
+/** How long the match-found splash stands (interface D4). */
+const SPLASH_MS = 2_000;
 
 // Used by later slices.
 void sideName;
