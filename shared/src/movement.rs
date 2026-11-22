@@ -414,7 +414,12 @@ pub fn step(
                     landed = true;
                 }
                 1 => pos[1] = b.min[1] - BODY_HEIGHT,
+                // Back the way it moved; at rest on this axis, out of the
+                // nearer face (plan wall-flicker D2).
                 _ if vel[axis] > 0.0 => pos[axis] = b.min[axis] - BODY_HALF,
+                _ if vel[axis] == 0.0 && pos[axis] < (b.min[axis] + b.max[axis]) / 2.0 => {
+                    pos[axis] = b.min[axis] - BODY_HALF
+                }
                 _ => pos[axis] = b.max[axis] + BODY_HALF,
             }
             vel[axis] = 0.0;
@@ -1471,7 +1476,10 @@ mod wall_flicker {
             min: [0.0, 0.0, -5.0],
             max: [2.0, 2.0, 5.0],
         };
-        (MotionState::at_rest([-BODY_HALF + overlap, 0.0, 0.0]), vec![b])
+        (
+            MotionState::at_rest([-BODY_HALF + overlap, 0.0, 0.0]),
+            vec![b],
+        )
     }
 
     #[test]
@@ -1486,6 +1494,35 @@ mod wall_flicker {
         let (s, boxes) = sliver(2e-4);
         let after = step(s, &toward(0.0, 0.0), TICK_DT, &boxes, None, &[]);
         assert_ne!(after.pos[0], s.pos[0]);
+    }
+
+    /// A body at rest (zero velocity) with its centre at x `cx`, inside a
+    /// box spanning x `x0..x1`, after one step with no input.
+    fn pushed_from_rest(cx: f32, x0: f32, x1: f32) -> f32 {
+        let b = Aabb {
+            min: [x0, 0.0, -5.0],
+            max: [x1, 2.0, 5.0],
+        };
+        step(
+            MotionState::at_rest([cx, 0.0, 0.0]),
+            &toward(0.0, 0.0),
+            TICK_DT,
+            &[b],
+            None,
+            &[],
+        )
+        .pos[0]
+    }
+
+    #[test]
+    fn m2_at_zero_velocity_a_body_goes_to_the_nearer_face() {
+        assert_eq!(pushed_from_rest(0.2, 0.0, 2.0), -BODY_HALF);
+        assert_eq!(pushed_from_rest(1.8, 0.0, 2.0), 2.0 + BODY_HALF);
+    }
+
+    #[test]
+    fn m2b_past_a_thin_walls_middle_it_lands_on_the_far_side() {
+        assert_eq!(pushed_from_rest(0.15, 0.0, 0.2), 0.2 + BODY_HALF);
     }
 
     #[test]

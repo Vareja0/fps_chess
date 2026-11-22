@@ -359,7 +359,9 @@ export function step(
           pos[1] = b.min[1] - BODY_HEIGHT;
         }
       } else {
-        pos[axis] = vel[axis] > 0 ? b.min[axis] - BODY_HALF : b.max[axis] + BODY_HALF;
+        // Back the way it moved; at rest on this axis, out of the nearer face (plan wall-flicker D2).
+        const toMin = vel[axis] > 0 || (vel[axis] === 0 && pos[axis] < (b.min[axis] + b.max[axis]) / 2);
+        pos[axis] = toMin ? b.min[axis] - BODY_HALF : b.max[axis] + BODY_HALF;
       }
       vel[axis] = 0;
     }

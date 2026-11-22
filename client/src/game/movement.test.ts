@@ -665,6 +665,21 @@ describe("box overlap tolerance (plan wall-flicker D1)", () => {
   });
 });
 
+describe("zero-velocity push-out goes to the nearer face (plan wall-flicker D2, M5)", () => {
+  /** A body at rest with its centre at x `cx`, inside a box spanning x `x0..x1`, after one step. */
+  const pushed = (cx: number, x0: number, x1: number) =>
+    step(atRest([cx, 0, 0]), input(0, 0), TICK_DT, [{ min: [x0, 0, -5], max: [x1, 2, 5] }]).pos[0];
+
+  test("the min side when the centre is below the box's middle, else the max side", () => {
+    expect(pushed(0.2, 0, 2)).toBe(-BODY_HALF);
+    expect(pushed(1.8, 0, 2)).toBe(2 + BODY_HALF);
+  });
+
+  test("past a thin wall's middle it lands on the far side (documented, D2)", () => {
+    expect(pushed(0.15, 0, 0.2)).toBe(0.2 + BODY_HALF);
+  });
+});
+
 describe("a duelist against a wall stays flush (plan wall-flicker M6)", () => {
   for (const name of ["crypt", "courtyard"]) {
     test(`${name}: standing, pushing in and sliding along every face, from the server's f32 position`, () => {
