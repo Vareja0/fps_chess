@@ -76,6 +76,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Matchup banner**: the duel HUD banner naming the duel's pieces, e.g. ♝ vs ♟. _Avoid:_ versus screen, fight card.
 - **Player card**: the board-view panel for one player: **Display name**, side, **Captured pieces** and the **Chess clock**; highlights the side to move and carries the check badge. _Avoid:_ player panel, status card.
 - **Menu**: the screens around a match — main menu (title, name, Play, How to play, Settings), matchmaking and the match-found splash; for a logged-in **Account** the main menu is the **Player hub**. _Avoid:_ lobby, frontend.
+- **Client stage**: what the client is doing right now: **Menu** (a hub page or the guest menu), Queued (join sent or waiting for the socket), Splash, In match, Rejoining, or **Game over screen**; always exactly one. _Avoid:_ session (that is the server's WebSocket connection), app state, lifecycle.
 - **Player hub**: the **Menu** as a logged-in **Account** sees it: a **Hub bar** over **Home**, the **Profile page**, the **History screen**, How to play and Settings. **Guests** keep the plain main menu. _Avoid:_ dashboard, lobby.
 - **Hub bar**: the bar across the top of every **Player hub** page: Play, Home, Profile, History, How to play, Settings, Log out. _Avoid:_ navbar, sidebar.
 - **Home**: the **Player hub**'s first page: a big Play button, the **Rating**, the **Record** and **Win rate**, and the last few matches of the **Match history**. _Avoid:_ dashboard, main page.
