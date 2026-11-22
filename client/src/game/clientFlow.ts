@@ -106,6 +106,10 @@ export class ClientFlow {
   private rejoinToken: string | null;
   private socketOpen = false;
   private droppedAt = 0;
+  /** A join waiting for the socket to open, and whether one was sent (D12). */
+  private joinPending = false;
+  private joinSent = false;
+  private queuedAt: number | null = null;
   private home: FlowView["home"] = { stats: LOADING, recent: LOADING };
   private profile: FlowView["profile"] = { profile: LOADING, graph: LOADING };
   private history: FlowView["history"] = LOADING;
@@ -130,6 +134,33 @@ export class ClientFlow {
       case "socketOpen":
         this.socketOpen = true;
         if (this.stage === "rejoining" && this.rejoinToken) this.send({ type: "rejoin", token: this.rejoinToken });
+        else if (this.joinPending) this.sendJoin();
+        break;
+      case "socketClosed":
+        this.socketOpen = false;
+        if (this.stage === "queued") {
+          this.dropQueue();
+          this.enterMenu(true, "Connection lost");
+        }
+        break;
+      case "play":
+        if (this.stage !== "menu") break;
+        if (!this.auth && event.name !== this.name) {
+          this.name = event.name;
+          this.persist("name", event.name);
+        }
+        this.queueUp(now);
+        break;
+      case "cancel":
+        if (this.stage !== "queued") break;
+        if (this.joinSent) this.send({ type: "leave_queue" });
+        this.dropQueue();
+        this.enterMenu(true);
+        break;
+      case "timeControl":
+        if (this.stage !== "menu" || event.id === this.timeControl) break;
+        this.timeControl = event.id;
+        this.persist("timeControl", event.id);
         break;
     }
     return this.out;
@@ -147,8 +178,8 @@ export class ClientFlow {
       home: this.home,
       profile: this.profile,
       history: this.history,
-      queuedAt: null,
-      searching: "",
+      queuedAt: this.stage === "queued" ? this.queuedAt : null,
+      searching: timeControlLabel(this.timeControl),
       splash: "",
       gameOver: null,
       menuEntry: this.menuEntry,
@@ -156,6 +187,38 @@ export class ClientFlow {
   }
 
   // ---- steps ----
+
+  private persist(key: PersistKey, value: string | null): void {
+    this.out.push({ type: "persist", key, value });
+  }
+
+  /** Queued: matchmaking shows; join now, or reconnect and join on open (D12). */
+  private queueUp(now: number): void {
+    this.stage = "queued";
+    this.screen = "matchmaking";
+    this.queuedAt = now;
+    this.joinSent = false;
+    this.joinPending = true;
+    if (this.socketOpen) this.sendJoin();
+    else this.out.push({ type: "reconnect" });
+  }
+
+  /** The login decides who we are at send time (D9, D12). */
+  private sendJoin(): void {
+    const time_control = this.timeControl;
+    this.send(
+      this.auth
+        ? { type: "join", name: "", token: this.auth.token, time_control }
+        : { type: "join", name: this.name, time_control },
+    );
+    this.joinPending = false;
+    this.joinSent = true;
+  }
+
+  private dropQueue(): void {
+    this.joinPending = false;
+    this.joinSent = false;
+  }
 
   private send(msg: ClientMessage): void {
     this.out.push({ type: "send", msg });
@@ -195,6 +258,5 @@ export const REJOIN_WINDOW_MS = 15_000;
 const RETRY_EVERY_MS = 1_000;
 
 // Used by later slices.
-void timeControlLabel;
 void sideName;
 void rejoinFailedText;

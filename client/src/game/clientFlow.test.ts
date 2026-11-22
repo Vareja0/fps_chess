@@ -53,3 +53,63 @@ describe("boot and stored choices (F1–F4)", () => {
     expect(run(f, 200, { type: "socketOpen" })).toEqual([{ type: "send", msg: { type: "rejoin", token: "rj" } }]);
   });
 });
+
+/** A booted flow (no stored rejoin token). */
+function booted(stored: Partial<Stored> = {}, open = false): ClientFlow {
+  const f = flow(stored);
+  run(f, 0, { type: "boot" });
+  if (open) run(f, 0, { type: "socketOpen" });
+  return f;
+}
+
+describe("queue (F5–F9)", () => {
+  test("F5 a guest's Play with the socket down reconnects, then joins once on open", () => {
+    const f = booted();
+    expect(run(f, 50, { type: "play", name: "neo" })).toEqual([
+      { type: "persist", key: "name", value: "neo" },
+      { type: "reconnect" },
+    ]);
+    const v = f.view();
+    expect([v.stage, v.screen, v.searching, v.queuedAt]).toEqual(["queued", "matchmaking", "Rapid 10 + 0", 50]);
+    expect(run(f, 60, { type: "socketOpen" })).toEqual([
+      { type: "send", msg: { type: "join", name: "neo", time_control: "10+0" } },
+    ]);
+    expect(run(f, 70, { type: "socketOpen" })).toEqual([]);
+  });
+
+  test("F6 logged in with the socket open: join with the token, no name stored", () => {
+    const f = booted({ auth: NEO }, true);
+    expect(run(f, 0, { type: "play", name: "" })).toEqual([
+      { type: "send", msg: { type: "join", name: "", token: "tok-neo", time_control: "10+0" } },
+    ]);
+  });
+
+  test("F7 a picked control is stored and sent", () => {
+    const f = booted({}, true);
+    expect(run(f, 0, { type: "timeControl", id: "3+2" })).toEqual([{ type: "persist", key: "timeControl", value: "3+2" }]);
+    expect(f.view().timeControl).toBe("3+2");
+    expect(run(f, 0, { type: "play", name: "player-7" })).toEqual([
+      { type: "send", msg: { type: "join", name: "player-7", time_control: "3+2" } },
+    ]);
+  });
+
+  test("F8 cancel leaves the queue only if the join was sent", () => {
+    const sent = booted({}, true);
+    run(sent, 0, { type: "play", name: "player-7" });
+    expect(run(sent, 0, { type: "cancel" })).toEqual([{ type: "send", msg: { type: "leave_queue" } }]);
+    expect(sent.view().screen).toBe("menu");
+    const waiting = booted();
+    run(waiting, 0, { type: "play", name: "player-7" });
+    expect(run(waiting, 0, { type: "cancel" })).toEqual([]);
+    expect(run(waiting, 0, { type: "socketOpen" })).toEqual([]);
+  });
+
+  test("F9 the socket dropping while queued: menu with Connection lost, no join later", () => {
+    const f = booted({}, true);
+    run(f, 0, { type: "play", name: "player-7" });
+    const entry = f.view().menuEntry;
+    expect(run(f, 0, { type: "socketClosed", inDuel: false, record: { won: 0, lost: 0 } })).toEqual([]);
+    expect([f.view().stage, f.view().note, f.view().menuEntry]).toEqual(["menu", "Connection lost", entry + 1]);
+    expect(run(f, 0, { type: "socketOpen" })).toEqual([]);
+  });
+});
