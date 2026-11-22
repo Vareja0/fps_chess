@@ -20,7 +20,8 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Defender**: in a duel, the owner of the piece being captured, and that piece.
 - **Duelist**: either player in a duel (the attacker or the defender). _Avoid:_ fighter, combatant.
 - **Health**: a duelist's hit points; full and equal for both at the start of every duel, never carried over. _Avoid:_ HP, life.
-- **Time limit**: the 60 s a duel lasts at most; on expiry more health wins, an exact tie goes to the defender. Paused while a duelist is away.
+- **Duel countdown**: the 3 s that open every duel, when both duelists can only aim (no moving, traits, shooting or reloading); the **Time limit** starts when it ends. Restarts in full if a duelist drops during it. _Avoid:_ warmup, freeze time, prep.
+- **Time limit**: the 60 s a duel is fought at most, counted from the end of the **Duel countdown**; on expiry more health wins, an exact tie goes to the defender. Paused while a duelist is away.
 - **Result**: how a match's chess game ended: the winning side (or a draw) and the reason. _Avoid:_ outcome (used for a single duel).
 - **Failed capture**: a capture whose attacker lost the duel; the attacking piece is removed and the defender stays.
 - **Exposed king**: a king left attacked by the side to move after its own side's failed capture; it can be taken (king capture).
