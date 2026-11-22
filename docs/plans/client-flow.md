@@ -53,7 +53,9 @@ renders `view()` through `Menu.render(view)` and the HUD's game over screen. `Me
   `fetchHistory(token, fetch, limit)` and dispatches `{ type: "answered", request, result }`.
   - Home: `stats` = profile, `recent` = history limit 5. Profile page: `profile` = profile, `graph` = history
     limit 50. History screen: `list` = history, no limit. (Today's requests, unchanged.)
-  - One `seq` per page open, shared by its halves (player-hub D11).
+  - Three counters, one per page (`menu` = Home, `profile`, `history`); each open bumps its page's counter and both
+    halves of that open share it (player-hub D11). `half` alone decides how an answer is stored; `what` only tells
+    the adapter which endpoint to call.
 - **D7 Late answers** (absorbs `answerAction` / `lateLogoutSteps`, same rules): an answer acts only if its `token`
   is the current login's; it renders only if its `seq` is the page's latest and that page is the screen showing
   (the flow knows its own screen; no DOM read). An expired answer (`401`):
@@ -70,7 +72,8 @@ renders `view()` through `Menu.render(view)` and the HUD's game over screen. `Me
   `{ type: "authAnswered", result }`: ok → persist auth, Home (which fetches); error → `login.error` = the text,
   busy off. `logout` event → `{ type: "logoutRequest", token }` command (fire-and-forget `logout(token)`),
   persist auth null, guest menu. **Intentional change:** today a login answer calls `showMenu` unconditionally;
-  now an `authAnswered` ok arriving outside stage Menu still logs in (persist + `view.account`) but changes no
+  in stage Menu an `authAnswered` ok goes to Home whatever the screen (How to play, Settings included); an
+  `authAnswered` ok arriving outside stage Menu still logs in (persist + `view.account`) but changes no
   screen and starts no Home fetch. A login completing while Queued: a join already sent stays a guest join; a join
   still waiting for the socket is sent with the new token (the flow reads the current login at send time). The
   password field is cleared by Menu when `view.account` turns non-null (it was cleared on success in Menu today).
@@ -79,7 +82,7 @@ renders `view()` through `Menu.render(view)` and the HUD's game over screen. `Me
   summary meanwhile (`stats` loading with the cached account in view). Profile and History fetch on open.
 - **D11 Fresh profile refreshes the cache**: a rendered `stats` / `profile` answer whose username, played, won or
   rating differ from the cached summary → persist the new auth (same token) and update `view.account`.
-- **D12 Queue**: `play` event (`name` for a guest, ignored when logged in) → stage Queued, screen matchmaking with
+- **D12 Queue**: `play` event (for a logged-in player `name` is ignored and the join carries the token) → stage Queued, screen matchmaking with
   `timeControlLabel`, persist the guest name if changed. Socket open → `send join` (with token when logged in,
   name otherwise, `time_control`); socket not open → `reconnect` command and the join waits for `socketOpen`.
   `cancel` → `send leave_queue` (only if the join was sent), menu. `timeControl` event (menu chips) → persist,
@@ -91,8 +94,9 @@ renders `view()` through `Menu.render(view)` and the HUD's game over screen. `Me
   `{ type: "matchInfo", name, control }` (`name` = the account's username or the guest name, for
   `ClientMatch.setName`; `control` = the label, for `hud.setTimeControl`). Timer
   fires or `duelEntered` arrives → stage In match, screen none, command `{ type: "startBoardView", side }` (once).
-- **D14 Game over**: ClientMatch `gameOver` → if stage Splash, `startBoardView` first (today's `endSplash`);
-  cancel splash and rejoin timers, persist rejoin token null, stage
+- **D14 Game over**: ClientMatch `gameOver` (in Splash, In match or Rejoining) → if stage Splash,
+  `startBoardView` first (today's `endSplash`); cancel splash and rejoin timers, persist rejoin token null,
+  `screen = null`, stage
   Game over, `view.gameOver = { text, record }`, command `{ type: "endMatch" }` (adapter: keep the final highlights,
   clear the toast — today's `gameOver` case).
 - **D15 One reset path**: `playAgain` and `mainMenu` (game over buttons) both emit
@@ -102,7 +106,9 @@ renders `view()` through `Menu.render(view)` and the HUD's game over screen. `Me
   `resetGame` now includes `leaveFirstPerson()` for Play again / Main menu too (harmless when already out of it).
   The adapter runs a dispatch's commands in order and renders `view()` after them, so `hud.reset()` never wipes the
   game over screen it is about to show.
-- **D16 Rejoin**: entering Rejoining sets `droppedAt = now` and `startTimer rejoin at now + 1000`. Two ways in:
+- **D16 Rejoin**: entering Rejoining sets `droppedAt = now`, `screen = "rejoining"`, cancels the splash timer and
+  starts `startTimer rejoin at now + 1000`. A `timer splash` acts only in stage Splash; `timer rejoin` only in
+  Rejoining. `duelEntered` in Rejoining is ignored (the server answers a rejoin with `match_started` first, D13). Two ways in:
   boot with a stored rejoin token (no Home fetches even when logged in), and `socketClosed { inDuel: true }` while
   In match or Splash (the adapter passes `match.socketClosed()`'s answer). `socketOpen` while Rejoining →
   `send rejoin {token}`. The timer is the only retry clock: `timer rejoin` at `now`:
@@ -111,14 +117,20 @@ renders `view()` through `Menu.render(view)` and the HUD's game over screen. `Me
     alone), and `startTimer rejoin at now + 1000`.
   `socketClosed` while Rejoining → nothing (the timer retries; this also fixes a boot rejoin whose socket closes,
   which today stays on "Rejoining…" forever). Failed (`rejoin_rejected` while Rejoining, or the window passed):
-  cancel timers, persist rejoin token null, `resetGame`, Game over with `rejoinFailedText()` and record 0–0.
-  `matchStarted` while Rejoining → D13 (cancels the timer). Small change: today the last reconnect happens at 15 s
+  cancel timers, persist rejoin token null, `resetGame`, `screen = null`, Game over with `rejoinFailedText()` and
+  record 0–0.
+  `matchStarted` while Rejoining → D13 (cancels the timer). Boot: the flow starts with the socket counted closed,
+  so if the first socket is still connecting at boot+1000 the timer reconnects it (`Connection.reconnect` restarts
+  the handshake) — accepted, harmless, as today's retries. Small change: today the last reconnect happens at 15 s
   and the next schedule fails; now the last reconnect is at ≤ 14 s and the 15 s tick fails.
 - **D17 Connection lost in the chess phase** (intentional change, approved in the grilling; today the client
   shows nothing): the server removes a chess-phase seat whose socket died (the opponent wins, `opponent_left`), so
   the token is worthless and rejoining stays #15. `socketClosed { inDuel: false }` while Splash or In match → cancel
   timers, persist rejoin token null, `resetGame`, Game over with `Connection lost — match lost` and the match's
   record so far (`{ won, lost }` passed in the event by the adapter from ClientMatch's record — see Interfaces).
+- **D17b When the adapter asks ClientMatch**: `match.socketClosed()` has side effects (it forgets the duel id and
+  marks rejoining), so the adapter calls it only when `flow.view().stage` is `splash` or `inMatch`, and passes its
+  answer as `inDuel`; in any other stage it dispatches `socketClosed { inDuel: false }` without calling it.
 - **D18 Socket closed while Queued**: drop the queue state, menu with the note `Connection lost` (today's
   behaviour). Socket closed in Menu / Game over → nothing.
 - **D18b Server messages out of stage**: `auth_failed` in any stage → the login-expired step (persist auth null);
@@ -129,10 +141,13 @@ renders `view()` through `Menu.render(view)` and the HUD's game over screen. `Me
   "settings" | "matchmaking" | "splash" | "rejoining" | null` (`null` = the game or the game over overlay).
   `openPage(page)` events (hub bar, menu buttons, See all, Back buttons → `"menu"`) change the screen only in
   stage Menu. `hub.ts` (`hubBar`, `coversGame`) stays and reads `view.screen`.
-- **D20 Menu renders the view**: `view.menuEntry` is a counter bumped on every entry to the menu screen
-  (boot, cancel, login, logout, Main menu, expiry, connection lost); when it changes, Menu overwrites the name field
-  with `view.prefill` and writes `view.note` (empty unless that entry set one) — today's `showMenu(storedName,
-  note)` on every entry. Between entries Menu never touches the field. Settings: `render` calls
+- **D20 Menu renders the view**: `view.menuEntry` is a counter bumped on the menu entries that today pass the stored
+  name to `showMenu` — boot, cancel, login, logout, Main menu, expiry, connection lost; when it changes, Menu
+  overwrites the name field with `view.prefill`. `openPage("menu")` (hub bar Home, How to play / Settings / History
+  Back, See all's way back) does **not** bump it: the guest's typed name stays, as today's `showMenu()` without a
+  prefill. `view.note` is set by the entry that has one and cleared by every other move to the menu screen
+  (including `openPage("menu")`); Menu writes it whenever it renders. Every move to the menu screen with an account
+  (bumping or not) emits Home's fetches (D10). Between entries Menu never touches the field. Settings: `render` calls
   `h.onSettingsOpen()` when the screen turns to `"settings"` and fills the form from it.
   Rest of D20: `Menu.render(view)` replaces `showMenu`, `showMatchmaking`, `showSplash`,
   `showRejoining`, `hideScreens`, `setAccount`, `selectTimeControl`, the Home / Profile / History trios. Menu keeps
@@ -145,6 +160,8 @@ renders `view()` through `Menu.render(view)` and the HUD's game over screen. `Me
   `clientFlow.ts`.
 - **D22 Behaviour otherwise unchanged** (except the fixes and changes marked in D9, D15, D16, D17): same texts,
   same requests, same screens, same storage keys.
+- **D23b Stored auth form**: `persist auth` carries `JSON.stringify(auth)` (the full `Auth`, token + summary) or
+  `null`.
 - **D23 Guest name and boot order**: the flow keeps the guest name itself (`play` sets it; `playAgain` reuses it; not
   re-persisted when unchanged). `main.ts` parses stored auth with `parseAuth` before the constructor and maps
   `persist auth` (a JSON string of the `Auth`, or null) back to storage. `main.ts` dispatches `boot` before it
@@ -205,7 +222,6 @@ export class ClientFlow {
   constructor(stored: Stored, suggestName?: () => string);
   dispatch(event: FlowEvent, now: number): Command[];
   view(): FlowView;
-  /** The current login's token (the adapter's `match.setName`, debug only). */
 }
 ```
 
@@ -262,8 +278,10 @@ Hub pages and late answers (the old `answer.test.ts` cases, through the flow)
   with join waiting → no send, the later `socketOpen` sends no join, guest menu with note; on Settings → only
   `persist auth null`, screen stays settings; a History open's 401 arriving after the player went back to Home
   (Home's open has a newer seq of its own page; History is not showing) → guest menu with note.
-- **F18** stats answer with changed rating → `persist auth` with the new summary (same token); unchanged → no
-  persist.
+- **F18** stats answer with changed rating → `persist auth` whose value parses to `{ token: <same>, account: { …,
+  rating: <new> } }`; unchanged → no persist.
+- **F18b** `menuEntry`: bumped by boot, cancel, logout, login, Main menu, expiry, connection lost; not bumped by
+  `openPage("menu")` from How to play (prefill untouched there, note cleared, Home fetches when logged in).
 
 Match
 - **F19** `matchStarted` → `persist rejoinToken`, `matchInfo {name, control}`, screen splash with `You are White vs bob · Blitz 3 + 2`,
@@ -278,6 +296,8 @@ Match
   when logged in), `view.gameOver` null.
 
 Rejoin
+- **F23b** Splash then `socketClosed {inDuel:true}` → `cancelTimer splash`, rejoin timer; a later `timer splash` →
+  no command. `duelEntered` while rejoining → no command.
 - **F23** in match `socketClosed {inDuel:true}` at t → stage rejoining, screen rejoining,
   `startTimer rejoin at t+1000`; `timer rejoin` at t+1000 (socket closed) → `reconnect` + `startTimer rejoin at
   t+2000`; `socketOpen` → `send rejoin`; `timer rejoin` at t+2000 with the socket open → no reconnect, next timer
@@ -297,7 +317,9 @@ Connection lost
 Manual (browser, the user): **M1** guest and logged-in Home, Profile, History as before; **M2** queue / cancel /
 time control; **M3** a full match to game over, Play again and Main menu each clean the board and HUD; **M4** kill
 the server mid-duel → rejoining → restart within 15 s → back in the duel; past 15 s → rejoin failed screen with a
-clean board; **M5** kill the server in the chess phase → `Connection lost — match lost`; **M6** reload mid-duel
+clean board; **M5** kill the server in the chess phase → `Connection lost — match lost` (new: today nothing shows; the server
+removes the dead seat and the opponent wins `opponent_left`, as `gateway/mod.rs`'s
+`when_one_client_disconnects_the_other_is_told_the_match_ended` shows); **M6** reload mid-duel
 (boot rejoin); **M7** expire the token (delete the Redis key) then open History → guest menu with the note.
 
 ## Edge cases
@@ -318,9 +340,11 @@ clean board; **M5** kill the server in the chess phase → `Connection lost — 
 
 ## Implementation order (vertical slices, each red → green)
 
-Slices 1–7 build the pure module only (main.ts untouched, everything compiles); slice 8 swaps the adapter in one
-step because `Menu.render` and the old `show*` callers cannot coexist cleanly — the risk is carried by F1–F29 and
-the manual M1–M7.
+Slices 1–7 build the pure module only (main.ts untouched, everything compiles). Every behaviour decision lives in
+the flow and is covered by F1–F29; what remains for the adapter is mechanical (events in, commands out), and
+Menu's only render-time rule (when to overwrite the name field) is a counter comparison whose bumps F18b tests.
+The adapter swap is split in two so each half is built and checked by hand on its own. Each intentional change
+(D15 failed-rejoin reset, D16 boot-rejoin retries, D17 connection lost) lands in its own commit for bisecting.
 
 1. Boot + storage (F1–F4): `ClientFlow` constructor, `view`, `boot`.
 2. Queue (F5–F9).
@@ -329,6 +353,11 @@ the manual M1–M7.
 5. `ClientMatch.record` getter (test in clientMatch.test.ts), then splash + game over + reset (F19–F22, F21b).
 6. Rejoin (F23–F27).
 7. Connection lost (F28–F29).
-8. Wire: `Menu.render`, `main.ts` adapter, delete `answer.ts` + `answer.test.ts` + `rejoin.ts` (no other
-   importers: checked with grep); build + manual M1–M7.
+8a. Wire the menu side: `Menu.render(view)` replaces the `show*` methods; `main.ts` creates the flow, dispatches
+    the menu, hub, login and queue events and runs their commands (fetch, authenticate, persist, send join /
+    leave_queue, reconnect); delete `answer.ts` + `answer.test.ts`. Build; manual M1, M2, M7.
+8b. Wire the match side: `matchStarted` / `enterDuel` / `gameOver` effects, socket close (D17b), `rejoin_rejected`,
+    `auth_failed`, timers, `resetGame` / `endMatch` / `startBoardView` / `matchInfo`; delete `rejoin.ts` and the
+    old flags (`inQueue`, `wantJoin`, `splashTimer`, `droppedAt`, `retryTimer`, seqs). Build; manual M3–M6 (M3 also
+    covers D15's extra `leaveFirstPerson`).
 9. Docs.
