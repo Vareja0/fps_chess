@@ -147,7 +147,15 @@ export class ClientFlow {
         if (this.stage === "queued") {
           this.dropQueue();
           this.enterMenu(true, "Connection lost");
+        } else if (this.stage === "splash" || this.stage === "inMatch") {
+          if (event.inDuel || (this.stage === "splash" && this.rejoined)) {
+            this.out.push({ type: "cancelTimer", id: "splash" });
+            this.enterRejoining(now);
+          }
         }
+        break;
+      case "rejoinRejected":
+        if (this.stage === "rejoining") this.rejoinFailed();
         break;
       case "play":
         if (this.stage !== "menu") break;
@@ -198,6 +206,7 @@ export class ClientFlow {
         break;
       case "timer":
         if (event.id === "splash" && this.stage === "splash") this.boardView();
+        if (event.id === "rejoin" && this.stage === "rejoining") this.retryRejoin(now);
         break;
       case "duelEntered":
         if (this.stage !== "splash") break;
@@ -269,6 +278,22 @@ export class ClientFlow {
     this.splash = `You are ${sideName(event.side)} vs ${event.opponentName} · ${control}`;
     this.out.push({ type: "startTimer", id: "splash", at: now + SPLASH_MS });
     this.out.push({ type: "matchInfo", name: this.auth ? this.auth.account.username : this.name, control });
+  }
+
+  /**
+   * The rejoin clock (D16): past the window the rejoin failed; otherwise
+   * reconnect a closed socket (an open one is waiting for its answer) and
+   * tick again in a second.
+   */
+  private retryRejoin(now: number): void {
+    if (now - this.droppedAt >= REJOIN_WINDOW_MS) return this.rejoinFailed();
+    if (!this.socketOpen) this.out.push({ type: "reconnect" });
+    this.out.push({ type: "startTimer", id: "rejoin", at: now + RETRY_EVERY_MS });
+  }
+
+  private rejoinFailed(): void {
+    this.endMatch(rejoinFailedText(), { won: 0, lost: 0 });
+    this.out.push({ type: "resetGame" });
   }
 
   private boardView(): void {
@@ -453,7 +478,3 @@ export const REJOIN_WINDOW_MS = 15_000;
 const RETRY_EVERY_MS = 1_000;
 /** How long the match-found splash stands (interface D4). */
 const SPLASH_MS = 2_000;
-
-// Used by later slices.
-void sideName;
-void rejoinFailedText;
