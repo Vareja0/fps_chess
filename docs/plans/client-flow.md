@@ -142,7 +142,7 @@ renders `view()` through `Menu.render(view)` and the HUD's game over screen. `Me
 - **D18b Server messages out of stage**: `auth_failed` in any stage → the login-expired step (persist auth null);
   it changes the screen only in stage Menu or Queued (today it always shows the guest menu, but it only ever
   answers a `join`). `rejoin_rejected` outside Rejoining → ignored. `gameOver` / `duelEntered` outside Splash / In
-  match / Rejoining → ignored. `matchStarted` while Queued → D13 (no timer to cancel).
+  match / Rejoining → ignored. `matchStarted` while Queued → D13 (no timer to cancel). `matchStarted` in stage Menu → D13 too (code review: a Cancel racing the pairing loses; the server accepted the join, as the old code showed the splash for any match start).
 - **D19b Events out of stage are ignored**: Menu-only events (`play`, `auth`, `logout`, `timeControl`, `openPage`)
   act only in stage Menu; `cancel` only in Queued; `playAgain` / `mainMenu` only in Game over. `authAnswered` is
   the exception (D9). An `authAnswered` ok while another login is already cached replaces it (the latest answer
