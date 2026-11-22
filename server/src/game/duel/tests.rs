@@ -991,3 +991,58 @@ fn s8_a_non_finite_frame_in_the_countdown_keeps_the_current_yaw() {
     let w = white(&mut duel, t0 + secs(1), 1);
     assert_eq!((w.pos, w.yaw), ([0.0, 0.0, -20.0], PI));
 }
+
+#[test]
+fn s6_a_drop_during_the_countdown_restarts_it_in_full_on_resume() {
+    let t0 = Instant::now();
+    let mut duel = open(t0);
+    duel.away(Color::White, t0 + secs(1));
+    let v = duel.view(Color::Black, t0 + secs(2));
+    assert_eq!(
+        (v.countdown, v.time_left),
+        (secs(3), secs(60)),
+        "while away"
+    );
+    duel.back(Color::White, t0 + secs(5));
+    let v = duel.view(Color::White, t0 + secs(5));
+    assert_eq!(
+        (v.countdown, v.time_left, v.waiting),
+        (secs(3), secs(60), None)
+    );
+    assert_eq!(duel.due(t0 + ms(67_999)), None);
+    assert!(matches!(duel.due(t0 + secs(68)), Some(Due::Over(_))));
+    duel.input(Color::White, frame(1, 1.0, PI, false));
+    let w = white(&mut duel, t0 + secs(6), 1);
+    assert_eq!(w.pos, [0.0, 0.0, -20.0], "still counting down");
+    duel.input(Color::White, frame(2, 1.0, PI, false));
+    let w = white(&mut duel, t0 + secs(8), 2);
+    assert_ne!(w.pos, [0.0, 0.0, -20.0], "fighting");
+}
+
+#[test]
+fn s7_a_drop_mid_fight_resumes_the_fight_at_once() {
+    let t0 = Instant::now();
+    let mut duel = open(t0);
+    duel.away(Color::White, t0 + secs(10));
+    duel.back(Color::White, t0 + secs(12));
+    let v = duel.view(Color::White, t0 + secs(12));
+    assert_eq!((v.countdown, v.time_left), (Duration::ZERO, secs(53)));
+    duel.input(Color::White, frame(1, 1.0, PI, false));
+    let w = white(&mut duel, t0 + secs(12), 1);
+    assert_ne!(w.pos, [0.0, 0.0, -20.0]);
+}
+
+#[test]
+fn s7c_a_duelist_who_drops_in_the_countdown_and_never_returns_abandons() {
+    let t0 = Instant::now();
+    let mut duel = open(t0);
+    duel.away(Color::White, t0 + secs(1));
+    assert_eq!(duel.deadline(), Some(t0 + secs(16)), "only the grace");
+    assert!(matches!(
+        duel.due(t0 + secs(16)),
+        Some(Due::Abandoned {
+            side: Color::White,
+            ..
+        })
+    ));
+}
