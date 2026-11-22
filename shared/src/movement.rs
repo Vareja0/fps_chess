@@ -1400,13 +1400,6 @@ mod wall_flicker {
         }
     }
 
-    fn on_ramp(p: [f32; 3], r: &Ramp) -> bool {
-        p[0] - BODY_HALF < r.max[0]
-            && p[0] + BODY_HALF > r.min[0]
-            && p[2] - BODY_HALF < r.max[2]
-            && p[2] + BODY_HALF > r.min[2]
-    }
-
     fn check(arena: arena::Arena) {
         let (mut total, mut tested) = (0, 0);
         let mut failures = Vec::new();
@@ -1430,21 +1423,20 @@ mod wall_flicker {
                         .iter()
                         .enumerate()
                         .any(|(j, o)| j != i && overlaps(start, o))
-                        || arena.ramps.iter().any(|r| on_ramp(start, r));
+                        || arena.ramps.iter().any(|r| in_ramp(start, r).is_some());
                     if blocked {
                         continue;
                     }
                     tested += 1;
-                    let mut into = [0.0f32; 2];
-                    into[normal / 2] = -out;
-                    let along = |s: f32| {
-                        let mut d = [0.0f32; 2];
-                        d[tangent / 2] = s;
-                        toward(d[0], d[1])
+                    // World directions (dx, dz): into the face, and along it.
+                    let (into, along): (InputFrame, fn(f32) -> InputFrame) = if normal == 0 {
+                        (toward(-out, 0.0), |s| toward(0.0, s))
+                    } else {
+                        (toward(0.0, -out), |s| toward(s, 0.0))
                     };
                     let cases = [
                         ("standing", toward(0.0, 0.0), true),
-                        ("into", toward(into[0], into[1]), true),
+                        ("into", into, true),
                         ("along+", along(1.0), false),
                         ("along-", along(-1.0), false),
                     ];
@@ -1518,6 +1510,11 @@ mod wall_flicker {
     fn m2_at_zero_velocity_a_body_goes_to_the_nearer_face() {
         assert_eq!(pushed_from_rest(0.2, 0.0, 2.0), -BODY_HALF);
         assert_eq!(pushed_from_rest(1.8, 0.0, 2.0), 2.0 + BODY_HALF);
+        assert_eq!(
+            pushed_from_rest(1.0, 0.0, 2.0),
+            2.0 + BODY_HALF,
+            "a tie: max"
+        );
     }
 
     #[test]

@@ -673,6 +673,7 @@ describe("zero-velocity push-out goes to the nearer face (plan wall-flicker D2, 
   test("the min side when the centre is below the box's middle, else the max side", () => {
     expect(pushed(0.2, 0, 2)).toBe(-BODY_HALF);
     expect(pushed(1.8, 0, 2)).toBe(2 + BODY_HALF);
+    expect(pushed(1, 0, 2)).toBe(2 + BODY_HALF); // a tie: max
   });
 
   test("past a thin wall's middle it lands on the far side (documented, D2)", () => {
