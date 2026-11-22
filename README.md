@@ -102,9 +102,10 @@ The app binds to `127.0.0.1:3000` by default: put a TLS reverse proxy in front
 `ci.yml`) → build and push `varejao/fps-chess:latest` and `:sha-<commit>` to
 Docker Hub → deploy through AWS Systems Manager Run Command (no SSH, port 22
 can stay closed): the job assumes an AWS role over GitHub OIDC (no stored AWS
-keys), sends the host a script that writes `docker-compose.prod.yml`, pulls
-`sha-<commit>` and restarts with `up -d --wait`, and fails if the app does not
-turn healthy. `v*` tags build and push without deploying.
+keys) and has the host run, in `EC2_APP_DIR`, `docker compose pull` and
+`up -d --wait` with its own compose file and `.env` (never overwritten), with
+`APP_TAG=sha-<commit>` exported; the job fails if the stack does not turn
+healthy. `v*` tags build and push without deploying.
 
 Variables in the `fps-chess` GitHub environment (secrets: `DOCKERHUB_USERNAME`,
 `DOCKERHUB_TOKEN`):
@@ -114,7 +115,7 @@ Variables in the `fps-chess` GitHub environment (secrets: `DOCKERHUB_USERNAME`,
 | `AWS_ROLE_ARN` | the deploy role below |
 | `AWS_REGION` | the instance's region, e.g. `us-east-1` |
 | `EC2_INSTANCE_ID` | `i-...` |
-| `EC2_APP_DIR` | absolute dir on the host holding `.env.prod` (the script runs as root) |
+| `EC2_APP_DIR` | absolute dir on the host with its compose file and `.env` (the script runs as root) |
 
 One-time AWS setup (see `docs/deploy-ssm.md` for the exact commands):
 
@@ -125,6 +126,8 @@ One-time AWS setup (see `docs/deploy-ssm.md` for the exact commands):
 3. Role `fps-chess-deploy` trusted only by this repo's `fps-chess` environment,
    allowed only `ssm:SendCommand` (`AWS-RunShellScript` on this instance) and
    `ssm:GetCommandInvocation`.
+4. The host's compose file names the app image `varejao/fps-chess:${APP_TAG:-latest}`
+   (or `:latest`), not only `build: .`, so a pull replaces it.
 
 ## 3D models
 

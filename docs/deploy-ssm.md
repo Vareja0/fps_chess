@@ -80,7 +80,7 @@ aws iam put-role-policy --role-name fps-chess-deploy --policy-name ssm-deploy --
 gh variable set AWS_ROLE_ARN    --env fps-chess --body arn:aws:iam::$ACCOUNT:role/fps-chess-deploy
 gh variable set AWS_REGION      --env fps-chess --body $REGION
 gh variable set EC2_INSTANCE_ID --env fps-chess --body $INSTANCE
-gh variable set EC2_APP_DIR     --env fps-chess --body /home/ec2-user/fps_chess   # holds .env.prod
+gh variable set EC2_APP_DIR     --env fps-chess --body /home/ec2-user/fps_chess   # compose file + .env
 ```
 
 The SSH secrets (`EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`, `EC2_KNOWN_HOSTS`) are no
@@ -89,8 +89,13 @@ SSH in yourself.
 
 ## 4. On the host
 
+- `EC2_APP_DIR` holds the stack's compose file (`docker-compose.yml`) and its
+  `.env`. The deploy runs `docker compose pull` and `docker compose up -d --wait`
+  there, with `APP_TAG=sha-<commit>` exported; it never writes these files.
+- The app service names the pushed image, so a pull replaces it:
+  `image: varejao/fps-chess:${APP_TAG:-latest}` (pins the deployed commit) or
+  `image: varejao/fps-chess:latest`. A service with only `build: .` is never updated.
 - Docker with the compose plugin (`docker compose version` ≥ 2.17, for `--wait-timeout`).
-- `.env.prod` in `EC2_APP_DIR` (template: `.env.prod.example`).
 - The script runs as root: if the Docker Hub repo is private, `sudo docker login`.
 
 ## Try it without a push
