@@ -323,6 +323,8 @@ describe("ClientMatch", () => {
     m.receive(state({ type: "chess" }, "black", d5capture), 0);
     m.receive(state(duelPhase()), 0);
     m.receive({ type: "duel_ended", winner: "defender", reason: "timeout", attacker_health: 10, defender_health: 80 }, 0);
+    // The tally so far, for a connection lost mid-match (plan client-flow D17).
+    expect(m.record).toEqual({ won: 1, lost: 1 });
     const fx = m.receive({ type: "match_ended", result: { winner: "white", reason: "checkmate" } }, 0);
     expect(fx).toContainEqual({ type: "gameOver", text: "You win — checkmate", record: { won: 1, lost: 1 } });
     // A fresh match counts from zero.
