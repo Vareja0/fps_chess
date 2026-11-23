@@ -13,6 +13,7 @@
       :root {
         --bg: #0b0a10; --panel: #15121c; --panel-2: #1f1a29; --line: #3a3349; --ink: #050408;
         --text: #e6e0ee; --muted: #9a90ad; --accent: #ff2a4a; --accent-2: #2ad8ff; --gold: #ffa62b;
+        --danger: #ff2a4a; /* errors and losses: fixed in every theme (plan board-themes D10) */
         --side-white: #d8cfbd; --side-black: #6e2a3a; /* palette whitePiece / blackPiece */
         --hover: #2a1f2e; --input-bg: #0e0c14;
         --cut: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
@@ -28,12 +29,12 @@
       #hud { position: fixed; top: 8px; left: 8px; font: 12px/1.4 monospace; color: var(--muted); pointer-events: none; white-space: pre; }
       #hud.hidden { display: none; }
       #crosshair { position: fixed; top: 50%; left: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 1px var(--ink); pointer-events: none; }
-      #status { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); font: 600 16px/1.4 system-ui, sans-serif; padding: 4px 14px; background: rgba(11, 10, 16, .82); border-bottom: 2px solid var(--accent); clip-path: var(--cut-sm); pointer-events: none; }
+      #status { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); font: 600 16px/1.4 system-ui, sans-serif; padding: 4px 14px; background: color-mix(in srgb, var(--bg) 82%, transparent); border-bottom: 2px solid var(--accent); clip-path: var(--cut-sm); pointer-events: none; }
       #status:empty { display: none; }
       /* Player cards (plan hud, D1/D7): one per side, corners, to-move highlight and check badge. */
       #cards { position: fixed; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; pointer-events: none; z-index: 5; }
       #cards.hidden { display: none; }
-      .card { width: clamp(170px, 17vw, 240px); padding: 8px 12px 9px; background: linear-gradient(160deg, rgba(31, 26, 41, .92), rgba(21, 18, 28, .92)); border: 1px solid var(--line); border-top: 2px solid var(--line); clip-path: var(--cut-sm); display: flex; flex-direction: column; gap: 3px; font: 600 clamp(12px, 1.05vw, 14px) system-ui, sans-serif; }
+      .card { width: clamp(170px, 17vw, 240px); padding: 8px 12px 9px; background: linear-gradient(160deg, color-mix(in srgb, var(--panel-2) 92%, transparent), color-mix(in srgb, var(--panel) 92%, transparent)); border: 1px solid var(--line); border-top: 2px solid var(--line); clip-path: var(--cut-sm); display: flex; flex-direction: column; gap: 3px; font: 600 clamp(12px, 1.05vw, 14px) system-ui, sans-serif; }
       .card .row1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
       .card .side-dot { width: 10px; height: 10px; flex: none; border: 1px solid var(--line); clip-path: var(--cut-sm); background: var(--side-white); }
       #card-black .side-dot { background: var(--side-black); }
@@ -54,17 +55,17 @@
       #buttons.hidden, #buttons [hidden] { display: none; }
       #toast { position: fixed; top: 92px; left: 50%; transform: translateX(-50%); padding: 4px 14px; background: rgba(120, 14, 32, .9); border-left: 3px solid var(--accent); clip-path: var(--cut-sm); pointer-events: none; }
       #toast:empty { display: none; }
-      .modal { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(5, 4, 8, .6); }
+      .modal { position: fixed; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--ink) 60%, transparent); }
       .modal.hidden { display: none; }
       .modal .box { background: linear-gradient(160deg, var(--panel-2), var(--panel)); border: 1px solid var(--line); border-top: 2px solid var(--accent); padding: 18px 24px; clip-path: var(--cut); display: flex; gap: 10px; flex-direction: column; align-items: center; min-width: 240px; }
       .modal .row { display: flex; gap: 8px; }
       button { font: 600 15px system-ui, sans-serif; letter-spacing: .02em; padding: 7px 14px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); clip-path: var(--cut-sm); cursor: pointer; pointer-events: auto; }
       button:hover:not(:disabled) { border-color: var(--accent); background: var(--hover); color: #fff; }
       button:disabled { opacity: .5; cursor: default; }
-      #overlay { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(5, 4, 8, .7); cursor: pointer; font: 600 20px system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; }
+      #overlay { position: fixed; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--ink) 70%, transparent); cursor: pointer; font: 600 20px system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; }
       #overlay.hidden { display: none; }
       #duel-hud.hidden { display: none; }
-      #outcome { position: fixed; top: 22%; left: 50%; transform: translateX(-50%); background: rgba(21, 18, 28, .94); border-top: 2px solid var(--accent); padding: 12px 20px; clip-path: var(--cut); text-align: center; cursor: pointer; }
+      #outcome { position: fixed; top: 22%; left: 50%; transform: translateX(-50%); background: color-mix(in srgb, var(--panel) 94%, transparent); border-top: 2px solid var(--accent); padding: 12px 20px; clip-path: var(--cut); text-align: center; cursor: pointer; }
       #outcome.hidden { display: none; }
       #damage { position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 140px 50px rgba(200, 10, 40, .9); opacity: 0; }
       #outcome-headline { font: 800 22px system-ui, sans-serif; letter-spacing: .04em; text-transform: uppercase; }
@@ -73,14 +74,14 @@
       #duel-top { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; text-shadow: 0 1px 3px #000; }
       #duel-banner { display: flex; align-items: center; gap: 12px; font: 800 clamp(22px, 2.4vw, 32px)/1 system-ui, sans-serif; }
       #duel-banner .glyph.side-white { color: var(--side-white); }
-      #duel-banner .glyph.side-black { color: var(--side-black); text-shadow: 0 0 6px rgba(110, 42, 58, .9), 0 1px 3px #000; }
+      #duel-banner .glyph.side-black { color: var(--side-black); text-shadow: 0 0 6px color-mix(in srgb, var(--side-black) 90%, transparent), 0 1px 3px #000; }
       #duel-banner .vs { font-size: .45em; color: var(--muted); letter-spacing: .12em; }
       #duel-timer { font: 700 clamp(16px, 1.6vw, 20px) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
       #duel-timer.urgent { color: var(--accent); animation: lowtime 1s ease-in-out infinite; }
       #duel-countdown { position: fixed; top: 38%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; font: 900 clamp(64px, 9vw, 128px)/1 system-ui, sans-serif; color: var(--gold); text-shadow: 0 2px 12px #000; letter-spacing: .04em; text-transform: uppercase; }
       #duel-countdown.fight { color: var(--accent); }
       #duel-countdown.hidden { display: none; }
-      .bar { position: relative; width: clamp(200px, 18vw, 260px); height: 20px; background: rgba(5, 4, 8, .75); border: 1px solid var(--line); clip-path: var(--cut-sm); overflow: hidden; }
+      .bar { position: relative; width: clamp(200px, 18vw, 260px); height: 20px; background: color-mix(in srgb, var(--ink) 75%, transparent); border: 1px solid var(--line); clip-path: var(--cut-sm); overflow: hidden; }
       .bar .fill { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #157a55, #3dffa0); transition: width .15s; }
       .bar .chip { position: absolute; inset: 0 auto 0 0; background: var(--accent); opacity: 0; pointer-events: none; }
       #enemy-health .fill { background: linear-gradient(90deg, #9c6a0f, var(--gold)); }
@@ -91,7 +92,7 @@
       #weapon-name { font: 800 clamp(12px, 1.1vw, 15px) system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
       #ammo-row { display: flex; align-items: center; gap: 10px; }
       #ammo-count { font: 800 clamp(22px, 2vw, 28px) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
-      #reload-ring { width: 26px; height: 26px; border-radius: 50%; background: conic-gradient(var(--accent-2) calc(var(--p, 0) * 360deg), rgba(5, 4, 8, .7) 0); box-shadow: inset 0 0 0 2px var(--ink); }
+      #reload-ring { width: 26px; height: 26px; border-radius: 50%; background: conic-gradient(var(--accent-2) calc(var(--p, 0) * 360deg), color-mix(in srgb, var(--ink) 70%, transparent) 0); box-shadow: inset 0 0 0 2px var(--ink); }
       #reload-label { font: 700 12px system-ui, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--accent-2); }
       #reload-ring.hidden, #reload-label.hidden { display: none; }
       /* Trait (plan traits D12): name lit when ready, cyan while running, a cooldown ring while it recharges. */
@@ -100,7 +101,7 @@
       #trait-name { font: 800 clamp(12px, 1.1vw, 15px) system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
       #trait-row.ready #trait-name { color: var(--gold); }
       #trait-row.active #trait-name { color: var(--accent-2); }
-      #trait-ring { width: 18px; height: 18px; border-radius: 50%; background: conic-gradient(rgba(5, 4, 8, .7) calc((1 - var(--p, 0)) * 360deg), var(--muted) 0); box-shadow: inset 0 0 0 2px var(--ink); }
+      #trait-ring { width: 18px; height: 18px; border-radius: 50%; background: conic-gradient(color-mix(in srgb, var(--ink) 70%, transparent) calc((1 - var(--p, 0)) * 360deg), var(--muted) 0); box-shadow: inset 0 0 0 2px var(--ink); }
       #trait-ring.hidden { display: none; }
       /* Crosshair per weapon (plan hud, D8): dot for all but the shotgun's spread circle. */
       #crosshair.weapon-shotgun { width: 28px; height: 28px; margin: -14px 0 0 -14px; background: transparent; box-shadow: none; border: 2px solid rgba(230, 224, 238, .85); }
