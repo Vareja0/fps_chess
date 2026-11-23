@@ -290,3 +290,54 @@ Implementation notes (code review of the extension): `applyUiVars(style, theme)`
 `setProperty` loop so it is tested with a stub; extra tests pin `--danger`/`--ink`/`--gold`, check the
 four derived tints in Crypt and the `color-mix` syntax, and white hover text on the hover and card
 surfaces (≥ 4.5:1).
+
+## Extension 2: the 3D world follows the theme (user request)
+
+The user asked that the 3D assets change colour too. Agreed (all answers "yes"):
+
+- **D15 Scope** (user decision): a theme also sets the background and fog, the sky dome (top and
+  horizon), the arena's role colours (floor, wall, cover, trim, seam; the kit model and the blockout)
+  and the four lights (sky fill, ground fill, key, rim). Fixed in every theme: square highlights, shot
+  effects (`EFFECTS`), outlines (`PALETTE.outline`), the guns' colours, the brazier's glow.
+- **D16 World colours per theme** (user decision; nudged until D17 passes). `world` columns `bg skyTop
+  skyHorizon floor wall cover trim seam skyFill groundFill key rim`:
+
+  | theme | bg | skyTop | skyHorizon | floor | wall | cover | trim | seam | skyFill | groundFill | key | rim |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | crypt | 0b0a10 | 1d1233 | 0b0a10 | 24212e | 2b2636 | 4b4560 | 3a3448 | 121018 | 6a5f90 | 120e18 | ffe6d0 | 3ad6ff |
+  | classic | 1a1410 | 3a2a1c | 1a1410 | 5c4c3c | 655340 | 9a8268 | 7a6550 | 2a2018 | 8a7560 | 1a120c | fff0d8 | ffb060 |
+  | forest | 0b140e | 14301e | 0b140e | 22301f | 2b3a2a | 4f6a4a | 3c5039 | 0e170f | 6a9070 | 0e1610 | fff4d6 | b8ff7a |
+  | green | 262421 | 4a5a6e | 262421 | 706c65 | 7a766f | a5a098 | 8e8a82 | 45423e | 9aa6b4 | 22201e | ffffff | 81b64c |
+  | contrast | 000000 | 101010 | 000000 | 1c1c1c | 2a2a2a | 6a6a6a | 444444 | 000000 | 808080 | 101010 | ffffff | 00e5ff |
+
+  Crypt's row is exactly today's `PALETTE` / `LIGHTS` values, which move into the Crypt theme
+  (`PALETTE` keeps `outline` and `arenaGlow`-style fixed colours only; `LIGHTS` goes away).
+- **D17 Guards** (user decision), `theme.test.ts` for every theme: seam darker than floor and wall <
+  trim < cover in lightness (the existing arena-model D7 rule); every `EFFECTS` colour against floor and
+  wall ΔE ≥ 30 (smoke and dust ≥ 15); both sides' piece colours against floor, wall and cover ΔE ≥ 25
+  (the opponent's duel body is never camouflaged). The Crypt-only "dark look" checks in
+  `palette.test.ts` read Crypt's world colours.
+- **D18 Timing** (user decision): `Scene.setTheme` sets the background and fog colour, rebuilds the sky
+  dome's colours, and sets the four lights' colours at once. The arena takes the theme when it is built
+  for a duel: `buildArena(arena, theme)` and `buildArenaModel(root, theme)` (the seam material is cached
+  per colour); `setTheme` forgets the current arena name so a later duel in the same arena rebuilds it
+  in the new colours. Settings is not reachable mid-duel.
+
+Expected behaviours (extension 2):
+
+- **W1** every theme has all 12 `world` colours; Crypt's equal today's values (the table's first row).
+- **W2** (D17) the guards for every theme.
+- **W3** `buildArena(arena, themeById("green"))`: the floor material colour is `0x706c65`, wall boxes
+  `0x7a766f`, cover boxes `0xa5a098`.
+- **W4** `buildArenaModel(root, themeById("forest"))`: role meshes get floor `0x22301f`, wall `0x2b3a2a`,
+  cover `0x4f6a4a`, trim `0x3c5039`, seam `0x0e170f` (the seam still not outlined and pulled forward).
+- **W5** `skyDome(theme)`: its top vertex is the theme's `skyTop`, a horizon vertex its `skyHorizon`.
+- Manual: **M8** each theme recolours the backdrop live in the menu, and the arena in the next duel;
+  Crypt looks as before.
+
+Slices (extension 2):
+
+10. `world` colours per theme, W1, W2 (Crypt-only checks moved).
+11. `buildArena`, `buildArenaModel`, `skyDome` take the theme (W3–W5); callers updated.
+12. `Scene.setTheme` recolours background, fog, sky and lights, and forgets the arena name; M8.
+13. Docs (glossary entry: the theme also colours the 3D world; CLAUDE.md / AGENTS.md).
