@@ -147,6 +147,11 @@ struct Client {
     side: Color,
     name: String,
     tx: mpsc::Sender<SessionEvent>,
+    /// Since when this seat is **Away** (plan reconnect D5b): the one source
+    /// of "away", in both phases. Cleared only by a rejoin.
+    away_since: Option<Instant>,
+    /// Away time already used up by earlier absences (the **Away budget**).
+    away_used: Duration,
     /// Last input seq applied for this seat, so it keeps counting across
     /// duels. Stale while a duel runs (the duel holds it); `end_duel` is the
     /// only writer.
@@ -412,6 +417,8 @@ impl Match {
                 side,
                 name: seat.name,
                 tx: seat.tx,
+                away_since: None,
+                away_used: Duration::ZERO,
                 ack_input_seq: 0,
             },
         );
@@ -553,7 +560,15 @@ impl Match {
         for (side, failure) in failed {
             match (&mut self.phase, failure) {
                 (MatchPhase::Duel { duel, .. }, Failure::Closed) => {
-                    went_away |= duel.away(side, now)
+                    let Some(client) = self.clients.get_mut(&side) else {
+                        continue;
+                    };
+                    // Already away: keeps its first instant (D13).
+                    if client.away_since.is_none() {
+                        client.away_since = Some(now);
+                        duel.away(side, now);
+                        went_away = true;
+                    }
                 }
                 _ => forfeit.push(side),
             }
@@ -564,9 +579,11 @@ impl Match {
         }
     }
 
-    /// `side` is away from a running duel (D13): skipped by every send.
+    /// `side` is **Away** (plan reconnect D5b): skipped by every send.
     fn away(&self, side: Color) -> bool {
-        matches!(&self.phase, MatchPhase::Duel { duel, .. } if duel.is_away(side))
+        self.clients
+            .get(&side)
+            .is_some_and(|c| c.away_since.is_some())
     }
 
     /// Players who left or whose session is gone forfeit (D1, D25).
@@ -725,7 +742,12 @@ impl Match {
             let _ = tx.try_send(SessionEvent::ToClient(ServerMessage::RejoinRejected));
             return Flow::Continue;
         };
-        let was_away = duel.is_away(side);
+        let client = self.clients.get_mut(&side).expect("found above");
+        let away_since = client.away_since.take();
+        if let Some(since) = away_since {
+            client.away_used += now - since;
+        }
+        let was_away = away_since.is_some();
         duel.back(side, now);
         let opponent_name = self
             .clients
@@ -860,7 +882,7 @@ impl Match {
         };
         for client in self.clients.values_mut() {
             client.ack_input_seq = duel.ack(client.side);
-            if !duel.is_away(client.side) {
+            if client.away_since.is_none() {
                 let _ = client
                     .tx
                     .try_send(SessionEvent::ToClient(ServerMessage::DuelEnded {
@@ -900,7 +922,7 @@ impl Match {
         };
         let mut failed = Vec::new();
         for (side, client) in &self.clients {
-            if duel.is_away(*side) {
+            if client.away_since.is_some() {
                 continue;
             }
             if client.tx.is_closed() {
