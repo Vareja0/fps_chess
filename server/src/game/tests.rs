@@ -2691,3 +2691,28 @@ fn a_match_without_a_capture_has_no_duels() {
     };
     assert!(m.finished(result, chrono::Utc::now()).duels.is_empty());
 }
+
+// ---- away and the duels (plan reconnect) -----------------------------------
+
+/// e4 d5 Nc3, then white leaves: black to move with d5xe4 available.
+async fn white_away_black_can_capture(h: &MatchHandle, rw: &mut Rx, rb: &mut Rx) {
+    play_line(h, rw, rb, &["e2e4", "d7d5", "b1c3"]).await;
+    next_state(rw).await;
+    next_state(rb).await;
+    h.send(leave("w")).await.unwrap();
+    assert_eq!(next_state(rb).await.opponent_away_ms, Some(60_000));
+}
+
+// S7's start, S20: a capture against an away seat starts the duel paused, waiting for it.
+#[tokio::test(start_paused = true)]
+async fn a_duel_against_an_away_player_starts_paused_waiting_for_it() {
+    let (h, mut rw, mut rb) = start_both().await;
+    white_away_black_can_capture(&h, &mut rw, &mut rb).await;
+    advance(Duration::from_secs(5)).await;
+    propose(&h, "b", "d5e4").await;
+    let duel = next_state(&mut rb).await;
+    let (waiting_for, grace_ms, _) = pause_of(&duel);
+    assert_eq!(waiting_for, Some(Color::White));
+    assert_eq!(grace_ms, Some(15_000));
+    assert_eq!(duel.opponent_away_ms, Some(55_000));
+}

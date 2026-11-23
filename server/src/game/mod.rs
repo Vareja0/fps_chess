@@ -911,10 +911,15 @@ impl Match {
             &mut self.arena_rng,
         );
         self.last_arena = Some(arena.name.clone());
-        self.phase = MatchPhase::Duel {
-            mv,
-            duel: Duel::start(attacker, defender, entrants, arena, now),
-        };
+        let mut duel = Duel::start(attacker, defender, entrants, arena, now);
+        // A seat already away starts the duel away: its grace runs from now
+        // (plan reconnect D3).
+        for client in self.clients.values() {
+            if client.away_since.is_some() {
+                duel.away(client.side, now);
+            }
+        }
+        self.phase = MatchPhase::Duel { mv, duel };
         self.broadcast_state(now)
     }
 
