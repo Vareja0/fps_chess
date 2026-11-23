@@ -377,3 +377,6 @@ is `theme.world.cover`, untinted. `paintSky` normalises by the geometry's `radiu
 `skyDome` calls it. `Scene` keeps the dome, the hemisphere light and the key and rim lights as fields and
 sets `scene.fog.color` with the background. `loadArenaModel` takes the theme. An arena already built is
 not recoloured by `setTheme` (Settings is unreachable mid-duel).
+Code review of extension 2 (approved): `setTheme` returns early when the theme is unchanged (every
+settings change calls it); extra tests for `loadArenaModel` in a non-Crypt theme and the untinted cover
+fallback. The scene's live recolour stays a manual check (M8): it needs WebGL.

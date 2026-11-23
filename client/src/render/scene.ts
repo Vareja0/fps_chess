@@ -139,10 +139,9 @@ export class GameScene {
     container.appendChild(this.renderer.domElement);
     this.camera.rotation.order = "YXZ";
 
-    // Dark look (#32): a dim cold fill, a warm key for hard toon bands and a
-    // cyan rim from the far side to cut silhouettes out of the dark;
-    // shadowless. Haze closes in, under a dark sky dome.
-    // The colours are the theme's world (plan board-themes D16), set by applyWorld.
+    // A hemisphere fill, a key for hard toon bands and a rim from the far side
+    // to cut silhouettes out; shadowless. Haze closes in, under a sky dome.
+    // Their colours are the theme's world (plan board-themes D16), set by applyWorld.
     this.scene.background = new THREE.Color();
     this.scene.fog = this.fog;
     this.scene.add(this.sky);
@@ -210,6 +209,8 @@ export class GameScene {
    * recoloured templates. Parts not loaded yet pick the theme up when built.
    */
   setTheme(theme: BoardTheme): void {
+    // Every settings change calls this; only a new theme recolours (and drops bodies / the arena name).
+    if (theme.id === this.theme.id) return;
     this.theme = theme;
     recolorBoard(this.tiles, theme);
     if (this.frame) {

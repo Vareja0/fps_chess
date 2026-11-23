@@ -551,6 +551,14 @@ describe("the 3D world in a theme (plan board-themes W3–W6)", () => {
     expect(flame.color.getHex()).toBe(0x30c4c8);
   });
 
+  test("a kit material without a colour falls back to the theme's cover colour, untinted", () => {
+    const root = new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({ name: "Kit • odd" })));
+    const mesh = root.children[0] as THREE.Mesh;
+    (mesh.material as THREE.MeshBasicMaterial & { color?: THREE.Color }).color = undefined as unknown as THREE.Color;
+    const model = buildArenaModel(root, classic);
+    expect((model.children[0] as THREE.Mesh).material).toBe(toonMaterial(classic.world.cover));
+  });
+
   test("W5 the sky dome in the theme's colours, repainted in place for another theme", () => {
     const sky = skyDome(green);
     const colors = () => sky.geometry.getAttribute("color");

@@ -246,8 +246,10 @@ function arenaSeamMaterial(color: number): THREE.MeshToonMaterial {
   return m;
 }
 
-/** The placeholder model's role-named materials and the theme colour each takes. */
-const ARENA_ROLES = ["floor", "wall", "cover", "trim"] as const;
+/** The placeholder model's role-named materials; each takes the theme's colour of that name. */
+type ArenaRole = "floor" | "wall" | "cover" | "trim";
+const ARENA_ROLES = new Set<string>(["floor", "wall", "cover", "trim"]);
+const isArenaRole = (name: string): name is ArenaRole => ARENA_ROLES.has(name);
 
 const glows = new Map<number, THREE.MeshBasicMaterial>();
 
@@ -269,7 +271,7 @@ function glowMaterial(color: number): THREE.MeshBasicMaterial {
 function arenaMaterial(loaded: THREE.Material, theme: BoardTheme): THREE.Material {
   const role = loaded.name;
   if (role === "seam") return arenaSeamMaterial(theme.world.seam);
-  if ((ARENA_ROLES as readonly string[]).includes(role)) return toonMaterial(theme.world[role as (typeof ARENA_ROLES)[number]]);
+  if (isArenaRole(role)) return toonMaterial(theme.world[role]);
   const std = loaded as THREE.MeshStandardMaterial;
   if (std.emissive && std.emissive.getHex() !== 0) return glowMaterial(std.emissive.getHex());
   return toonMaterial(std.color ? kitColor(std.color.getHex(), theme) : theme.world.cover);

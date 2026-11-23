@@ -23,6 +23,12 @@ describe("loadArenaModel (plan arena-model D9)", () => {
     expect((model!.children[0] as THREE.Mesh).material).toBe(toonMaterial(CRYPT.world.wall));
   });
 
+  test("the model is built in the theme it is given (plan board-themes D18)", async () => {
+    const green = themeById("green");
+    const model = await loadArenaModel("placeholder", green, async () => gltf(), () => true);
+    expect((model!.children[0] as THREE.Mesh).material).toBe(toonMaterial(green.world.wall));
+  });
+
   test("a failed load gives null and one warning (the blockout stays)", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const model = await loadArenaModel("placeholder", CRYPT, () => Promise.reject(new Error("404")), () => true);
