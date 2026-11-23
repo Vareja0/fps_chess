@@ -199,7 +199,9 @@ answers "yes"):
   - `#fff` (hover/strong text and text shadows) and `#000` (shadows);
   - `--ink: #050408` (outlines, shadows, translucent dimming overlays, the swatch borders: written
     `var(--ink)`); `--m-accent-ink` stays themed (accentInk);
-  - the in-game crosshair (`rgba(230,224,238,.85)` and its ring), which sits over the 3D world;
+  - the shotgun crosshair ring literal `rgba(230,224,238,.85)` (the default crosshair dot and the hit
+    colour already use `var(--text)` / `var(--accent)` and follow the theme);
+  - `#9c6a0f` (the gold's dark edge) stays a literal;
   - the sky tint `#1d1233` in the board card gradient (its other stops become `var(--m-card)` /
     `var(--m-bg)`).
 - **D11 UI colours per theme** (user decision; may be nudged to pass D12):
@@ -230,7 +232,7 @@ answers "yes"):
 - **D13 Applied at once** (user decision): `theme.ts` gains `ui` per theme and a pure `uiVars(theme):
   Record<string, string>` (CSS custom property name → `#rrggbb`). `main.ts` applies it on
   `document.documentElement.style` in `applySettings`, which runs at module start (before the scene and
-  menu are built; it touches only `document.documentElement`), so a returning player's first painted
+  menu are built; the UI part touches only `document.documentElement`), so a returning player's first painted
   frame is themed except for any paint before the module runs (accepted: "where possible"). Picking a
   theme recolours the open menu live; Restore defaults reapplies Crypt's variables (through the same
   `onSettings` → `applySettings` path).
@@ -241,7 +243,7 @@ answers "yes"):
   `color-mix(in srgb, var(--m-focus) 14%, var(--m-field))`, the pressed-chip text `#bff4ff` →
   `color-mix(in srgb, var(--m-focus) 30%, #fff)`, `#7fe8ff` → `color-mix(in srgb, var(--m-focus) 60%,
   #fff)`, the hover border `#5a4f6e` → `color-mix(in srgb, var(--m-line) 66%, var(--m-muted))`. The
-  browser baseline for `color-mix` (all current browsers since 2023) is accepted; checked by hand (M6). and the translucent surfaces (`rgba(5,4,8,a)` →
+  browser baseline for `color-mix` (all current browsers since 2023) is accepted; checked by hand (M6). The translucent surfaces (alpha `.82` → `82%`): `rgba(5,4,8,a)` →
   `color-mix(in srgb, var(--ink) a%, transparent)`, `rgba(11,10,16,a)` / `rgba(21,18,28,a)` /
   `rgba(31,26,41,a)` → bg / panel / panel 2 the same way, the side-black glyph glow →
   `color-mix(in srgb, var(--side-black) 90%, transparent)`). Raw `#e6e0ee` → `var(--text)` (or
@@ -265,16 +267,19 @@ Expected behaviours (extension):
   `rgba(120, 14, 32, …)`, `rgba(230, 224, 238, …)`, `transparent`; and every `var(--x)` used without a
   fallback is defined in `:root` (`var(--p, 0)` is a runtime property set from the HUD, exempt by its
   fallback). Only declaration values are scanned (after `:` up to `;` or `}`), so `#id` selectors never
-  match; a `#hex` is 3, 4, 6 or 8 hex digits. The U4 test is written in slice 7a (red) and goes green at
-  the end of 7b.
+  match; a `#hex` is 3, 4, 6 or 8 hex digits. U3b and U4 live in `client/src/render/uiTheme.test.ts`,
+  which reads `../../index.html` with `readFileSync`; the `:root` block is parsed as `--name: value;`
+  pairs (comments skipped). U4 is added in slice 7b, when it can pass.
 - Manual: **M6** each theme recolours the menu live, and the in-game cards and duel HUD in a match; **M7**
   Crypt looks as before (exact for every variable, U3b; the four derived tints within 4/255).
 
 Slices (extension):
 
 6. `ui` colours per theme, `uiVars`, U1–U3, U3b.
-7a. `index.html`: `--danger`, `--ink` uses, surfaces and translucents to variables.
-7b. `index.html`: chips, theme buttons, the graph and the rest; U4 green; Crypt unchanged by eye.
+7a. `index.html`: `:root` gains `--danger`; `--danger`, `--ink` and `--gold` uses; the in-game
+   surfaces and translucents (above the menu CSS) to variables.
+7b. `index.html`: the menu CSS (`.m-…`, `#m-…`, chips, theme buttons, graph); U4 added and green; Crypt
+   unchanged by eye.
 8. `main.ts`: `applySettings` applies `uiVars` on `document.documentElement` (it already runs at module
    start, before the menu exists; Restore defaults goes through it, no extra code); M6, M7.
 9. Docs: the **Board theme** glossary entry reworded (it also sets the UI's surface and brand colours;
