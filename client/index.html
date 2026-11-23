@@ -162,8 +162,7 @@
       .match-list .rating { font-variant-numeric: tabular-nums; text-align: right; }
       .match-list .reason, .match-list .when { color: var(--muted); font-size: 12px; }
       .match-list .when { text-align: right; }
-      #matchmaking .panel, #rejoining .panel { font: 700 20px system-ui, sans-serif; letter-spacing: .04em; }
-      #mm-time { font-variant-numeric: tabular-nums; color: var(--accent-2); }
+      #rejoining .panel { font: 700 20px system-ui, sans-serif; letter-spacing: .04em; }
       #splash .panel { font: 900 34px/1.2 system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--text); text-shadow: 2px 2px 0 var(--accent); }
       .screen label { display: flex; flex-direction: column; gap: 6px; font: 600 14px system-ui, sans-serif; align-self: stretch; }
       .screen label.check { flex-direction: row; align-items: center; gap: 8px; }
@@ -224,6 +223,10 @@
       .m-ready-head h2 .m-icon { width: 24px; height: 24px; color: #b7d68f; }
       .m-ready-head p { margin: 8px 0 0; font: 400 14px var(--m-font); color: #c6c1b6; }
       .m-ready-body { padding: 20px; display: flex; flex-direction: column; gap: 20px; }
+      .m-ready-body.hidden { display: none; }
+      .m-search-title { margin: 0; font: 800 18px var(--m-font); color: #c9e5a4; }
+      .m-search-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font: 700 15px var(--m-font); color: var(--m-muted); }
+      #mm-time { font: 900 32px var(--m-font); font-variant-numeric: tabular-nums; color: var(--m-text); }
       .m-field { display: flex; flex-direction: column; gap: 8px; }
       .m-field.hidden { display: none; }
       .m-field label, .m-label { font: 700 14px var(--m-font); color: #d4d0c5; }
@@ -380,7 +383,12 @@
                 <h2><svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v4m0 12v4M2 12h4m12 0h4M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z" /></svg>Ready to play?</h2>
                 <p>One game. All the action.</p>
               </div>
-              <div class="m-ready-body">
+              <div id="ready-search" class="m-ready-body hidden">
+                <p class="m-search-title" aria-live="polite">Searching for an opponent…</p>
+                <div class="m-search-row"><span id="mm-tc"></span><span id="mm-time" aria-live="off">0:00</span></div>
+                <button id="mm-cancel" type="button" class="m-btn m-btn-ghost">Cancel</button>
+              </div>
+              <div id="ready-idle" class="m-ready-body">
                 <div id="menu-guest" class="m-field">
                   <label for="menu-name">Your name</label>
                   <input id="menu-name" type="text" autocomplete="off" spellcheck="false" />
@@ -485,11 +493,6 @@
         <button id="m-learn" type="button">New here? Learn the basics</button>
       </footer>
     </div>
-    <div id="matchmaking" class="screen page hidden">
-      <div class="panel">
-        <div>Looking for an opponent · <span id="mm-tc"></span>… <span id="mm-time">0:00</span></div>
-        <button id="mm-cancel">Cancel</button>
-      </div>
     </div>
     <div id="splash" class="screen page hidden"><div class="panel" id="splash-text"></div></div>
     <div id="rejoining" class="screen hidden"><div class="panel">Rejoining match…</div></div>

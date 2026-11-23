@@ -2,7 +2,7 @@
 // player hub, how to play, matchmaking, splash and rejoining. DOM only: it
 // renders the flow's view (plan client-flow D20) and turns clicks into flow
 // events. Text is always set with textContent (names are user-supplied).
-import type { FlowEvent, FlowView, Half } from "../game/clientFlow";
+import type { FlowEvent, FlowView, Half, Screen } from "../game/clientFlow";
 import { validateName } from "../game/name";
 import type { Settings } from "../game/settings";
 import { chipText, TIME_CONTROLS, type Category } from "../game/timeControl";
@@ -45,7 +45,9 @@ export class Menu {
   /** The page sections inside the shell. */
   private sections = ["menu", "profile", "howto", "history", "settings"].map(byId);
   /** Screens still drawn as their own overlays (until plan menu-redesign slices 8–9). */
-  private overlays = ["matchmaking", "splash", "rejoining"].map(byId);
+  private overlays = ["splash", "rejoining"].map(byId);
+  private readyIdle = byId("ready-idle");
+  private readySearch = byId("ready-search");
   private nav = [...byId("m-nav").querySelectorAll<HTMLButtonElement>("[data-item]")];
   private headerButtons = [byId("m-wordmark"), byId("m-login"), byId("m-logout"), byId("m-learn")] as HTMLButtonElement[];
   private status = byId("status");
@@ -171,7 +173,7 @@ export class Menu {
     if (view.queuedAt !== null && last?.queuedAt !== view.queuedAt) this.mmTime.textContent = elapsedText(0);
     this.splashText.textContent = view.splash;
     if (view.screen === "settings" && last?.screen !== "settings") this.fillSettings(this.h.onSettingsOpen());
-    if (!last || last.screen !== view.screen) this.showOnly(view.screen);
+    if (!last || last.screen !== view.screen) this.showOnly(view.screen, last?.screen ?? null);
     const was = last ? header(last.screen, last.account) : null;
     const now = header(view.screen, view.account);
     if (!was || was.current !== now.current || was.locked !== now.locked || was.items.length !== now.items.length) this.applyHeader(now);
@@ -287,15 +289,19 @@ export class Menu {
   }
 
   /**
-   * Show the screen: a page section in the shell, or an overlay; none = back to the game. The status
-   * line hides under any screen. Until slice 8 searching is still the old overlay, so the shell hides then.
+   * Show the screen: a page in the shell (searching is the Play page with the Ready card searching,
+   * plan menu-redesign D6), or an overlay; none = back to the game. The status line hides under any screen.
    */
-  private showOnly(screen: string | null): void {
-    const inShell = screen !== null && this.sections.some((s) => s.id === screen);
-    this.root.classList.toggle("hidden", !inShell);
-    for (const s of this.sections) s.classList.toggle("hidden", s.id !== screen);
+  private showOnly(screen: Screen, before: Screen | null): void {
+    const shown = page(screen);
+    const section = shown === null ? null : PAGE_OF[shown];
+    this.root.classList.toggle("hidden", section === null);
+    for (const s of this.sections) s.classList.toggle("hidden", s.id !== section);
     for (const s of this.overlays) s.classList.toggle("hidden", s.id !== screen);
-    if (inShell) this.root.scrollTop = 0;
+    const searching = screen === "matchmaking";
+    this.readyIdle.classList.toggle("hidden", searching);
+    this.readySearch.classList.toggle("hidden", !searching);
+    if (section !== null && shown !== page(before)) this.root.scrollTop = 0;
     this.status.style.visibility = screen === null ? "" : "hidden";
   }
 
