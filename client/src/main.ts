@@ -174,6 +174,7 @@ function applySettings(next: Settings): void {
   settings = next;
   controls.configure(next);
   scene.setBaseFov(next.fov);
+  scene.setTheme(themeById(next.theme));
 }
 applySettings(settings);
 

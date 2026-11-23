@@ -11,7 +11,7 @@ import type { HistoryEntry } from "../net/history";
 import type { Profile } from "../net/profile";
 import type { AccountSummary } from "../net/protocol";
 import { boardSvg } from "./boardSvg";
-import { DEFAULT_THEME_ID, type ThemeId } from "../render/theme";
+import { cssHex, DEFAULT_THEME_ID, THEMES, themeById, type ThemeId } from "../render/theme";
 import { graphLine, ratingPoints } from "./graph";
 import { coversGame, header, loginFocus, page, type HeaderItem } from "./hub";
 import {
@@ -143,6 +143,7 @@ export class Menu {
       this.fillSettings(DEFAULT_SETTINGS);
       h.onSettings({ ...DEFAULT_SETTINGS });
     });
+    this.buildThemes();
     for (const input of [this.sens, this.fov, this.invert, this.vol]) {
       input.addEventListener("input", () => {
         this.updateSettingLabels();
@@ -151,10 +152,10 @@ export class Menu {
     }
     byId("mm-cancel").addEventListener("click", () => h.dispatch({ type: "cancel" }));
     this.buildPicker();
-    byId("m-board").replaceChildren(boardSvg(false));
+    this.showTheme(h.onSettingsOpen().theme);
     byId("m-board-turn").addEventListener("click", () => {
       this.boardFlipped = !this.boardFlipped;
-      byId("m-board").replaceChildren(boardSvg(this.boardFlipped));
+      this.drawBoard();
     });
   }
 
@@ -217,6 +218,58 @@ export class Menu {
   }
 
   /** One chip per preset, grouped under its category (plan time-controls D10). */
+  /** One button per **Board theme** with its name and a 2×2 swatch (plan board-themes D4). */
+  private buildThemes(): void {
+    const row = byId("set-theme");
+    for (const t of THEMES) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "m-theme";
+      button.dataset.theme = t.id;
+      button.setAttribute("aria-pressed", "false");
+      const swatch = document.createElement("span");
+      swatch.className = "m-swatch";
+      swatch.setAttribute("aria-hidden", "true");
+      // Light / dark square on top, dark / light below; the white piece on the light squares.
+      for (const [square, piece] of [
+        [t.lightSquare, t.whitePiece],
+        [t.darkSquare, t.blackPiece],
+        [t.darkSquare, t.whitePiece],
+        [t.lightSquare, t.blackPiece],
+      ]) {
+        const cell = document.createElement("span");
+        cell.style.background = cssHex(square);
+        const dot = document.createElement("i");
+        dot.style.background = cssHex(piece);
+        cell.append(dot);
+        swatch.append(cell);
+      }
+      const name = document.createElement("span");
+      name.textContent = t.name;
+      button.append(swatch, name);
+      // Applied and stored at once, like the sliders (D3, D8).
+      button.addEventListener("click", () => {
+        this.showTheme(t.id);
+        this.h.onSettings(this.readSettings());
+      });
+      row.append(button);
+    }
+  }
+
+  /** `id` is the theme: its button pressed, the Board preview redrawn in it (D8). */
+  private showTheme(id: ThemeId): void {
+    this.theme = id;
+    for (const button of byId("set-theme").querySelectorAll<HTMLElement>("[data-theme]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.theme === id));
+    }
+    this.drawBoard();
+  }
+
+  /** The Board preview, turned as the player left it, in the current theme. */
+  private drawBoard(): void {
+    byId("m-board").replaceChildren(boardSvg(this.boardFlipped, themeById(this.theme)));
+  }
+
   private buildPicker(): void {
     const groups = new Map<Category, HTMLElement>();
     for (const tc of TIME_CONTROLS) {
@@ -273,7 +326,7 @@ export class Menu {
     this.fov.value = String(current.fov);
     this.invert.checked = current.invertY;
     this.vol.value = String(current.volume);
-    this.theme = current.theme;
+    this.showTheme(current.theme);
     this.updateSettingLabels();
   }
 

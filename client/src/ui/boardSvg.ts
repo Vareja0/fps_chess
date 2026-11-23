@@ -1,6 +1,7 @@
 // Draws the **Board preview** (plan menu-redesign D8) from its pure geometry
 // (`boardPreview.ts`). DOM only; checked by eye (M1).
 import { boardPreview, PREVIEW_VIEWBOX, type PreviewPiece } from "./boardPreview";
+import { cssHex, type BoardTheme } from "../render/theme";
 
 const SVG = "http://www.w3.org/2000/svg";
 /** An SVG element with attributes. */
@@ -10,31 +11,32 @@ function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<strin
   return el;
 }
 
-/** The game's board and piece colours (`src/render/palette.ts`). */
-const SQUARE = { light: "#4a4560", dark: "#1c1924" };
-const PIECE = { light: { fill: "#d8cfbd", line: "#050408" }, dark: { fill: "#6e2a3a", line: "#050408" } };
+/** Outlines and shadows: fixed in every theme (the game's outline colour). */
+const LINE = "#050408";
 
-/** The **Board preview** as SVG (plan menu-redesign D8): base, squares, pieces back to front. */
-export function boardSvg(flipped: boolean): SVGSVGElement {
+/**
+ * The **Board preview** as SVG (plan menu-redesign D8): base, squares, pieces back to front, in the
+ * **Board theme**'s squares, frame and piece colours (plan board-themes D7).
+ */
+export function boardSvg(flipped: boolean, theme: BoardTheme): SVGSVGElement {
   const { squares, pieces } = boardPreview(flipped);
   const svg = svgEl("svg", { viewBox: PREVIEW_VIEWBOX, role: "img", "aria-label": "Chess board preview" });
   const pts = (points: [number, number][]) => points.map(([x, y]) => `${x},${y}`).join(" ");
   svg.append(
-    svgEl("ellipse", { cx: 370, cy: 466, rx: 278, ry: 40, fill: "#050408", opacity: 0.5 }),
-    svgEl("path", { d: "M74 287 370 439 666 287v25L370 464 74 312Z", fill: "#121018", stroke: "#3a3349", "stroke-opacity": 0.3 }),
+    svgEl("ellipse", { cx: 370, cy: 466, rx: 278, ry: 40, fill: LINE, opacity: 0.5 }),
+    svgEl("path", { d: "M74 287 370 439 666 287v25L370 464 74 312Z", fill: cssHex(theme.frame), stroke: "#3a3349", "stroke-opacity": 0.3 }),
   );
-  for (const sq of squares) svg.append(svgEl("polygon", { points: pts(sq.points), fill: sq.dark ? SQUARE.dark : SQUARE.light, stroke: "#050408", "stroke-width": 0.3 }));
-  for (const p of pieces) svg.append(pieceSvg(p));
+  for (const sq of squares) svg.append(svgEl("polygon", { points: pts(sq.points), fill: cssHex(sq.dark ? theme.darkSquare : theme.lightSquare), stroke: LINE, "stroke-width": 0.3 }));
+  for (const p of pieces) svg.append(pieceSvg(p, cssHex(p.white ? theme.whitePiece : theme.blackPiece)));
   return svg;
 }
 
 /** One piece: a shadow, a base, a body and a head that tells the kind apart. */
-function pieceSvg(p: PreviewPiece): SVGGElement {
+function pieceSvg(p: PreviewPiece, fill: string): SVGGElement {
   const h = p.height;
-  const colors = p.white ? PIECE.light : PIECE.dark;
   const g = svgEl("g", { transform: `translate(${p.x} ${p.y})` });
-  g.append(svgEl("ellipse", { cx: 5, cy: 4, rx: 17, ry: 6, fill: "#050408", opacity: 0.3 }));
-  const body = svgEl("g", { fill: colors.fill, stroke: colors.line, "stroke-width": 0.8, "stroke-linejoin": "round" });
+  g.append(svgEl("ellipse", { cx: 5, cy: 4, rx: 17, ry: 6, fill: LINE, opacity: 0.3 }));
+  const body = svgEl("g", { fill, stroke: LINE, "stroke-width": 0.8, "stroke-linejoin": "round" });
   body.append(
     svgEl("path", { d: "M-13 -3Q-15 2 -12 4Q0 10 12 4Q15 2 13 -3Z" }),
     svgEl("ellipse", { cy: -3, rx: 13, ry: 5 }),
