@@ -11,7 +11,7 @@ import type { Profile } from "../net/profile";
 import type { AccountSummary } from "../net/protocol";
 import { boardSvg } from "./boardSvg";
 import { graphLine, ratingPoints } from "./graph";
-import { coversGame, header, page, type HeaderItem } from "./hub";
+import { coversGame, header, loginFocus, page, type HeaderItem } from "./hub";
 import {
   accountRecordText,
   elapsedText,
@@ -67,7 +67,7 @@ export class Menu {
   private guest = byId("menu-guest");
   private readyAccount = byId("ready-account");
   private readyUser = byId("ready-user");
-  private nudge = byId("menu-nudge");
+  private guestBelow = byId("m-guest-below");
   private homeStats = byId("home-stats");
   private homeName = byId("home-name");
   private homeRating = byId("home-rating");
@@ -90,6 +90,8 @@ export class Menu {
   private loginError = byId("login-error");
   private historyStatus = byId("history-status");
   private historyList = byId("history-list");
+  /** Header Log in asked for the login field; the next render focuses it if it shows (D17). */
+  private loginPending = false;
   /** The Board preview turned 180° (local UI state, plan menu-redesign D8). */
   private boardFlipped = false;
   /** The view last rendered: parts that did not change are not rewritten (D20). */
@@ -118,7 +120,11 @@ export class Menu {
     for (const button of this.nav) button.addEventListener("click", open(button.dataset.item as HeaderItem));
     byId("m-wordmark").addEventListener("click", open("play"));
     byId("m-learn").addEventListener("click", open("howto"));
-    byId("m-login").addEventListener("click", open("play"));
+    byId("m-login").addEventListener("click", () => {
+      if (this.last?.screen === "menu") return this.focusLogin();
+      this.loginPending = true;
+      h.dispatch({ type: "openPage", page: "menu" });
+    });
     byId("m-logout").addEventListener("click", () => h.dispatch({ type: "logout" }));
     byId("history-back").addEventListener("click", go("menu"));
     byId("home-see-all").addEventListener("click", go("history"));
@@ -170,6 +176,14 @@ export class Menu {
     const now = header(view.screen, view.account);
     if (!was || was.current !== now.current || was.locked !== now.locked || was.items.length !== now.items.length) this.applyHeader(now);
     if (!last || last.account !== view.account) this.applyWho(view.account);
+    if (loginFocus(this.loginPending, view.screen, view.account)) this.focusLogin();
+    this.loginPending = false;
+  }
+
+  /** Bring the login card into view and put the cursor in its username field. */
+  private focusLogin(): void {
+    this.login.scrollIntoView({ block: "center" });
+    this.loginUser.focus({ preventScroll: true });
   }
 
   /** The Header's nav: which items, which one is current, locked while searching (plan menu-redesign D2). */
@@ -250,10 +264,10 @@ export class Menu {
     this.updateSettingLabels();
   }
 
-  /** Guest (name field, nudge, login) or account (Home's stats and recent list) layout. */
+  /** Guest (name field, steps and login card) or account (read-only name, Home) layout. */
   private layoutAccount(account: AccountSummary | null, before: AccountSummary | null): void {
     const guest = account === null;
-    for (const el of [this.guest, this.login, this.nudge]) el.classList.toggle("hidden", !guest);
+    for (const el of [this.guest, this.guestBelow]) el.classList.toggle("hidden", !guest);
     for (const el of [this.homeStats, this.homeRecentBox, this.readyAccount]) el.classList.toggle("hidden", guest);
     this.readyUser.textContent = account?.username ?? "";
     this.menu.classList.toggle("account", !guest);

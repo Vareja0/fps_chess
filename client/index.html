@@ -245,7 +245,28 @@
       .m-screen .m-cta:hover:not(:disabled) { background: var(--m-green-hi); color: var(--m-green-ink); border-color: var(--m-green-edge); }
       .m-cta:disabled { opacity: .5; }
       .m-cta .m-icon:last-child { margin-left: 4px; }
+      /* Below the Play columns, guests (plan menu-redesign D3): how it works and the login card. */
+      .m-below { margin-top: 20px; display: flex; flex-direction: column; gap: 16px; }
+      .m-below.hidden { display: none; }
+      .m-steps { display: grid; gap: 16px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .m-step { display: flex; gap: 12px; padding: 16px; border: 1px solid #45423a; border-radius: 8px; background: var(--m-card-2); }
+      .m-step .n { padding-top: 2px; font: 900 14px var(--m-font); color: #abc77f; }
+      .m-step h3 { margin: 0; font: 800 14px var(--m-font); }
+      .m-step p { margin: 4px 0 0; font: 400 14px/1.6 var(--m-font); color: #bfb9ad; }
+      .m-login { display: grid; gap: 12px 24px; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: center; padding: 20px; }
+      .m-login h3 { margin: 0; font: 800 18px var(--m-font); }
+      .m-login p { margin: 6px 0 0; font: 400 14px var(--m-font); color: var(--m-muted); }
+      .m-login-fields { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+      .m-login-buttons { display: flex; gap: 8px; }
+      .m-login .m-error { grid-column: 1 / -1; }
+      .m-login .m-error:empty { display: none; }
+      .m-btn { min-height: 48px; padding: 0 18px; border: 0; border-radius: 8px; background: var(--m-green); color: var(--m-green-ink); font: 800 14px var(--m-font); }
+      .m-screen .m-btn:hover:not(:disabled) { background: var(--m-green-hi); color: var(--m-green-ink); }
+      .m-btn-ghost { background: transparent; border: 1px solid #626b51; color: #d9e4c8; }
+      .m-screen .m-btn-ghost:hover:not(:disabled) { background: #303829; color: #fff; border-color: #626b51; }
       @media (max-width: 799px) {
+        .m-steps { grid-template-columns: minmax(0, 1fr); }
+        .m-login, .m-login-fields { grid-template-columns: minmax(0, 1fr); }
         .m-play-grid { grid-template-columns: minmax(0, 1fr); }
         .m-board-card { min-height: 470px; }
         .m-title h1 { font-size: 30px; }
@@ -362,6 +383,25 @@
               </div>
             </aside>
           </div>
+          <div id="m-guest-below" class="m-below">
+            <div class="m-steps">
+              <div class="m-step"><span class="n">01</span><div><h3>Plan your move</h3><p>Read the board and choose your next move in 3D.</p></div></div>
+              <div class="m-step"><span class="n">02</span><div><h3>Fight for the capture</h3><p>A capture takes you into a first-person duel.</p></div></div>
+              <div class="m-step"><span class="n">03</span><div><h3>Earn your checkmate</h3><p>Win the fight, claim the square. Strategy meets skill.</p></div></div>
+            </div>
+            <form id="menu-login" class="m-card m-login">
+              <div class="m-login-text">
+                <h3>Save your progress</h3>
+                <p>Log in to keep your rating and match history</p>
+              </div>
+              <div class="m-login-fields">
+                <input id="login-user" type="text" autocomplete="username" spellcheck="false" placeholder="Username" aria-label="Username" />
+                <input id="login-pass" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" />
+                <div class="m-login-buttons"><button id="login-in" type="submit" class="m-btn">Log in</button><button id="login-up" type="button" class="m-btn m-btn-ghost">Sign up</button></div>
+              </div>
+              <div id="login-error" class="m-error"></div>
+            </form>
+          </div>
           <div class="panel">
             <div id="home-stats" class="group hidden">
               <div id="home-name"></div>
@@ -375,13 +415,6 @@
               <ul id="home-recent" class="match-list"></ul>
               <button id="home-see-all">See all</button>
             </div>
-            <div id="menu-nudge" class="note">Log in to keep your rating and match history</div>
-            <form id="menu-login" class="group">
-              <input id="login-user" type="text" autocomplete="username" spellcheck="false" placeholder="Username" aria-label="Username" />
-              <input id="login-pass" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" />
-              <div class="row"><button id="login-in" type="submit">Log in</button><button id="login-up" type="button">Sign up</button></div>
-              <div id="login-error" class="error"></div>
-            </form>
           </div>
         </div>
         <div id="howto" class="screen hidden">
