@@ -63,10 +63,9 @@ pub struct Entrant {
 pub enum Due {
     /// The time limit ran out.
     Over(Outcome),
-    /// `side`'s grace ran out while the other side was present: it loses.
+    /// `side`'s grace ran out: it loses, whether or not the other side is
+    /// away too (plan reconnect D4b).
     Abandoned { side: Color, outcome: Outcome },
-    /// A grace ran out while both sides were away: nobody is left to tell.
-    Deserted,
 }
 
 /// What one tick did.
@@ -349,9 +348,6 @@ impl Duel {
             (now >= since + s.grace_left).then_some(s.side)
         });
         if let Some(side) = expired {
-            if self.is_away(side.opposite()) {
-                return Some(Due::Deserted);
-            }
             let outcome = self.combat.abandoned(role_of(side, &self.attacker));
             return Some(Due::Abandoned { side, outcome });
         }

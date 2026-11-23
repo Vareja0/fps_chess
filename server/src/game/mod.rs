@@ -698,12 +698,8 @@ impl Match {
         match duel.due(now) {
             None => Flow::Continue,
             Some(Due::Over(outcome)) => self.end_duel(outcome, now),
-            // Lost the duel, then, still absent in the chess phase, the match.
-            Some(Due::Abandoned { side, outcome }) => match self.end_duel(outcome, now) {
-                Flow::Continue => self.remove(vec![side]),
-                flow => flow,
-            },
-            Some(Due::Deserted) => Flow::End(None),
+            // Lost the duel only; still away on its budget (plan reconnect D4, D4b).
+            Some(Due::Abandoned { outcome, .. }) => self.end_duel(outcome, now),
         }
     }
 

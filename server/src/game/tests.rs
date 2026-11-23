@@ -1781,7 +1781,7 @@ async fn next_message_within(rx: &mut Rx, d: Duration) -> ServerMessage {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_duelist_who_does_not_return_in_time_loses_the_duel_then_the_match() {
+async fn a_duelist_who_does_not_return_in_time_loses_the_duel_and_the_match_goes_on() {
     let (h, mut rw, mut rb) = start_both().await;
     to_duel(&h, &mut rw, &mut rb).await;
     h.send(leave("w")).await.unwrap();
@@ -1802,14 +1802,12 @@ async fn a_duelist_who_does_not_return_in_time_loses_the_duel_then_the_match() {
     assert_eq!(after.phase, PhaseView::Chess);
     assert_eq!(after.board.get(sq("e4")), None);
     assert_eq!(after.board.get(sq("d5")), Some(pawn(Color::Black)));
-    assert_eq!(
-        expect_ended(&mut rb).await,
-        GameResult {
-            winner: Some(Color::Black),
-            reason: ResultReason::OpponentLeft
-        }
-    );
-    expect_stopped(&h).await;
+    // S8 (plan reconnect D4): still away on its budget, not forfeited.
+    assert_eq!(after.opponent_away_ms, Some(45_000));
+    assert!(!h.is_closed());
+    let mut rw2 = rejoin(&h, "token-w", "w2").await;
+    let back = rejoined(&mut rw2, Color::White, "bob", "token-w").await;
+    assert_eq!(back.phase, PhaseView::Chess);
 }
 
 #[tokio::test(start_paused = true)]
@@ -1829,13 +1827,8 @@ async fn a_defender_who_does_not_return_loses_the_square() {
     ));
     let after = next_state(&mut rw).await;
     assert_eq!(after.board.get(sq("d5")), Some(pawn(Color::White)));
-    assert_eq!(
-        expect_ended(&mut rw).await,
-        GameResult {
-            winner: Some(Color::White),
-            reason: ResultReason::OpponentLeft
-        }
-    );
+    assert_eq!(after.opponent_away_ms, Some(45_000));
+    assert!(!h.is_closed());
 }
 
 #[tokio::test(start_paused = true)]
@@ -1856,30 +1849,26 @@ async fn an_attacking_king_that_does_not_return_loses_the_game_by_the_board() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn when_both_duelists_are_away_the_match_stops_at_the_first_deadline() {
+async fn when_both_duelists_are_away_the_first_grace_loses_the_duel_and_the_match_goes_on() {
+    // S13, S21 (plan reconnect D4b): both leave at once; the first seat in
+    // the duel's order (the attacker, white) loses the duel.
     let (h, mut rw, mut rb) = start_both().await;
     to_duel(&h, &mut rw, &mut rb).await;
     h.send(leave("w")).await.unwrap();
-    next_state_skipping_snapshots(&mut rb).await;
-    advance(Duration::from_secs(10)).await;
     h.send(leave("b")).await.unwrap();
-    advance(Duration::from_millis(4_900)).await;
-    tokio::task::yield_now().await;
-    assert!(!h.is_closed(), "still waiting before white's deadline");
-    advance(Duration::from_millis(200)).await;
-    tokio::task::yield_now().await;
-    assert!(h.is_closed(), "stopped at white's deadline");
-    for rx in [&mut rw, &mut rb] {
-        while let Ok(event) = rx.try_recv() {
-            assert!(
-                matches!(
-                    event,
-                    SessionEvent::ToClient(ServerMessage::Snapshot { .. })
-                ),
-                "nothing but old snapshots may be queued"
-            );
-        }
+    // Let the match take both leaves now, before the clock moves.
+    for _ in 0..3 {
+        tokio::task::yield_now().await;
     }
+    advance(Duration::from_secs(15)).await;
+    tokio::task::yield_now().await;
+    assert!(!h.is_closed(), "the match goes on");
+    let mut rw2 = rejoin(&h, "token-w", "w2").await;
+    let back = rejoined(&mut rw2, Color::White, "bob", "token-w").await;
+    assert_eq!(back.phase, PhaseView::Chess);
+    assert_eq!(back.board.get(sq("e4")), None);
+    assert_eq!(back.board.get(sq("d5")), Some(pawn(Color::Black)));
+    assert_eq!(back.opponent_away_ms, Some(45_000));
 }
 
 /// A new session `session` sends `Rejoin` with `token`; returns its channel.
@@ -2616,9 +2605,16 @@ fn a_finished_match_carries_its_decided_duels_in_order() {
     let leave = MatchCommand::Leave {
         session_id: "w".into(),
     };
-    let flow = m.handle(leave, t1 + DUEL_COUNTDOWN + Duration::from_secs(5));
+    let left_at = t1 + DUEL_COUNTDOWN + Duration::from_secs(5);
+    let flow = m.handle(leave, left_at);
     assert!(matches!(flow, Flow::Continue));
-    let Flow::End(Some(result)) = m.before(t1 + DUEL_COUNTDOWN + Duration::from_secs(20)) else {
+    // Its grace runs out: it loses duel 2, the match goes on (plan reconnect D4)…
+    assert!(matches!(
+        m.before(left_at + Duration::from_secs(15)),
+        Flow::Continue
+    ));
+    // …until its away budget runs out.
+    let Flow::End(Some(result)) = m.before(left_at + AWAY_BUDGET) else {
         panic!("white never came back: the match should end");
     };
     let done = m.finished(result, chrono::Utc::now());
@@ -2819,4 +2815,76 @@ async fn a_rejoin_at_the_budgets_last_instant_is_too_late() {
         .await
         .unwrap()
         .is_none());
+}
+
+// S7: a capture against an away seat; its grace runs out: it loses the duel, the match goes on.
+#[tokio::test(start_paused = true)]
+async fn an_away_player_loses_the_duel_its_opponent_starts_and_stays_away() {
+    let (h, mut rw, mut rb) = start_both().await;
+    white_away_black_can_capture(&h, &mut rw, &mut rb).await;
+    propose(&h, "b", "d5e4").await;
+    next_state(&mut rb).await;
+    let ended = next_message_within(&mut rb, Duration::from_secs(16)).await;
+    assert!(matches!(
+        ended,
+        ServerMessage::DuelEnded {
+            winner: DuelRole::Attacker,
+            reason: DuelEndReason::Abandoned,
+            ..
+        }
+    ));
+    let after = next_state(&mut rb).await;
+    assert_eq!(after.phase, PhaseView::Chess);
+    assert_eq!(after.board.get(sq("e4")), Some(pawn(Color::Black)));
+    assert_eq!(after.opponent_away_ms, Some(45_000));
+    assert!(!h.is_closed());
+}
+
+// S14, S22: a budget smaller than the grace forfeits inside the duel, with no duel_ended.
+#[tokio::test(start_paused = true)]
+async fn a_budget_running_out_in_a_duel_forfeits_before_the_grace() {
+    let (h, mut rw, mut rb) = start_both().await;
+    white_away_black_can_capture(&h, &mut rw, &mut rb).await;
+    advance(Duration::from_secs(55)).await;
+    let mut rw2 = rejoin(&h, "token-w", "w2").await;
+    rejoined(&mut rw2, Color::White, "bob", "token-w").await;
+    next_state(&mut rb).await;
+    propose(&h, "b", "d5e4").await;
+    next_state(&mut rb).await;
+    h.send(leave("w2")).await.unwrap();
+    let paused = next_state_skipping_snapshots(&mut rb).await;
+    assert_eq!(paused.opponent_away_ms, Some(5_000));
+    // The duel's own field stays the plain grace (S22).
+    assert_eq!(pause_of(&paused).1, Some(15_000));
+    let left_at = Instant::now();
+    let msg = next_message_within(&mut rb, Duration::from_secs(6)).await;
+    assert_eq!(
+        msg,
+        ServerMessage::MatchEnded {
+            result: left(Color::Black)
+        }
+    );
+    assert_eq!(Instant::now() - left_at, Duration::from_secs(5));
+}
+
+// S14b (D11): the duel a budget forfeit cuts short is not recorded.
+#[test]
+fn a_duel_cut_short_by_a_budget_forfeit_is_not_recorded() {
+    let (white, _rw) = seat("w", "alice");
+    let (black, _rb) = seat("b", "bob");
+    let mut m = Match::new("m1".into(), white, black);
+    let t0 = Instant::now();
+    play_at(&mut m, &["e2e4", "d7d5", "b1c3"], t0);
+    assert!(matches!(m.handle(leave("w"), t0), Flow::Continue));
+    let capture = MatchCommand::ProposeMove {
+        session_id: "b".into(),
+        mv: mv("d5e4"),
+    };
+    let t1 = t0 + Duration::from_secs(50);
+    assert!(matches!(m.handle(capture, t1), Flow::Continue));
+    let Flow::End(Some(result)) = m.before(t0 + AWAY_BUDGET) else {
+        panic!("the budget ran out");
+    };
+    assert_eq!(result, left(Color::Black));
+    assert!(m.finished(result, chrono::Utc::now()).duels.is_empty());
 }

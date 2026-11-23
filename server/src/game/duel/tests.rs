@@ -181,13 +181,20 @@ fn taking_over_a_present_seat_uses_no_grace() {
 }
 
 #[test]
-fn when_both_are_away_the_first_expiry_deserts_the_duel() {
+fn when_both_are_away_the_first_expiry_loses_the_duel() {
+    // Plan reconnect D4b: no desertion; the side whose grace ran out loses.
     let t0 = Instant::now();
     let mut duel = start(t0);
     duel.away(Color::White, t0);
     duel.away(Color::Black, t0 + secs(10));
     assert_eq!(duel.deadline(), Some(t0 + GRACE_PERIOD));
-    assert_eq!(duel.due(t0 + GRACE_PERIOD), Some(Due::Deserted));
+    assert!(matches!(
+        duel.due(t0 + GRACE_PERIOD),
+        Some(Due::Abandoned {
+            side: Color::White,
+            ..
+        })
+    ));
 }
 
 #[test]
