@@ -24,7 +24,7 @@ export function boardSvg(flipped: boolean, theme: BoardTheme): SVGSVGElement {
   const pts = (points: [number, number][]) => points.map(([x, y]) => `${x},${y}`).join(" ");
   svg.append(
     svgEl("ellipse", { cx: 370, cy: 466, rx: 278, ry: 40, fill: LINE, opacity: 0.5 }),
-    svgEl("path", { d: "M74 287 370 439 666 287v25L370 464 74 312Z", fill: cssHex(theme.frame), stroke: "#3a3349", "stroke-opacity": 0.3 }),
+    svgEl("path", { d: "M74 287 370 439 666 287v25L370 464 74 312Z", fill: cssHex(theme.frame), stroke: cssHex(theme.ui.line), "stroke-opacity": 0.3 }),
   );
   for (const sq of squares) svg.append(svgEl("polygon", { points: pts(sq.points), fill: cssHex(sq.dark ? theme.darkSquare : theme.lightSquare), stroke: LINE, "stroke-width": 0.3 }));
   for (const p of pieces) svg.append(pieceSvg(p, cssHex(p.white ? theme.whitePiece : theme.blackPiece)));

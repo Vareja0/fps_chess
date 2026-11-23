@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { blend, deltaE, HIGHLIGHT, PALETTE, TARGET_OPACITY, TILE_OPACITY } from "./palette";
-import { cssHex, DEFAULT_THEME_ID, THEMES, themeById, uiVars } from "./theme";
+import { applyUiVars, cssHex, DEFAULT_THEME_ID, THEMES, themeById, uiVars } from "./theme";
 
 describe("board themes (plan board-themes D1, T1–T3)", () => {
   test("T1 five themes in Settings order", () => {
@@ -107,6 +107,10 @@ describe.each(THEMES)("$name UI stays readable", ({ ui }) => {
     expect(contrast(ui.accent, ui.bg)).toBeGreaterThanOrEqual(3);
   });
 
+  test("white hover text reads on the hover and card surfaces ≥ 4.5:1", () => {
+    for (const bg of [ui.hover, ui.panel2]) expect(contrast(0xffffff, bg)).toBeGreaterThanOrEqual(4.5);
+  });
+
   test("the selection colour stands out on the panels ≥ 3:1", () => {
     for (const bg of [ui.panel, ui.panel2]) expect(contrast(ui.focus, bg)).toBeGreaterThanOrEqual(3);
   });
@@ -134,5 +138,17 @@ describe("uiVars (plan board-themes D11, U3)", () => {
     expect([vars["--accent"], vars["--m-accent"]]).toEqual(["#81b64c", "#81b64c"]);
     expect([vars["--accent-2"], vars["--m-focus"], vars["--m-eyebrow"]]).toEqual(["#f6e65a", "#f6e65a", "#f6e65a"]);
     expect([vars["--m-accent-hi"], vars["--m-accent-edge"], vars["--side-black"]]).toEqual(["#95c95f", "#5d8a32", "#8b8987"]);
+  });
+});
+
+describe("applyUiVars (plan board-themes D13)", () => {
+  test("sets all 26 variables; switching back to Crypt leaves Crypt's values", () => {
+    const set = new Map<string, string>();
+    const style = { setProperty: (name: string, value: string) => void set.set(name, value) };
+    applyUiVars(style, themeById("green"));
+    expect(set.size).toBe(26);
+    expect(set.get("--m-accent")).toBe("#81b64c");
+    applyUiVars(style, themeById("crypt"));
+    expect(Object.fromEntries(set)).toEqual(uiVars(themeById("crypt")));
   });
 });

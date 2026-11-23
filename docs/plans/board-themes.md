@@ -35,8 +35,9 @@ device. The default theme looks exactly like today.
 - **D2 What a theme colours**: board squares, the board frame (the model board), the pieces on the board
   (the chess set templates and placed pieces), the duel bodies (built from the same templates) and the
   Board preview SVG (squares, pieces and its base slab use the theme's frame colour); the preview's
-  outline strokes and shadows stay fixed (`boardSvg.ts`'s `#050408` and `#3a3349` are not CSS and not
-  covered by D14). Since the extension, also the UI colours of D9–D14.
+  outline strokes and shadows stay fixed (`#050408`, the fixed ink); its base slab's faint stroke uses
+  the theme's UI line colour (implementation note, code review: it was the last themed colour outside
+  the CSS). Since the extension, also the UI colours of D9–D14.
 - **D3 Applied at once**: choosing a theme recolours the Board preview and the 3D board, frame and pieces
   immediately (materials swapped, no reload). Settings is only reachable outside a match, so a running
   duel is never recoloured mid-fight; duel bodies built later use the new colours (the scene's cached
@@ -284,3 +285,8 @@ Slices (extension):
    start, before the menu exists; Restore defaults goes through it, no extra code); M6, M7.
 9. Docs: the **Board theme** glossary entry reworded (it also sets the UI's surface and brand colours;
    _Avoid_ note kept); CLAUDE.md / AGENTS.md summary and unit-test list (`uiVars`), kept identical.
+
+Implementation notes (code review of the extension): `applyUiVars(style, theme)` in `theme.ts` does the
+`setProperty` loop so it is tested with a stub; extra tests pin `--danger`/`--ink`/`--gold`, check the
+four derived tints in Crypt and the `color-mix` syntax, and white hover text on the hover and card
+surfaces (≥ 4.5:1).

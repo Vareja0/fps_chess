@@ -27,7 +27,7 @@ import {
 } from "./game/selection";
 import { GameScene } from "./render/scene";
 import { pieceColor } from "./render/meshes";
-import { themeById, uiVars } from "./render/theme";
+import { applyUiVars, themeById } from "./render/theme";
 import { Hud } from "./ui/hud";
 import { Menu } from "./ui/menu";
 import { traitHud, type DrawButtons } from "./ui/text";
@@ -177,7 +177,7 @@ function applySettings(next: Settings): void {
   const theme = themeById(next.theme);
   scene.setTheme(theme);
   // The page's surface and brand colours follow the theme (plan board-themes D13).
-  for (const [name, value] of Object.entries(uiVars(theme))) document.documentElement.style.setProperty(name, value);
+  applyUiVars(document.documentElement.style, theme);
 }
 applySettings(settings);
 

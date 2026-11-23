@@ -96,6 +96,11 @@ const UI_VARS: Record<keyof UiColors, readonly string[]> = {
   sideBlack: ["--side-black"],
 };
 
+/** Apply `theme`'s UI colours to a style declaration (the page's root, D13). */
+export function applyUiVars(style: { setProperty(name: string, value: string): void }, theme: BoardTheme): void {
+  for (const [name, value] of Object.entries(uiVars(theme))) style.setProperty(name, value);
+}
+
 /** The CSS variables to set for `theme`'s UI (D13): name → `#rrggbb`. */
 export function uiVars(theme: BoardTheme): Record<string, string> {
   const vars: Record<string, string> = {};

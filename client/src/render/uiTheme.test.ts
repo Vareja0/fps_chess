@@ -14,6 +14,11 @@ const root = new Map(
 );
 
 describe("Crypt is today's page (plan board-themes U3b)", () => {
+  test("the :root block parsed whole, with the fixed colours pinned", () => {
+    expect(root.size).toBeGreaterThan(30);
+    expect([root.get("--danger"), root.get("--ink"), root.get("--gold")]).toEqual(["#ff2a4a", "#050408", "#ffa62b"]);
+  });
+
   test("every variable uiVars sets is defined in :root with Crypt's value", () => {
     for (const [name, value] of Object.entries(uiVars(themeById("crypt")))) {
       expect(root.get(name), name).toBe(value);
@@ -42,5 +47,26 @@ describe("the CSS reads every themed colour from a variable (plan board-themes U
   test("every var() without a fallback is defined in :root", () => {
     const used = new Set([...rest.matchAll(/var\((--[\w-]+)\)/g)].map((m) => m[1]));
     expect([...used].filter((name) => !root.has(name))).toEqual([]);
+  });
+});
+
+describe("the derived tints (plan board-themes D14)", () => {
+  const mix = (a: number, b: number, p: number) =>
+    [16, 8, 0].map((s) => Math.round(((a >> s) & 0xff) * p + ((b >> s) & 0xff) * (1 - p)));
+  const near = (got: number[], want: number) =>
+    got.every((v, i) => Math.abs(v - ((want >> [16, 8, 0][i]) & 0xff)) <= 4);
+  const ui = themeById("crypt").ui;
+
+  test("in Crypt they land within 4/255 of the colours they replaced", () => {
+    expect(near(mix(ui.focus, ui.field, 0.14), 0x122a33)).toBe(true);
+    expect(near(mix(ui.focus, 0xffffff, 0.3), 0xbff4ff)).toBe(true);
+    expect(near(mix(ui.focus, 0xffffff, 0.6), 0x7fe8ff)).toBe(true);
+    expect(near(mix(ui.line, ui.muted, 0.66), 0x5a4f6e)).toBe(true);
+  });
+
+  test("every color-mix in the CSS is well formed: in srgb, two operands with a percentage", () => {
+    const mixes = [...style.matchAll(/color-mix\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g)].map((m) => m[1]);
+    expect(mixes.length).toBeGreaterThan(0);
+    for (const m of mixes) expect(m).toMatch(/^in srgb, [^,]+ \d+%, [^,]+$/);
   });
 });
