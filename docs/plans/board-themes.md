@@ -35,7 +35,8 @@ device. The default theme looks exactly like today.
 - **D2 What a theme colours**: board squares, the board frame (the model board), the pieces on the board
   (the chess set templates and placed pieces), the duel bodies (built from the same templates) and the
   Board preview SVG (squares, pieces and its base slab use the theme's frame colour); the preview's
-  outline strokes and shadows stay fixed. Since the extension, also the UI colours of D9–D14.
+  outline strokes and shadows stay fixed (`boardSvg.ts`'s `#050408` and `#3a3349` are not CSS and not
+  covered by D14). Since the extension, also the UI colours of D9–D14.
 - **D3 Applied at once**: choosing a theme recolours the Board preview and the 3D board, frame and pieces
   immediately (materials swapped, no reload). Settings is only reachable outside a match, so a running
   duel is never recoloured mid-fight; duel bodies built later use the new colours (the scene's cached
@@ -224,7 +225,8 @@ answers "yes"):
   (relative luminance): text and muted text on bg, panel, panel2, hover and field ≥ 4.5; accentInk on
   accent and on accentHi ≥ 4.5; focus against panel and panel2 ≥ 3; accent against bg ≥ 3 (accent is
   also used as text: wordmark, step numbers). The UI side colours: ΔE ≥ 30 against panel and panel2,
-  and white vs black side ΔE ≥ 30.
+  and white vs black side ΔE ≥ 30. Not guarded (accepted): `--m-accent-hi` as text (hover only), the
+  derived pressed-chip text, and `--line` against the panels (a subtle border by design, ~1.7–1.9:1).
 - **D13 Applied at once** (user decision): `theme.ts` gains `ui` per theme and a pure `uiVars(theme):
   Record<string, string>` (CSS custom property name → `#rrggbb`). `main.ts` applies it on
   `document.documentElement.style` in `applySettings`, which runs at module start (before the scene and
@@ -234,9 +236,12 @@ answers "yes"):
   `onSettings` → `applySettings` path).
 - **D14 The CSS uses only variables**: in `client/index.html`, every surface/brand colour (outside the
   `:root` block that defines the Crypt defaults) is a `var(--…)`. Today's derived tints become
-  `color-mix(in srgb, …)` of variables: the pressed-chip background (`#122a33` → focus 15 % on panel),
-  pressed-chip text (`#bff4ff` → `color-mix(in srgb, var(--m-focus) 35%, #fff)`), `#7fe8ff` → `color-mix(in srgb, var(--m-focus) 60%, #fff)`, the hover border `#5a4f6e` →
-  `color-mix(in srgb, var(--m-line) 75%, var(--m-text))`, and the translucent surfaces (`rgba(5,4,8,a)` →
+  `color-mix(in srgb, …)` of variables, with ratios chosen so Crypt lands within 4/255 per channel of
+  today's literal (visually identical): the pressed-chip background `#122a33` →
+  `color-mix(in srgb, var(--m-focus) 14%, var(--m-field))`, the pressed-chip text `#bff4ff` →
+  `color-mix(in srgb, var(--m-focus) 30%, #fff)`, `#7fe8ff` → `color-mix(in srgb, var(--m-focus) 60%,
+  #fff)`, the hover border `#5a4f6e` → `color-mix(in srgb, var(--m-line) 66%, var(--m-muted))`. The
+  browser baseline for `color-mix` (all current browsers since 2023) is accepted; checked by hand (M6). and the translucent surfaces (`rgba(5,4,8,a)` →
   `color-mix(in srgb, var(--ink) a%, transparent)`, `rgba(11,10,16,a)` / `rgba(21,18,28,a)` /
   `rgba(31,26,41,a)` → bg / panel / panel 2 the same way, the side-black glyph glow →
   `color-mix(in srgb, var(--side-black) 90%, transparent)`). Raw `#e6e0ee` → `var(--text)` (or
@@ -247,9 +252,9 @@ answers "yes"):
 
 Expected behaviours (extension):
 
-- **U1** every theme has all 13 `ui` colours; Crypt's equal today's `:root` values (the table's first row).
+- **U1** every theme has all 15 `ui` colours; Crypt's equal today's `:root` values (the table's first row).
 - **U2** (D12) the contrast rules for every theme.
-- **U3** `uiVars(themeById("green"))` is exactly the 24 names of D11's mapping, e.g. `--bg` and `--m-bg` →
+- **U3** `uiVars(themeById("green"))` is exactly the 26 names of D11's mapping (asserted as a name set), e.g. `--bg` and `--m-bg` →
   `#312e2b`, `--accent` and `--m-accent` → `#81b64c`, `--accent-2`, `--m-focus` and `--m-eyebrow` →
   `#f6e65a`, `--m-accent-hi` → `#95c95f`, `--m-accent-edge` → `#5d8a32`, `--side-black` → `#8b8987`.
 - **U3b** (golden) `uiVars(themeById("crypt"))` equals the values those names have in `index.html`'s
@@ -257,15 +262,20 @@ Expected behaviours (extension):
 - **U4** in `index.html`'s `<style>` block outside `:root` (and in inline `style=` attributes), every colour
   literal (`#hex`, `rgb(`/`rgba(`, `hsl(`, and the operands of `color-mix`) is in the fixed list of D10:
   `#fff`, `#000`, `#3dffa0`, `#157a55`, `#9c6a0f`, `#1d1233`, `rgba(200, 10, 40, …)`,
-  `rgba(120, 14, 32, …)`, `rgba(230, 224, 238, …)`, `transparent`; and every `var(--x)` used is defined in
-  `:root`.
+  `rgba(120, 14, 32, …)`, `rgba(230, 224, 238, …)`, `transparent`; and every `var(--x)` used without a
+  fallback is defined in `:root` (`var(--p, 0)` is a runtime property set from the HUD, exempt by its
+  fallback). Only declaration values are scanned (after `:` up to `;` or `}`), so `#id` selectors never
+  match; a `#hex` is 3, 4, 6 or 8 hex digits. The U4 test is written in slice 7a (red) and goes green at
+  the end of 7b.
 - Manual: **M6** each theme recolours the menu live, and the in-game cards and duel HUD in a match; **M7**
-  Crypt looks exactly as before.
+  Crypt looks as before (exact for every variable, U3b; the four derived tints within 4/255).
 
 Slices (extension):
 
 6. `ui` colours per theme, `uiVars`, U1–U3, U3b.
 7a. `index.html`: `--danger`, `--ink` uses, surfaces and translucents to variables.
 7b. `index.html`: chips, theme buttons, the graph and the rest; U4 green; Crypt unchanged by eye.
-8. `main.ts` applies `uiVars` in `applySettings`; M6, M7.
-9. Glossary: **Board theme** also covers the UI's surface and brand colours.
+8. `main.ts`: `applySettings` applies `uiVars` on `document.documentElement` (it already runs at module
+   start, before the menu exists; Restore defaults goes through it, no extra code); M6, M7.
+9. Docs: the **Board theme** glossary entry reworded (it also sets the UI's surface and brand colours;
+   _Avoid_ note kept); CLAUDE.md / AGENTS.md summary and unit-test list (`uiVars`), kept identical.
