@@ -59,6 +59,12 @@ menu function of today stays reachable.
     are disabled. All of them are `<button>` elements (the wordmark and the footer's "New here? Learn the
     basics", which dispatches `openPage howto`, included), so `disabled` applies. The flow already ignores
     `openPage` and `logout` outside the `menu` stage; disabling shows it.
+  - **Model**: `header(screen: Screen, account: AccountSummary | null): { visible: boolean; items:
+    HeaderItem[]; current: HeaderItem | null; locked: boolean }` with `HeaderItem = "play" | "profile" |
+    "history" | "howto" | "settings"`; `"play"` is the page the flow calls `menu` (`openPage menu`).
+    `menu.ts` reapplies the Header on every render where the screen, the account or `locked` changed.
+  - Log in in slices 3–5 only dispatches `openPage menu`; the focus arrives in slice 6. A guest's Log in
+    outside the `menu` stage is a no-op (the flow ignores it; the focus flag clears, D17).
 - **D3 Play page**: title block (eyebrow "A DIFFERENT KIND OF CHESS", headline, subline, D10), then two
   columns: the **Board preview** (left) and the **Ready card** (right, 320 px).
   - **Ready card**: heading "Ready to play?" and "One game. All the action."; a guest's **Display name**
@@ -104,6 +110,8 @@ menu function of today stays reachable.
   - Projection of board coordinates (col, row in 0..8): `x = 370 + (c - r) * 37`, `y = 135 + (c + r) * 19`.
     Flipped, `(c, r)` becomes `(8 - c, 8 - r)` before projecting: the board turns 180° through the
     projection (pieces stay upright; not a CSS rotate).
+  - `squares[r * 8 + c]` is the logical square `(c, r)`, flipped or not (the flip changes the points,
+    not the index; squares are not sorted by screen position).
   - Square `(col, row)`: its four corners, the projections of `(c, r)`, `(c + 1, r)`, `(c + 1, r + 1)`,
     `(c, r + 1)` in that order (after the flip, so a flipped square's first point is the screen bottom;
     the order is not tied to the screen). Exact numbers (the constants make every point an integer or a
@@ -150,6 +158,12 @@ menu function of today stays reachable.
   left without the padding it relied on): `#hub-bar`, `#hub-play`, the guest-only How to play / Settings
   buttons, `hubBar()`, `HUB_PAGES`, `body.hub`, `--hub-h`, `measureBar`, the `ResizeObserver` and the
   `body.hub .screen` padding CSS go; "hub bar" comments in `hub.ts` / `menu.ts` are updated.
+- **D14b Old page CSS in the shell** (slice 3): the sections keep their `.screen` class (and its content
+  rules), and `#m-root .screen` overrides `position: static; display: block; background: none; padding:
+  0; z-index: auto; place-items: normal`; `.screen.hidden` still hides. The `body.hub .screen > .panel`
+  rule goes. Slice 12 deletes whatever `.screen` / `.panel` CSS no element uses any more.
+- **D14c Stacking**: `#m-root`, the splash and the rejoining cards use `z-index: 10` (as the old screens);
+  `#gameover` and `#promotion` stay above them as today. The rejoining backdrop is `rgba(20, 19, 17, .72)`.
 - **D15 `showing()`**: returns `this.last?.screen ?? null`; `render` sets `this.last` first, so everything
   it calls (Header, layout) sees the new screen. `null` before the first render.
 - **D16 Name kept on Cancel**: `play` persists the valid name and the return to `menu` re-prefills it
@@ -181,9 +195,9 @@ menu function of today stays reachable.
 - **H2** `header("profile", account)` → items `["play", "profile", "history", "howto", "settings"]`,
   current `"profile"`, locked false.
 - **H3** `header("matchmaking", null)` and with an account → visible, current `"play"`, locked true.
-- **H4** `header("splash" | "rejoining" | null, any)` → `{ visible: false, items: [], current: null, locked: false }`.
+- **H4** `header("splash" | "rejoining" | null, account | null)` (both tested) → `{ visible: false,
+  items: [], current: null, locked: false }`.
 - **H5** `header("howto" | "settings" | "history", account)` → current is that page.
-- **H4** is tested with both `null` and an account.
 - **H8** `header("profile" | "history", null)` (a guest on an account page: only for an instant before the
   flow's own guard) → visible, the guest items, current `null`, locked false.
 - Not visible always means `items: []` and `current: null`.
@@ -279,7 +293,7 @@ replaces (listed).
    pages become sections inside it, content unchanged (old markup, restyled only enough to sit in the
    column: the old `.screen` centring and padding are not applied to sections). `showing()` from the view
    (D15). Deleted: `#hub-bar`, `#hub-play`, the guest How to play / Settings buttons, the bar CSS and JS
-   (D14). **Interim** until slice 8: `#m-root` is hidden for `matchmaking`, `splash` and `rejoining`, and
+   (D14), with the `hubBar` tests and imports. **Interim** until slice 8: `#m-root` is hidden for `matchmaking`, `splash` and `rejoining`, and
    the old `#matchmaking`, `#splash`, `#rejoining` overlays work unchanged; the Header is never locked yet.
 4. Ready card for guests and accounts (name field or read-only username, chips, Enter arena, note) and
    the title block; `layoutAccount` rewritten. Deleted: the old name field, picker and Play button (M2).
