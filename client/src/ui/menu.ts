@@ -4,7 +4,7 @@
 // events. Text is always set with textContent (names are user-supplied).
 import type { FlowEvent, FlowView, Half, Screen } from "../game/clientFlow";
 import { validateName } from "../game/name";
-import type { Settings } from "../game/settings";
+import { DEFAULT_SETTINGS, type Settings } from "../game/settings";
 import { chipText, TIME_CONTROLS, type Category } from "../game/timeControl";
 import type { HistoryEntry } from "../net/history";
 import type { Profile } from "../net/profile";
@@ -135,6 +135,11 @@ export class Menu {
     });
     byId("howto-back").addEventListener("click", go("menu"));
     byId("settings-back").addEventListener("click", go("menu"));
+    // Restore defaults: setting inputs from code fires no input event, so apply it here (D7).
+    byId("settings-restore").addEventListener("click", () => {
+      this.fillSettings(DEFAULT_SETTINGS);
+      h.onSettings({ ...DEFAULT_SETTINGS });
+    });
     for (const input of [this.sens, this.fov, this.invert, this.vol]) {
       input.addEventListener("input", () => {
         this.updateSettingLabels();

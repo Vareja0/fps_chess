@@ -175,7 +175,8 @@
       .m-header { position: sticky; top: 0; z-index: 1; background: var(--m-header); border-bottom: 1px solid var(--m-line); }
       .m-header-in { max-width: 1240px; margin: 0 auto; padding: 0 40px; box-sizing: border-box; min-height: 80px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 28px; }
       .m-header button { background: transparent; border: 0; color: inherit; min-height: 44px; padding: 0 12px; border-radius: 6px; }
-      .m-header button:hover:not(:disabled) { background: transparent; color: #fff; }
+      .m-header button:hover:not(:disabled) { background: transparent; color: #fff; border-color: transparent; }
+      .m-header .m-who button:hover:not(:disabled) { border-color: var(--m-line); }
       #m-wordmark { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 4px; font: 900 24px var(--m-font); letter-spacing: -.02em; }
       #m-wordmark .pawn { font-size: 36px; color: #a6c975; }
       #m-wordmark .chess { color: #a6c975; margin-left: -6px; }
@@ -193,6 +194,7 @@
       .m-main { max-width: 1240px; margin: 0 auto; padding: 36px 40px; box-sizing: border-box; }
       #m-root .screen { position: static; display: block; background: none; padding: 0; z-index: auto; place-items: normal; }
       #m-root .screen.hidden { display: none; }
+      .m-section.hidden { display: none; }
       #m-root .screen > .panel { margin: 20px auto 0; }
       .m-footer { max-width: 1240px; margin: 0 auto; padding: 20px 40px 28px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid #474238; font: 600 12px var(--m-font); color: #beb7a9; }
       .m-footer button { background: transparent; border: 0; color: #beb7a9; min-height: 44px; font: 600 14px var(--m-font); }
@@ -294,7 +296,30 @@
       #gameover button:focus-visible { outline: 2px solid var(--m-focus); outline-offset: 2px; }
       #gameover .m-btn:hover:not(:disabled) { background: var(--m-green-hi); color: var(--m-green-ink); }
       #gameover .m-btn-ghost:hover:not(:disabled) { background: #303829; color: #fff; border-color: #626b51; }
+      /* How to play and Settings (plan menu-redesign D7, D10). */
+      .m-page-card { padding: 36px; }
+      .m-page-card h2 { margin: 0; font: 800 20px var(--m-font); }
+      .m-narrow { max-width: 672px; margin: 0 auto; }
+      .m-howto-steps { display: grid; gap: 32px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .m-howto-steps .n { font: 900 36px var(--m-font); color: #aac77e; }
+      .m-howto-steps h2 { margin-top: 20px; }
+      .m-howto-steps p, .m-howto-rules p { margin: 12px 0 0; font: 400 14px/1.75 var(--m-font); color: #c9c4b9; max-width: 680px; }
+      .m-howto-rules { margin-top: 32px; padding-top: 24px; border-top: 1px solid #464238; }
+      .m-howto-rules h2 { font-size: 16px; }
+      .m-howto-rules .m-btn { margin-top: 20px; display: inline-flex; align-items: center; gap: 10px; }
+      .m-settings { margin-top: 28px; display: flex; flex-direction: column; gap: 24px; }
+      .m-range { display: flex; flex-direction: column; gap: 4px; font: 700 14px var(--m-font); }
+      .m-range .row { display: flex; justify-content: space-between; }
+      .m-range .val { color: #bfd996; }
+      .m-range input { width: 100%; min-height: 44px; accent-color: #b2d17e; cursor: pointer; }
+      .m-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font: 700 14px var(--m-font); cursor: pointer; }
+      .m-check input { width: 20px; height: 20px; accent-color: #b2d17e; }
+      .m-settings-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 20px; border-top: 1px solid #464238; }
+      .m-link { min-height: 44px; padding: 0; border: 0; background: transparent; color: #d1c9b9; font: 700 14px var(--m-font); text-decoration: underline; text-underline-offset: 4px; }
+      .m-screen .m-link:hover:not(:disabled) { background: transparent; color: #fff; }
       @media (max-width: 799px) {
+        .m-page-card { padding: 24px; }
+        .m-howto-steps { grid-template-columns: minmax(0, 1fr); }
         .m-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .m-steps { grid-template-columns: minmax(0, 1fr); }
         .m-login, .m-login-fields { grid-template-columns: minmax(0, 1fr); }
@@ -375,7 +400,7 @@
         </div>
       </header>
       <main class="m-main">
-        <div id="menu" class="screen hidden">
+        <div id="menu" class="m-section hidden">
           <div class="m-title">
             <p class="m-eyebrow">A DIFFERENT KIND OF CHESS</p>
             <h1>Small board. Big battles.</h1>
@@ -453,16 +478,27 @@
             </div>
           </div>
         </div>
-        <div id="howto" class="screen hidden">
-          <div class="panel">
-            <h1>How to play</h1>
-            <p class="body">Chess as usual — click a piece, then a highlighted square — but every capture is a
-              first-person duel. Win the firefight and the capture happens; lose it and your piece dies instead.</p>
-            <p class="body">Better piece, better gun: pawn pistol, knight shotgun, bishop SMG, rook and king assault
-              rifle, queen LMG. Everyone has 100 health and 60 seconds; cover stops bullets.</p>
-            <p class="body">In a duel: WASD moves, mouse aims, click fires, R reloads, Space jumps.</p>
-            <button id="howto-back">Back</button>
+        <div id="howto" class="m-section hidden">
+          <div class="m-title">
+            <p class="m-eyebrow">A DIFFERENT KIND OF CHESS</p>
+            <h1>Think like a king. Aim like a pawn.</h1>
+            <p class="m-sub">Classic strategy, with a first-person twist.</p>
           </div>
+          <section class="m-card m-page-card">
+            <div class="m-howto-steps">
+              <article><span class="n">01</span><h2>Plan your move</h2><p>Read the board and choose your next move in 3D.</p></article>
+              <article><span class="n">02</span><h2>Fight for the capture</h2><p>A capture takes you into a first-person duel.</p></article>
+              <article><span class="n">03</span><h2>Earn your checkmate</h2><p>Win the fight, claim the square. Strategy meets skill.</p></article>
+            </div>
+            <div class="m-howto-rules">
+              <h2>From the board to the battlefield</h2>
+              <p>Chess as usual — click a piece, then a highlighted square — but every capture is a first-person duel. Win the firefight and the capture happens; lose it and your piece dies instead.</p>
+              <p>Better piece, better gun: pawn pistol, knight shotgun, bishop SMG, rook and king assault rifle, queen LMG. Everyone has 100 health and 60 seconds; cover stops bullets.</p>
+              <p>Every duel opens with a 3 second countdown: look around, but nobody moves or shoots until it ends.</p>
+              <p>In a duel: WASD moves, mouse aims, click fires, R reloads, Space jumps, Shift uses your piece's trait.</p>
+              <button id="howto-back" type="button" class="m-btn">Back to play<svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></button>
+            </div>
+          </section>
         </div>
         <div id="history" class="screen hidden">
           <div class="panel">
@@ -483,21 +519,32 @@
             <div id="profile-status" class="note"></div>
           </div>
         </div>
-        <div id="settings" class="screen hidden">
-          <div class="panel">
-            <h1>Settings</h1>
-            <label>Mouse sensitivity <span id="set-sens-val"></span>
-              <input id="set-sens" type="range" min="0.2" max="2" step="0.05" />
-            </label>
-            <label>Field of view <span id="set-fov-val"></span>
-              <input id="set-fov" type="range" min="60" max="100" step="1" />
-            </label>
-            <label class="check"><input id="set-invert" type="checkbox" /> Invert Y</label>
-            <label>Volume <span id="set-vol-val"></span>
-              <input id="set-vol" type="range" min="0" max="100" step="1" />
-            </label>
-            <button id="settings-back">Back</button>
+        <div id="settings" class="m-section hidden">
+          <div class="m-title">
+            <p class="m-eyebrow">A DIFFERENT KIND OF CHESS</p>
+            <h1>Make it feel like your game.</h1>
+            <p class="m-sub">A few simple preferences for your next match.</p>
           </div>
+          <section class="m-card m-page-card m-narrow">
+            <h2>Game preferences</h2>
+            <p class="m-sub">Saved on this device and applied at once.</p>
+            <div class="m-settings">
+              <label class="m-range" for="set-sens"><span class="row">Mouse sensitivity<span id="set-sens-val" class="val"></span></span>
+                <input id="set-sens" type="range" min="0.2" max="2" step="0.05" />
+              </label>
+              <label class="m-range" for="set-fov"><span class="row">Field of view<span id="set-fov-val" class="val"></span></span>
+                <input id="set-fov" type="range" min="60" max="100" step="1" />
+              </label>
+              <label class="m-check" for="set-invert"><input id="set-invert" type="checkbox" /> Invert Y</label>
+              <label class="m-range" for="set-vol"><span class="row">Volume<span id="set-vol-val" class="val"></span></span>
+                <input id="set-vol" type="range" min="0" max="100" step="1" />
+              </label>
+              <div class="m-settings-foot">
+                <button id="settings-restore" type="button" class="m-link">Restore defaults</button>
+                <button id="settings-back" type="button" class="m-btn">Done</button>
+              </div>
+            </div>
+          </section>
         </div>
       </main>
       <footer class="m-footer">
