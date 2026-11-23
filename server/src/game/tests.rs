@@ -2953,3 +2953,24 @@ fn both_away_at_a_budget_expiry_is_no_result() {
     ));
     assert!(matches!(m.before(t0 + AWAY_BUDGET), Flow::End(None)));
 }
+
+// S12 in a duel: a stalled duelist forfeits at once too (D7).
+#[test]
+fn a_stalled_duelist_forfeits_at_once() {
+    // Room for the three states up to the duel, never read.
+    let (tx, _stalled) = mpsc::channel(3);
+    let white = Seat {
+        session_id: "w".into(),
+        name: "alice".into(),
+        tx,
+        rejoin_token: "token-w".into(),
+        account: None,
+    };
+    let (black, _rb) = seat("b", "bob");
+    let mut m = Match::new("m1".into(), white, black);
+    let t0 = Instant::now();
+    play_at(&mut m, &["e2e4", "d7d5", "e4d5"], t0);
+    assert!(matches!(m.phase, MatchPhase::Duel { .. }));
+    let flow = m.seats_failed(vec![(Color::White, Failure::Full)], t0);
+    assert!(matches!(flow, Flow::End(Some(r)) if r == left(Color::Black)));
+}

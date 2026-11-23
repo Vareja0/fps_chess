@@ -470,7 +470,11 @@ export class ClientFlow {
 
 export const EXPIRED_NOTE = "Login expired — play as guest";
 
-/** How long a rejoin is worth trying: the server's away budget (D16; plan reconnect D9). */
+/**
+ * How long a rejoin is worth trying: the server's away budget (D16; plan
+ * reconnect D9). Per drop, while the server's budget is per match: after a
+ * second drop the server may refuse sooner, and its `rejoin_rejected` ends it.
+ */
 export const REJOIN_WINDOW_MS = 60_000;
 const RETRY_EVERY_MS = 1_000;
 /** How long the match-found splash stands (interface D4). */

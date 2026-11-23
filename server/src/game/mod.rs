@@ -577,19 +577,7 @@ impl Match {
         let mut went_away = false;
         for (side, failure) in failed {
             match failure {
-                Failure::Closed => {
-                    let Some(client) = self.clients.get_mut(&side) else {
-                        continue;
-                    };
-                    // Already away: keeps its first instant (D13).
-                    if client.away_since.is_none() {
-                        client.away_since = Some(now);
-                        if let MatchPhase::Duel { duel, .. } = &mut self.phase {
-                            duel.away(side, now);
-                        }
-                        went_away = true;
-                    }
-                }
+                Failure::Closed => went_away |= self.mark_away(side, now),
                 _ => forfeit.push(side),
             }
         }
@@ -597,6 +585,40 @@ impl Match {
             Flow::Continue if went_away => self.broadcast_state(now),
             flow => flow,
         }
+    }
+
+    /// `side`'s session is gone: it is **Away**, and so is its duel seat if
+    /// a duel runs (D5b). `false` if it was already away: its first instant
+    /// stays (D13).
+    fn mark_away(&mut self, side: Color, now: Instant) -> bool {
+        let Some(client) = self.clients.get_mut(&side) else {
+            return false;
+        };
+        if client.away_since.is_some() {
+            return false;
+        }
+        client.away_since = Some(now);
+        if let MatchPhase::Duel { duel, .. } = &mut self.phase {
+            duel.away(side, now);
+        }
+        true
+    }
+
+    /// `side` has a session again (a rejoin or a takeover): its away time is
+    /// charged to its budget and its duel seat is back (D6). `true` if it was
+    /// away.
+    fn mark_back(&mut self, side: Color, now: Instant) -> bool {
+        let Some(client) = self.clients.get_mut(&side) else {
+            return false;
+        };
+        let away_since = client.away_since.take();
+        if let Some(since) = away_since {
+            client.away_used += now.saturating_duration_since(since);
+        }
+        if let MatchPhase::Duel { duel, .. } = &mut self.phase {
+            duel.back(side, now);
+        }
+        away_since.is_some()
     }
 
     /// The earliest away budget to run out (D5c).
@@ -611,6 +633,8 @@ impl Match {
     /// discarded (D1, D11). With the opponent away too, nobody is left to
     /// win: no result (D5).
     fn check_budget(&self, now: Instant) -> Flow {
+        // Both past their deadline at once: either one found ends it the
+        // same way (the other is away too: no result).
         let expired = self
             .clients
             .values()
@@ -783,15 +807,7 @@ impl Match {
             let _ = tx.try_send(SessionEvent::ToClient(ServerMessage::RejoinRejected));
             return Flow::Continue;
         };
-        let client = self.clients.get_mut(&side).expect("found above");
-        let away_since = client.away_since.take();
-        if let Some(since) = away_since {
-            client.away_used += now - since;
-        }
-        let was_away = away_since.is_some();
-        if let MatchPhase::Duel { duel, .. } = &mut self.phase {
-            duel.back(side, now);
-        }
+        let was_away = self.mark_back(side, now);
         let opponent_name = self
             .clients
             .get(&side.opposite())
