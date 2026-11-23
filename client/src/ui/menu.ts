@@ -128,7 +128,6 @@ export class Menu {
       h.dispatch({ type: "openPage", page: "menu" });
     });
     byId("m-logout").addEventListener("click", () => h.dispatch({ type: "logout" }));
-    byId("history-back").addEventListener("click", go("menu"));
     byId("home-see-all").addEventListener("click", go("history"));
     this.nameInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !this.play.disabled) this.play.click();

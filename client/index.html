@@ -317,6 +317,16 @@
       .m-settings-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 20px; border-top: 1px solid #464238; }
       .m-link { min-height: 44px; padding: 0; border: 0; background: transparent; color: #d1c9b9; font: 700 14px var(--m-font); text-decoration: underline; text-underline-offset: 4px; }
       .m-screen .m-link:hover:not(:disabled) { background: transparent; color: #fff; }
+      /* Profile and History (plan menu-redesign D11). */
+      #m-root #profile-name { color: var(--m-text); overflow-wrap: anywhere; }
+      .m-profile-stats { margin: 20px 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 24px; }
+      #m-root #profile-rating { font: 900 30px var(--m-font); font-variant-numeric: tabular-nums; }
+      #m-root #profile-record { font: 800 16px var(--m-font); font-variant-numeric: tabular-nums; }
+      #m-root #profile-graph { color: var(--m-muted); font: 600 14px var(--m-font); text-align: center; }
+      #m-root #profile-graph svg { background: var(--m-field); border: 1px solid #4e4c43; border-radius: 8px; }
+      #m-root #profile-graph polyline { stroke: var(--m-green); }
+      #m-root #profile-graph text { fill: var(--m-muted); font-family: var(--m-font); }
+      #m-root #profile-status { margin-top: 12px; }
       @media (max-width: 799px) {
         .m-page-card { padding: 24px; }
         .m-howto-steps { grid-template-columns: minmax(0, 1fr); }
@@ -500,24 +510,34 @@
             </div>
           </section>
         </div>
-        <div id="history" class="screen hidden">
-          <div class="panel">
-            <h1>History</h1>
-            <div id="history-status" class="note"></div>
+        <div id="history" class="m-section hidden">
+          <div class="m-title">
+            <p class="m-eyebrow">A DIFFERENT KIND OF CHESS</p>
+            <h1>Every match you played.</h1>
+            <p class="m-sub">Newest first.</p>
+          </div>
+          <section class="m-card m-page-card m-narrow">
+            <div id="history-status" class="m-note"></div>
             <ul id="history-list" class="match-list"></ul>
-            <button id="history-back">Back</button>
-          </div>
+          </section>
         </div>
-        <div id="profile" class="screen hidden">
-          <div class="panel">
-            <h1 id="profile-name"></h1>
-            <div id="profile-since" class="note"></div>
-            <div id="profile-rating"></div>
-            <div id="profile-record"></div>
-            <div id="profile-winrate" class="note"></div>
-            <div id="profile-graph"></div>
-            <div id="profile-status" class="note"></div>
+        <div id="profile" class="m-section hidden">
+          <div class="m-title">
+            <p class="m-eyebrow">A DIFFERENT KIND OF CHESS</p>
+            <h1>Your game, in numbers.</h1>
+            <p class="m-sub">Rating, record and how it moved.</p>
           </div>
+          <section class="m-card m-page-card m-narrow m-profile">
+            <h2 id="profile-name"></h2>
+            <p id="profile-since" class="m-sub"></p>
+            <div class="m-profile-stats">
+              <div id="profile-rating"></div>
+              <div id="profile-record"></div>
+              <div id="profile-winrate" class="m-sub"></div>
+            </div>
+            <div id="profile-graph"></div>
+            <div id="profile-status" class="m-note"></div>
+          </section>
         </div>
         <div id="settings" class="m-section hidden">
           <div class="m-title">
