@@ -128,6 +128,13 @@ menu function of today stays reachable.
     fresh, not copied from the export.
   - The turn button toggles `flipped` (local UI state, not in the flow). Captions: "The board" with "Plan
     here. Fight in first person." `role="img"`, `aria-label="Chess board preview"`.
+- **D9b Palette (changed after implementation, user request)**: the menu uses the game's colours, not
+  the design's warm greys and green: `--m-bg #0b0a10`, `--m-header`/`--m-card #15121c`, `--m-card-2
+  #1f1a29`, `--m-field #0e0c14`, `--m-line #3a3349`, `--m-text #e6e0ee`, `--m-muted #9a90ad`; actions
+  crimson (`--m-accent #ff2a4a`, hover `#ff5068`, ink `#050408`, edge `#a3142c`); selection, focus and
+  the eyebrow cyan `#2ad8ff`; rating and draws gold `#ffa62b`. The Board preview uses `palette.ts`
+  (squares `#4a4560` / `#1c1924`, pieces bone `#d8cfbd` / crimson obsidian `#6e2a3a`). Layout, type and
+  shapes stay the design's. The token values in D9 below are superseded.
 - **D9 Stack**: vanilla TS + plain CSS in `index.html`; tokens `--m-bg #302e2b`, `--m-header #292824`,
   `--m-card #282723`, `--m-card-2 #2b2a25`, `--m-field #35342e`, `--m-line #45423c`, `--m-text #f1f0e9`,
   `--m-muted #c5c0b6`, `--m-green #a3c96e`, `--m-green-hi #b5da83`, `--m-green-ink #233215`,
