@@ -82,6 +82,18 @@ docker compose --profile app up --build        # with them; http://localhost:300
 
 The server applies migrations at startup, so the compose stack needs no extra step.
 
+### With Docker, live (no rebuilds)
+
+```sh
+docker compose --profile dev up    # http://localhost:5173
+```
+
+The `dev` profile bind-mounts the source: the client runs Vite and hot-reloads,
+and the server recompiles and restarts on any change in `server/` or `shared/`
+(`cargo watch`). The first start installs cargo-watch and compiles the server
+(a few minutes); build output, the cargo registry and `node_modules` live in
+named volumes, so later starts are quick. Stop with `docker compose --profile dev down`.
+
 ### Production
 
 `docker-compose.prod.yml` runs the same image with PostgreSQL and Redis on a

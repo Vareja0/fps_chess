@@ -3,6 +3,10 @@
 # `docker compose up -d` starts only Postgres and Redis; the whole app
 # (server + built client, http://localhost:3000) runs with
 # `docker compose --profile app up --build`.
+# Live development without rebuilding images (http://localhost:5173):
+# `docker compose --profile dev up`. The source is bind-mounted: the client
+# hot-reloads (Vite), the server recompiles and restarts on any change in
+# `server/` or `shared/` (cargo-watch, installed once into a volume).
 services:
   app:
     profiles: [app]
@@ -14,6 +18,43 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
+
+  server-dev:
+    profiles: [dev]
+    image: rust:1-bookworm
+    working_dir: /src
+    command: >
+      sh -c "command -v cargo-watch || cargo install cargo-watch --locked --root /opt/tools;
+             cargo watch -w server -w shared -x 'run -p server'"
+    ports: ["3000:3000"]
+    environment:
+      PATH: /opt/tools/bin:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      BIND_ADDR: 0.0.0.0:3000
+      DATABASE_URL: postgres://fps_chess:fps_chess@postgres:5432/fps_chess
+      REDIS_URL: redis://redis:6379
+      RUST_LOG: info
+    volumes:
+      - .:/src
+      # Build output and caches stay in volumes: fast restarts, no root-owned files in the repo.
+      - dev-target:/src/target
+      - dev-cargo-registry:/usr/local/cargo/registry
+      - dev-tools:/opt/tools
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  client-dev:
+    profiles: [dev]
+    image: node:22-bookworm-slim
+    working_dir: /client
+    command: sh -c "npm ci && npm run dev -- --host 0.0.0.0"
+    ports: ["5173:5173"]
+    environment:
+      API_TARGET: server-dev:3000
+    volumes:
+      - ./client:/client
+      - dev-node-modules:/client/node_modules
+    depends_on: [server-dev]
 
   postgres:
     image: postgres:16
@@ -38,3 +79,7 @@ services:
 
 volumes:
   pgdata:
+  dev-target:
+  dev-cargo-registry:
+  dev-tools:
+  dev-node-modules:
