@@ -116,7 +116,6 @@ fn a_duelist_who_goes_away_pauses_the_duel() {
     let mut duel = start(t0);
     assert!(duel.away(Color::White, t0 + secs(10)));
     assert!(!duel.away(Color::White, t0 + secs(11)), "already away");
-    assert!(duel.is_away(Color::White));
     assert!(!duel.ticking());
     let view = duel.view(Color::Black, t0 + secs(12));
     assert_eq!(view.time_left, secs(50), "frozen");

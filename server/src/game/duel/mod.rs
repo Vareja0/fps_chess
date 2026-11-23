@@ -242,10 +242,6 @@ impl Duel {
         true
     }
 
-    pub fn is_away(&self, side: Color) -> bool {
-        self.seat(side).away_since.is_some()
-    }
-
     /// A new session plays `side` (rejoin, or takeover of a seated one): its
     /// grace is charged for the time away, its inputs count from 1 again, its
     /// input budget is full (its weapon keeps its state). The duel resumes
