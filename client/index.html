@@ -210,6 +210,15 @@
       /* Play page (plan menu-redesign D3): Board preview and Ready card. */
       .m-play-grid { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr) 320px; }
       .m-board-card { position: relative; min-height: 555px; min-width: 0; border: 1px solid #45493a; border-radius: 12px; overflow: hidden; background: radial-gradient(ellipse at 50% 40%, #3e4732 0%, #252b23 55%, #222620 100%); }
+      .m-board-card { display: flex; flex-direction: column; }
+      .m-board-top { position: relative; z-index: 1; padding: 20px; }
+      .m-board-title { display: flex; align-items: center; gap: 8px; font: 800 12px var(--m-font); letter-spacing: .12em; text-transform: uppercase; color: #d1deba; }
+      .m-board-title .dot { width: 6px; height: 6px; border-radius: 50%; background: #b6d48e; }
+      .m-board-top p { margin: 6px 0 0; font: 400 14px var(--m-font); color: #bfc7b4; }
+      #m-board { flex: 1; display: flex; align-items: center; min-height: 0; margin: -28px 0; }
+      #m-board svg { width: 100%; height: 100%; }
+      #m-board-turn { position: absolute; right: 20px; bottom: 20px; z-index: 1; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 1px solid #626b51; border-radius: 8px; background: #303829; color: #d9e4c8; }
+      .m-screen #m-board-turn:hover:not(:disabled) { background: #465138; border-color: #626b51; color: #fff; }
       .m-ready-head { padding: 20px; border-bottom: 1px solid #423f38; }
       .m-ready-head h2 { display: flex; align-items: center; gap: 10px; margin: 0; font: 800 20px var(--m-font); }
       .m-ready-head h2 .m-icon { width: 24px; height: 24px; color: #b7d68f; }
@@ -321,7 +330,14 @@
             <p class="m-sub">Your next move is only the beginning. Step into 3D FPS chess.</p>
           </div>
           <div class="m-play-grid">
-            <section class="m-board-card" aria-label="The board"><div id="m-board"></div></section>
+            <section class="m-board-card" aria-labelledby="m-board-title">
+              <div class="m-board-top">
+                <span id="m-board-title" class="m-board-title"><span class="dot"></span>The board</span>
+                <p>Plan here. Fight in first person.</p>
+              </div>
+              <div id="m-board"></div>
+              <button id="m-board-turn" type="button" aria-label="Turn the board"><svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6" /></svg></button>
+            </section>
             <aside id="m-ready" class="m-card">
               <div class="m-ready-head">
                 <h2><svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v4m0 12v4M2 12h4m12 0h4M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z" /></svg>Ready to play?</h2>

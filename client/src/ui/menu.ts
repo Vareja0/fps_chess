@@ -9,6 +9,7 @@ import { chipText, TIME_CONTROLS, type Category } from "../game/timeControl";
 import type { HistoryEntry } from "../net/history";
 import type { Profile } from "../net/profile";
 import type { AccountSummary } from "../net/protocol";
+import { boardSvg } from "./boardSvg";
 import { graphLine, ratingPoints } from "./graph";
 import { coversGame, header, page, type HeaderItem } from "./hub";
 import {
@@ -89,6 +90,8 @@ export class Menu {
   private loginError = byId("login-error");
   private historyStatus = byId("history-status");
   private historyList = byId("history-list");
+  /** The Board preview turned 180° (local UI state, plan menu-redesign D8). */
+  private boardFlipped = false;
   /** The view last rendered: parts that did not change are not rewritten (D20). */
   private last: FlowView | null = null;
 
@@ -132,6 +135,11 @@ export class Menu {
     }
     byId("mm-cancel").addEventListener("click", () => h.dispatch({ type: "cancel" }));
     this.buildPicker();
+    byId("m-board").replaceChildren(boardSvg(false));
+    byId("m-board-turn").addEventListener("click", () => {
+      this.boardFlipped = !this.boardFlipped;
+      byId("m-board").replaceChildren(boardSvg(this.boardFlipped));
+    });
   }
 
   /** Draw `view`; only what changed since the last render is touched (plan client-flow D20). */
@@ -406,3 +414,4 @@ function ratingGraph(points: number[]): SVGSVGElement {
   if (low !== high) label(low, height - pad, "auto");
   return svg;
 }
+
