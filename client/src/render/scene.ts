@@ -147,6 +147,7 @@ export class GameScene {
     this.arenaGroup.visible = false;
     this.scene.add(this.arenaGroup);
     // The camera joins the scene so the weapon model (its child) renders.
+    // Rest position; render() rewrites y and z every frame (kick, reload animation).
     this.weapon.position.set(WEAPON_POS.x, WEAPON_POS.y, WEAPON_POS.z);
     this.weapon.visible = false;
     this.camera.add(this.weapon);

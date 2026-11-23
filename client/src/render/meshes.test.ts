@@ -337,6 +337,17 @@ describe("reload animation (plan reload-animation D2, D3)", () => {
     close(0.9, -0.06, 0.25, 0.125);
   });
 
+  test("held flat through the hold outside the bump; the bump starts and ends at the hold", () => {
+    for (const p of [0.2, 0.3, 0.45, 0.65, 0.7, 0.8]) close(p, -0.12, 0.5, 0.25);
+    expect(reloadPose(0.46).y).toBeGreaterThan(-0.12);
+    expect(reloadPose(0.64).y).toBeGreaterThan(-0.12);
+  });
+
+  test("progress out of range is clamped to rest", () => {
+    close(-0.5, 0, 0, 0);
+    close(1.5, 0, 0, 0);
+  });
+
   test("goes down steadily and comes up steadily", () => {
     for (let i = 0; i < 20; i++) expect(reloadPose((i + 1) / 100).y).toBeLessThanOrEqual(reloadPose(i / 100).y);
     for (let i = 80; i < 100; i++) expect(reloadPose((i + 1) / 100).y).toBeGreaterThanOrEqual(reloadPose(i / 100).y);

@@ -345,6 +345,13 @@ const smoothstep = (t: number) => {
   return c * c * (3 - 2 * c);
 };
 
+/** How far into the dip (0 rest .. 1 fully down): eases down, holds, eases up. */
+function reloadWeight(p: number): number {
+  if (p < RELOAD_EASE) return smoothstep(p / RELOAD_EASE);
+  if (p > 1 - RELOAD_EASE) return smoothstep((1 - p) / RELOAD_EASE);
+  return 1;
+}
+
 /**
  * The first-person weapon's offset while a reload runs, from its progress
  * (0..1; null when not reloading, D3: the rest pose at once). One curve for
@@ -353,7 +360,7 @@ const smoothstep = (t: number) => {
 export function reloadPose(progress: number | null): ReloadPose {
   if (progress === null) return { y: 0, roll: 0, pitch: 0 };
   const p = Math.min(1, Math.max(0, progress));
-  const w = p < RELOAD_EASE ? smoothstep(p / RELOAD_EASE) : p > 1 - RELOAD_EASE ? smoothstep((1 - p) / RELOAD_EASE) : 1;
+  const w = reloadWeight(p);
   const bump =
     p >= RELOAD_BUMP.from && p <= RELOAD_BUMP.to
       ? RELOAD_BUMP.m * Math.sin((Math.PI * (p - RELOAD_BUMP.from)) / (RELOAD_BUMP.to - RELOAD_BUMP.from))
