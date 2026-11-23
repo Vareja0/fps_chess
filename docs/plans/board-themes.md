@@ -296,9 +296,17 @@ surfaces (≥ 4.5:1).
 The user asked that the 3D assets change colour too. Agreed (all answers "yes"):
 
 - **D15 Scope** (user decision): a theme also sets the background and fog, the sky dome (top and
-  horizon), the arena's role colours (floor, wall, cover, trim, seam; the kit model and the blockout)
-  and the four lights (sky fill, ground fill, key, rim). Fixed in every theme: square highlights, shot
+  horizon), the arena (the blockout and the generated placeholder model by role colours: floor, wall,
+  cover, trim, seam; the real kit arenas by a tint, D15b) and the four lights (sky fill, ground fill,
+  key, rim). Fixed in every theme: square highlights, shot
   effects (`EFFECTS`), outlines (`PALETTE.outline`), the guns' colours, the brazier's glow.
+- **D15b Kit arenas are tinted** (user decision, plan review found the real arenas use kit materials
+  with authored colours, not role names): each theme has a `kitTint` (colour, strength); every
+  non-emissive kit material's authored colour becomes `blend(tint, authored, strength)` (the repo's
+  `blend`), so brick still differs from stone. Crypt: strength 0 (exactly today). Classic `b08a58` at
+  0.35, Forest `3f6a3a` at 0.35, Green `c0c0b8` at 0.40, High contrast `808080` at 0.35. Emissive
+  materials (the spectral flame) are untouched. Role-named materials (the placeholder) keep their
+  role colours.
 - **D16 World colours per theme** (user decision; nudged until D17 passes). `world` columns `bg skyTop
   skyHorizon floor wall cover trim seam skyFill groundFill key rim`:
 
@@ -311,17 +319,25 @@ The user asked that the 3D assets change colour too. Agreed (all answers "yes"):
   | contrast | 000000 | 101010 | 000000 | 1c1c1c | 2a2a2a | 6a6a6a | 444444 | 000000 | 808080 | 101010 | ffffff | 00e5ff |
 
   Crypt's row is exactly today's `PALETTE` / `LIGHTS` values, which move into the Crypt theme
-  (`PALETTE` keeps `outline` and `arenaGlow`-style fixed colours only; `LIGHTS` goes away).
+  (`PALETTE` keeps only `outline`; `LIGHTS` goes away; both in the last slice, after every reader moved).
+  The fog colour is `bg`; in every theme `bg` equals `skyHorizon` (no seam at the horizon).
 - **D17 Guards** (user decision), `theme.test.ts` for every theme: seam darker than floor and wall <
   trim < cover in lightness (the existing arena-model D7 rule); every `EFFECTS` colour against floor and
   wall ΔE ≥ 30 (smoke and dust ≥ 15); both sides' piece colours against floor, wall and cover ΔE ≥ 25
-  (the opponent's duel body is never camouflaged). The Crypt-only "dark look" checks in
-  `palette.test.ts` read Crypt's world colours.
-- **D18 Timing** (user decision): `Scene.setTheme` sets the background and fog colour, rebuilds the sky
-  dome's colours, and sets the four lights' colours at once. The arena takes the theme when it is built
-  for a duel: `buildArena(arena, theme)` and `buildArenaModel(root, theme)` (the seam material is cached
-  per colour); `setTheme` forgets the current arena name so a later duel in the same arena rebuilds it
-  in the new colours. Settings is not reachable mid-duel.
+  (the opponent's duel body is never camouflaged); `bg === skyHorizon`. Kit arenas (D15b): for each
+  non-emissive kit colour of the shipped crypt and courtyard models (read from the `.glb` files, sRGB),
+  the nearer side's piece colour is no closer to the tinted colour than Crypt's pieces are to the
+  untinted one, capped at 25: `min(ΔE(white, tinted), ΔE(black, tinted)) ≥ min(25, Crypt's same min on
+  the authored colour)` (a theme never makes a body harder to see than today). The Crypt-only "dark
+  look" checks in `palette.test.ts` read Crypt's world colours.
+- **D18 Timing** (user decision): `Scene.setTheme` sets the background and fog colour, repaints the sky
+  dome (it keeps its mesh: `paintSky(dome, theme)` rewrites the vertex `color` attribute and sets
+  `needsUpdate`; `skyDome(theme, radius = 400)` builds and paints it), and sets the four lights'
+  colours, at once. The arena takes the theme when it is built for a duel: `buildArena(arena, theme)`
+  and `buildArenaModel(root, theme)`; the seam material is cached per colour (a map, not one module
+  value). `setTheme` forgets the current arena name so a later duel in the same arena (also after a
+  rejoin, which calls `setArena`) rebuilds it with `this.theme`. Settings is not reachable mid-duel; a
+  kit load still in flight when the theme changes is discarded by its `isCurrent` check.
 
 Expected behaviours (extension 2):
 
@@ -331,13 +347,24 @@ Expected behaviours (extension 2):
   `0x7a766f`, cover boxes `0xa5a098`.
 - **W4** `buildArenaModel(root, themeById("forest"))`: role meshes get floor `0x22301f`, wall `0x2b3a2a`,
   cover `0x4f6a4a`, trim `0x3c5039`, seam `0x0e170f` (the seam still not outlined and pulled forward).
-- **W5** `skyDome(theme)`: its top vertex is the theme's `skyTop`, a horizon vertex its `skyHorizon`.
+- **W5** `skyDome(theme)`: its top vertex is the theme's `skyTop`, a horizon vertex its `skyHorizon`;
+  `paintSky(dome, otherTheme)` repaints the same mesh to the other theme's colours.
+- **W6** a kit-named material (`"Brick • fired clay 1"`, `0x995545`) in `buildArenaModel(root, classic)`
+  becomes `toonMaterial(blend(0xb08a58, 0x995545, 0.35))`; in Crypt it stays `0x995545`; an emissive
+  material keeps its glow; Crypt and Classic give different material instances.
+- **W7** (D17 kit guard) for every theme, over the shipped models' kit colours (test in
+  `client/scripts`, which already reads the `.glb` files).
 - Manual: **M8** each theme recolours the backdrop live in the menu, and the arena in the next duel;
   Crypt looks as before.
 
 Slices (extension 2):
 
-10. `world` colours per theme, W1, W2 (Crypt-only checks moved).
-11. `buildArena`, `buildArenaModel`, `skyDome` take the theme (W3–W5); callers updated.
-12. `Scene.setTheme` recolours background, fog, sky and lights, and forgets the arena name; M8.
-13. Docs (glossary entry: the theme also colours the 3D world; CLAUDE.md / AGENTS.md).
+10. `world` colours and `kitTint` per theme, W1, W2 (Crypt's world checked equal to today's `PALETTE` /
+    `LIGHTS`, which stay for now).
+11. `buildArena`, `buildArenaModel` (roles and kit tint), `skyDome` / `paintSky` take the theme (W3–W6);
+    their callers and tests (`meshes.test.ts`, `arenaModel.ts` / its test) updated; W7.
+12. `Scene.setTheme` recolours background, fog, sky and lights, forgets the arena name; the scene's
+    constructor reads the theme; `PALETTE`'s world fields and `LIGHTS` removed, `palette.test.ts`
+    repointed to Crypt; M8.
+13. Docs: the **Board theme** glossary entry names the 3D world (background, sky, arena, lights);
+    CLAUDE.md / AGENTS.md together.
