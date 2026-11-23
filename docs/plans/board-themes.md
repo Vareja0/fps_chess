@@ -53,17 +53,37 @@ device. The default theme looks exactly like today.
   The "dark look" lightness limits (#32) stay in `palette.test.ts` for the Crypt colours only.
 - **D7 Code shape**: a pure module `client/src/render/theme.ts`: `type ThemeId`, `interface BoardTheme {
   id; name; whitePiece; blackPiece; lightSquare; darkSquare; frame }`, `THEMES: readonly BoardTheme[]`
-  (D1 order), `DEFAULT_THEME_ID = "crypt"`, `themeById(id): BoardTheme` (unknown → Crypt). `PALETTE`
-  keeps its non-board colours; its five board fields are removed and read from the theme (Crypt's values
-  stay as they are, so the default look is identical). `pieceColor(side, theme)`, `buildBoard(theme)`,
-  `boardFrameMaterial(theme)` take the theme. A pure `recolorBoard(board, theme)` sets the two tile
-  materials' colours; `recolor(obj, color)` swaps every mesh's material to `toonMaterial(color)` (the same
-  as `toonify`). `Scene.setTheme(theme)` keeps `this.theme`, recolours tiles, frame, piece templates and
-  placed pieces, and drops cached duel bodies; `loadChessSet` uses `this.theme`. `boardSvg(flipped,
-  theme)` takes its colours from the theme (`#rrggbb` from the numbers).
-- **D8 Wiring**: `main.ts`'s `applySettings` calls `scene.setTheme(themeById(next.theme))`. The Menu draws
-  the Board preview with the current theme: initially from `onSettingsOpen().theme`, and again whenever a
-  theme button or Restore defaults changes it.
+  (D1 order), `DEFAULT_THEME_ID = "crypt"`, `themeById(id): BoardTheme` (unknown → Crypt), and
+  `cssHex(n): string` (`0x739552` → `"#739552"`, for the preview). `PALETTE` keeps its non-board colours;
+  its five board fields are **removed**, and every reader takes them from a theme (Crypt's values stay
+  as they are, so the default look is identical). The Crypt-only "dark look" test in `palette.test.ts`
+  reads `themeById("crypt")`.
+  - `pieceColor(side, theme)`, `placeholderPiece(kind, color, theme)`, `buildBoard(theme)` and
+    `boardFrameMaterial(theme)` take the theme (every caller updated in the same slice, including
+    `main.ts`'s impact-spark colour on a duel body, which uses the active theme, D8).
+  - `buildBoard(theme)` keeps today's shape: two cloned, not-outlined, behind-in-depth tile materials
+    shared by the tiles, tile `i` (rank-major, `file + rank` even = dark) as today.
+    `recolorBoard(board, theme)` mutates those two clones in place (`material.color.setHex`), finding
+    them on a1 (dark) and b1 (light); it never builds new materials (which would bring outlines back).
+  - `recolor(obj, color)` swaps every mesh's material under `obj` to `toonMaterial(color)` (as `toonify`).
+  - `Scene.setTheme(theme)`: keeps `this.theme`; `recolorBoard` on the tiles; for the frame,
+    `boardFrameMaterial(theme)` (pushes the cached frame-colour material back in depth, as today's call
+    does) then `recolor(frame, theme.frame)`; each piece template and each placed piece holder is
+    recoloured with `recolor(obj, pieceColor(side, theme))`, the side read from its key
+    (`userData.pieceKey` / the template map key, `<kind>_<color>`); placeholder holders (no model yet)
+    are recoloured the same way; cached duel bodies are dropped (`dropBodies`) and rebuilt from the
+    recoloured templates on the next duel. `loadChessSet` and `placeholderPiece` use `this.theme`.
+  - `boardSvg(flipped, theme)` takes the squares, the pieces' fills and the base slab's fill from the
+    theme via `cssHex`; its outline strokes, shadows and the slab's stroke (`#050408`, `#3a3349`) stay
+    fixed.
+- **D8 Wiring**: `main.ts` keeps `settings` (module variable, as today); `applySettings` calls
+  `scene.setTheme(themeById(next.theme))`, and the impact-spark colour reads
+  `pieceColor(side, themeById(settings.theme))`. The Menu keeps the current `ThemeId` in a field, set
+  from `onSettingsOpen().theme` at construction and whenever the settings screen opens, and on a theme
+  button or Restore defaults. Both Board preview draws (the first draw and the flip button) pass it, so
+  a flip keeps the theme. `readSettings()` includes the theme field, so a slider change never resets the
+  stored theme. The theme buttons sit in a `role="group"` with `aria-label="Board theme"`; each is a
+  `<button type="button">` with `aria-pressed`.
 
 ## Expected behaviours (tests)
 
@@ -73,7 +93,9 @@ Theme module (`client/src/render/theme.test.ts`):
   Green, High contrast`.
 - **T2** Crypt's five colours equal today's values (`0xd8cfbd, 0x6e2a3a, 0x4a4560, 0x1c1924, 0x121018`).
 - **T3** `themeById("forest").name === "Forest"`; `themeById("nope")` and `themeById("")` → Crypt.
-- **T4** (D6) for every theme: the highlight, piece, white-vs-black and square-vs-square rules.
+- **T4** (D6) for every theme: the highlight, piece, white-vs-black and square-vs-square rules; the
+  piece rule's outline clause compares the outline with the same square the piece is tested on.
+- **T4b** `cssHex(0x739552) === "#739552"`, `cssHex(0x0a0a0a) === "#0a0a0a"` (zero-padded).
 
 Settings (`client/src/game/settings.test.ts`):
 
@@ -89,8 +111,12 @@ Meshes (`client/src/render/meshes.test.ts`, no WebGL):
   materials stay not-outlined and behind in depth.
 - **T9** `recolor(group, color)`: every mesh in the group gets `toonMaterial(color)`.
 
+The scene's `setTheme` (WebGL objects, the cached-body drop) and the Board preview DOM are checked by
+hand (M2, M4); their pure parts are T6–T9 and T4b.
+
 Menu (manual, DOM): **M1** Settings shows five theme buttons with swatches, Crypt pressed by default.
-**M2** clicking Green turns the Board preview green at once, and after Done and Enter arena the 3D board
+**M2** clicking Green turns the Board preview green at once (and it stays green after flipping it and
+after moving a slider), and after Done and Enter arena the 3D board
 and pieces are green; the duel bodies too. **M3** reload: Green kept. **M4** Restore defaults → Crypt
 (preview and 3D). **M5** with no stored settings the game looks exactly as before.
 
@@ -114,9 +140,10 @@ and pieces are green; the duel bodies too. **M3** reload: Green kept. **M4** Res
 
 ## Slices
 
-1. `theme.ts` with the five themes, `themeById`, and the D6 tests for all of them (T1–T4); `PALETTE`'s
-   board fields read from Crypt (no behaviour change).
+1. `theme.ts` with the five themes, `themeById`, `cssHex`, and the D6 tests for all of them (T1–T4b).
 2. Settings field `theme` (T5).
-3. Meshes take a theme; `recolorBoard`, `recolor` (T6–T9); scene `setTheme` and `this.theme`.
+3. `PALETTE`'s board fields removed; meshes take a theme, every caller (scene, `main.ts`, tests)
+   updated in the same slice; `recolorBoard`, `recolor` (T6–T9); scene `setTheme` and `this.theme`
+   (applied with the default theme until slice 4 wires the setting).
 4. Board preview from the theme; the Settings theme group; wiring in `main.ts` and the Menu (M1–M5).
 5. Docs: CLAUDE.md / AGENTS.md.
