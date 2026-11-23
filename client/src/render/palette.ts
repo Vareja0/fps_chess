@@ -4,14 +4,8 @@
 // (was the bright cartoon look, docs/plans/cartoon-look.md D3, D5). Pure.
 
 /** Scene colours, `0xRRGGBB`. */
+/** The board's squares and frame and the pieces' colours are the **Board theme**'s (`theme.ts`). */
 export const PALETTE = {
-  /** Bone. */
-  whitePiece: 0xd8cfbd,
-  /** Crimson obsidian: dark, but still reads on the dark squares. */
-  blackPiece: 0x6e2a3a,
-  lightSquare: 0x4a4560,
-  darkSquare: 0x1c1924,
-  frame: 0x121018,
   background: 0x0b0a10,
   outline: 0x050408,
   /** Sky dome, zenith to horizon. */

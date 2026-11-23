@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { blend, deltaE, EFFECTS, HIGHLIGHT, PALETTE, TARGET_OPACITY, TILE_OPACITY } from "./palette";
+import { blend, deltaE, EFFECTS, PALETTE } from "./palette";
+import { themeById } from "./theme";
+
+/** The default board theme: the dark look (#32) is checked on its colours. */
+const CRYPT = themeById("crypt");
 
 describe("blend", () => {
   test("mixes per channel at the given opacity", () => {
@@ -18,22 +22,7 @@ describe("deltaE", () => {
   });
 });
 
-describe("highlights", () => {
-  const squares = { light: PALETTE.lightSquare, dark: PALETTE.darkSquare };
-  const tints = [
-    ["check", HIGHLIGHT.check, TILE_OPACITY],
-    ["selected", HIGHLIGHT.selected, TILE_OPACITY],
-    ["last move", HIGHLIGHT.lastMove, TILE_OPACITY],
-    ["target", HIGHLIGHT.target, TARGET_OPACITY],
-  ] as const;
-  for (const [name, color, opacity] of tints) {
-    for (const [square, under] of Object.entries(squares)) {
-      test(`${name} stands out on a ${square} square`, () => {
-        expect(deltaE(blend(color, under, opacity), under)).toBeGreaterThanOrEqual(30);
-      });
-    }
-  }
-});
+// The highlights over the squares are checked for every board theme in theme.test.ts.
 
 describe("dark look (issue #32)", () => {
   /** CIE L* lightness, 0 black to 100 white. */
@@ -41,19 +30,19 @@ describe("dark look (issue #32)", () => {
 
   test("the world is dark: background, frame and squares stay low in lightness", () => {
     expect(lightness(PALETTE.background)).toBeLessThan(10);
-    expect(lightness(PALETTE.frame)).toBeLessThan(15);
-    expect(lightness(PALETTE.darkSquare)).toBeLessThan(20);
-    expect(lightness(PALETTE.lightSquare)).toBeLessThan(40);
+    expect(lightness(CRYPT.frame)).toBeLessThan(15);
+    expect(lightness(CRYPT.darkSquare)).toBeLessThan(20);
+    expect(lightness(CRYPT.lightSquare)).toBeLessThan(40);
     expect(lightness(PALETTE.arenaFloor)).toBeLessThan(25);
   });
 
   test("both sides' pieces read on both squares and against each other", () => {
-    for (const piece of [PALETTE.whitePiece, PALETTE.blackPiece]) {
-      for (const square of [PALETTE.lightSquare, PALETTE.darkSquare]) {
+    for (const piece of [CRYPT.whitePiece, CRYPT.blackPiece]) {
+      for (const square of [CRYPT.lightSquare, CRYPT.darkSquare]) {
         expect(deltaE(piece, square)).toBeGreaterThanOrEqual(30);
       }
     }
-    expect(deltaE(PALETTE.whitePiece, PALETTE.blackPiece)).toBeGreaterThanOrEqual(50);
+    expect(deltaE(CRYPT.whitePiece, CRYPT.blackPiece)).toBeGreaterThanOrEqual(50);
   });
 
   test("arena model roles step up in lightness: seam < floor, wall < trim < cover (arena-model D7)", () => {

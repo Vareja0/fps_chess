@@ -32,6 +32,7 @@ import {
 } from "./meshes";
 import { HIGHLIGHT, LIGHTS, PALETTE } from "./palette";
 import { fitGun, GUN_MODEL, gunMuzzle, toonifyGun } from "./guns";
+import { DEFAULT_THEME_ID, themeById, type BoardTheme } from "./theme";
 import { toonify } from "./toon";
 import { loadArenaModel } from "./arenaModel";
 import { Effects, type ImpactOn } from "./effects";
@@ -96,7 +97,9 @@ export class GameScene {
   private boardPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private pieceTemplates: Map<PieceKey, THREE.Object3D> | null = null;
   /** The squares: flat toon tiles; hidden while in first person (arena D6). */
-  private tiles: THREE.Object3D = buildBoard();
+  /** The **Board theme** in use (plan board-themes D7); set before the tiles are built. */
+  private theme: BoardTheme = themeById(DEFAULT_THEME_ID);
+  private tiles: THREE.Object3D = buildBoard(this.theme);
   /** The model board's slab and frame; hidden while in first person. */
   private frame: THREE.Object3D | null = null;
   /** The duel's arena, built by `setArena`; shown only in first person. */
@@ -293,7 +296,7 @@ export class GameScene {
         holder.userData.pieceKey = want;
         holder.userData.square = square;
         const tpl = this.pieceTemplates?.get(want);
-        holder.add(tpl ? tpl.clone() : placeholderPiece(piece.kind, piece.color));
+        holder.add(tpl ? tpl.clone() : placeholderPiece(piece.kind, piece.color, this.theme));
         holder.position.copy(squareCenter(square));
         this.pieces.add(holder);
         this.pieceAt.set(key, holder);
@@ -497,8 +500,8 @@ export class GameScene {
         // so its left/right orientation does not matter. It is
         // centred on the origin; scale it and sink it so its playing surface
         // sits at y = 0.
-        const board = toonify(new THREE.Group().add(boardNode.clone()), PALETTE.frame);
-        boardFrameMaterial(); // the frame colour's material sits behind in depth (#21)
+        const board = toonify(new THREE.Group().add(boardNode.clone()), this.theme.frame);
+        boardFrameMaterial(this.theme); // the frame colour's material sits behind in depth (#21)
         board.scale.setScalar(PIECE_SCALE);
         board.updateMatrixWorld(true);
         board.position.y = -new THREE.Box3().setFromObject(board).max.y;
@@ -515,7 +518,7 @@ export class GameScene {
         const key = `${m[1]}_${m[2]}` as PieceKey;
         if (templates.has(key)) return;
         // Toonified once per template; clones share the material (D10).
-        templates.set(key, toonify(pieceTemplate(node), pieceColor(m[2] as Color)));
+        templates.set(key, toonify(pieceTemplate(node), pieceColor(m[2] as Color, this.theme)));
       });
       this.pieceTemplates = templates;
       this.dropBodies(); // a duel body built from the placeholder is redrawn from the set
@@ -547,7 +550,7 @@ export class GameScene {
 
   private meshFor(_e: EntityState): THREE.Object3D {
     const { kind, color } = this.opponent;
-    return duelBody(this.pieceTemplates?.get(`${kind}_${color}`) ?? null, kind, color);
+    return duelBody(this.pieceTemplates?.get(`${kind}_${color}`) ?? null, kind, color, this.theme);
   }
 }
 

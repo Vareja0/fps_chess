@@ -27,6 +27,7 @@ import {
 } from "./game/selection";
 import { GameScene } from "./render/scene";
 import { pieceColor } from "./render/meshes";
+import { themeById } from "./render/theme";
 import { Hud } from "./ui/hud";
 import { Menu } from "./ui/menu";
 import { traitHud, type DrawButtons } from "./ui/text";
@@ -462,7 +463,7 @@ function apply(effect: Effect): void {
       scene.impact(
         effect.at,
         effect.dir,
-        effect.on.type === "body" ? { type: "body", color: pieceColor(effect.on.side) } : effect.on,
+        effect.on.type === "body" ? { type: "body", color: pieceColor(effect.on.side, themeById(settings.theme)) } : effect.on,
         effect.weapon,
       );
       break;

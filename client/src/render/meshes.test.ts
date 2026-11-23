@@ -10,6 +10,7 @@ import {
   applyBodyPose,
   duelBody,
   kickOffset,
+  pieceColor,
   reloadPose,
   weaponMesh,
   weaponModelSize,
@@ -26,9 +27,12 @@ import { HITBOX_HEIGHT } from "../game/aim";
 import type { Arena } from "../net/protocol";
 import { HIGHLIGHT, PALETTE } from "./palette";
 import { toonMaterial } from "./toon";
+import { themeById } from "./theme";
+
+const CRYPT = themeById("crypt");
 
 describe("buildBoard", () => {
-  const board = buildBoard();
+  const board = buildBoard(CRYPT);
   board.updateMatrixWorld(true);
   const tiles = board.children as THREE.Mesh[];
   const at = (file: number, rank: number) => {
@@ -44,14 +48,14 @@ describe("buildBoard", () => {
 
   test("64 toon tiles, a1 dark, its neighbours light", () => {
     expect(tiles).toHaveLength(64);
-    expect(colorOf(at(0, 0))).toBe(PALETTE.darkSquare);
-    expect(colorOf(at(1, 0))).toBe(PALETTE.lightSquare);
-    expect(colorOf(at(0, 1))).toBe(PALETTE.lightSquare);
+    expect(colorOf(at(0, 0))).toBe(CRYPT.darkSquare);
+    expect(colorOf(at(1, 0))).toBe(CRYPT.lightSquare);
+    expect(colorOf(at(0, 1))).toBe(CRYPT.lightSquare);
   });
 
   test("tile materials are their own, so opting them out of outlines touches nothing else", () => {
-    expect(at(0, 0).material).not.toBe(toonMaterial(PALETTE.darkSquare));
-    expect(toonMaterial(PALETTE.darkSquare).userData.outlineParameters).toBeUndefined();
+    expect(at(0, 0).material).not.toBe(toonMaterial(CRYPT.darkSquare));
+    expect(toonMaterial(CRYPT.darkSquare).userData.outlineParameters).toBeUndefined();
   });
 
   test("tiles sit just above the board surface and are not outlined", () => {
@@ -64,10 +68,10 @@ describe("buildBoard", () => {
 
 describe("placeholderPiece", () => {
   test("toon, in its side's colour", () => {
-    const white = placeholderPiece("rook", "white") as THREE.Mesh;
-    const black = placeholderPiece("queen", "black") as THREE.Mesh;
-    expect(white.material).toBe(toonMaterial(PALETTE.whitePiece));
-    expect(black.material).toBe(toonMaterial(PALETTE.blackPiece));
+    const white = placeholderPiece("rook", "white", CRYPT) as THREE.Mesh;
+    const black = placeholderPiece("queen", "black", CRYPT) as THREE.Mesh;
+    expect(white.material).toBe(toonMaterial(CRYPT.whitePiece));
+    expect(black.material).toBe(toonMaterial(CRYPT.blackPiece));
   });
 });
 
@@ -106,17 +110,17 @@ describe("duel bodies", () => {
   test("a body from the chess-set template, in its side's colour; the template is untouched", () => {
     const template = tall(3.3);
     const original = (template.children[0] as THREE.Mesh).material;
-    const body = duelBody(template, "king", "black");
+    const body = duelBody(template, "king", "black", CRYPT);
     expect((template.children[0] as THREE.Mesh).material).toBe(original);
     expect(height(template).h).toBeCloseTo(3.3, 5);
     expect(height(body).h).toBeCloseTo(1.8, 5);
     const meshes: THREE.Mesh[] = [];
     body.traverse((n) => n instanceof THREE.Mesh && meshes.push(n));
-    expect(meshes.every((m) => m.material === toonMaterial(PALETTE.blackPiece))).toBe(true);
+    expect(meshes.every((m) => m.material === toonMaterial(CRYPT.blackPiece))).toBe(true);
   });
 
   test("B13: the body has a pose group at its feet; squashing it lowers the body (plan body-animation D9)", () => {
-    const body = duelBody(tall(3.3), "king", "black");
+    const body = duelBody(tall(3.3), "king", "black", CRYPT);
     const pose = body.userData.pose as THREE.Object3D;
     expect(pose).toBeInstanceOf(THREE.Object3D);
     expect(pose.parent).toBe(body);
@@ -127,7 +131,7 @@ describe("duel bodies", () => {
 
   test("B13: a pose lifts the body, tips its top forward (−z at yaw 0) and right (+x), and scales it", () => {
     const top = (pose: Parameters<typeof applyBodyPose>[1]) => {
-      const body = duelBody(tall(3.3), "king", "black");
+      const body = duelBody(tall(3.3), "king", "black", CRYPT);
       applyBodyPose(body, pose);
       body.updateMatrixWorld(true);
       return new THREE.Box3().setFromObject(body);
@@ -153,7 +157,7 @@ describe("duel bodies", () => {
   });
 
   test("without the chess set, the placeholder shape stands in", () => {
-    const body = duelBody(null, "pawn", "white");
+    const body = duelBody(null, "pawn", "white", CRYPT);
     expect(height(body).h).toBeCloseTo(1.8, 5);
   });
 });
@@ -382,19 +386,19 @@ describe("pieces rest on the board surface (#21)", () => {
   });
 
   test("duel bodies stand on the tile top", () => {
-    const body = duelBody(null, "rook", "white");
+    const body = duelBody(null, "rook", "white", CRYPT);
     body.updateMatrixWorld(true);
     expect(new THREE.Box3().setFromObject(body).min.y).toBeCloseTo(TILE_TOP, 6);
   });
 
   test("the board draws a little behind in depth, so outlines at a piece's base win", () => {
-    for (const t of buildBoard().children as THREE.Mesh[]) {
+    for (const t of buildBoard(CRYPT).children as THREE.Mesh[]) {
       const m = t.material as THREE.Material;
       expect(m.polygonOffset).toBe(true);
       expect(m.polygonOffsetFactor).toBeGreaterThan(0);
       expect(m.polygonOffsetUnits).toBeGreaterThan(0);
     }
-    const frame = boardFrameMaterial();
+    const frame = boardFrameMaterial(CRYPT);
     expect(frame.polygonOffset).toBe(true);
     expect(frame.polygonOffsetUnits).toBeGreaterThan(0);
   });
@@ -424,5 +428,20 @@ describe("sky dome (issue #32)", () => {
     expect(m.depthWrite).toBe(false);
     expect(m.userData.outlineParameters).toEqual({ visible: false });
     expect(sky.renderOrder).toBeLessThan(0);
+  });
+});
+
+describe("board themes in the meshes (plan board-themes T6, T7)", () => {
+  test("T6 piece colours come from the theme", () => {
+    expect(pieceColor("white", themeById("classic"))).toBe(0xf2ead8);
+    expect(pieceColor("black", themeById("classic"))).toBe(0x1e1712);
+  });
+
+  test("T7 the board's squares come from the theme; its two tile materials are kept", () => {
+    const board = buildBoard(themeById("green"));
+    const tile = (i: number) => (board.children[i] as THREE.Mesh).material as THREE.MeshToonMaterial;
+    expect(tile(0).color.getHex()).toBe(0x739552); // a1, dark
+    expect(tile(1).color.getHex()).toBe(0xebecd0); // b1, light
+    expect(board.userData.tileMaterials).toEqual({ light: tile(1), dark: tile(0) });
   });
 });

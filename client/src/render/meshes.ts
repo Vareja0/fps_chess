@@ -7,6 +7,7 @@ import type { Arena, Color, PieceKind, Square, WeaponKind } from "../net/protoco
 import { SQUARE_SIZE } from "../net/protocol";
 import { HIGHLIGHT, PALETTE, TARGET_OPACITY, TILE_OPACITY } from "./palette";
 import { toonify, toonMaterial } from "./toon";
+import type { BoardTheme } from "./theme";
 import { HITBOX_HEIGHT } from "../game/aim";
 
 /** Tile tops sit this far above the model board's surface (y = 0). */
@@ -45,8 +46,9 @@ export function noOutline<M extends THREE.Material>(m: M): M {
   return m;
 }
 
-export function pieceColor(side: Color): number {
-  return side === "white" ? PALETTE.whitePiece : PALETTE.blackPiece;
+/** A side's piece colour in the **Board theme** (plan board-themes D7). */
+export function pieceColor(side: Color, theme: BoardTheme): number {
+  return side === "white" ? theme.whitePiece : theme.blackPiece;
 }
 
 /**
@@ -62,17 +64,19 @@ function behindInDepth<M extends THREE.Material>(m: M): M {
 }
 
 /** The model board frame's material: toon, frame colour, behind in depth. */
-export function boardFrameMaterial(): THREE.MeshToonMaterial {
-  return behindInDepth(toonMaterial(PALETTE.frame));
+export function boardFrameMaterial(theme: BoardTheme): THREE.MeshToonMaterial {
+  return behindInDepth(toonMaterial(theme.frame));
 }
 
 /** The 64 squares as flat toon tiles; a1 is dark. Not outlined (D11). */
-export function buildBoard(): THREE.Object3D {
+export function buildBoard(theme: BoardTheme): THREE.Object3D {
   const group = new THREE.Group();
   const geo = new THREE.BoxGeometry(SQUARE_SIZE, TILE_DEPTH, SQUARE_SIZE);
   // Own copies: the shared cached toon materials must keep their outlines.
-  const light = behindInDepth(noOutline(toonMaterial(PALETTE.lightSquare).clone()));
-  const dark = behindInDepth(noOutline(toonMaterial(PALETTE.darkSquare).clone()));
+  const light = behindInDepth(noOutline(toonMaterial(theme.lightSquare).clone()));
+  const dark = behindInDepth(noOutline(toonMaterial(theme.darkSquare).clone()));
+  // Kept for recolouring (plan board-themes D7).
+  group.userData.tileMaterials = { light, dark };
   for (let rank = 0; rank < 8; rank++) {
     for (let file = 0; file < 8; file++) {
       const tile = new THREE.Mesh(geo, (file + rank) % 2 === 0 ? dark : light);
@@ -87,14 +91,14 @@ export function buildBoard(): THREE.Object3D {
 const placeholderGeometry = new Map<PieceKind, THREE.BufferGeometry>();
 
 /** Shown while the chess set loads, or if it fails to. */
-export function placeholderPiece(kind: PieceKind, color: Color): THREE.Object3D {
+export function placeholderPiece(kind: PieceKind, color: Color, theme: BoardTheme): THREE.Object3D {
   let geo = placeholderGeometry.get(kind);
   if (!geo) {
     const h = PIECE_HEIGHT[kind];
     geo = new THREE.CylinderGeometry(0.6, 0.9, h, 16).translate(0, h / 2, 0);
     placeholderGeometry.set(kind, geo);
   }
-  return new THREE.Mesh(geo, toonMaterial(pieceColor(color)));
+  return new THREE.Mesh(geo, toonMaterial(pieceColor(color, theme)));
 }
 
 /**
@@ -116,8 +120,13 @@ export function scaleToHeight(obj: THREE.Object3D, height: number): THREE.Object
  * before the chess set loads) in its side's toon colour, as tall as the
  * hitbox (plan: duel-view.md, D1).
  */
-export function duelBody(template: THREE.Object3D | null, kind: PieceKind, color: Color): THREE.Object3D {
-  const model = template ? toonify(template.clone(), pieceColor(color)) : placeholderPiece(kind, color);
+export function duelBody(
+  template: THREE.Object3D | null,
+  kind: PieceKind,
+  color: Color,
+  theme: BoardTheme,
+): THREE.Object3D {
+  const model = template ? toonify(template.clone(), pieceColor(color, theme)) : placeholderPiece(kind, color, theme);
   // Body animation moves the pose group, origin at the feet; the body itself
   // stays where the duelist is (plan body-animation D9).
   const pose = new THREE.Group().add(scaleToHeight(model, HITBOX_HEIGHT));
