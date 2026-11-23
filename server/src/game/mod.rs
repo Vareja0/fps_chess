@@ -136,6 +136,10 @@ impl WeakMatchHandle {
     }
 }
 
+/// The **Away budget**: how long a player may be away in total per match
+/// before forfeiting (plan reconnect D1).
+pub const AWAY_BUDGET: Duration = Duration::from_secs(60);
+
 /// How long an ending match waits to deliver `MatchEnded` to a slow client.
 const MATCH_ENDED_TIMEOUT: Duration = Duration::from_secs(1);
 
@@ -156,6 +160,14 @@ struct Client {
     /// duels. Stale while a duel runs (the duel holds it); `end_duel` is the
     /// only writer.
     ack_input_seq: u32,
+}
+
+impl Client {
+    /// When this seat's away budget runs out, if it is away (D5c).
+    fn budget_deadline(&self) -> Option<Instant> {
+        self.away_since
+            .map(|since| since + AWAY_BUDGET.saturating_sub(self.away_used))
+    }
 }
 
 /// Chess clocks: time left per side, and whose clock runs since when.
@@ -447,6 +459,7 @@ impl Match {
                 }
             };
             let flag = self.clocks.deadline();
+            let budget = self.budget_deadline();
             flow = tokio::select! {
                 biased;
                 cmd = rx.recv() => match cmd {
@@ -456,6 +469,7 @@ impl Match {
                 _ = tick_opt(ticker.as_mut().map(|(_, t)| t)) => self.on_tick(Instant::now()),
                 _ = sleep_until_opt(duel_due) => self.before(Instant::now()),
                 _ = sleep_until_opt(flag) => self.before(Instant::now()),
+                _ = sleep_until_opt(budget) => self.before(Instant::now()),
             };
         }
         if let Flow::End(Some(result)) = flow {
@@ -533,7 +547,11 @@ impl Match {
             draw_offer: self.draw_offer,
             check: self.game.in_check(),
             last_move: self.game.last_move(),
-            opponent_away_ms: None,
+            opponent_away_ms: self
+                .clients
+                .get(&client.side.opposite())
+                .and_then(Client::budget_deadline)
+                .map(|at| at.saturating_duration_since(now).as_millis() as u64),
         }
     }
 
@@ -552,21 +570,23 @@ impl Match {
         self.seats_failed(failed, now)
     }
 
-    /// Delivery failures (D28): in a duel a closed session is away (D13);
-    /// otherwise, or when a session is stalled, it forfeits.
+    /// Delivery failures (D28): a closed session is **Away**, in any phase
+    /// (plan reconnect D7); a stalled one forfeits.
     fn seats_failed(&mut self, failed: Vec<(Color, Failure)>, now: Instant) -> Flow {
         let mut forfeit = Vec::new();
         let mut went_away = false;
         for (side, failure) in failed {
-            match (&mut self.phase, failure) {
-                (MatchPhase::Duel { duel, .. }, Failure::Closed) => {
+            match failure {
+                Failure::Closed => {
                     let Some(client) = self.clients.get_mut(&side) else {
                         continue;
                     };
                     // Already away: keeps its first instant (D13).
                     if client.away_since.is_none() {
                         client.away_since = Some(now);
-                        duel.away(side, now);
+                        if let MatchPhase::Duel { duel, .. } = &mut self.phase {
+                            duel.away(side, now);
+                        }
                         went_away = true;
                     }
                 }
@@ -576,6 +596,27 @@ impl Match {
         match self.remove(forfeit) {
             Flow::Continue if went_away => self.broadcast_state(now),
             flow => flow,
+        }
+    }
+
+    /// The earliest away budget to run out (D5c).
+    fn budget_deadline(&self) -> Option<Instant> {
+        self.clients
+            .values()
+            .filter_map(Client::budget_deadline)
+            .min()
+    }
+
+    /// An away seat whose budget ran out forfeits; a running duel is
+    /// discarded (D1, D11).
+    fn check_budget(&self, now: Instant) -> Flow {
+        let expired = self
+            .clients
+            .values()
+            .find(|c| c.budget_deadline().is_some_and(|at| now >= at));
+        match expired {
+            Some(c) => Flow::End(Some(win_for(c.side.opposite(), ResultReason::OpponentLeft))),
+            None => Flow::Continue,
         }
     }
 
@@ -646,6 +687,9 @@ impl Match {
     /// duel has due: a grace expiry (D16) or its time limit (D6).
     fn before(&mut self, now: Instant) -> Flow {
         if let Flow::End(result) = self.check_flag(now) {
+            return Flow::End(result);
+        }
+        if let Flow::End(result) = self.check_budget(now) {
             return Flow::End(result);
         }
         let MatchPhase::Duel { duel, .. } = &mut self.phase else {

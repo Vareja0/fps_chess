@@ -338,27 +338,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn when_one_client_disconnects_the_other_is_told_the_match_ended() {
+    async fn when_one_client_disconnects_the_other_sees_it_away() {
         let url = serve().await;
         let (a, mut b) = paired_pair(&url).await;
 
-        let side_b = next_of(&mut b, "match_state").await;
-        let b_is_white = !side_b["legal_moves"].as_array().unwrap().is_empty();
+        next_of(&mut b, "match_state").await;
         drop(a);
-        let ended = next_of(&mut b, "match_ended").await;
-        assert_eq!(ended["result"]["reason"], "opponent_left");
-        assert_eq!(
-            ended["result"]["winner"],
-            if b_is_white { "white" } else { "black" }
-        );
+        // The seat is kept for the Away budget (plan reconnect D1).
+        let state = next_of(&mut b, "match_state").await;
+        assert!(state["opponent_away_ms"].as_u64().unwrap() > 0);
+    }
+
+    async fn resign(ws: &mut Client) {
+        send(ws, json!({"type": "resign"})).await;
     }
 
     #[tokio::test]
     async fn nothing_from_the_match_arrives_after_match_ended() {
         let url = serve().await;
-        let (a, mut b) = paired_pair(&url).await;
+        let (mut a, mut b) = paired_pair(&url).await;
 
-        drop(a);
+        resign(&mut a).await;
         next_of(&mut b, "match_ended").await;
         let later = timeout(Duration::from_millis(300), b.next()).await;
         assert!(
@@ -370,9 +370,9 @@ mod tests {
     #[tokio::test]
     async fn after_a_match_ends_the_client_can_join_again() {
         let url = serve().await;
-        let (a, mut b) = paired_pair(&url).await;
+        let (mut a, mut b) = paired_pair(&url).await;
 
-        drop(a);
+        resign(&mut a).await;
         next_of(&mut b, "match_ended").await;
         send(&mut b, json!({"type": "join", "name": "bob"})).await;
         next_of(&mut b, "welcome").await;
@@ -393,10 +393,10 @@ mod tests {
     #[tokio::test]
     async fn a_rejoined_client_gets_a_new_match_and_nothing_from_the_old_one() {
         let url = serve().await;
-        let (a, mut b) = paired_pair(&url).await;
-        drop(a);
+        let (mut a, mut b) = paired_pair(&url).await;
+        resign(&mut a).await;
         let old = next_of(&mut b, "match_ended").await;
-        assert_eq!(old["result"]["reason"], "opponent_left");
+        assert_eq!(old["result"]["reason"], "resignation");
 
         send(&mut b, json!({"type": "join", "name": "bob"})).await;
         next_of(&mut b, "welcome").await;

@@ -253,22 +253,83 @@ async fn commands_from_a_session_not_in_the_match_are_ignored() {
 
 // ---- leaving -------------------------------------------------------------
 
+fn left(winner: Color) -> GameResult {
+    GameResult {
+        winner: Some(winner),
+        reason: ResultReason::OpponentLeft,
+    }
+}
+
+// S1 (plan reconnect): a chess-phase leave keeps the seat; the opponent sees it away.
 #[tokio::test(start_paused = true)]
-async fn when_a_player_leaves_the_opponent_wins_and_the_match_stops() {
+async fn a_player_who_leaves_in_the_chess_phase_is_away_not_gone() {
     let (h, _rw, mut rb) = start_both().await;
-    h.send(MatchCommand::Leave {
-        session_id: "w".into(),
-    })
-    .await
-    .unwrap();
+    h.send(leave("w")).await.unwrap();
+    let state = next_state(&mut rb).await;
+    assert_eq!(state.opponent_away_ms, Some(60_000));
+    assert!(matches!(state.phase, PhaseView::Chess));
+    assert!(!h.is_closed());
+}
+
+// S2: the Away budget runs out at exactly 60 s: the opponent wins.
+#[tokio::test(start_paused = true)]
+async fn an_away_player_forfeits_when_its_away_budget_runs_out() {
+    let (h, _rw, mut rb) = start_both().await;
+    h.send(leave("w")).await.unwrap();
+    next_state(&mut rb).await;
+    assert_quiet(&mut rb, Duration::from_millis(59_999)).await;
+    advance(Duration::from_millis(1)).await;
+    assert_eq!(expect_ended(&mut rb).await, left(Color::Black));
+    expect_stopped(&h).await;
+}
+
+// S3: the away player's clock keeps running; the flag falls first.
+#[tokio::test(start_paused = true)]
+async fn an_away_players_clock_keeps_running_and_can_flag() {
+    let (h, mut rw, mut rb) = start_timed("1+0".parse().unwrap());
+    started_timed(&mut rw).await;
+    started_timed(&mut rb).await;
+    advance(Duration::from_secs(30)).await;
+    h.send(leave("w")).await.unwrap();
+    let state = next_state(&mut rb).await;
+    assert_eq!(state.clocks.white_ms, 30_000);
+    assert_quiet(&mut rb, Duration::from_millis(29_999)).await;
+    advance(Duration::from_millis(1)).await;
     assert_eq!(
         expect_ended(&mut rb).await,
         GameResult {
             winner: Some(Color::Black),
-            reason: ResultReason::OpponentLeft
+            reason: ResultReason::Timeout,
         }
     );
-    expect_stopped(&h).await;
+}
+
+// S4: the present player may move while the opponent is away.
+#[tokio::test(start_paused = true)]
+async fn the_present_player_moves_while_the_opponent_is_away() {
+    let (h, mut rw, mut rb) = start_both().await;
+    propose(&h, "w", "e2e4").await;
+    next_state(&mut rw).await;
+    next_state(&mut rb).await;
+    h.send(leave("w")).await.unwrap();
+    next_state(&mut rb).await;
+    propose(&h, "b", "e7e5").await;
+    let state = next_state(&mut rb).await;
+    assert_eq!(state.side_to_move, Color::White);
+    assert_eq!(state.opponent_away_ms, Some(60_000));
+}
+
+// S19: a second leave for an away seat keeps its first instant (D13).
+#[tokio::test(start_paused = true)]
+async fn a_second_leave_does_not_restart_the_away_budget() {
+    let (h, _rw, mut rb) = start_both().await;
+    h.send(leave("w")).await.unwrap();
+    next_state(&mut rb).await;
+    advance(Duration::from_secs(30)).await;
+    h.send(leave("w")).await.unwrap();
+    assert_quiet(&mut rb, Duration::from_millis(29_999)).await;
+    advance(Duration::from_millis(1)).await;
+    assert_eq!(expect_ended(&mut rb).await, left(Color::Black));
 }
 
 #[tokio::test(start_paused = true)]
@@ -368,18 +429,36 @@ async fn threefold_repetition_ends_the_match_in_a_draw() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_seat_that_cannot_receive_its_state_forfeits() {
+async fn a_seat_whose_session_vanished_is_away_and_forfeits_after_its_budget() {
     let (h, rw, mut rb) = start_both().await;
     drop(rw);
-    // White's session is gone; the next MatchState cannot reach it.
+    // White's session is gone; the next MatchState cannot reach it: white is away.
     propose(&h, "w", "e2e4").await;
-    assert_eq!(
-        expect_ended(&mut rb).await,
-        GameResult {
-            winner: Some(Color::Black),
-            reason: ResultReason::OpponentLeft
-        }
-    );
+    // The move's state first, then the one that shows white away.
+    assert_eq!(next_state(&mut rb).await.opponent_away_ms, None);
+    assert_eq!(next_state(&mut rb).await.opponent_away_ms, Some(60_000));
+    advance(AWAY_BUDGET).await;
+    assert_eq!(expect_ended(&mut rb).await, left(Color::Black));
+    expect_stopped(&h).await;
+}
+
+// S12 (plan reconnect D7): a stalled session (its queue full) still forfeits at once.
+#[tokio::test(start_paused = true)]
+async fn a_stalled_seat_forfeits_at_once() {
+    // Room for Assigned, MatchStarted and the first state only, never read.
+    let (tx, _stalled) = mpsc::channel(3);
+    let white = Seat {
+        session_id: "w".into(),
+        name: "alice".into(),
+        tx,
+        rejoin_token: "token-w".into(),
+        account: None,
+    };
+    let (black, mut rb) = seat("b", "bob");
+    let h = Match::new("m1".into(), white, black).spawn();
+    started(&mut rb, Color::Black, "alice").await;
+    propose(&h, "w", "e2e4").await;
+    assert_eq!(expect_ended(&mut rb).await, left(Color::Black));
     expect_stopped(&h).await;
 }
 
