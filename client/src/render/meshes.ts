@@ -90,6 +90,17 @@ export function buildBoard(theme: BoardTheme): THREE.Object3D {
 // Shared geometries: bodies and placeholders are created and dropped often.
 const placeholderGeometry = new Map<PieceKind, THREE.BufferGeometry>();
 
+/**
+ * Recolour a board built by `buildBoard` to `theme`'s squares, in place: its
+ * two tile materials keep their no-outline and depth settings (plan
+ * board-themes D7).
+ */
+export function recolorBoard(board: THREE.Object3D, theme: BoardTheme): void {
+  const { light, dark } = board.userData.tileMaterials as { light: THREE.MeshToonMaterial; dark: THREE.MeshToonMaterial };
+  light.color.setHex(theme.lightSquare);
+  dark.color.setHex(theme.darkSquare);
+}
+
 /** Shown while the chess set loads, or if it fails to. */
 export function placeholderPiece(kind: PieceKind, color: Color, theme: BoardTheme): THREE.Object3D {
   let geo = placeholderGeometry.get(kind);

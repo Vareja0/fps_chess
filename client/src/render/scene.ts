@@ -21,6 +21,7 @@ import {
   pieceColor,
   placeholderPiece,
   boardFrameMaterial,
+  recolorBoard,
   applyBodyPose,
   duelBody,
   kickOffset,
@@ -192,6 +193,28 @@ export class GameScene {
     if (this.camera.fov === fov) return;
     this.camera.fov = fov;
     this.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * Use `theme`'s colours at once (plan board-themes D3, D7): the squares in
+   * place, the frame, the piece templates and every placed piece (model or
+   * placeholder); duel bodies are dropped and `sync()` rebuilds them from the
+   * recoloured templates. Parts not loaded yet pick the theme up when built.
+   */
+  setTheme(theme: BoardTheme): void {
+    this.theme = theme;
+    recolorBoard(this.tiles, theme);
+    if (this.frame) {
+      boardFrameMaterial(theme); // the frame colour's material sits behind in depth (#21)
+      toonify(this.frame, theme.frame);
+    }
+    const sideOf = (key: PieceKey) => key.split("_")[1] as Color;
+    for (const [key, tpl] of this.pieceTemplates ?? []) toonify(tpl, pieceColor(sideOf(key), theme));
+    for (const holder of this.pieces.children) {
+      const key = holder.userData.pieceKey as PieceKey | undefined;
+      if (key) toonify(holder, pieceColor(sideOf(key), theme));
+    }
+    this.dropBodies();
   }
 
   /** The settings' first-person field of view (plan interface D5); the board view keeps BASE_FOV. */

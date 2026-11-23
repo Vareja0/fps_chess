@@ -77,7 +77,9 @@ device. The default theme looks exactly like today.
     (`material.color.setHex`); it never builds new materials (which would bring outlines back).
   - `Scene`: the `theme` field is declared and initialised (Crypt) before the `tiles` field initialiser,
     which becomes `buildBoard(this.theme)`.
-  - `recolor(obj, color)` swaps every mesh's material under `obj` to `toonMaterial(color)` (as `toonify`).
+  - Recolouring an object swaps every mesh's material under it to `toonMaterial(color)`: that is
+    `toonify(obj, color)` itself (implementation note: no separate `recolor`; T9 tests `toonify` on
+    meshes that already had another colour).
   - `Scene.setTheme(theme)`: keeps `this.theme`; `recolorBoard` on the tiles; for the frame,
     `boardFrameMaterial(theme)` (pushes the cached frame-colour material back in depth, as today's call
     does) then `recolor(frame, theme.frame)`; each piece template and each placed piece holder is

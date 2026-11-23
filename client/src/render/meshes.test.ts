@@ -11,6 +11,7 @@ import {
   duelBody,
   kickOffset,
   pieceColor,
+  recolorBoard,
   reloadPose,
   weaponMesh,
   weaponModelSize,
@@ -26,7 +27,7 @@ import {
 import { HITBOX_HEIGHT } from "../game/aim";
 import type { Arena } from "../net/protocol";
 import { HIGHLIGHT, PALETTE } from "./palette";
-import { toonMaterial } from "./toon";
+import { toonify, toonMaterial } from "./toon";
 import { themeById } from "./theme";
 
 const CRYPT = themeById("crypt");
@@ -443,5 +444,36 @@ describe("board themes in the meshes (plan board-themes T6, T7)", () => {
     expect(tile(0).color.getHex()).toBe(0x739552); // a1, dark
     expect(tile(1).color.getHex()).toBe(0xebecd0); // b1, light
     expect(board.userData.tileMaterials).toEqual({ light: tile(1), dark: tile(0) });
+  });
+});
+
+describe("recolouring (plan board-themes T8, T9)", () => {
+  test("T8 a board is recoloured in place: same materials, still not outlined and behind in depth", () => {
+    const board = buildBoard(CRYPT);
+    const { light, dark } = board.userData.tileMaterials as { light: THREE.MeshToonMaterial; dark: THREE.MeshToonMaterial };
+    recolorBoard(board, themeById("forest"));
+    const tile = (i: number) => (board.children[i] as THREE.Mesh).material as THREE.MeshToonMaterial;
+    expect(tile(0)).toBe(dark);
+    expect(tile(1)).toBe(light);
+    expect(dark.color.getHex()).toBe(0x364c3d);
+    expect(light.color.getHex()).toBe(0x39734d);
+    for (const m of [light, dark]) {
+      expect(m.userData.outlineParameters).toEqual({ visible: false });
+      expect(m.polygonOffset).toBe(true);
+    }
+  });
+
+  test("T9 toonify recolours: every mesh under an object gets the toon material of the new colour", () => {
+    const group = new THREE.Group().add(
+      new THREE.Mesh(new THREE.BoxGeometry(), toonMaterial(0x111111)),
+      new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(), toonMaterial(0x222222))),
+    );
+    toonify(group, 0xabcdef);
+    const meshes: THREE.Mesh[] = [];
+    group.traverse((o) => {
+      if (o instanceof THREE.Mesh) meshes.push(o);
+    });
+    expect(meshes).toHaveLength(2);
+    for (const m of meshes) expect(m.material).toBe(toonMaterial(0xabcdef));
   });
 });
