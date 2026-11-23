@@ -1,6 +1,7 @@
 // Local player settings (plan interface D5): mouse sensitivity, invert Y,
-// field of view, volume, and the **Board theme** (plan board-themes D5). Stored in the browser, validated per field on load
-// so corrupt or edited storage can never produce garbage in the game.
+// field of view, volume, and the **Board theme** (plan board-themes D5).
+// Stored in the browser, validated per field on load so corrupt or edited
+// storage can never produce garbage in the game.
 import { DEFAULT_THEME_ID, themeById, type ThemeId } from "../render/theme";
 
 export interface Settings {

@@ -101,6 +101,14 @@ export function recolorBoard(board: THREE.Object3D, theme: BoardTheme): void {
   dark.color.setHex(theme.darkSquare);
 }
 
+/**
+ * Recolour a piece (a template, or a holder with a model or placeholder) in
+ * `theme`, its side read from its `<kind>_<color>` key (plan board-themes D7).
+ */
+export function recolorPiece(obj: THREE.Object3D, key: `${PieceKind}_${Color}`, theme: BoardTheme): void {
+  toonify(obj, pieceColor(key.split("_")[1] as Color, theme));
+}
+
 /** Shown while the chess set loads, or if it fails to. */
 export function placeholderPiece(kind: PieceKind, color: Color, theme: BoardTheme): THREE.Object3D {
   let geo = placeholderGeometry.get(kind);

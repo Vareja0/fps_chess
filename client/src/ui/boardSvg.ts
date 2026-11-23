@@ -11,7 +11,7 @@ function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<strin
   return el;
 }
 
-/** Outlines and shadows: fixed in every theme (the game's outline colour). */
+/** Outlines and shadows: fixed in every theme; mirrors `PALETTE.outline` (this module stays Three.js-free). */
 const LINE = "#050408";
 
 /**

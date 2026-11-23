@@ -22,6 +22,7 @@ import {
   placeholderPiece,
   boardFrameMaterial,
   recolorBoard,
+  recolorPiece,
   applyBodyPose,
   duelBody,
   kickOffset,
@@ -97,9 +98,9 @@ export class GameScene {
   private raycaster = new THREE.Raycaster();
   private boardPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private pieceTemplates: Map<PieceKey, THREE.Object3D> | null = null;
-  /** The squares: flat toon tiles; hidden while in first person (arena D6). */
   /** The **Board theme** in use (plan board-themes D7); set before the tiles are built. */
   private theme: BoardTheme = themeById(DEFAULT_THEME_ID);
+  /** The squares: flat toon tiles; hidden while in first person (arena D6). */
   private tiles: THREE.Object3D = buildBoard(this.theme);
   /** The model board's slab and frame; hidden while in first person. */
   private frame: THREE.Object3D | null = null;
@@ -208,11 +209,10 @@ export class GameScene {
       boardFrameMaterial(theme); // the frame colour's material sits behind in depth (#21)
       toonify(this.frame, theme.frame);
     }
-    const sideOf = (key: PieceKey) => key.split("_")[1] as Color;
-    for (const [key, tpl] of this.pieceTemplates ?? []) toonify(tpl, pieceColor(sideOf(key), theme));
+    for (const [key, tpl] of this.pieceTemplates ?? []) recolorPiece(tpl, key, theme);
     for (const holder of this.pieces.children) {
       const key = holder.userData.pieceKey as PieceKey | undefined;
-      if (key) toonify(holder, pieceColor(sideOf(key), theme));
+      if (key) recolorPiece(holder, key, theme);
     }
     this.dropBodies();
   }

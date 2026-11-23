@@ -217,7 +217,6 @@ export class Menu {
     byId("m-rating").textContent = account ? `Rating ${account.rating}` : "";
   }
 
-  /** One chip per preset, grouped under its category (plan time-controls D10). */
   /** One button per **Board theme** with its name and a 2×2 swatch (plan board-themes D4). */
   private buildThemes(): void {
     const row = byId("set-theme");
@@ -270,6 +269,7 @@ export class Menu {
     byId("m-board").replaceChildren(boardSvg(this.boardFlipped, themeById(this.theme)));
   }
 
+  /** One chip per preset, grouped under its category (plan time-controls D10). */
   private buildPicker(): void {
     const groups = new Map<Category, HTMLElement>();
     for (const tc of TIME_CONTROLS) {

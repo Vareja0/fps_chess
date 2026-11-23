@@ -12,6 +12,7 @@ import {
   kickOffset,
   pieceColor,
   recolorBoard,
+  recolorPiece,
   reloadPose,
   weaponMesh,
   weaponModelSize,
@@ -475,5 +476,24 @@ describe("recolouring (plan board-themes T8, T9)", () => {
     });
     expect(meshes).toHaveLength(2);
     for (const m of meshes) expect(m.material).toBe(toonMaterial(0xabcdef));
+  });
+});
+
+describe("recolouring pieces (plan board-themes D7)", () => {
+  test("a piece takes its side's colour from its key: a placeholder and a model alike", () => {
+    const green = themeById("green");
+    const placeholder = new THREE.Group().add(placeholderPiece("rook", "black", CRYPT));
+    recolorPiece(placeholder, "rook_black", green);
+    const model = new THREE.Group().add(new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(), toonMaterial(CRYPT.whitePiece))));
+    recolorPiece(model, "queen_white", green);
+    const materials = (o: THREE.Object3D) => {
+      const out: THREE.Material[] = [];
+      o.traverse((n) => {
+        if (n instanceof THREE.Mesh) out.push(n.material as THREE.Material);
+      });
+      return out;
+    };
+    expect(materials(placeholder)).toEqual([toonMaterial(green.blackPiece)]);
+    expect(materials(model)).toEqual([toonMaterial(green.whitePiece)]);
   });
 });
