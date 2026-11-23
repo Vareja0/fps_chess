@@ -608,13 +608,15 @@ impl Match {
     }
 
     /// An away seat whose budget ran out forfeits; a running duel is
-    /// discarded (D1, D11).
+    /// discarded (D1, D11). With the opponent away too, nobody is left to
+    /// win: no result (D5).
     fn check_budget(&self, now: Instant) -> Flow {
         let expired = self
             .clients
             .values()
             .find(|c| c.budget_deadline().is_some_and(|at| now >= at));
         match expired {
+            Some(c) if self.away(c.side.opposite()) => Flow::End(None),
             Some(c) => Flow::End(Some(win_for(c.side.opposite(), ResultReason::OpponentLeft))),
             None => Flow::Continue,
         }

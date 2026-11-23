@@ -2888,3 +2888,68 @@ fn a_duel_cut_short_by_a_budget_forfeit_is_not_recorded() {
     assert_eq!(result, left(Color::Black));
     assert!(m.finished(result, chrono::Utc::now()).duels.is_empty());
 }
+
+/// Only states may be queued: no `MatchEnded` was sent (plan reconnect D5).
+fn no_match_ended(rx: &mut Rx) {
+    while let Ok(event) = rx.try_recv() {
+        assert!(
+            matches!(
+                event,
+                SessionEvent::ToClient(
+                    ServerMessage::MatchState { .. } | ServerMessage::Snapshot { .. }
+                )
+            ),
+            "no match_ended may be sent"
+        );
+    }
+}
+
+// S10, S10b: both away; the first budget to run out ends the match with no result.
+#[tokio::test(start_paused = true)]
+async fn when_both_are_away_the_first_budget_out_ends_the_match_with_no_result() {
+    let (h, mut rw, mut rb) = start_both().await;
+    h.send(leave("w")).await.unwrap();
+    next_state(&mut rb).await;
+    advance(Duration::from_secs(50)).await;
+    h.send(leave("b")).await.unwrap();
+    for _ in 0..3 {
+        tokio::task::yield_now().await;
+    }
+    advance(Duration::from_millis(9_999)).await;
+    tokio::task::yield_now().await;
+    assert!(!h.is_closed(), "white still has 1 ms");
+    advance(Duration::from_millis(1)).await;
+    expect_stopped(&h).await;
+    no_match_ended(&mut rw);
+    no_match_ended(&mut rb);
+}
+
+// S17: both leave at once: no result at 60 s.
+#[tokio::test(start_paused = true)]
+async fn when_both_leave_at_once_the_match_ends_with_no_result() {
+    let (h, mut rw, mut rb) = start_both().await;
+    h.send(leave("w")).await.unwrap();
+    h.send(leave("b")).await.unwrap();
+    for _ in 0..3 {
+        tokio::task::yield_now().await;
+    }
+    advance(AWAY_BUDGET).await;
+    expect_stopped(&h).await;
+    no_match_ended(&mut rw);
+    no_match_ended(&mut rb);
+}
+
+// D5 in a sync test: the result is none, so nothing is recorded.
+#[test]
+fn both_away_at_a_budget_expiry_is_no_result() {
+    let (white, _rw) = seat("w", "alice");
+    let (black, _rb) = seat("b", "bob");
+    let mut m = Match::new("m1".into(), white, black);
+    let t0 = Instant::now();
+    assert!(matches!(m.handle(leave("w"), t0), Flow::Continue));
+    assert!(matches!(
+        m.handle(leave("b"), t0 + Duration::from_secs(50)),
+        Flow::Continue
+    ));
+    assert!(matches!(m.before(t0 + AWAY_BUDGET), Flow::End(None)));
+}
