@@ -16,6 +16,7 @@ import {
   accountRecordText,
   elapsedText,
   historyRow,
+  homeTiles,
   memberSinceText,
   playedText,
   winRateText,
@@ -68,13 +69,12 @@ export class Menu {
   private readyAccount = byId("ready-account");
   private readyUser = byId("ready-user");
   private guestBelow = byId("m-guest-below");
-  private homeStats = byId("home-stats");
-  private homeName = byId("home-name");
+  private home = byId("m-home");
   private homeRating = byId("home-rating");
   private homeRecord = byId("home-record");
+  private homeWinRate = byId("home-winrate");
   private homePlayed = byId("home-played");
   private homeStatsNote = byId("home-stats-note");
-  private homeRecentBox = byId("home-recent-box");
   private homeRecentStatus = byId("home-recent-status");
   private homeRecent = byId("home-recent");
   private profileName = byId("profile-name");
@@ -268,7 +268,7 @@ export class Menu {
   private layoutAccount(account: AccountSummary | null, before: AccountSummary | null): void {
     const guest = account === null;
     for (const el of [this.guest, this.guestBelow]) el.classList.toggle("hidden", !guest);
-    for (const el of [this.homeStats, this.homeRecentBox, this.readyAccount]) el.classList.toggle("hidden", guest);
+    for (const el of [this.home, this.readyAccount]) el.classList.toggle("hidden", guest);
     this.readyUser.textContent = account?.username ?? "";
     this.menu.classList.toggle("account", !guest);
     // Logged in just now: the password is done with (plan client-flow D9).
@@ -299,24 +299,14 @@ export class Menu {
     this.status.style.visibility = screen === null ? "" : "hidden";
   }
 
-  /** Home's stats: the cached summary while loading or on error (with the reason), else the fresh ones (player-hub D6, D10, D11). */
+  /** Home's four tiles (plan menu-redesign D13): fresh, or the cached summary while loading or on error. */
   private renderHomeStats(stats: Half<Profile>, cached: AccountSummary): void {
-    if (stats.state === "ok") {
-      const p = stats.value;
-      this.homeName.textContent = p.username;
-      this.homeRating.textContent = `Rating ${p.rating}`;
-      this.homeRecord.textContent = accountRecordText(p);
-      this.homePlayed.textContent = `${playedText(p.matches_played)} · ${winRateText(p)} win rate`;
-      this.homeStatsNote.textContent = "";
-      return;
-    }
-    if (stats.state === "loading") {
-      this.homeName.textContent = cached.username;
-      this.homeRating.textContent = `Rating ${cached.rating}`;
-      this.homeRecord.textContent = "—";
-      this.homePlayed.textContent = `${playedText(cached.matches_played)} · — win rate`;
-    }
-    this.homeStatsNote.textContent = stats.state === "error" ? stats.text : "";
+    const t = homeTiles(stats, cached);
+    this.homeRating.textContent = t.rating;
+    this.homeRecord.textContent = t.record;
+    this.homeWinRate.textContent = t.winRate;
+    this.homePlayed.textContent = t.played;
+    this.homeStatsNote.textContent = t.note;
   }
 
   /** A match list (Home's last matches, the History screen): loading, rows, or its error. */
