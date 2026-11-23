@@ -27,7 +27,8 @@ menu function of today stays reachable.
   - **CSS scoping**: every new menu element uses the class `m-screen` (not `.screen`/`.page`/`.panel`),
     and all new rules are written under `.m-screen` (or `#gameover`). Tokens are `--m-*` on `:root`. The
     global `button` rule (cut corners) is reset inside `.m-screen` (`clip-path: none; border-left: 0;
-    text-transform: none; letter-spacing: normal; min-width: 0`). The game-over modal is restyled by id
+    text-transform: none; letter-spacing: normal; min-width: 0`). The splash and rejoining cards carry
+    `m-screen` too, and `#gameover` gets the same reset, so their buttons look like the menu's. The game-over modal is restyled by id
     (`#gameover .box`), so the promotion modal (also `.modal`) is untouched. The old `.screen` rules stay
     for the in-match elements that still use them.
 - **D1b Shell**: one menu container `#m-root` (class `m-screen`, `position: fixed; inset: 0`, its own
@@ -54,8 +55,10 @@ menu function of today stays reachable.
     login is busy (the field just gets focus). Checked by hand (M2).
   - One breakpoint, **800 px**: below it the nav wraps under the wordmark and the Play page's columns
     stack.
-  - **Locked while searching** (D6): the wordmark, every nav item, Log in / Log out and the footer links
-    are disabled (`openPage` is ignored by the flow then anyway; disabled shows it).
+  - **Locked while searching** (D6): the wordmark, every nav item, Log in / Log out and the footer link
+    are disabled. All of them are `<button>` elements (the wordmark and the footer's "New here? Learn the
+    basics", which dispatches `openPage howto`, included), so `disabled` applies. The flow already ignores
+    `openPage` and `logout` outside the `menu` stage; disabling shows it.
 - **D3 Play page**: title block (eyebrow "A DIFFERENT KIND OF CHESS", headline, subline, D10), then two
   columns: the **Board preview** (left) and the **Ready card** (right, 320 px).
   - **Ready card**: heading "Ready to play?" and "One game. All the action."; a guest's **Display name**
@@ -85,7 +88,9 @@ menu function of today stays reachable.
   - **Splash**: covers the game (as today): a centred menu-style card ("vs <opponent>" text from
     `view.splash`) on the plain menu background (`--m-bg`); no Header.
   - **Rejoining**: does not cover the game (as today, on purpose: the frozen match stays behind it): a
-    centred menu-style card over a translucent dark backdrop; no Header.
+    centred menu-style card over a translucent dark backdrop; no Header. The in-match `#status` line stays
+    hidden under it, as under every screen (`showOnly` keeps hiding `#status` whenever the screen is not
+    `null`).
   - **Game over** (`#gameover`, a modal over the game): the same content and buttons, menu card style.
 - **D7 Settings**: the game's four settings in the design's style, labels kept: Mouse sensitivity (slider
   0.2–2, step 0.05, value `1.00×`), Field of view (slider 60–100, `75°`), Invert Y (toggle), Volume
@@ -99,17 +104,20 @@ menu function of today stays reachable.
   - Projection of board coordinates (col, row in 0..8): `x = 370 + (c - r) * 37`, `y = 135 + (c + r) * 19`.
     Flipped, `(c, r)` becomes `(8 - c, 8 - r)` before projecting: the board turns 180° through the
     projection (pieces stay upright; not a CSS rotate).
-  - Square `(col, row)`: its four corners in the order top, right, bottom, left (screen), i.e. the
-    projected `(c, r)`, `(c + 1, r)`, `(c + 1, r + 1)`, `(c, r + 1)`; `dark` when `(col + row)` is odd
+  - Square `(col, row)`: its four corners, the projections of `(c, r)`, `(c + 1, r)`, `(c + 1, r + 1)`,
+    `(c, r + 1)` in that order (after the flip, so a flipped square's first point is the screen bottom;
+    the order is not tied to the screen). Exact numbers (the constants make every point an integer or a
+    half), compared with `toEqual`; `dark` when `(col + row)` is odd
     (drawn in the dark colour). `PieceKind` from `../net/protocol`.
   - Pieces: black on rows 0 (back row) and 1 (pawns), white on rows 6 (pawns) and 7 (back row), so
     unflipped white is nearest the viewer (largest `y`). Back rows in col order rook, knight, bishop,
     queen, king, bishop, knight, rook. A piece stands at its square's centre `(col + .5, row + .5)`.
     Heights: pawn 31, rook / knight / bishop 49, queen / king 62. Pieces are returned back to front
     (ascending `y`, ties by ascending `x`). "White nearest the viewer" holds unflipped only.
-  - Drawing (`menu.ts`, not tested): squares light `#c5c9a7` / dark `#627a4c`, a base edge and soft
-    shadow, each piece a simple silhouette by kind (base ellipse, body, a head shape per kind) in light or
-    dark gradients. Written fresh, not copied from the export.
+  - Drawing (`menu.ts`, not tested): squares light `#c5c9a7` / dark `#627a4c`, a base edge and a soft
+    shadow; each piece one SVG path per kind (a base, a body, a head that tells the kind apart) filled
+    flat light `#e8e5cf` or dark `#3c4337` with a thin outline. Gradients are left for later. Written
+    fresh, not copied from the export.
   - The turn button toggles `flipped` (local UI state, not in the flow). Captions: "The board" with "Plan
     here. Fight in first person." `role="img"`, `aria-label="Chess board preview"`.
 - **D9 Stack**: vanilla TS + plain CSS in `index.html`; tokens `--m-bg #302e2b`, `--m-header #292824`,
@@ -147,9 +155,12 @@ menu function of today stays reachable.
 - **D16 Name kept on Cancel**: `play` persists the valid name and the return to `menu` re-prefills it
   (`enterMenu(true)` → `prefill`); `openPage menu` from another page (`enterMenu(false)`) keeps the field
   as typed but re-fetches Home for an account. Unchanged flow behaviour, relied on by M2/M3.
-- **D17 Pending Log in focus**: the flag is cleared by the first render after it is set, whatever the
-  screen (focus happens only if that render shows the guest `menu`), so an ignored dispatch never leaves
-  it set.
+- **D17 Pending Log in focus**: `main.ts` renders synchronously at the end of every `dispatch`, so the
+  render right after Log in's `openPage` is the one that shows the page. The rule is a pure function in
+  `hub.ts`, `loginFocus(pending: boolean, screen: Screen, account: AccountSummary | null): boolean` (focus
+  now?): true only when `pending` and `screen === "menu"` and no account. `menu.ts` calls it in every
+  render and then clears the flag whatever it returned, so an ignored dispatch never leaves it set. A
+  guest already on the Play page focuses at once without dispatching.
 - **D18 Header rating**: `view.account.rating` is the cached summary; it refreshes when Home's profile
   answers (flow `cacheProfile`), so right after a match it may lag until Home is fetched. Accepted.
 - **D19 Settings ids**: the existing `set-sens`, `set-fov`, `set-invert`, `set-vol` (and `-val`) ids are
@@ -172,6 +183,7 @@ menu function of today stays reachable.
 - **H3** `header("matchmaking", null)` and with an account → visible, current `"play"`, locked true.
 - **H4** `header("splash" | "rejoining" | null, any)` → `{ visible: false, items: [], current: null, locked: false }`.
 - **H5** `header("howto" | "settings" | "history", account)` → current is that page.
+- **H4** is tested with both `null` and an account.
 - **H8** `header("profile" | "history", null)` (a guest on an account page: only for an instant before the
   flow's own guard) → visible, the guest items, current `null`, locked false.
 - Not visible always means `items: []` and `current: null`.
@@ -201,6 +213,14 @@ summary `{ rating 1200, matches_played 9, matches_won 5 }`:
 - **T2** loading → `{ rating: "1200", record: "—", winRate: "—", played: "9", note: "" }` (the summary has
   no draws, so no record).
 - **T3** error `"Couldn't load"` → as T2 with `note: "Couldn't load"`.
+- **T4** ok with no matches (`{ rating 1200, 0, 0, 0 }`) → `{ rating: "1200", record: "0 W · 0 L · 0 D",
+  winRate: "—", played: "0", note: "" }`.
+
+`client/src/ui/hub.ts` → the Log in focus rule:
+
+- **L1** `loginFocus(true, "menu", null)` → true.
+- **L2** `loginFocus(true, "howto", null)` → false; `loginFocus(true, "menu", account)` → false.
+- **L3** `loginFocus(false, "menu", null)` → false.
 
 Manual checks (M):
 
@@ -249,21 +269,27 @@ Manual checks (M):
 ## Slices
 
 Every slice ends with the client building, the tests green, and every menu page reachable and usable.
+Old menu elements stay in place until the slice that replaces them, and each slice deletes what it
+replaces (listed).
 
-1. Header model: `header()`, `page()` (H1–H8), pure; nothing uses them yet. `coversGame` gets its literal
-   list (H7).
-2. Board preview geometry (B1–B5); Home tiles (T1–T3).
-3. **3a** additive: tokens, font link, `#m-root` shell CSS, the Header (unlocked) and footer markup;
-   `menu.ts` renders the Header from `header()`; `showing()` from the view (D15). **3b** move: the five
-   pages become sections inside `#m-root` with today's content; the old bar and its padding are removed
-   (D14). The old `#matchmaking`, `#splash`, `#rejoining` overlays stay as they are for now.
-4. Ready card for guests **and accounts** (name field or read-only username, chips, Enter arena, note),
-   title block; `layoutAccount` rewritten for the new guest / account parts (M2).
+1. Pure: `header()`, `page()` (H1–H8), `loginFocus()` (L1–L3); `coversGame` gets its literal list (H7).
+   Nothing uses them yet.
+2. Pure: Board preview geometry (B1–B5); Home tiles (T1–T4).
+3. **The shell** (one slice): tokens, font link, `#m-root` with the Header (unlocked) and footer; the five
+   pages become sections inside it, content unchanged (old markup, restyled only enough to sit in the
+   column: the old `.screen` centring and padding are not applied to sections). `showing()` from the view
+   (D15). Deleted: `#hub-bar`, `#hub-play`, the guest How to play / Settings buttons, the bar CSS and JS
+   (D14). **Interim** until slice 8: `#m-root` is hidden for `matchmaking`, `splash` and `rejoining`, and
+   the old `#matchmaking`, `#splash`, `#rejoining` overlays work unchanged; the Header is never locked yet.
+4. Ready card for guests and accounts (name field or read-only username, chips, Enter arena, note) and
+   the title block; `layoutAccount` rewritten. Deleted: the old name field, picker and Play button (M2).
 5. Board preview drawn and turnable (M1).
-6. Guest cards below the columns: steps, Save your progress, Header Log in focus (M1, M2).
-7. Home for accounts: tiles and last matches (M6 partial).
-8. Searching in the Ready card, Header and footer locked; `#matchmaking` removed (M3).
+6. Guest cards below the columns: steps, Save your progress, Header Log in focus (M1, M2). Deleted: the
+   old login form and nudge.
+7. Home for accounts: tiles and last matches (M6 partial). Deleted: the old `#home-*` blocks.
+8. Searching: `#m-root` now shows for `matchmaking` with the Ready card's searching state; Header and
+   footer locked. Deleted: `#matchmaking` (M3).
 9. Splash, rejoining and game-over styles (M4, M5, M8).
 10. How to play and Settings pages with Restore defaults (M7).
 11. Profile and History pages (M6).
-12. Docs.
+12. Docs: `CLAUDE.md` and `AGENTS.md` (both, identical: check with `diff`).
