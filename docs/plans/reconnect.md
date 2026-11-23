@@ -1,5 +1,8 @@
 # Reconnect to a running match (#15)
 
+(The issue's title says "reconnect"; the domain term is **Rejoin**. `REJOIN_WINDOW_MS` is the client-side
+limit on rejoin attempts, not a domain term.)
+
 Glossary: **Away** (widened), **Away budget** (new), **Rejoin** (widened), **Forfeit**, **Grace period**,
 **Time limit**, **Client stage**. ADRs: ADR-0006 (rejoin by per-match token; amended here: the whole match,
 not duel-only), ADR-0001 (server authoritative). Design: `docs/game-design.md` § Disconnects.
@@ -23,7 +26,6 @@ forfeits the game" and "During the chess phase the disconnected player's clock k
 
 - Abuse: abandoning a match (away up to 60 s) and queueing another meanwhile; an away seat losing every
   capture duel only after the present player waits out its 15 s grace. Both possible; not handled here.
-- A stalled session (`Failure::Full`) in a duel: unchanged, still an immediate forfeit (D7).
 
 - Account-based rejoin (another tab, another device without the token).
 - A stalled session (its send buffer full) stays an immediate forfeit (D7).
@@ -84,6 +86,15 @@ forfeits the game" and "During the chess phase the disconnected player's clock k
   `rejoin_rejected` or the match ending stops it sooner. Accepted: the window is per drop, while the
   server's budget is cumulative, so on a second drop the client may keep trying after the server has
   forfeited it; the server's answer (`rejoin_rejected`, the token gone) ends the stage.
+- **D5d Driving the duel from the match** (slice 2a): `Match::away()`, `broadcast_state`, `state_for`, the
+  snapshot loop and `end_duel`'s `DuelEnded` gate all read `Client.away_since`, not `duel.is_away`.
+  `duel.away(side, now)` is called with the current instant (on going away during a duel, and at a duel's
+  start for a seat already away: its grace runs from the duel's start, D3), while the budget maths (D5c)
+  always uses `Client.away_since`. `Match::rejoin` decides takeover (`Replaced`) vs return from the Client
+  flag: no `Replaced` to an away seat (its channel is closed). The old `Due::Abandoned` handling
+  (`remove(vec![side])` after `end_duel`) is deleted; the away loser keeps its seat in `clients`. Until
+  slice 5, a budget expiry ends the match with a win for the opponent; slice 5 adds D5 (no result when the
+  opponent is also away).
 - **D11 Budget forfeit inside a duel**: the match ends at once (`opponent_left` for the present side;
   with both away, D5); the unfinished duel is discarded: no `duel_ended`, no duel record, as a resignation
   during a duel today. The forfeit builds `win_for(opponent, OpponentLeft)` itself (not through `remove`).
@@ -96,7 +107,10 @@ forfeits the game" and "During the chess phase the disconnected player's clock k
   rejoin arrives wins: the match ends and the rejoin finds no match (`rejoin_rejected`).
 - **D15 Client after a chess-phase rejoin**: `match_started` while rejoining shows the splash, then the board
   view on its timer, then the chess state as usual (no wait for a duel). `socketClosed` loses its `inDuel`
-  field: in the splash or the match a closed socket always goes to rejoining (main.ts stops computing it).
+  field (only that one: `main.ts`'s `inDuel` for `frameFor` stays): in the splash or the match a closed
+  socket always goes to rejoining. `rejoined` is still set by a `match_started` while rejoining and still
+  cleared at the match's end; it no longer gates `socketClosed` (it stays for the splash's D17c handling).
+  The gateway (`session.rs`) needs no change: `Rejoin` from `Idle` is already phase-blind.
   A failed rejoin keeps `rejoinFailedText()` ("Could not rejoin the match"), neutral about the result.
 - **D10 Rounding**: `opponent_away_ms` is the budget left in whole ms, rounded down (`as_millis`).
 
@@ -114,7 +128,8 @@ Server (`server/src/game/tests.rs`, paused time; "leaves" = `MatchCommand::Leave
 - **S5** White leaves in the chess phase, rejoins after 10 s with its token → it gets `Assigned`,
   `match_started` (same side, same token) and a `match_state`; black gets a state with
   `opponent_away_ms = null`. Then white leaves again and stays away → black wins after 50 s more, not 60.
-- **S6** A rejoin onto a still-seated chess-phase session takes it over: the old session gets `Replaced`.
+- **S6** A rejoin onto a still-seated chess-phase session takes it over: the old session gets `Replaced`;
+  a rejoin by an away seat sends no `Replaced`.
 - **S7** White leaves at t0 (black to move, a capture available); black captures at t0 → the duel starts
   with white away: black's duel state has `waiting_for = white`; at t0 + 15 s white loses the duel, the
   match goes back to the chess phase and does **not** end; black gets `duel_ended` then the chess state
@@ -141,6 +156,11 @@ Server (`server/src/game/tests.rs`, paused time; "leaves" = `MatchCommand::Leave
   `opponent_left`) and the rejoin is rejected.
 - **S19** A second `Leave` for an already-away seat does not restart its budget: white leaves at t0, a
   second `Leave` with the same session id at t0 + 30 s → black still wins at t0 + 60 s.
+- **S21** Both graces expiring at the same instant (both leave together in a duel): the first seat in the
+  duel's seat order loses the duel (D4b tie-break).
+- **S22** The duel `grace_ms` field still carries the plain grace (not the min with the budget).
+- **S2a** (slice 2a, behaviour-neutral) a chess-phase `Leave` is still an immediate forfeit after the refactor
+  (the existing test stays green until 2b changes it).
 - **S20** Black's duel state while white is away in a duel carries `opponent_away_ms` (budget left).
 - **S11** A rejoin with an unknown token is rejected (kept); a rejoin with a valid token in the chess
   phase is now accepted (the existing test `a_rejoin_with_an_unknown_token_or_outside_a_duel_is_rejected`
@@ -199,16 +219,16 @@ Client:
 ## Slices
 
 1. Wire field `opponent_away_ms` on both sides (W1), always null.
-2a. Server refactor: `Client.away_since`/`away_used` own "away" (D5b, D13); the duel's seat state is driven
-   from it; behaviour unchanged, existing duel tests green.
+2a. Server refactor: `Client.away_since`/`away_used` own "away" (D5b, D5d, D13); the duel's seat state is
+   driven from it; behaviour unchanged, existing duel tests green (S2a).
 2b. Server: chess-phase away, `state_for` fills `opponent_away_ms` (both phases, D12), budget expiry
-   forfeits, run-loop wake (S1, S2, S3, S4, S12, S17, S19, S20).
-2c. Server: a duel started against an away seat marks it away (D3's start).
+   forfeits with a win for the opponent, run-loop wake (S1, S2, S3, S4, S12, S19).
+2c. Server: a duel started against an away seat marks it away (D3's start; S7's duel start, S20).
 3. Server: rejoin in any phase, the budget charged on every rejoin, duel or chess (S5, S6, S9, S11, S15,
    S16, S18).
 4. Server: duels and the budget — grace expiry no longer forfeits, both away in a duel (D4b), budget
-   expiring inside a duel discards it (S7, S8, S13, S14, S14b).
-5. Server: both away at a budget expiry (S10).
+   expiring inside a duel discards it (S7, S8, S13, S14, S14b, S21, S22).
+5. Server: both away at a budget expiry, D5 (S10, S17).
 6. Client: flow rejoins in either phase, `inDuel` gone, 60 s window (C1, C2, C4); status line and HUD
    countdown (C3, C5).
 7. Docs: game-design (the match-level no-result case is now D5 only), ADR-0006 (title, status, body),
