@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { blend, deltaE, HIGHLIGHT, PALETTE, TARGET_OPACITY, TILE_OPACITY } from "./palette";
-import { cssHex, DEFAULT_THEME_ID, THEMES, themeById } from "./theme";
+import { cssHex, DEFAULT_THEME_ID, THEMES, themeById, uiVars } from "./theme";
 
 describe("board themes (plan board-themes D1, T1–T3)", () => {
   test("T1 five themes in Settings order", () => {
@@ -64,5 +64,75 @@ describe.each(THEMES)("$name stays readable", (t) => {
 
   test("the frame colour is none of the piece or square colours (its depth offset stays on the frame)", () => {
     expect([t.whitePiece, t.blackPiece, t.lightSquare, t.darkSquare]).not.toContain(t.frame);
+  });
+});
+
+/** WCAG 2 contrast ratio between two `0xRRGGBB` colours. */
+function contrast(a: number, b: number): number {
+  const lum = (c: number) => {
+    const [r, g, bl] = [16, 8, 0].map((s) => {
+      const v = ((c >> s) & 0xff) / 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+describe("UI colours (plan board-themes D11, U1)", () => {
+  test("U1 every theme has all 15 UI colours; Crypt's are today's", () => {
+    for (const t of THEMES) expect(Object.keys(t.ui)).toHaveLength(15);
+    expect(themeById("crypt").ui).toEqual({
+      bg: 0x0b0a10, panel: 0x15121c, panel2: 0x1f1a29, line: 0x3a3349, text: 0xe6e0ee, muted: 0x9a90ad,
+      accent: 0xff2a4a, accentHi: 0xff5068, accentInk: 0x050408, accentEdge: 0xa3142c, focus: 0x2ad8ff,
+      hover: 0x2a1f2e, field: 0x0e0c14, sideWhite: 0xd8cfbd, sideBlack: 0x6e2a3a,
+    });
+  });
+});
+
+// U2 (D12): every theme's UI stays readable.
+describe.each(THEMES)("$name UI stays readable", ({ ui }) => {
+  test("text and muted text on every surface ≥ 4.5:1", () => {
+    for (const fg of [ui.text, ui.muted]) {
+      for (const bg of [ui.bg, ui.panel, ui.panel2, ui.hover, ui.field]) {
+        expect(contrast(fg, bg), `${fg.toString(16)} on ${bg.toString(16)}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  test("button text on the action colour ≥ 4.5:1; the action on the background ≥ 3:1", () => {
+    expect(contrast(ui.accentInk, ui.accent)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(ui.accentInk, ui.accentHi)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(ui.accent, ui.bg)).toBeGreaterThanOrEqual(3);
+  });
+
+  test("the selection colour stands out on the panels ≥ 3:1", () => {
+    for (const bg of [ui.panel, ui.panel2]) expect(contrast(ui.focus, bg)).toBeGreaterThanOrEqual(3);
+  });
+
+  test("the UI side colours read on the panels and against each other (ΔE ≥ 30)", () => {
+    for (const side of [ui.sideWhite, ui.sideBlack]) {
+      for (const bg of [ui.panel, ui.panel2]) expect(deltaE(side, bg)).toBeGreaterThanOrEqual(30);
+    }
+    expect(deltaE(ui.sideWhite, ui.sideBlack)).toBeGreaterThanOrEqual(30);
+  });
+});
+
+describe("uiVars (plan board-themes D11, U3)", () => {
+  test("U3 the 26 CSS variables of the mapping, from the theme's UI colours", () => {
+    const vars = uiVars(themeById("green"));
+    expect(Object.keys(vars).sort()).toEqual(
+      [
+        "--bg", "--m-bg", "--panel", "--m-header", "--m-card", "--panel-2", "--m-card-2", "--line", "--m-line",
+        "--text", "--m-text", "--muted", "--m-muted", "--accent", "--m-accent", "--m-accent-hi", "--m-accent-ink",
+        "--m-accent-edge", "--accent-2", "--m-focus", "--m-eyebrow", "--hover", "--input-bg", "--m-field",
+        "--side-white", "--side-black",
+      ].sort(),
+    );
+    expect([vars["--bg"], vars["--m-bg"]]).toEqual(["#312e2b", "#312e2b"]);
+    expect([vars["--accent"], vars["--m-accent"]]).toEqual(["#81b64c", "#81b64c"]);
+    expect([vars["--accent-2"], vars["--m-focus"], vars["--m-eyebrow"]]).toEqual(["#f6e65a", "#f6e65a", "#f6e65a"]);
+    expect([vars["--m-accent-hi"], vars["--m-accent-edge"], vars["--side-black"]]).toEqual(["#95c95f", "#5d8a32", "#8b8987"]);
   });
 });
