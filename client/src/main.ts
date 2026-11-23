@@ -27,7 +27,7 @@ import {
 } from "./game/selection";
 import { GameScene } from "./render/scene";
 import { pieceColor } from "./render/meshes";
-import { themeById } from "./render/theme";
+import { themeById, uiVars } from "./render/theme";
 import { Hud } from "./ui/hud";
 import { Menu } from "./ui/menu";
 import { traitHud, type DrawButtons } from "./ui/text";
@@ -174,7 +174,10 @@ function applySettings(next: Settings): void {
   settings = next;
   controls.configure(next);
   scene.setBaseFov(next.fov);
-  scene.setTheme(themeById(next.theme));
+  const theme = themeById(next.theme);
+  scene.setTheme(theme);
+  // The page's surface and brand colours follow the theme (plan board-themes D13).
+  for (const [name, value] of Object.entries(uiVars(theme))) document.documentElement.style.setProperty(name, value);
 }
 applySettings(settings);
 
