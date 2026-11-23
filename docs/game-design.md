@@ -197,15 +197,16 @@ Dashes and charges slide along walls and end when fully blocked; momentum after 
 
 ### Disconnects
 
-> Built (#7): the duel grace period, with rejoin by a per-match token (ADR-0006). Until #15, a disconnect in
-> the chess phase is still an immediate forfeit, so a duelist whose grace runs out loses the duel and then,
-> still absent, the match.
+> Built (#7, #15): the duel grace period, the 60 s away budget, and rejoin by a per-match token in any
+> phase (ADR-0006). Plan: `docs/plans/reconnect.md`.
 
 - **During a duel**: the duel pauses (time limit included) for a **15 s grace period**. If the player
   reconnects, the duel resumes; if not, they lose the duel. The 15 s is a budget per duelist per duel:
   time away is used up across all their disconnects in that duel. If both duelists are away when the first
-  grace runs out, the match ends with no result sent.
-- **Any disconnect** longer than **60 s** in total forfeits the game.
+  grace runs out, that duelist loses the duel and the match goes on.
+- **Any disconnect** longer than **60 s** in total forfeits the game (the **away budget**: one per player per
+  match, used up across every disconnect, chess phase and duels alike). If the opponent is away too when
+  it runs out, the match ends with no result.
 - During the chess phase the disconnected player's clock keeps running.
 
 ## Deferred
