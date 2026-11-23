@@ -5,9 +5,9 @@ import * as THREE from "three";
 import type { BodyPose } from "../game/bodyFeel";
 import type { Arena, Color, PieceKind, Square, WeaponKind } from "../net/protocol";
 import { SQUARE_SIZE } from "../net/protocol";
-import { HIGHLIGHT, PALETTE, TARGET_OPACITY, TILE_OPACITY } from "./palette";
+import { HIGHLIGHT, TARGET_OPACITY, TILE_OPACITY } from "./palette";
 import { toonify, toonMaterial } from "./toon";
-import type { BoardTheme } from "./theme";
+import { kitColor, type BoardTheme } from "./theme";
 import { HITBOX_HEIGHT } from "../game/aim";
 
 /** Tile tops sit this far above the model board's surface (y = 0). */
@@ -199,15 +199,17 @@ export function isWallBox(b: { min: number[]; max: number[] }): boolean {
   return b.max[0] - b.min[0] > 40 || b.max[2] - b.min[2] > 50;
 }
 
-export function buildArena(arena: Arena): THREE.Object3D {
+/** The box blockout of `arena` in `theme`'s arena colours (plan board-themes D18). */
+export function buildArena(arena: Arena, theme: BoardTheme): THREE.Object3D {
+  const { floor: floorColor, wall, cover } = theme.world;
   const group = new THREE.Group();
   group.userData.blockout = true; // its geometry is its own (`disposeBlockout`)
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 56), toonMaterial(PALETTE.arenaFloor));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 56), toonMaterial(floorColor));
   floor.rotation.x = -Math.PI / 2;
   group.add(floor);
   for (const b of arena.boxes) {
     const size: [number, number, number] = [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), toonMaterial(isWallBox(b) ? PALETTE.arenaWall : PALETTE.arenaCover));
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), toonMaterial(isWallBox(b) ? wall : cover));
     mesh.position.set((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
     group.add(mesh);
   }
@@ -230,24 +232,22 @@ export function arenaModelPath(name: string): string | null {
   return /^[a-z0-9_-]+$/.test(name) ? `arenas/${name}.glb` : null;
 }
 
-/** Floor tile seams: never outlined (noise), pulled forward so they never z-fight the slab. */
-let seamMaterial: THREE.MeshToonMaterial | null = null;
-function arenaSeamMaterial(): THREE.MeshToonMaterial {
-  if (!seamMaterial) {
-    seamMaterial = noOutline(toonMaterial(PALETTE.arenaSeam).clone());
-    seamMaterial.polygonOffset = true;
-    seamMaterial.polygonOffsetFactor = -1;
-    seamMaterial.polygonOffsetUnits = -1;
+/** Floor tile seams: never outlined (noise), pulled forward so they never z-fight the slab; one per colour. */
+const seamMaterials = new Map<number, THREE.MeshToonMaterial>();
+function arenaSeamMaterial(color: number): THREE.MeshToonMaterial {
+  let m = seamMaterials.get(color);
+  if (!m) {
+    m = noOutline(toonMaterial(color).clone());
+    m.polygonOffset = true;
+    m.polygonOffsetFactor = -1;
+    m.polygonOffsetUnits = -1;
+    seamMaterials.set(color, m);
   }
-  return seamMaterial;
+  return m;
 }
 
-const ARENA_ROLE_COLOR: Record<string, number> = {
-  floor: PALETTE.arenaFloor,
-  wall: PALETTE.arenaWall,
-  cover: PALETTE.arenaCover,
-  trim: PALETTE.arenaTrim,
-};
+/** The placeholder model's role-named materials and the theme colour each takes. */
+const ARENA_ROLES = ["floor", "wall", "cover", "trim"] as const;
 
 const glows = new Map<number, THREE.MeshBasicMaterial>();
 
@@ -261,14 +261,18 @@ function glowMaterial(color: number): THREE.MeshBasicMaterial {
   return m;
 }
 
-/** The toon material a loaded arena material becomes (arena-model D7, crypt-arena D6). */
-function arenaMaterial(loaded: THREE.Material): THREE.Material {
+/**
+ * The toon material a loaded arena material becomes in `theme` (arena-model D7, crypt-arena D6, plan
+ * board-themes D15b): roles take the theme's colours, kit colours lean toward its tint, emissive
+ * ones glow as authored.
+ */
+function arenaMaterial(loaded: THREE.Material, theme: BoardTheme): THREE.Material {
   const role = loaded.name;
-  if (role === "seam") return arenaSeamMaterial();
-  if (role in ARENA_ROLE_COLOR) return toonMaterial(ARENA_ROLE_COLOR[role]);
+  if (role === "seam") return arenaSeamMaterial(theme.world.seam);
+  if ((ARENA_ROLES as readonly string[]).includes(role)) return toonMaterial(theme.world[role as (typeof ARENA_ROLES)[number]]);
   const std = loaded as THREE.MeshStandardMaterial;
   if (std.emissive && std.emissive.getHex() !== 0) return glowMaterial(std.emissive.getHex());
-  return toonMaterial(std.color ? std.color.getHex() : PALETTE.arenaCover);
+  return toonMaterial(std.color ? kitColor(std.color.getHex(), theme) : theme.world.cover);
 }
 
 /**
@@ -278,12 +282,12 @@ function arenaMaterial(loaded: THREE.Material): THREE.Material {
  * emissive ones glow unlit. Node transforms and geometry are kept (meshopt
  * dequantisation; geometry stays shared with the loader cache).
  */
-export function buildArenaModel(root: THREE.Object3D): THREE.Object3D {
+export function buildArenaModel(root: THREE.Object3D, theme: BoardTheme): THREE.Object3D {
   const model = root.clone();
   model.traverse((node) => {
     if (!(node instanceof THREE.Mesh)) return;
     // One material per mesh: neither generator emits material arrays.
-    node.material = arenaMaterial(node.material as THREE.Material);
+    node.material = arenaMaterial(node.material as THREE.Material, theme);
   });
   return model;
 }
@@ -295,11 +299,24 @@ export function buildArenaModel(root: THREE.Object3D): THREE.Object3D {
  * and below the horizon. Unlit, unfogged, never outlined, drawn first without
  * writing depth, so it is only ever behind the scene.
  */
-export function skyDome(radius = 400): THREE.Mesh {
+export function skyDome(theme: BoardTheme, radius = 400): THREE.Mesh {
   const geometry = new THREE.SphereGeometry(radius, 32, 16);
+  const material = noOutline(
+    new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }),
+  );
+  const sky = new THREE.Mesh(geometry, material);
+  sky.renderOrder = -1;
+  paintSky(sky, theme);
+  return sky;
+}
+
+/** Colour a sky dome's vertices from `theme`'s horizon (and below) to its zenith, in place (D18). */
+export function paintSky(sky: THREE.Mesh, theme: BoardTheme): void {
+  const geometry = sky.geometry as THREE.SphereGeometry;
+  const radius = geometry.parameters.radius;
   const pos = geometry.getAttribute("position");
-  const top = new THREE.Color(PALETTE.skyTop);
-  const horizon = new THREE.Color(PALETTE.skyHorizon);
+  const top = new THREE.Color(theme.world.skyTop);
+  const horizon = new THREE.Color(theme.world.skyHorizon);
   const colors: number[] = [];
   const c = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
@@ -308,12 +325,6 @@ export function skyDome(radius = 400): THREE.Mesh {
     colors.push(c.r, c.g, c.b);
   }
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-  const material = noOutline(
-    new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }),
-  );
-  const sky = new THREE.Mesh(geometry, material);
-  sky.renderOrder = -1;
-  return sky;
 }
 
 // ---- first-person weapon model (plan: duel-view.md, D3) ----

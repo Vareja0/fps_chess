@@ -137,7 +137,7 @@ export class GameScene {
     // shadowless. Haze closes in, under a dark sky dome.
     this.scene.background = new THREE.Color(PALETTE.background);
     this.scene.fog = new THREE.Fog(PALETTE.background, 35, 130);
-    this.scene.add(skyDome());
+    this.scene.add(skyDome(this.theme));
     this.scene.add(new THREE.HemisphereLight(LIGHTS.skyFill, LIGHTS.groundFill, 0.7));
     const key = new THREE.DirectionalLight(LIGHTS.key, 2.2);
     key.position.set(12, 30, 8);
@@ -238,8 +238,8 @@ export class GameScene {
     if (arena.name === this.arenaName) return;
     const name = arena.name;
     this.arenaName = name;
-    this.replaceArena(buildArena(arena));
-    void loadArenaModel(name, loadModel, () => this.arenaName === name).then((model) => {
+    this.replaceArena(buildArena(arena, this.theme));
+    void loadArenaModel(name, this.theme, loadModel, () => this.arenaName === name).then((model) => {
       if (model) this.replaceArena(model);
     });
   }

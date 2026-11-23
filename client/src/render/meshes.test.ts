@@ -18,6 +18,7 @@ import {
   weaponModelSize,
   highlightMaterial,
   placeholderPiece,
+  paintSky,
   skyDome,
   scaleToHeight,
   squareAt,
@@ -27,9 +28,9 @@ import {
 } from "./meshes";
 import { HITBOX_HEIGHT } from "../game/aim";
 import type { Arena } from "../net/protocol";
-import { HIGHLIGHT, PALETTE } from "./palette";
+import { HIGHLIGHT } from "./palette";
 import { toonify, toonMaterial } from "./toon";
-import { themeById } from "./theme";
+import { kitColor, themeById } from "./theme";
 
 const CRYPT = themeById("crypt");
 
@@ -174,7 +175,7 @@ describe("buildArena (plan arena D7)", () => {
     ],
     ramps: [],
   };
-  const built = buildArena(arena);
+  const built = buildArena(arena, CRYPT);
   built.updateMatrixWorld(true);
   const meshes: THREE.Mesh[] = [];
   built.traverse((n) => n instanceof THREE.Mesh && meshes.push(n));
@@ -189,17 +190,17 @@ describe("buildArena (plan arena D7)", () => {
   test("a 40 × 56 toon floor at y = 0, lying flat", () => {
     expect(meshes).toHaveLength(3);
     const floor = withSize(40, 56, 0)!;
-    expect(floor.material).toBe(toonMaterial(PALETTE.arenaFloor));
+    expect(floor.material).toBe(toonMaterial(CRYPT.world.floor));
     expect(floor.position.y).toBe(0);
     expect(floor.rotation.x).toBeCloseTo(-Math.PI / 2, 6);
   });
 
   test("walls in the wall colour, inner cover lighter, outlined toon boxes", () => {
     const wall = withSize(42, 4, 1)!;
-    expect(wall.material).toBe(toonMaterial(PALETTE.arenaWall));
+    expect(wall.material).toBe(toonMaterial(CRYPT.world.wall));
     expect(wall.position.z).toBeCloseTo(28.5, 6);
     const cover = withSize(2, 1.2, 2)!;
-    expect(cover.material).toBe(toonMaterial(PALETTE.arenaCover));
+    expect(cover.material).toBe(toonMaterial(CRYPT.world.cover));
     expect(cover.position.x).toBeCloseTo(12, 6);
     // Outlined = the shared toon material, no opt-out flag (as the weapon box).
     for (const m of meshes) expect((m.material as THREE.Material).userData.outlineParameters).toBeUndefined();
@@ -231,11 +232,11 @@ describe("arena model (plan arena-model D7, D9, D10)", () => {
   const byName = (root: THREE.Object3D, name: string) => root.getObjectByName(name) as THREE.Mesh;
 
   test("each role gets its toon colour, outlined", () => {
-    const model = buildArenaModel(loaded());
-    expect(byName(model, "floor").material).toBe(toonMaterial(PALETTE.arenaFloor));
-    expect(byName(model, "wall").material).toBe(toonMaterial(PALETTE.arenaWall));
-    expect(byName(model, "cover").material).toBe(toonMaterial(PALETTE.arenaCover));
-    expect(byName(model, "trim").material).toBe(toonMaterial(PALETTE.arenaTrim));
+    const model = buildArenaModel(loaded(), CRYPT);
+    expect(byName(model, "floor").material).toBe(toonMaterial(CRYPT.world.floor));
+    expect(byName(model, "wall").material).toBe(toonMaterial(CRYPT.world.wall));
+    expect(byName(model, "cover").material).toBe(toonMaterial(CRYPT.world.cover));
+    expect(byName(model, "trim").material).toBe(toonMaterial(CRYPT.world.trim));
     expect(byName(model, "mystery").material).toBe(toonMaterial(0x6f5f7c));
     for (const n of ["floor", "wall", "cover", "trim", "mystery"]) {
       expect((byName(model, n).material as THREE.Material).userData.outlineParameters).toBeUndefined();
@@ -243,7 +244,7 @@ describe("arena model (plan arena-model D7, D9, D10)", () => {
   });
 
   test("kit materials keep their authored colour; emissive ones glow unlit, not outlined (crypt D6)", () => {
-    const model = buildArenaModel(loaded());
+    const model = buildArenaModel(loaded(), CRYPT);
     expect(byName(model, "mystery").material).toBe(toonMaterial(0x6f5f7c));
     const flame = byName(model, "flame").material as THREE.MeshBasicMaterial;
     expect(flame).toBeInstanceOf(THREE.MeshBasicMaterial);
@@ -252,19 +253,19 @@ describe("arena model (plan arena-model D7, D9, D10)", () => {
   });
 
   test("floor seams are the seam colour, not outlined, pulled forward in depth", () => {
-    const seam = byName(buildArenaModel(loaded()), "seam").material as THREE.MeshToonMaterial;
-    expect(seam.color.getHex()).toBe(PALETTE.arenaSeam);
+    const seam = byName(buildArenaModel(loaded(), CRYPT), "seam").material as THREE.MeshToonMaterial;
+    expect(seam.color.getHex()).toBe(CRYPT.world.seam);
     expect(seam.userData.outlineParameters).toEqual({ visible: false });
     expect(seam.polygonOffset).toBe(true);
     expect(seam.polygonOffsetFactor).toBe(-1);
     expect(seam.polygonOffsetUnits).toBe(-1);
     // The shared toon material of that colour keeps its outline.
-    expect(toonMaterial(PALETTE.arenaSeam).userData.outlineParameters).toBeUndefined();
+    expect(toonMaterial(CRYPT.world.seam).userData.outlineParameters).toBeUndefined();
   });
 
   test("a clone: the loaded model keeps its materials, transforms and shared geometry", () => {
     const source = loaded();
-    const model = buildArenaModel(source);
+    const model = buildArenaModel(source, CRYPT);
     expect(model).not.toBe(source);
     expect((byName(source, "wall").material as THREE.Material).name).toBe("wall");
     expect(byName(source, "wall").material).toBeInstanceOf(THREE.MeshStandardMaterial);
@@ -281,8 +282,8 @@ describe("arena model (plan arena-model D7, D9, D10)", () => {
       disposeBlockout(root);
       return count;
     };
-    expect(disposed(buildArena({ name: "t", boxes: [{ min: [0, 0, 0], max: [1, 1, 1] }], ramps: [] }))).toBeGreaterThanOrEqual(2);
-    expect(disposed(buildArenaModel(loaded()))).toBe(0);
+    expect(disposed(buildArena({ name: "t", boxes: [{ min: [0, 0, 0], max: [1, 1, 1] }], ramps: [] }, CRYPT))).toBeGreaterThanOrEqual(2);
+    expect(disposed(buildArenaModel(loaded(), CRYPT))).toBe(0);
   });
 });
 
@@ -407,7 +408,7 @@ describe("pieces rest on the board surface (#21)", () => {
 });
 
 describe("sky dome (issue #32)", () => {
-  const sky = skyDome();
+  const sky = skyDome(CRYPT);
   const colors = sky.geometry.getAttribute("color");
   const pos = sky.geometry.getAttribute("position");
   /** The vertex colour at the highest and lowest vertex. */
@@ -418,8 +419,8 @@ describe("sky dome (issue #32)", () => {
   };
 
   test("fades from the sky colour overhead to the horizon colour below", () => {
-    expect(at((a, b) => a > b)).toBe(PALETTE.skyTop);
-    expect(at((a, b) => a < b)).toBe(PALETTE.skyHorizon);
+    expect(at((a, b) => a > b)).toBe(CRYPT.world.skyTop);
+    expect(at((a, b) => a < b)).toBe(CRYPT.world.skyHorizon);
   });
 
   test("is seen from inside, unlit, unfogged, never outlined and never in front of anything", () => {
@@ -495,5 +496,73 @@ describe("recolouring pieces (plan board-themes D7)", () => {
     };
     expect(materials(placeholder)).toEqual([toonMaterial(green.blackPiece)]);
     expect(materials(model)).toEqual([toonMaterial(green.whitePiece)]);
+  });
+});
+
+describe("the 3D world in a theme (plan board-themes W3–W6)", () => {
+  const green = themeById("green");
+  const forest = themeById("forest");
+  const classic = themeById("classic");
+
+  test("W3 the blockout's floor, walls and cover in the theme's colours", () => {
+    const arena: Arena = { name: "t", boxes: [{ min: [-21, 0, 28], max: [21, 4, 29] }, { min: [11, 0, -1], max: [13, 1.2, 1] }], ramps: [] };
+    const mats = new Set<THREE.Material>();
+    buildArena(arena, green).traverse((n) => n instanceof THREE.Mesh && mats.add(n.material as THREE.Material));
+    expect(mats).toEqual(new Set([toonMaterial(0x706c65), toonMaterial(0x7a766f), toonMaterial(0xa5a098)]));
+  });
+
+  /** A loaded model with role-named materials and one kit material and one emissive one. */
+  function loadedWithKit() {
+    const root = new THREE.Group();
+    const geometry = new THREE.BoxGeometry(1, 1, 1);
+    for (const [name, color] of [["floor", 0], ["wall", 0], ["cover", 0], ["trim", 0], ["seam", 0], ["Brick • fired clay 1", 0x995545], ["flame", 0x30c4c8]] as const) {
+      const material = new THREE.MeshStandardMaterial({ name, color: color || 0x808080 });
+      if (name === "flame") material.emissive.setHex(color);
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.name = name;
+      root.add(mesh);
+    }
+    return root;
+  }
+  const colorOf = (root: THREE.Object3D, name: string) =>
+    ((root.getObjectByName(name) as THREE.Mesh).material as THREE.MeshToonMaterial).color.getHex();
+
+  test("W4 the placeholder's roles take the theme's colours; the seam is still not outlined and pulled forward", () => {
+    const model = buildArenaModel(loadedWithKit(), forest);
+    expect(["floor", "wall", "cover", "trim", "seam"].map((n) => colorOf(model, n))).toEqual([0x22301f, 0x2b3a2a, 0x4f6a4a, 0x3c5039, 0x0e170f]);
+    const seam = (model.getObjectByName("seam") as THREE.Mesh).material as THREE.MeshToonMaterial;
+    expect(seam.userData.outlineParameters).toEqual({ visible: false });
+    expect(seam.polygonOffsetFactor).toBe(-1);
+    // A seam per colour: Crypt's is another material.
+    const cryptSeam = (buildArenaModel(loadedWithKit(), CRYPT).getObjectByName("seam") as THREE.Mesh).material;
+    expect(cryptSeam).not.toBe(seam);
+  });
+
+  test("W6 kit materials lean toward the theme's tint; Crypt keeps them; emissive glows stay", () => {
+    const tinted = buildArenaModel(loadedWithKit(), classic);
+    expect(colorOf(tinted, "Brick • fired clay 1")).toBe(kitColor(0x995545, classic));
+    expect(kitColor(0x995545, classic)).not.toBe(0x995545);
+    const crypt = buildArenaModel(loadedWithKit(), CRYPT);
+    expect(colorOf(crypt, "Brick • fired clay 1")).toBe(0x995545);
+    expect((tinted.getObjectByName("Brick • fired clay 1") as THREE.Mesh).material).not.toBe(
+      (crypt.getObjectByName("Brick • fired clay 1") as THREE.Mesh).material,
+    );
+    const flame = (tinted.getObjectByName("flame") as THREE.Mesh).material as THREE.MeshBasicMaterial;
+    expect(flame.color.getHex()).toBe(0x30c4c8);
+  });
+
+  test("W5 the sky dome in the theme's colours, repainted in place for another theme", () => {
+    const sky = skyDome(green);
+    const colors = () => sky.geometry.getAttribute("color");
+    const pos = sky.geometry.getAttribute("position");
+    const at = (pick: (a: number, b: number) => boolean) => {
+      let best = 0;
+      for (let i = 1; i < pos.count; i++) if (pick(pos.getY(i), pos.getY(best))) best = i;
+      const c = colors();
+      return new THREE.Color(c.getX(best), c.getY(best), c.getZ(best)).getHex();
+    };
+    expect([at((a, b) => a > b), at((a, b) => a < b)]).toEqual([green.world.skyTop, green.world.skyHorizon]);
+    paintSky(sky, forest);
+    expect([at((a, b) => a > b), at((a, b) => a < b)]).toEqual([forest.world.skyTop, forest.world.skyHorizon]);
   });
 });
