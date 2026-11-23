@@ -368,3 +368,12 @@ Slices (extension 2):
     repointed to Crypt; M8.
 13. Docs: the **Board theme** glossary entry names the 3D world (background, sky, arena, lights);
     CLAUDE.md / AGENTS.md together.
+
+Implementation notes (extension 2 plan review, approved): one exported `kitColor(authored, theme)` in
+`theme.ts` (`blend(tint, authored, strength)`, `strength 0` returns `authored` exactly; Crypt's
+`kitTint = { color: 0x000000, strength: 0 }`) is used by `arenaMaterial` and by W7; W7 converts the
+`.glb` linear factors to sRGB the way `THREE.Color.getHex` does. `arenaMaterial`'s fallback (no colour)
+is `theme.world.cover`, untinted. `paintSky` normalises by the geometry's `radius` parameter and
+`skyDome` calls it. `Scene` keeps the dome, the hemisphere light and the key and rim lights as fields and
+sets `scene.fog.color` with the background. `loadArenaModel` takes the theme. An arena already built is
+not recoloured by `setTheme` (Settings is unreachable mid-duel).
