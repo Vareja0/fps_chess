@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { blend, deltaE, HIGHLIGHT, PALETTE, TARGET_OPACITY, TILE_OPACITY } from "./palette";
-import { applyUiVars, cssHex, DEFAULT_THEME_ID, THEMES, themeById, uiVars } from "./theme";
+import { blend, deltaE, EFFECTS, HIGHLIGHT, LIGHTS, PALETTE, TARGET_OPACITY, TILE_OPACITY } from "./palette";
+import { applyUiVars, cssHex, DEFAULT_THEME_ID, kitColor, THEMES, themeById, uiVars } from "./theme";
 
 describe("board themes (plan board-themes D1, T1–T3)", () => {
   test("T1 five themes in Settings order", () => {
@@ -150,5 +150,50 @@ describe("applyUiVars (plan board-themes D13)", () => {
     expect(set.get("--m-accent")).toBe("#81b64c");
     applyUiVars(style, themeById("crypt"));
     expect(Object.fromEntries(set)).toEqual(uiVars(themeById("crypt")));
+  });
+});
+
+describe("world colours (plan board-themes D16, W1)", () => {
+  test("W1 every theme has all 12 world colours; Crypt's are today's scene colours", () => {
+    for (const t of THEMES) expect(Object.keys(t.world)).toHaveLength(12);
+    expect(themeById("crypt").world).toEqual({
+      bg: PALETTE.background, skyTop: PALETTE.skyTop, skyHorizon: PALETTE.skyHorizon,
+      floor: PALETTE.arenaFloor, wall: PALETTE.arenaWall, cover: PALETTE.arenaCover, trim: PALETTE.arenaTrim, seam: PALETTE.arenaSeam,
+      skyFill: LIGHTS.skyFill, groundFill: LIGHTS.groundFill, key: LIGHTS.key, rim: LIGHTS.rim,
+    });
+  });
+
+  test("kit tint: Crypt leaves kit colours exactly as authored; others blend toward their tint", () => {
+    expect(kitColor(0x995545, themeById("crypt"))).toBe(0x995545);
+    expect(kitColor(0x995545, themeById("classic"))).toBe(blend(0xb08a58, 0x995545, 0.35));
+  });
+});
+
+// W2 (D17): every theme's world keeps the duel readable.
+describe.each(THEMES)("$name world stays readable", (t) => {
+  const w = t.world;
+  const lightness = (c: number) => deltaE(c, 0x000000);
+
+  test("arena parts step up in lightness: seam < floor, wall < trim < cover", () => {
+    expect(lightness(w.seam)).toBeLessThan(lightness(w.floor));
+    expect(lightness(w.wall)).toBeLessThan(lightness(w.trim));
+    expect(lightness(w.trim)).toBeLessThan(lightness(w.cover));
+  });
+
+  test("shot effects read on the floor and walls", () => {
+    for (const [name, color] of Object.entries(EFFECTS)) {
+      const min = name === "smoke" || name === "dust" ? 15 : 30;
+      for (const under of [w.floor, w.wall]) expect(deltaE(color, under), name).toBeGreaterThanOrEqual(min);
+    }
+  });
+
+  test("both sides' duel bodies read on the floor, walls and cover (ΔE ≥ 25)", () => {
+    for (const piece of [t.whitePiece, t.blackPiece]) {
+      for (const under of [w.floor, w.wall, w.cover]) expect(deltaE(piece, under)).toBeGreaterThanOrEqual(25);
+    }
+  });
+
+  test("the fog meets the sky at the horizon", () => {
+    expect(w.bg).toBe(w.skyHorizon);
   });
 });
