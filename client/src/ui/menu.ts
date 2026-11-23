@@ -1,5 +1,6 @@
-// The menu screens around a match (plan interface D3): main menu / the
-// player hub, how to play, matchmaking, splash and rejoining. DOM only: it
+// The menu around a match (plan menu-redesign): the Header, the Play page
+// (Board preview, Ready card, guest cards or Home), How to play, Settings,
+// Profile and History, plus the splash and rejoining cards. DOM only: it
 // renders the flow's view (plan client-flow D20) and turns clicks into flow
 // events. Text is always set with textContent (names are user-supplied).
 import type { FlowEvent, FlowView, Half, Screen } from "../game/clientFlow";

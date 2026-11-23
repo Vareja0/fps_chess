@@ -104,46 +104,12 @@
       /* Crosshair per weapon (plan hud, D8): dot for all but the shotgun's spread circle. */
       #crosshair.weapon-shotgun { width: 28px; height: 28px; margin: -14px 0 0 -14px; background: transparent; box-shadow: none; border: 2px solid rgba(230, 224, 238, .85); }
       #crosshair.weapon-shotgun.hit { background: transparent; border-color: var(--accent); }
-      /* Menu screens (plan interface D3): angular dark panels over the rendered scene. */
-      .screen { position: fixed; inset: 0; display: grid; place-items: center; z-index: 10; background: radial-gradient(ellipse at center, rgba(29, 18, 51, .35), rgba(5, 4, 8, .75)); }
-      /* Full pages (plan player-hub D20): the menu is the first thing seen; the board only once a match is on. */
-      .screen.page { background: radial-gradient(ellipse at top, var(--panel-2), var(--bg) 70%); }
-      .screen.hidden { display: none; }
-      .screen .panel { background: linear-gradient(160deg, var(--panel-2), var(--panel) 60%); color: var(--text); border: 1px solid var(--line); border-top: 3px solid var(--accent); clip-path: var(--cut); padding: 28px 36px; display: flex; flex-direction: column; gap: 14px; align-items: center; min-width: 300px; max-width: 520px; }
-      .screen h1 { margin: 0; font: 900 42px/1.05 system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--text); text-shadow: 2px 2px 0 var(--accent), -1px -1px 0 var(--ink); }
-      .screen button { background: var(--panel-2); color: var(--text); font: 700 16px system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; border: 1px solid var(--line); border-left: 3px solid var(--accent); padding: 10px 22px; min-width: 200px; }
-      .screen button:hover:not(:disabled) { background: var(--hover); border-color: var(--accent); box-shadow: inset 0 0 18px rgba(255, 42, 74, .25); }
-      .screen button:active:not(:disabled) { transform: translateY(1px); }
-      .screen button:disabled { opacity: .45; cursor: default; }
-      .screen input[type="text"], .screen input[type="password"] { font: 17px system-ui, sans-serif; padding: 8px 10px; border: 1px solid var(--line); border-bottom: 2px solid var(--accent-2); background: var(--input-bg); color: var(--text); width: 230px; clip-path: var(--cut-sm); outline: none; }
-      .screen input[type="text"]:focus, .screen input[type="password"]:focus { border-color: var(--accent-2); }
-      .screen .group { display: flex; flex-direction: column; gap: 8px; align-items: center; }
-      .screen .hidden { display: none; }
-      #menu-login { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
-      #menu-login .row { display: flex; gap: 8px; }
-      #menu-login button { min-width: 0; font-size: 13px; padding: 7px 14px; border-left-color: var(--accent-2); }
-      /* Profile page (plan player-hub D14). */
-      #profile .panel { width: min(460px, calc(100vw - 32px)); max-width: none; }
-      #profile-name { color: var(--accent-2); overflow-wrap: anywhere; }
-      #profile-rating { font: 900 30px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
-      #profile-record { font: 700 16px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
       /* Rating graph (plan player-hub D12). */
       #profile-graph { align-self: stretch; color: var(--muted); font: 600 14px system-ui, sans-serif; text-align: center; }
       #profile-graph svg { display: block; width: 100%; height: auto; background: var(--input-bg); border: 1px solid var(--line); }
       #profile-graph polyline { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
       #profile-graph text { fill: var(--muted); font: 700 10px system-ui, sans-serif; }
-      /* Home (plan player-hub D13): the account's stats over Play, its last matches under it. */
-      #home-stats { gap: 2px; }
-      #home-name { color: var(--accent-2); font: 700 16px system-ui, sans-serif; }
-      #home-rating { font: 900 30px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
-      #home-record { font: 700 16px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
-      #home-recent-box { align-self: stretch; }
-      #home-recent-box button { min-width: 0; font-size: 13px; padding: 7px 14px; }
-      .screen .error { color: var(--accent); font: 600 13px system-ui, sans-serif; min-height: 16px; }
-      .screen .note { color: var(--muted); font: 600 14px system-ui, sans-serif; min-height: 18px; }
-      .screen .body { font: 15px/1.5 system-ui, sans-serif; margin: 0; color: var(--text); }
       /* History screen and Home's recent list (plan history-screen D3): one row per match, badge coloured by result. */
-      #history .panel, #menu.account .panel { width: min(560px, calc(100vw - 32px)); max-width: none; }
       .tc-picker { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
       .tc-picker .tc-group { display: flex; flex-direction: column; gap: 4px; align-items: center; }
       .tc-picker .tc-cat { color: var(--muted); font: 600 11px system-ui, sans-serif; text-transform: uppercase; letter-spacing: .06em; }
@@ -162,11 +128,6 @@
       .match-list .rating { font-variant-numeric: tabular-nums; text-align: right; }
       .match-list .reason, .match-list .when { color: var(--muted); font-size: 12px; }
       .match-list .when { text-align: right; }
-      .screen label { display: flex; flex-direction: column; gap: 6px; font: 600 14px system-ui, sans-serif; align-self: stretch; }
-      .screen label.check { flex-direction: row; align-items: center; gap: 8px; }
-      .screen input[type="range"] { width: 100%; accent-color: var(--accent); }
-      .screen input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
-      .screen label span { color: var(--accent-2); }
       /* Menu shell (plan menu-redesign D1b): one scrolling column with the Header, the pages and the footer. */
       #m-root { position: fixed; inset: 0; z-index: 10; overflow-y: auto; background: var(--m-bg); color: var(--m-text); font-family: var(--m-font); }
       #m-root.hidden { display: none; }
@@ -192,10 +153,7 @@
       #m-rating { color: #bfd996; white-space: nowrap; }
       .m-who button { border: 1px solid var(--m-line); font: 800 13px var(--m-font); }
       .m-main { max-width: 1240px; margin: 0 auto; padding: 36px 40px; box-sizing: border-box; }
-      #m-root .screen { position: static; display: block; background: none; padding: 0; z-index: auto; place-items: normal; }
-      #m-root .screen.hidden { display: none; }
       .m-section.hidden { display: none; }
-      #m-root .screen > .panel { margin: 20px auto 0; }
       .m-footer { max-width: 1240px; margin: 0 auto; padding: 20px 40px 28px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid #474238; font: 600 12px var(--m-font); color: #beb7a9; }
       .m-footer button { background: transparent; border: 0; color: #beb7a9; min-height: 44px; font: 600 14px var(--m-font); }
       .m-footer button:hover:not(:disabled) { background: transparent; color: #d0e7ad; }
