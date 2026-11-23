@@ -570,8 +570,9 @@ function frame(now: number): void {
     if (ownFeet.lastLanding !== null) scene.landing(drawn, ownFeet.lastLanding, now);
   }
   // Behind a full page (the hub, matchmaking, the splash) nothing of the game shows: skip the draw (player-hub D20).
-  if (!menu.coversGame()) scene.render(now);
   const view = match.view(now);
+  // The own reload drives the gun's reload animation (plan reload-animation).
+  if (!menu.coversGame()) scene.render(now, view.duelHud?.weapon.reloadProgress ?? null);
   // Null clears the line: the player cards replaced it, so it is not rewritten every frame (plan hud, D12).
   hud.setStatus(view.status ?? "");
   hud.setCards(view.cards);

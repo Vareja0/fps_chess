@@ -24,6 +24,7 @@ import {
   applyBodyPose,
   duelBody,
   kickOffset,
+  reloadPose,
   weaponMesh,
   squareAt,
   squareCenter,
@@ -470,10 +471,16 @@ export class GameScene {
     this.effects.flash({ type: "attached", obj: this.weapon, local: this.muzzleLocal }, this.weaponKind, now);
   }
 
-  render(now = performance.now()): void {
+  /** `reloadProgress`: the own reload's progress (0..1), null when not reloading (plan reload-animation). */
+  render(now = performance.now(), reloadProgress: number | null = null): void {
     this.updateSlides(now);
     // The kick first, so an attached flash sits on the kicked gun (D16).
     this.weapon.position.z = WEAPON_POS.z + kickOffset(now - this.lastKick);
+    // The reload animation adds on top of the kick; written every frame so no
+    // stale pose outlives a reload (plan reload-animation D3, D4).
+    const pose = reloadPose(reloadProgress);
+    this.weapon.position.y = WEAPON_POS.y + pose.y;
+    this.weapon.rotation.set(pose.pitch, 0, pose.roll);
     this.effects.update(now, this.camera);
     this.outline.render(this.scene, this.camera);
   }
