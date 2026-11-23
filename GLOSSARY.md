@@ -34,6 +34,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Weapon**: the gun a duelist uses, given by the piece it plays (see weapon tier); every piece of a kind has the same one. _Avoid:_ gun (in code), loadout.
 - **Magazine**: the shots a weapon can fire before it must reload; full at the start of every duel. _Avoid:_ clip.
 - **Reload**: refilling the magazine; takes the weapon's reload time, no firing meanwhile, cannot be cancelled.
+- **Reload animation**: the first-person weapon's dip and tilt while a reload runs, lasting the reload time; the enemy's weapon has none. _Avoid:_ reload anim.
 - **Pull**: one trigger pull by a duelist: uses one round of the magazine and releases one shot (several for the shotgun). Decided per input frame. _Avoid:_ shot (a pull may release several).
 - **Shot**: one bullet or shotgun pellet fired, decided by the server. _Avoid:_ bullet (a shotgun fires several shots at once).
 - **Hit**: a shot that struck the opponent and dealt damage.
