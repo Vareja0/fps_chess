@@ -162,8 +162,6 @@
       .match-list .rating { font-variant-numeric: tabular-nums; text-align: right; }
       .match-list .reason, .match-list .when { color: var(--muted); font-size: 12px; }
       .match-list .when { text-align: right; }
-      #rejoining .panel { font: 700 20px system-ui, sans-serif; letter-spacing: .04em; }
-      #splash .panel { font: 900 34px/1.2 system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--text); text-shadow: 2px 2px 0 var(--accent); }
       .screen label { display: flex; flex-direction: column; gap: 6px; font: 600 14px system-ui, sans-serif; align-self: stretch; }
       .screen label.check { flex-direction: row; align-items: center; gap: 8px; }
       .screen input[type="range"] { width: 100%; accent-color: var(--accent); }
@@ -282,6 +280,20 @@
       #m-root .match-list .loss .badge { color: #e08a72; }
       #m-root .match-list .draw .badge { color: #d9c27a; }
       #m-root .match-list .reason, #m-root .match-list .when, #m-root .match-list .tag { color: var(--m-muted); font-family: var(--m-font); }
+      /* Splash, rejoining and game over (plan menu-redesign D6): menu cards over the game or the menu background. */
+      .m-overlay { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 16px; background: rgba(20, 19, 17, .72); font-family: var(--m-font); color: var(--m-text); }
+      .m-overlay.m-cover { background: var(--m-bg); }
+      .m-overlay.hidden { display: none; }
+      .m-overlay-card { padding: 28px 36px; text-align: center; font: 800 20px var(--m-font); }
+      #splash .m-overlay-card { font: 900 30px/1.25 var(--m-font); border-top: 3px solid var(--m-green); }
+      #gameover .box { background: var(--m-card); border: 1px solid #45423b; border-top: 3px solid var(--m-green); border-radius: 12px; clip-path: none; padding: 24px 28px; gap: 12px; font-family: var(--m-font); color: var(--m-text); }
+      #gameover-text { font: 900 22px var(--m-font); text-align: center; }
+      #gameover-record { font: 700 15px var(--m-font); color: #bfd996; }
+      #gameover .row { gap: 10px; }
+      #gameover button { clip-path: none; text-transform: none; letter-spacing: normal; min-width: 0; font-family: var(--m-font); }
+      #gameover button:focus-visible { outline: 2px solid var(--m-focus); outline-offset: 2px; }
+      #gameover .m-btn:hover:not(:disabled) { background: var(--m-green-hi); color: var(--m-green-ink); }
+      #gameover .m-btn-ghost:hover:not(:disabled) { background: #303829; color: #fff; border-color: #626b51; }
       @media (max-width: 799px) {
         .m-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .m-steps { grid-template-columns: minmax(0, 1fr); }
@@ -321,7 +333,7 @@
       <button id="decline-draw">Decline</button>
     </div>
     <div id="toast"></div>
-    <div id="gameover" class="modal hidden"><div class="box"><div id="gameover-text"></div><div id="gameover-record"></div><div class="row"><button id="play-again">Play again</button><button id="gameover-menu">Main menu</button></div></div></div>
+    <div id="gameover" class="modal hidden"><div class="box"><div id="gameover-text"></div><div id="gameover-record"></div><div class="row"><button id="play-again" class="m-btn">Play again</button><button id="gameover-menu" class="m-btn m-btn-ghost">Main menu</button></div></div></div>
     <div id="promotion" class="modal hidden"><div class="box">Promote to<div class="row" id="promotion-options"></div></div></div>
     <div id="duel-hud" class="hidden">
       <div id="duel-top">
@@ -494,8 +506,8 @@
       </footer>
     </div>
     </div>
-    <div id="splash" class="screen page hidden"><div class="panel" id="splash-text"></div></div>
-    <div id="rejoining" class="screen hidden"><div class="panel">Rejoining match…</div></div>
+    <div id="splash" class="m-screen m-overlay m-cover hidden"><div class="m-card m-overlay-card" id="splash-text"></div></div>
+    <div id="rejoining" class="m-screen m-overlay hidden"><div class="m-card m-overlay-card" role="status">Rejoining match…</div></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
