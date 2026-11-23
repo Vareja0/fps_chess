@@ -2063,10 +2063,8 @@ async fn the_grace_period_is_a_budget_for_the_whole_duel() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_rejoin_with_an_unknown_token_or_outside_a_duel_is_rejected() {
+async fn a_rejoin_with_an_unknown_token_is_rejected() {
     let (h, mut rw, mut rb) = start_both().await;
-    let mut chess = rejoin(&h, "token-w", "w2").await;
-    expect_rejoin_rejected(&mut chess).await;
     to_duel(&h, &mut rw, &mut rb).await;
     h.send(leave("w")).await.unwrap();
     next_state_skipping_snapshots(&mut rb).await;
@@ -2715,4 +2713,110 @@ async fn a_duel_against_an_away_player_starts_paused_waiting_for_it() {
     assert_eq!(waiting_for, Some(Color::White));
     assert_eq!(grace_ms, Some(15_000));
     assert_eq!(duel.opponent_away_ms, Some(55_000));
+}
+
+// S5, S6 (away rejoin): a chess-phase rejoin takes the seat back; the budget is charged.
+#[tokio::test(start_paused = true)]
+async fn an_away_player_rejoins_in_the_chess_phase_and_its_budget_is_charged() {
+    let (h, mut rw, mut rb) = start_both().await;
+    h.send(leave("w")).await.unwrap();
+    next_state(&mut rb).await;
+    advance(Duration::from_secs(10)).await;
+    let mut rw2 = rejoin(&h, "token-w", "w2").await;
+    let back = rejoined(&mut rw2, Color::White, "bob", "token-w").await;
+    assert!(matches!(back.phase, PhaseView::Chess));
+    assert_eq!(back.legal_moves.len(), 20);
+    assert_eq!(next_state(&mut rb).await.opponent_away_ms, None);
+    // An away seat's old session is not told it was replaced: it gets nothing.
+    assert!(rw.try_recv().is_err());
+    // 50 s of budget left.
+    h.send(leave("w2")).await.unwrap();
+    assert_eq!(next_state(&mut rb).await.opponent_away_ms, Some(50_000));
+    assert_quiet(&mut rb, Duration::from_millis(49_999)).await;
+    advance(Duration::from_millis(1)).await;
+    assert_eq!(expect_ended(&mut rb).await, left(Color::Black));
+}
+
+// S6 (takeover), S15: a chess-phase rejoin onto a seated session replaces it; its late Leave is ignored.
+#[tokio::test(start_paused = true)]
+async fn a_chess_phase_rejoin_takes_over_a_seated_session() {
+    let (h, mut rw, mut rb) = start_both().await;
+    let mut rw2 = rejoin(&h, "token-w", "w2").await;
+    rejoined(&mut rw2, Color::White, "bob", "token-w").await;
+    assert!(matches!(next_event(&mut rw).await, SessionEvent::Replaced));
+    assert_eq!(next_state(&mut rb).await.opponent_away_ms, None);
+    h.send(leave("w")).await.unwrap();
+    assert_quiet(&mut rb, Duration::from_millis(100)).await;
+    // The new session plays on.
+    propose(&h, "w2", "e2e4").await;
+    assert_eq!(next_state(&mut rb).await.side_to_move, Color::Black);
+}
+
+// S9: away time in a duel is charged to the budget too.
+#[tokio::test(start_paused = true)]
+async fn away_time_in_a_duel_uses_the_away_budget() {
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    h.send(leave("w")).await.unwrap();
+    next_state_skipping_snapshots(&mut rb).await;
+    advance(Duration::from_secs(10)).await;
+    let mut rw2 = rejoin(&h, "token-w", "w2").await;
+    rejoined(&mut rw2, Color::White, "bob", "token-w").await;
+    next_state_skipping_snapshots(&mut rb).await;
+    h.send(leave("w2")).await.unwrap();
+    let paused = next_state_skipping_snapshots(&mut rb).await;
+    assert_eq!(paused.opponent_away_ms, Some(50_000));
+    assert_eq!(pause_of(&paused).1, Some(5_000));
+}
+
+// S16: a draw offer stands while a player is away.
+#[tokio::test(start_paused = true)]
+async fn a_draw_offer_stands_while_a_player_is_away() {
+    let (h, mut rw, mut rb) = start_both().await;
+    h.send(MatchCommand::OfferDraw {
+        session_id: "w".into(),
+    })
+    .await
+    .unwrap();
+    next_state(&mut rw).await;
+    next_state(&mut rb).await;
+    // The receiver leaves and comes back: the offer is still there.
+    h.send(leave("b")).await.unwrap();
+    next_state(&mut rw).await;
+    let mut rb2 = rejoin(&h, "token-b", "b2").await;
+    let back = rejoined(&mut rb2, Color::Black, "alice", "token-b").await;
+    assert_eq!(back.draw_offer, Some(Color::White));
+    next_state(&mut rw).await;
+    // The offerer leaves; the receiver may still accept.
+    h.send(leave("w")).await.unwrap();
+    next_state(&mut rb2).await;
+    h.send(MatchCommand::AcceptDraw {
+        session_id: "b2".into(),
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        expect_ended(&mut rb2).await,
+        GameResult {
+            winner: None,
+            reason: ResultReason::DrawAgreement,
+        }
+    );
+}
+
+// S18 (D14): a rejoin arriving as the budget runs out finds the match over.
+#[tokio::test(start_paused = true)]
+async fn a_rejoin_at_the_budgets_last_instant_is_too_late() {
+    let (h, _rw, mut rb) = start_both().await;
+    h.send(leave("w")).await.unwrap();
+    next_state(&mut rb).await;
+    advance(Duration::from_millis(59_999)).await;
+    let mut late = rejoin(&h, "token-w", "w2").await;
+    advance(Duration::from_millis(1)).await;
+    assert_eq!(expect_ended(&mut rb).await, left(Color::Black));
+    // Never seated: its channel closes with nothing sent.
+    assert!(timeout(Duration::from_secs(1), late.recv())
+        .await
+        .unwrap()
+        .is_none());
 }

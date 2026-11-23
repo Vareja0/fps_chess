@@ -766,7 +766,8 @@ impl Match {
         }
     }
 
-    /// A new session takes back a seat during a duel, away or not (D19).
+    /// A new session takes back a seat, away or not, in any phase (D19; plan
+    /// reconnect D6). Away time is charged to the seat's budget.
     fn rejoin(
         &mut self,
         token: &str,
@@ -780,9 +781,7 @@ impl Match {
             .find(|c| c.rejoin_token == token)
             .map(|c| c.side);
         let handle = self.me.as_ref().and_then(WeakMatchHandle::upgrade);
-        let (Some(side), Some(handle), MatchPhase::Duel { duel, .. }) =
-            (side, handle, &mut self.phase)
-        else {
+        let (Some(side), Some(handle)) = (side, handle) else {
             let _ = tx.try_send(SessionEvent::ToClient(ServerMessage::RejoinRejected));
             return Flow::Continue;
         };
@@ -792,7 +791,9 @@ impl Match {
             client.away_used += now - since;
         }
         let was_away = away_since.is_some();
-        duel.back(side, now);
+        if let MatchPhase::Duel { duel, .. } = &mut self.phase {
+            duel.back(side, now);
+        }
         let opponent_name = self
             .clients
             .get(&side.opposite())
