@@ -324,10 +324,10 @@ dispatch({ type: "boot" });
 if (conn.open) dispatch({ type: "socketOpen" });
 
 conn.onClose(() => {
-  // `socketClosed()` forgets the duel id: ask it only in a match (D17b).
+  // `socketClosed()` forgets the duel id: tell it only in a match (D17b).
   const stage = flow.view().stage;
-  const inDuel = (stage === "splash" || stage === "inMatch") && match.socketClosed();
-  dispatch({ type: "socketClosed", inDuel, record: match.record });
+  if (stage === "splash" || stage === "inMatch") match.socketClosed();
+  dispatch({ type: "socketClosed" });
 });
 conn.onOpen(() => dispatch({ type: "socketOpen" }));
 setInterval(() => conn.send({ type: "ping", t: performance.now() }), 1000);

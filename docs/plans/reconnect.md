@@ -108,8 +108,9 @@ forfeits the game" and "During the chess phase the disconnected player's clock k
 - **D15 Client after a chess-phase rejoin**: `match_started` while rejoining shows the splash, then the board
   view on its timer, then the chess state as usual (no wait for a duel). `socketClosed` loses its `inDuel`
   field (only that one: `main.ts`'s `inDuel` for `frameFor` stays): in the splash or the match a closed
-  socket always goes to rejoining. `rejoined` is still set by a `match_started` while rejoining and still
-  cleared at the match's end; it no longer gates `socketClosed` (it stays for the splash's D17c handling).
+  socket always goes to rejoining. (Implementation note: `socketClosed` also lost its `record`, now unread,
+  and the `rejoined` flag, whose only other use was cancelling the rejoin timer, became a local check.
+  `ClientMatch.socketClosed()` returns nothing and marks rejoining in either phase.)
   The gateway (`session.rs`) needs no change: `Rejoin` from `Idle` is already phase-blind.
   A failed rejoin keeps `rejoinFailedText()` ("Could not rejoin the match"), neutral about the result.
 - **D10 Rounding**: `opponent_away_ms` is the budget left in whole ms, rounded down (`as_millis`).

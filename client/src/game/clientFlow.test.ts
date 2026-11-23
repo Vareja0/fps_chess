@@ -108,7 +108,7 @@ describe("queue (F5–F9)", () => {
     const f = booted({}, true);
     run(f, 0, { type: "play", name: "player-7" });
     const entry = f.view().menuEntry;
-    expect(run(f, 0, { type: "socketClosed", inDuel: false, record: { won: 0, lost: 0 } })).toEqual([]);
+    expect(run(f, 0, { type: "socketClosed" })).toEqual([]);
     expect([f.view().stage, f.view().note, f.view().menuEntry]).toEqual(["menu", "Connection lost", entry + 1]);
     expect(run(f, 0, { type: "socketOpen" })).toEqual([]);
   });
@@ -399,8 +399,9 @@ describe("splash, game over and reset (F19–F22)", () => {
   });
 });
 
-const duelDrop: FlowEvent = { type: "socketClosed", inDuel: true, record: { won: 0, lost: 0 } };
-const chessDrop: FlowEvent = { type: "socketClosed", inDuel: false, record: { won: 1, lost: 0 } };
+// A drop in either phase rejoins (plan reconnect D9, D15).
+const duelDrop: FlowEvent = { type: "socketClosed" };
+const chessDrop: FlowEvent = duelDrop;
 const tick: FlowEvent = { type: "timer", id: "rejoin" };
 const failed: Command[] = [
   { type: "cancelTimer", id: "splash" },
@@ -429,8 +430,8 @@ describe("rejoin (F23–F27)", () => {
     // Open and waiting for the answer: left alone.
     expect(run(f, 3000, tick)).toEqual([{ type: "startTimer", id: "rejoin", at: 4000 }]);
     expect(run(f, 3500, duelDrop)).toEqual([]);
-    expect(run(f, 15_000, tick)).toEqual([{ type: "reconnect" }, { type: "startTimer", id: "rejoin", at: 16_000 }]);
-    expect(run(f, 16_000, tick)).toEqual(failed);
+    expect(run(f, 60_000, tick)).toEqual([{ type: "reconnect" }, { type: "startTimer", id: "rejoin", at: 61_000 }]);
+    expect(run(f, 61_000, tick)).toEqual(failed);
   });
 
   test("F23b a drop during the splash cancels it; stray splash timers and duels are ignored while rejoining", () => {
@@ -449,10 +450,11 @@ describe("rejoin (F23–F27)", () => {
     expect(f.view().stage).toBe("rejoining");
   });
 
-  test("F24 the window passing is a failed rejoin with a clean game", () => {
+  test("F24 the window (the 60 s away budget) passing is a failed rejoin with a clean game", () => {
     const f = playing();
     run(f, 0, duelDrop);
-    expect(run(f, 15_000, tick)).toEqual(failed);
+    expect(types(run(f, 59_000, tick))).toEqual(["reconnect", "startTimer"]);
+    expect(run(f, 60_000, tick)).toEqual(failed);
     expect([f.view().stage, f.view().screen, f.view().gameOver]).toEqual([
       "gameOver", null, { text: "Could not rejoin the match", record: { won: 0, lost: 0 } },
     ]);
@@ -475,20 +477,32 @@ describe("rejoin (F23–F27)", () => {
   test("F27 a boot rejoin whose socket closes keeps retrying, then fails", () => {
     const f = flow({ rejoinToken: "rj" });
     run(f, 100, { type: "boot" });
-    expect(run(f, 150, { type: "socketClosed", inDuel: false, record: { won: 0, lost: 0 } })).toEqual([]);
+    expect(run(f, 150, { type: "socketClosed" })).toEqual([]);
     expect(run(f, 1100, tick)).toEqual([{ type: "reconnect" }, { type: "startTimer", id: "rejoin", at: 2100 }]);
-    expect(types(run(f, 15_100, tick))).toEqual(types(failed));
+    expect(types(run(f, 60_100, tick))).toEqual(types(failed));
   });
 });
 
 describe("connection lost (F28–F29)", () => {
-  test("F28 a chess-phase drop loses the match with a clean game and the tally so far", () => {
+  test("F28 (C1) a chess-phase drop rejoins, in the match and in the splash", () => {
     const f = playing();
-    expect(run(f, 0, chessDrop)).toEqual(failed);
-    expect(f.view().gameOver).toEqual({ text: "Connection lost — match lost", record: { won: 1, lost: 0 } });
+    expect(run(f, 0, chessDrop)).toEqual([
+      { type: "cancelTimer", id: "splash" },
+      { type: "startTimer", id: "rejoin", at: 1000 },
+    ]);
+    expect(f.view().stage).toBe("rejoining");
     const s = queued();
     run(s, 0, started());
-    expect(run(s, 10, chessDrop)).toEqual(failed);
+    run(s, 10, chessDrop);
+    expect(s.view().stage).toBe("rejoining");
+  });
+
+  test("F28b (C4) a chess-phase rejoin: the splash, then the match, no duel awaited", () => {
+    const f = playing();
+    run(f, 0, chessDrop, { type: "socketOpen" }, started());
+    expect(f.view().stage).toBe("splash");
+    run(f, 2_100, { type: "timer", id: "splash" });
+    expect(f.view().stage).toBe("inMatch");
   });
 
   test("F29 a drop on the menu or the game over screen does nothing", () => {
@@ -521,10 +535,10 @@ describe("code review", () => {
     expect(f.view().account?.matches_won).toBe(3);
   });
 
-  test("after a rejoin's splash, a chess-phase drop is a lost connection again", () => {
+  test("after a rejoin's splash, a chess-phase drop rejoins again (plan reconnect D15)", () => {
     const f = playing();
     run(f, 0, duelDrop, { type: "socketOpen" }, started(), { type: "timer", id: "splash" });
     run(f, 0, chessDrop);
-    expect(f.view().gameOver?.text).toBe("Connection lost — match lost");
+    expect([f.view().stage, f.view().gameOver]).toEqual(["rejoining", null]);
   });
 });

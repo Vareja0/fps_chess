@@ -136,7 +136,7 @@ describe("ClientMatch", () => {
   test("a rejoin restarts the duel view without flashing full health", () => {
     const m = inDuel();
     m.receive(snapshot([player(1, 40, 3), player(2, 60)]), 0);
-    expect(m.socketClosed()).toBe(true);
+    m.socketClosed();
     expect(m.myId).toBeUndefined();
     m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }, 0);
     const fx = m.receive(state(duelPhase()), 0);
@@ -157,11 +157,12 @@ describe("ClientMatch", () => {
     expect(m.view(0).status).toBe("");
   });
 
-  test("only a socket closed during a duel is worth rejoining", () => {
+  test("a socket closed in the chess phase is rejoined too (plan reconnect D15)", () => {
     const m = new ClientMatch();
     m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }, 0);
     m.receive(state({ type: "chess" }, "white"), 0);
-    expect(m.socketClosed()).toBe(false);
+    m.socketClosed();
+    expect(m.view(0).status).toBe("Connection lost, rejoining…");
   });
 
   test("losing health flashes, but not on the duel's first snapshot", () => {

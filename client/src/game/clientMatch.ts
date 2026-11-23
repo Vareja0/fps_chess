@@ -209,11 +209,10 @@ export class ClientMatch {
    * The socket closed. True if the client should try to rejoin (only a
    * duel is worth it); inputs stop until the rejoin's duel state arrives.
    */
-  socketClosed(): boolean {
-    if (this.duelPhase() === null) return false;
-    this._myId = undefined;
+  socketClosed(): void {
+    // Rejoined in either phase (plan reconnect D15); a duel's id is forgotten.
+    if (this.duelPhase() !== null) this._myId = undefined;
     this.rejoining = true;
-    return true;
   }
 
   /** One sampled own input: true if the local weapon fires (effects only; the server decides). */

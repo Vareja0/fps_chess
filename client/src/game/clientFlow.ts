@@ -68,7 +68,7 @@ export type FlowEvent =
   | { type: "playAgain" }
   | { type: "mainMenu" }
   | { type: "socketOpen" }
-  | { type: "socketClosed"; inDuel: boolean; record: Tally }
+  | { type: "socketClosed" }
   | { type: "authFailed" }
   | { type: "rejoinRejected" }
   | { type: "matchStarted"; side: Color; opponentName: string; rejoinToken: string; timeControl: string }
@@ -114,8 +114,6 @@ export class ClientFlow {
   private side: Color = "white";
   private splash = "";
   private gameOver: FlowView["gameOver"] = null;
-  /** Set by a match start while rejoining: the duel state has not arrived yet (D17c). */
-  private rejoined = false;
   private home: FlowView["home"] = { stats: LOADING, recent: LOADING };
   private profile: FlowView["profile"] = { profile: LOADING, graph: LOADING };
   private history: FlowView["history"] = LOADING;
@@ -148,14 +146,9 @@ export class ClientFlow {
           this.dropQueue();
           this.enterMenu(true, "Connection lost");
         } else if (this.stage === "splash" || this.stage === "inMatch") {
-          if (event.inDuel || (this.stage === "splash" && this.rejoined)) {
-            this.out.push({ type: "cancelTimer", id: "splash" });
-            this.enterRejoining(now);
-          } else {
-            // The server drops a chess-phase seat whose socket died (D17).
-            this.endMatch(CONNECTION_LOST, event.record);
-            this.out.push({ type: "resetGame" });
-          }
+          // The server keeps the seat in either phase (plan reconnect D6, D15).
+          this.out.push({ type: "cancelTimer", id: "splash" });
+          this.enterRejoining(now);
         }
         break;
       case "rejoinRejected":
@@ -272,8 +265,7 @@ export class ClientFlow {
 
   /** Paired (D13): the splash stands for SPLASH_MS, then the board view. */
   private matchStarted(event: Extract<FlowEvent, { type: "matchStarted" }>, now: number): void {
-    this.rejoined = this.stage === "rejoining";
-    if (this.rejoined) this.out.push({ type: "cancelTimer", id: "rejoin" });
+    if (this.stage === "rejoining") this.out.push({ type: "cancelTimer", id: "rejoin" });
     this.dropQueue();
     this.rejoinToken = event.rejoinToken;
     this.persist("rejoinToken", event.rejoinToken);
@@ -312,7 +304,6 @@ export class ClientFlow {
   private endMatch(text: string, record: Tally): void {
     this.out.push({ type: "cancelTimer", id: "splash" }, { type: "cancelTimer", id: "rejoin" });
     this.rejoinToken = null;
-    this.rejoined = false;
     this.persist("rejoinToken", null);
     this.stage = "gameOver";
     this.screen = null;
@@ -477,11 +468,10 @@ export class ClientFlow {
   }
 }
 
-export const CONNECTION_LOST = "Connection lost — match lost";
 export const EXPIRED_NOTE = "Login expired — play as guest";
 
-/** How long a rejoin is worth trying: the server's grace period (D16). */
-export const REJOIN_WINDOW_MS = 15_000;
+/** How long a rejoin is worth trying: the server's away budget (D16; plan reconnect D9). */
+export const REJOIN_WINDOW_MS = 60_000;
 const RETRY_EVERY_MS = 1_000;
 /** How long the match-found splash stands (interface D4). */
 const SPLASH_MS = 2_000;
