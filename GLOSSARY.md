@@ -47,12 +47,13 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Increment**: seconds added to the mover's **Chess clock** each time one of their moves is accepted, except a move that ends the game. A capture gets it before its duel.
 - **Bullet / Blitz / Rapid**: the **Time control** categories: Bullet 1+0 and 2+1; Blitz 3+0, 3+2 and 5+0; Rapid 10+0 and 15+10.
 - **Grace period**: time a duel waits, paused, for a disconnected duelist to return before they lose it. 15 s per duelist per duel, used up across all their disconnects in that duel.
-- **Away**: a duelist whose connection is gone during a duel; the duel is paused until they rejoin or their grace period runs out.
-- **Rejoin**: a disconnected player's new connection taking back their seat in the match. Until #15 only possible during their grace period in a duel. _Avoid:_ reconnect (the client's act of opening a new socket).
+- **Away**: a player whose connection is gone during a match; their seat is kept until they rejoin or their **Away budget** runs out. In the chess phase their clock keeps running; in a duel the duel is paused until they rejoin or their grace period runs out.
+- **Away budget**: the 60 s a player may be away in total during one match, across every disconnect in both phases; when it runs out they forfeit. _Avoid:_ disconnect timer, timeout (that is running out of clock).
+- **Rejoin**: a disconnected player's new connection taking back their seat in the match, in any phase, until the match ends. _Avoid:_ reconnect (the client's act of opening a new socket).
 - **Display name**: the name shown to the opponent: an **Account**'s **Username**, or a **Guest**'s chosen menu name (sanitized by the server; not unique). _Avoid:_ nickname.
 - **Piece value**: standard chess value (pawn 1, knight/bishop 3, rook 5, queen 9) used to pick the weapon tier.
 - **Piece**: a chess piece on the board. Has a color and a kind.
-- **Forfeit**: losing because you left the match (opponent wins, reason "opponent left").
+- **Forfeit**: losing because you left the match: your **Away budget** ran out, or your connection stalled (opponent wins, reason "opponent left").
 - **Board**: the 8x8 chess position (`shared::chess::Board`), and its 3D model.
 - **Square**: one board cell, `file` 0..8 (a..h) and `rank` 0..8 (1..8). `SQUARE_SIZE` world units wide.
 
