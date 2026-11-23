@@ -42,7 +42,9 @@ device. The default theme looks exactly like today.
   its name and a small 2×2 swatch (light / dark square, each with a dot in the white / black piece
   colour). The active one has `aria-pressed="true"` and the accent border. "Restore defaults" selects
   Crypt (with the other defaults).
-- **D5 Storage**: `Settings.theme: ThemeId` in the existing `fps-chess-settings` JSON; a missing,
+- **D5 Storage**: `Settings.theme: ThemeId` in the existing `fps-chess-settings` JSON (`RANGES` becomes
+  `Record<Exclude<keyof Settings, "invertY" | "theme">, …>`; every `Settings` literal gains the field:
+  `DEFAULT_SETTINGS`, `menu.readSettings`, the settings tests); a missing,
   unknown or non-string value loads as `crypt` (per-field fallback, like the other fields).
 - **D6 Visibility rules for every theme** (`client/src/render/theme.test.ts`, looping over all themes):
   - each highlight tint over each square: ΔE ≥ 30 (as today);
@@ -124,7 +126,8 @@ Meshes (`client/src/render/meshes.test.ts`, no WebGL):
 - **T7** `buildBoard(themeById("green"))`: a1's tile material colour is `0x739552` (dark), b1's
   `0xebecd0` (light); `userData.tileMaterials` holds those two materials.
 - **T8** `recolorBoard(board, themeById("forest"))` on a Crypt board: a1 → `0x364c3d`, b1 → `0x39734d`; the
-  materials stay not-outlined and behind in depth.
+  materials are the same objects as before, still not outlined (`userData.outlineParameters.visible ===
+  false`) and behind in depth (`polygonOffset === true`).
 - **T9** `recolor(group, color)`: every mesh in the group gets `toonMaterial(color)`.
 
 The scene's `setTheme` (WebGL objects, the cached-body drop) and the Board preview DOM are checked by
@@ -133,12 +136,17 @@ hand (M2, M4); their pure parts are T6–T9 and T4b.
 Menu (manual, DOM): **M1** Settings shows five theme buttons with swatches, Crypt pressed by default.
 **M2** clicking Green turns the Board preview and the 3D board, frame and pieces green immediately (the
 preview stays green after flipping it and after moving a slider); in the next match the board, pieces
-and duel bodies are green. **M3** reload: Green kept. **M4** Restore defaults → Crypt
+and duel bodies are green. **M2b** change the theme with pieces on the board, both model pieces and (with the model blocked)
+placeholders: all recolour. **M3** reload: Green kept. **M4** Restore defaults → Crypt
 (preview and 3D). **M5** with no stored settings the game looks exactly as before.
 
 ## Edge cases
 
-- A theme picked before the chess set model loads: the set is built with `this.theme` when it arrives.
+- A theme picked before the chess set model loads: `setTheme` skips the frame and the templates while
+  they are null; the set is built with `this.theme` when it arrives.
+- Crypt's frame colour `0x121018` equals `PALETTE.arenaSeam`; safe, because the arena seam material is a
+  clone (the cached frame-colour material's depth offset does not reach it).
+- `dropBodies` also clears the bodies' feel state; `sync()` recreates both on the next frame.
 - Duel bodies cached from an earlier duel are dropped on a theme change (D3).
 - Corrupt storage (`"theme": 42`) → Crypt, other settings kept (T5).
 
