@@ -30,6 +30,12 @@ menu function of today stays reachable.
     text-transform: none; letter-spacing: normal; min-width: 0`). The game-over modal is restyled by id
     (`#gameover .box`), so the promotion modal (also `.modal`) is untouched. The old `.screen` rules stay
     for the in-match elements that still use them.
+- **D1b Shell**: one menu container `#m-root` (class `m-screen`, `position: fixed; inset: 0`, its own
+  vertical scroll, background `--m-bg`) holds, in flow: the Header (`position: sticky; top: 0`), the page
+  sections (`#menu`, `#howto`, `#settings`, `#profile`, `#history`, each a `<section>` shown one at a
+  time) and the footer. `#m-root` shows whenever the flow's screen is a menu page or `matchmaking`; no
+  page pads for a fixed bar any more. The footer is on every Header page; its links are disabled in
+  `matchmaking`. Splash and rejoining are separate elements outside `#m-root` (D6).
 - **D2 Header** (glossary **Header**, replacing the **Hub bar**): on every menu page, guests and accounts.
   - Left: the `♟ fps chess` wordmark with a `3D` tag. Nav: Play, How to play, Settings; an **Account**
     also gets Profile and History, in the order Play, Profile, History, How to play, Settings. The current
@@ -93,12 +99,14 @@ menu function of today stays reachable.
   - Projection of board coordinates (col, row in 0..8): `x = 370 + (c - r) * 37`, `y = 135 + (c + r) * 19`.
     Flipped, `(c, r)` becomes `(8 - c, 8 - r)` before projecting: the board turns 180° through the
     projection (pieces stay upright; not a CSS rotate).
-  - Square `(col, row)`: its four corners; `dark` when `(col + row)` is odd.
+  - Square `(col, row)`: its four corners in the order top, right, bottom, left (screen), i.e. the
+    projected `(c, r)`, `(c + 1, r)`, `(c + 1, r + 1)`, `(c, r + 1)`; `dark` when `(col + row)` is odd
+    (drawn in the dark colour). `PieceKind` from `../net/protocol`.
   - Pieces: black on rows 0 (back row) and 1 (pawns), white on rows 6 (pawns) and 7 (back row), so
     unflipped white is nearest the viewer (largest `y`). Back rows in col order rook, knight, bishop,
     queen, king, bishop, knight, rook. A piece stands at its square's centre `(col + .5, row + .5)`.
     Heights: pawn 31, rook / knight / bishop 49, queen / king 62. Pieces are returned back to front
-    (ascending `y`).
+    (ascending `y`, ties by ascending `x`). "White nearest the viewer" holds unflipped only.
   - Drawing (`menu.ts`, not tested): squares light `#c5c9a7` / dark `#627a4c`, a base edge and soft
     shadow, each piece a simple silhouette by kind (base ellipse, body, a head shape per kind) in light or
     dark gradients. Written fresh, not copied from the export.
@@ -130,8 +138,28 @@ menu function of today stays reachable.
   fresh values (`String(rating)`, `accountRecordText`, `winRateText`, `String(matches_played)`), note "";
   loading → the cached rating and played, record and win rate "—", note ""; error → as loading, note the
   error text.
-- **D14 Old bar removed** (slice 3): `#hub-bar`, `hubBar()`, `HUB_PAGES` as the bar's list, `body.hub`,
-  `--hub-h`, `measureBar`, the `ResizeObserver` and the `body.hub .screen` padding CSS go.
+- **D14 Old bar removed** (slice 3b, together with moving every page into `#m-root`, so no page is ever
+  left without the padding it relied on): `#hub-bar`, `#hub-play`, the guest-only How to play / Settings
+  buttons, `hubBar()`, `HUB_PAGES`, `body.hub`, `--hub-h`, `measureBar`, the `ResizeObserver` and the
+  `body.hub .screen` padding CSS go; "hub bar" comments in `hub.ts` / `menu.ts` are updated.
+- **D15 `showing()`**: returns `this.last?.screen ?? null`; `render` sets `this.last` first, so everything
+  it calls (Header, layout) sees the new screen. `null` before the first render.
+- **D16 Name kept on Cancel**: `play` persists the valid name and the return to `menu` re-prefills it
+  (`enterMenu(true)` → `prefill`); `openPage menu` from another page (`enterMenu(false)`) keeps the field
+  as typed but re-fetches Home for an account. Unchanged flow behaviour, relied on by M2/M3.
+- **D17 Pending Log in focus**: the flag is cleared by the first render after it is set, whatever the
+  screen (focus happens only if that render shows the guest `menu`), so an ignored dispatch never leaves
+  it set.
+- **D18 Header rating**: `view.account.rating` is the cached summary; it refreshes when Home's profile
+  answers (flow `cacheProfile`), so right after a match it may lag until Home is fetched. Accepted.
+- **D19 Settings ids**: the existing `set-sens`, `set-fov`, `set-invert`, `set-vol` (and `-val`) ids are
+  kept. The design's "Done" notice and its restore values (50 / 70 / High) are not used; Restore uses
+  `DEFAULT_SETTINGS`.
+- **D20 Font link**: `https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;500;600;700;800;900&display=swap`;
+  `client/index.html` has no CSP (checked), so it loads.
+- **D21 Why no `menuView()` model**: the DOM decisions beyond the Header (which Ready card state shows)
+  are one-line conditions on `view.screen` / `view.account`, already covered by the flow's tests; a model
+  for them would restate those conditions. They are checked by hand (M2, M3, M6).
 
 ## Expected behaviours (tests)
 
@@ -142,11 +170,15 @@ menu function of today stays reachable.
 - **H2** `header("profile", account)` → items `["play", "profile", "history", "howto", "settings"]`,
   current `"profile"`, locked false.
 - **H3** `header("matchmaking", null)` and with an account → visible, current `"play"`, locked true.
-- **H4** `header("splash" | "rejoining" | null, any)` → visible false.
+- **H4** `header("splash" | "rejoining" | null, any)` → `{ visible: false, items: [], current: null, locked: false }`.
 - **H5** `header("howto" | "settings" | "history", account)` → current is that page.
+- **H8** `header("profile" | "history", null)` (a guest on an account page: only for an instant before the
+  flow's own guard) → visible, the guest items, current `null`, locked false.
+- Not visible always means `items: []` and `current: null`.
 - **H6** `page(screen)`: `menu`, `matchmaking` → `"play"`; `profile`, `history`, `howto`, `settings` →
   themselves; `splash`, `rejoining`, `null` → `null`.
-- **H7** `coversGame` unchanged (existing tests stay).
+- **H7** `coversGame` behaviour unchanged (existing tests stay); its list becomes its own literal
+  (`menu, profile, history, howto, settings, matchmaking, splash`) since `HUB_PAGES` goes.
 
 `client/src/ui/boardPreview.ts`:
 
@@ -155,14 +187,20 @@ menu function of today stays reachable.
 - **B2** unflipped and flipped, the pieces' `y` never decreases (back to front).
 - **B3** unflipped, the white pieces' mean `y` is greater than the black pieces' (white nearest); flipped
   it is smaller; counts unchanged.
-- **B4** a known point: unflipped, the white king (col 4, row 7) stands at `x = 370 + (4.5 - 7.5) * 37`,
-  `y = 135 + (4.5 + 7.5) * 19`, height 62.
+- **B4** known points: unflipped, the white king (col 4, row 7) stands at `(259, 363)`, height 62;
+  flipped at `(481, 211)`.
+- **B5** flipped square `(c, r)` has the same points as unflipped square `(8 - c - 1, 8 - r - 1)` with its
+  corners rotated by two (top ↔ bottom, right ↔ left), and the same `dark`.
 
 `client/src/ui/text.ts`:
 
-- **T1** `homeTiles` ok → the fresh rating, record, win rate, played; note "".
-- **T2** loading → cached rating and played; record and win rate "—"; note "".
-- **T3** error → as loading, note = the error text.
+With the profile `{ rating 1234, matches_played 10, matches_won 6, matches_drawn 2 }` and the cached
+summary `{ rating 1200, matches_played 9, matches_won 5 }`:
+
+- **T1** ok → `{ rating: "1234", record: "6 W · 2 L · 2 D", winRate: "60%", played: "10", note: "" }`.
+- **T2** loading → `{ rating: "1200", record: "—", winRate: "—", played: "9", note: "" }` (the summary has
+  no draws, so no record).
+- **T3** error `"Couldn't load"` → as T2 with `note: "Couldn't load"`.
 
 Manual checks (M):
 
@@ -210,11 +248,17 @@ Manual checks (M):
 
 ## Slices
 
-1. Header model: `header()`, `page()` (H1–H6), pure; nothing uses them yet.
-2. Board preview geometry (B1–B4); Home tiles (T1–T3).
-3. Tokens, font, Header (unlocked) and footer markup + CSS; `menu.ts` renders the Header; old bar removed
-   (D14); `showing()` from the view.
-4. Play page for guests, Ready card: title block, name, chips, Enter arena (M2).
+Every slice ends with the client building, the tests green, and every menu page reachable and usable.
+
+1. Header model: `header()`, `page()` (H1–H8), pure; nothing uses them yet. `coversGame` gets its literal
+   list (H7).
+2. Board preview geometry (B1–B5); Home tiles (T1–T3).
+3. **3a** additive: tokens, font link, `#m-root` shell CSS, the Header (unlocked) and footer markup;
+   `menu.ts` renders the Header from `header()`; `showing()` from the view (D15). **3b** move: the five
+   pages become sections inside `#m-root` with today's content; the old bar and its padding are removed
+   (D14). The old `#matchmaking`, `#splash`, `#rejoining` overlays stay as they are for now.
+4. Ready card for guests **and accounts** (name field or read-only username, chips, Enter arena, note),
+   title block; `layoutAccount` rewritten for the new guest / account parts (M2).
 5. Board preview drawn and turnable (M1).
 6. Guest cards below the columns: steps, Save your progress, Header Log in focus (M1, M2).
 7. Home for accounts: tiles and last matches (M6 partial).
