@@ -57,6 +57,7 @@ function state(
     draw_offer: null,
     check: null,
     last_move: lastMove,
+    opponent_away_ms: null,
     ...over,
   };
 }

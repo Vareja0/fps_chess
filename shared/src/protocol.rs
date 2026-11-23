@@ -187,6 +187,10 @@ pub enum ServerMessage {
         check: Option<Color>,
         /// The last move applied to the board.
         last_move: Option<ChessMove>,
+        /// The opponent's **Away budget** left in ms while they are away, else
+        /// null (plan reconnect D8, D10).
+        #[serde(default)]
+        opponent_away_ms: Option<u64>,
     },
     /// Your proposed move was not applied.
     MoveRejected {
@@ -616,8 +620,10 @@ mod tests {
             draw_offer: None,
             check: None,
             last_move: None,
+            opponent_away_ms: None,
         };
         let v = serde_json::to_value(&msg).unwrap();
+        assert_eq!(v["opponent_away_ms"], serde_json::Value::Null);
         assert_eq!(v["check"], serde_json::Value::Null);
         assert_eq!(v["last_move"], serde_json::Value::Null);
         assert_eq!(v["type"], "match_state");
@@ -853,6 +859,38 @@ mod tests {
     }
 
     #[test]
+    fn match_state_carries_the_opponents_away_budget() {
+        let msg = ServerMessage::MatchState {
+            phase: PhaseView::Chess,
+            board: Board::standard(),
+            side_to_move: Color::White,
+            clocks: Clocks {
+                white_ms: 1,
+                black_ms: 1,
+                running: None,
+            },
+            legal_moves: vec![],
+            draw_offer: None,
+            check: None,
+            last_move: None,
+            opponent_away_ms: Some(45_000),
+        };
+        let v = serde_json::to_value(&msg).unwrap();
+        assert_eq!(v["opponent_away_ms"], 45_000);
+        // Older JSON without the field still parses (plan reconnect W1).
+        let mut old = v.clone();
+        old.as_object_mut().unwrap().remove("opponent_away_ms");
+        let back: ServerMessage = serde_json::from_value(old).unwrap();
+        assert!(matches!(
+            back,
+            ServerMessage::MatchState {
+                opponent_away_ms: None,
+                ..
+            }
+        ));
+    }
+
+    #[test]
     fn match_state_check_and_last_move_json_shape() {
         let e2e4 = ChessMove {
             from: Square::new(4, 1).unwrap(),
@@ -872,6 +910,7 @@ mod tests {
             draw_offer: None,
             check: Some(Color::White),
             last_move: Some(e2e4),
+            opponent_away_ms: None,
         };
         let v = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["check"], "white");

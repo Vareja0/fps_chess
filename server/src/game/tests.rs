@@ -57,6 +57,7 @@ struct State {
     draw_offer: Option<Color>,
     check: Option<Color>,
     last_move: Option<ChessMove>,
+    opponent_away_ms: Option<u64>,
 }
 
 fn as_state(event: SessionEvent) -> State {
@@ -70,6 +71,7 @@ fn as_state(event: SessionEvent) -> State {
             draw_offer,
             check,
             last_move,
+            opponent_away_ms,
         }) => State {
             phase,
             board,
@@ -79,6 +81,7 @@ fn as_state(event: SessionEvent) -> State {
             draw_offer,
             check,
             last_move,
+            opponent_away_ms,
         },
         _ => panic!("expected MatchState"),
     }

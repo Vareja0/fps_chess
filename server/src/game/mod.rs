@@ -526,6 +526,7 @@ impl Match {
             draw_offer: self.draw_offer,
             check: self.game.in_check(),
             last_move: self.game.last_move(),
+            opponent_away_ms: None,
         }
     }
 

@@ -196,6 +196,8 @@ export type ServerMessage =
       draw_offer: Color | null;
       check: Color | null;
       last_move: ChessMove | null;
+      /** The opponent's Away budget left (ms) while they are away, else null (plan reconnect D8). */
+      opponent_away_ms: number | null;
     }
   | { type: "move_rejected"; reason: RejectReason }
   | {
