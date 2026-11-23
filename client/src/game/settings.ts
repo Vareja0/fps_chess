@@ -1,6 +1,7 @@
 // Local player settings (plan interface D5): mouse sensitivity, invert Y,
-// field of view, volume. Stored in the browser, validated per field on load
+// field of view, volume, and the **Board theme** (plan board-themes D5). Stored in the browser, validated per field on load
 // so corrupt or edited storage can never produce garbage in the game.
+import { DEFAULT_THEME_ID, themeById, type ThemeId } from "../render/theme";
 
 export interface Settings {
   /** Multiplier on the base look rate, 0.2..2.0. */
@@ -10,13 +11,15 @@ export interface Settings {
   fov: number;
   /** Master volume 0..100; inert until sounds exist. */
   volume: number;
+  /** The board's colours (plan board-themes). */
+  theme: ThemeId;
 }
 
-export const DEFAULT_SETTINGS: Settings = { sensitivity: 1, invertY: false, fov: 75, volume: 80 };
+export const DEFAULT_SETTINGS: Settings = { sensitivity: 1, invertY: false, fov: 75, volume: 80, theme: DEFAULT_THEME_ID };
 
 export const SETTINGS_KEY = "fps-chess-settings";
 
-const RANGES: Record<Exclude<keyof Settings, "invertY">, readonly [number, number]> = {
+const RANGES: Record<Exclude<keyof Settings, "invertY" | "theme">, readonly [number, number]> = {
   sensitivity: [0.2, 2],
   fov: [60, 100],
   volume: [0, 100],
@@ -45,6 +48,8 @@ export function loadSettings(raw: string | null): Settings {
     invertY: typeof obj.invertY === "boolean" ? obj.invertY : DEFAULT_SETTINGS.invertY,
     fov: numberField(obj.fov, RANGES.fov, DEFAULT_SETTINGS.fov),
     volume: numberField(obj.volume, RANGES.volume, DEFAULT_SETTINGS.volume),
+    // Unknown or non-string ids are the default theme (D5).
+    theme: themeById(typeof obj.theme === "string" ? obj.theme : DEFAULT_THEME_ID).id,
   };
 }
 

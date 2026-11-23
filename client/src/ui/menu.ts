@@ -11,6 +11,7 @@ import type { HistoryEntry } from "../net/history";
 import type { Profile } from "../net/profile";
 import type { AccountSummary } from "../net/protocol";
 import { boardSvg } from "./boardSvg";
+import { DEFAULT_THEME_ID, type ThemeId } from "../render/theme";
 import { graphLine, ratingPoints } from "./graph";
 import { coversGame, header, loginFocus, page, type HeaderItem } from "./hub";
 import {
@@ -97,6 +98,8 @@ export class Menu {
   private loginPending = false;
   /** The Board preview turned 180° (local UI state, plan menu-redesign D8). */
   private boardFlipped = false;
+  /** The **Board theme** shown and kept with the other settings (plan board-themes D8). */
+  private theme: ThemeId = DEFAULT_THEME_ID;
   /** The view last rendered: parts that did not change are not rewritten (D20). */
   private last: FlowView | null = null;
 
@@ -253,6 +256,8 @@ export class Menu {
       invertY: this.invert.checked,
       fov: Number(this.fov.value),
       volume: Number(this.vol.value),
+      // A slider change never resets the stored theme (D8).
+      theme: this.theme,
     };
   }
 
@@ -268,6 +273,7 @@ export class Menu {
     this.fov.value = String(current.fov);
     this.invert.checked = current.invertY;
     this.vol.value = String(current.volume);
+    this.theme = current.theme;
     this.updateSettingLabels();
   }
 
