@@ -4,6 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>FPS Chess</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;500;600;700;800;900&display=swap" />
     <style>
       /* Dark look (#32): near-black violet panels, ink edges, crimson and cyan accents. Mirrors src/render/palette.ts. */
       :root {
@@ -13,6 +16,11 @@
         --hover: #2a1f2e; --input-bg: #0e0c14;
         --cut: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
         --cut-sm: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+        /* Menu look (plan menu-redesign D9): warm dark greys, green accent; never used by the in-match UI. */
+        --m-bg: #302e2b; --m-header: #292824; --m-card: #282723; --m-card-2: #2b2a25; --m-field: #35342e;
+        --m-line: #45423c; --m-text: #f1f0e9; --m-muted: #c5c0b6; --m-green: #a3c96e; --m-green-hi: #b5da83;
+        --m-green-ink: #233215; --m-green-edge: #577934; --m-focus: #abd177; --m-eyebrow: #b5cc95;
+        --m-font: "Nunito Sans", system-ui, sans-serif;
       }
       html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; }
       #app { position: fixed; inset: 0; }
@@ -114,15 +122,6 @@
       #menu-login { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
       #menu-login .row { display: flex; gap: 8px; }
       #menu-login button { min-width: 0; font-size: 13px; padding: 7px 14px; border-left-color: var(--accent-2); }
-      /* Hub bar (plan player-hub D2): over every hub page while logged in; screens pad below it and scroll. */
-      #hub-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 11; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 8px 12px; background: linear-gradient(180deg, var(--panel-2), var(--panel)); border-bottom: 2px solid var(--accent); }
-      #hub-bar.hidden { display: none; }
-      #hub-bar button { background: transparent; color: var(--text); font: 700 13px system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; border: 1px solid transparent; padding: 7px 12px; cursor: pointer; }
-      #hub-bar button:hover { background: var(--hover); border-color: var(--line); }
-      #hub-bar button[aria-current="page"] { border-color: var(--accent-2); color: var(--accent-2); }
-      #hub-bar #hub-play { background: var(--accent); color: var(--ink); border-color: var(--accent); }
-      body.hub .screen { padding-top: var(--hub-h, 0px); box-sizing: border-box; overflow-y: auto; align-items: start; }
-      body.hub .screen > .panel { margin: auto; }
       /* Profile page (plan player-hub D14). */
       #profile .panel { width: min(460px, calc(100vw - 32px)); max-width: none; }
       #profile-name { color: var(--accent-2); overflow-wrap: anywhere; }
@@ -171,6 +170,42 @@
       .screen input[type="range"] { width: 100%; accent-color: var(--accent); }
       .screen input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
       .screen label span { color: var(--accent-2); }
+      /* Menu shell (plan menu-redesign D1b): one scrolling column with the Header, the pages and the footer. */
+      #m-root { position: fixed; inset: 0; z-index: 10; overflow-y: auto; background: var(--m-bg); color: var(--m-text); font-family: var(--m-font); }
+      #m-root.hidden { display: none; }
+      .m-screen button { clip-path: none; text-transform: none; letter-spacing: normal; min-width: 0; font-family: var(--m-font); }
+      .m-screen button:focus-visible, .m-screen input:focus-visible, .m-screen select:focus-visible { outline: 2px solid var(--m-focus); outline-offset: 2px; }
+      .m-header { position: sticky; top: 0; z-index: 1; background: var(--m-header); border-bottom: 1px solid var(--m-line); }
+      .m-header-in { max-width: 1240px; margin: 0 auto; padding: 0 40px; box-sizing: border-box; min-height: 80px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 28px; }
+      .m-header button { background: transparent; border: 0; color: inherit; min-height: 44px; padding: 0 12px; border-radius: 6px; }
+      .m-header button:hover:not(:disabled) { background: transparent; color: #fff; }
+      #m-wordmark { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 4px; font: 900 24px var(--m-font); letter-spacing: -.02em; }
+      #m-wordmark .pawn { font-size: 36px; color: #a6c975; }
+      #m-wordmark .chess { color: #a6c975; margin-left: -6px; }
+      #m-wordmark .tag { margin-left: 6px; padding: 2px 6px; border: 1px solid #555c43; border-radius: 4px; font: 800 11px var(--m-font); letter-spacing: .08em; color: #bfd697; }
+      #m-nav { display: flex; justify-content: center; gap: 8px; }
+      #m-nav button { min-height: 56px; border-radius: 0; border-bottom: 2px solid transparent; font: 800 14px var(--m-font); color: #c3c0b6; }
+      #m-nav button[aria-current="page"] { border-bottom-color: #a7cd73; color: #c0de9a; }
+      #m-nav button.hidden { display: none; }
+      .m-who { display: flex; align-items: center; gap: 10px; max-width: 240px; font: 600 14px var(--m-font); color: var(--m-muted); }
+      .m-who .hidden { display: none; }
+      .m-who .dot { width: 8px; height: 8px; border-radius: 50%; background: #a9ca7d; flex: none; }
+      #m-user { color: var(--m-text); font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #m-rating { color: #bfd996; white-space: nowrap; }
+      .m-who button { border: 1px solid var(--m-line); font: 800 13px var(--m-font); }
+      .m-main { max-width: 1240px; margin: 0 auto; padding: 36px 40px; box-sizing: border-box; }
+      #m-root .screen { position: static; display: block; background: none; padding: 0; z-index: auto; place-items: normal; }
+      #m-root .screen.hidden { display: none; }
+      #m-root .screen > .panel { margin: 0 auto; }
+      .m-footer { max-width: 1240px; margin: 0 auto; padding: 20px 40px 28px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid #474238; font: 600 12px var(--m-font); color: #beb7a9; }
+      .m-footer button { background: transparent; border: 0; color: #beb7a9; min-height: 44px; font: 600 14px var(--m-font); }
+      .m-footer button:hover:not(:disabled) { background: transparent; color: #d0e7ad; }
+      @media (max-width: 799px) {
+        .m-header-in { padding: 0 16px; }
+        #m-nav { order: 3; width: 100%; gap: 2px; }
+        .m-main { padding: 24px 16px; }
+        .m-footer { padding: 16px 16px 24px; }
+      }
     </style>
   </head>
   <body>
@@ -218,78 +253,110 @@
     <div id="outcome" class="hidden"><div id="outcome-headline"></div><div id="outcome-board"></div></div>
     <div id="damage"></div>
     <div id="crosshair"></div>
-    <nav id="hub-bar" class="hidden" aria-label="Player hub">
-      <button id="hub-play">Play</button>
-      <button data-page="menu">Home</button>
-      <button data-page="profile">Profile</button>
-      <button data-page="history">History</button>
-      <button data-page="howto">How to play</button>
-      <button data-page="settings">Settings</button>
-      <button id="hub-logout">Log out</button>
-    </nav>
     <div id="overlay">Click to play (WASD + mouse)</div>
-    <div id="menu" class="screen page hidden">
-      <div class="panel">
-        <h1>FPS Chess</h1>
-        <div id="menu-guest" class="group">
-          <input id="menu-name" type="text" autocomplete="off" spellcheck="false" aria-label="Display name" />
-          <div id="menu-error" class="error"></div>
+    <div id="m-root" class="m-screen hidden">
+      <header class="m-header">
+        <div class="m-header-in">
+          <button id="m-wordmark" type="button" aria-label="FPS Chess, play"><span class="pawn" aria-hidden="true">♟</span>fps<span class="chess">chess</span><span class="tag">3D</span></button>
+          <nav id="m-nav" aria-label="Main navigation">
+            <button type="button" data-item="play">Play</button>
+            <button type="button" data-item="profile">Profile</button>
+            <button type="button" data-item="history">History</button>
+            <button type="button" data-item="howto">How to play</button>
+            <button type="button" data-item="settings">Settings</button>
+          </nav>
+          <div class="m-who">
+            <span id="m-guest" class="m-guest"><span class="dot"></span> Guest player</span>
+            <button id="m-login" type="button">Log in</button>
+            <span id="m-user" class="hidden"></span>
+            <span id="m-rating" class="hidden"></span>
+            <button id="m-logout" type="button" class="hidden">Log out</button>
+          </div>
         </div>
-        <div id="home-stats" class="group hidden">
-          <div id="home-name"></div>
-          <div id="home-rating"></div>
-          <div id="home-record"></div>
-          <div id="home-played" class="note"></div>
-          <div id="home-stats-note" class="note"></div>
+      </header>
+      <main class="m-main">
+        <div id="menu" class="screen hidden">
+          <div class="panel">
+            <h1>FPS Chess</h1>
+            <div id="menu-guest" class="group">
+              <input id="menu-name" type="text" autocomplete="off" spellcheck="false" aria-label="Display name" />
+              <div id="menu-error" class="error"></div>
+            </div>
+            <div id="home-stats" class="group hidden">
+              <div id="home-name"></div>
+              <div id="home-rating"></div>
+              <div id="home-record"></div>
+              <div id="home-played" class="note"></div>
+              <div id="home-stats-note" class="note"></div>
+            </div>
+            <div id="menu-tc" class="tc-picker" role="group" aria-label="Time control"></div>
+            <button id="menu-play">Play</button>
+            <div id="home-recent-box" class="group hidden">
+              <div id="home-recent-status" class="note"></div>
+              <ul id="home-recent" class="match-list"></ul>
+              <button id="home-see-all">See all</button>
+            </div>
+            <div id="menu-nudge" class="note">Log in to keep your rating and match history</div>
+            <form id="menu-login" class="group">
+              <input id="login-user" type="text" autocomplete="username" spellcheck="false" placeholder="Username" aria-label="Username" />
+              <input id="login-pass" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" />
+              <div class="row"><button id="login-in" type="submit">Log in</button><button id="login-up" type="button">Sign up</button></div>
+              <div id="login-error" class="error"></div>
+            </form>
+            <div id="menu-note" class="note"></div>
+          </div>
         </div>
-        <div id="menu-tc" class="tc-picker" role="group" aria-label="Time control"></div>
-        <button id="menu-play">Play</button>
-        <div id="home-recent-box" class="group hidden">
-          <div id="home-recent-status" class="note"></div>
-          <ul id="home-recent" class="match-list"></ul>
-          <button id="home-see-all">See all</button>
+        <div id="howto" class="screen hidden">
+          <div class="panel">
+            <h1>How to play</h1>
+            <p class="body">Chess as usual — click a piece, then a highlighted square — but every capture is a
+              first-person duel. Win the firefight and the capture happens; lose it and your piece dies instead.</p>
+            <p class="body">Better piece, better gun: pawn pistol, knight shotgun, bishop SMG, rook and king assault
+              rifle, queen LMG. Everyone has 100 health and 60 seconds; cover stops bullets.</p>
+            <p class="body">In a duel: WASD moves, mouse aims, click fires, R reloads, Space jumps.</p>
+            <button id="howto-back">Back</button>
+          </div>
         </div>
-        <button id="menu-howto">How to play</button>
-        <button id="menu-settings">Settings</button>
-        <div id="menu-nudge" class="note">Log in to keep your rating and match history</div>
-        <form id="menu-login" class="group">
-          <input id="login-user" type="text" autocomplete="username" spellcheck="false" placeholder="Username" aria-label="Username" />
-          <input id="login-pass" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" />
-          <div class="row"><button id="login-in" type="submit">Log in</button><button id="login-up" type="button">Sign up</button></div>
-          <div id="login-error" class="error"></div>
-        </form>
-        <div id="menu-note" class="note"></div>
-      </div>
-    </div>
-    <div id="howto" class="screen page hidden">
-      <div class="panel">
-        <h1>How to play</h1>
-        <p class="body">Chess as usual — click a piece, then a highlighted square — but every capture is a
-          first-person duel. Win the firefight and the capture happens; lose it and your piece dies instead.</p>
-        <p class="body">Better piece, better gun: pawn pistol, knight shotgun, bishop SMG, rook and king assault
-          rifle, queen LMG. Everyone has 100 health and 60 seconds; cover stops bullets.</p>
-        <p class="body">In a duel: WASD moves, mouse aims, click fires, R reloads, Space jumps.</p>
-        <button id="howto-back">Back</button>
-      </div>
-    </div>
-    <div id="history" class="screen page hidden">
-      <div class="panel">
-        <h1>History</h1>
-        <div id="history-status" class="note"></div>
-        <ul id="history-list" class="match-list"></ul>
-        <button id="history-back">Back</button>
-      </div>
-    </div>
-    <div id="profile" class="screen page hidden">
-      <div class="panel">
-        <h1 id="profile-name"></h1>
-        <div id="profile-since" class="note"></div>
-        <div id="profile-rating"></div>
-        <div id="profile-record"></div>
-        <div id="profile-winrate" class="note"></div>
-        <div id="profile-graph"></div>
-        <div id="profile-status" class="note"></div>
-      </div>
+        <div id="history" class="screen hidden">
+          <div class="panel">
+            <h1>History</h1>
+            <div id="history-status" class="note"></div>
+            <ul id="history-list" class="match-list"></ul>
+            <button id="history-back">Back</button>
+          </div>
+        </div>
+        <div id="profile" class="screen hidden">
+          <div class="panel">
+            <h1 id="profile-name"></h1>
+            <div id="profile-since" class="note"></div>
+            <div id="profile-rating"></div>
+            <div id="profile-record"></div>
+            <div id="profile-winrate" class="note"></div>
+            <div id="profile-graph"></div>
+            <div id="profile-status" class="note"></div>
+          </div>
+        </div>
+        <div id="settings" class="screen hidden">
+          <div class="panel">
+            <h1>Settings</h1>
+            <label>Mouse sensitivity <span id="set-sens-val"></span>
+              <input id="set-sens" type="range" min="0.2" max="2" step="0.05" />
+            </label>
+            <label>Field of view <span id="set-fov-val"></span>
+              <input id="set-fov" type="range" min="60" max="100" step="1" />
+            </label>
+            <label class="check"><input id="set-invert" type="checkbox" /> Invert Y</label>
+            <label>Volume <span id="set-vol-val"></span>
+              <input id="set-vol" type="range" min="0" max="100" step="1" />
+            </label>
+            <button id="settings-back">Back</button>
+          </div>
+        </div>
+      </main>
+      <footer class="m-footer">
+        <span>fpschess · Strategy meets instinct.</span>
+        <button id="m-learn" type="button">New here? Learn the basics</button>
+      </footer>
     </div>
     <div id="matchmaking" class="screen page hidden">
       <div class="panel">
@@ -299,22 +366,6 @@
     </div>
     <div id="splash" class="screen page hidden"><div class="panel" id="splash-text"></div></div>
     <div id="rejoining" class="screen hidden"><div class="panel">Rejoining match…</div></div>
-    <div id="settings" class="screen page hidden">
-      <div class="panel">
-        <h1>Settings</h1>
-        <label>Mouse sensitivity <span id="set-sens-val"></span>
-          <input id="set-sens" type="range" min="0.2" max="2" step="0.05" />
-        </label>
-        <label>Field of view <span id="set-fov-val"></span>
-          <input id="set-fov" type="range" min="60" max="100" step="1" />
-        </label>
-        <label class="check"><input id="set-invert" type="checkbox" /> Invert Y</label>
-        <label>Volume <span id="set-vol-val"></span>
-          <input id="set-vol" type="range" min="0" max="100" step="1" />
-        </label>
-        <button id="settings-back">Back</button>
-      </div>
-    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

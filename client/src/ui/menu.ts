@@ -10,7 +10,7 @@ import type { HistoryEntry } from "../net/history";
 import type { Profile } from "../net/profile";
 import type { AccountSummary } from "../net/protocol";
 import { graphLine, ratingPoints } from "./graph";
-import { coversGame, hubBar } from "./hub";
+import { coversGame, header, page, type HeaderItem } from "./hub";
 import {
   accountRecordText,
   elapsedText,
@@ -34,8 +34,18 @@ export interface MenuHandlers {
 
 type PageId = "menu" | "profile" | "history" | "howto" | "settings";
 
+/** The flow's page for a Header item (`play` is the flow's `menu`). */
+const PAGE_OF: Record<HeaderItem, PageId> = { play: "menu", profile: "profile", history: "history", howto: "howto", settings: "settings" };
+
 export class Menu {
-  private screens = ["menu", "profile", "howto", "history", "matchmaking", "splash", "rejoining", "settings"].map(byId);
+  /** The menu shell (plan menu-redesign D1b): Header, one page section, footer. */
+  private root = byId("m-root");
+  /** The page sections inside the shell. */
+  private sections = ["menu", "profile", "howto", "history", "settings"].map(byId);
+  /** Screens still drawn as their own overlays (until plan menu-redesign slices 8–9). */
+  private overlays = ["matchmaking", "splash", "rejoining"].map(byId);
+  private nav = [...byId("m-nav").querySelectorAll<HTMLButtonElement>("[data-item]")];
+  private headerButtons = [byId("m-wordmark"), byId("m-login"), byId("m-logout"), byId("m-learn")] as HTMLButtonElement[];
   private status = byId("status");
   private menu = byId("menu");
   private nameInput = byId("menu-name") as HTMLInputElement;
@@ -75,8 +85,6 @@ export class Menu {
   private loginUser = byId("login-user") as HTMLInputElement;
   private loginPass = byId("login-pass") as HTMLInputElement;
   private loginError = byId("login-error");
-  private bar = byId("hub-bar");
-  private guestOnly = ["menu-howto", "menu-settings"].map(byId);
   private historyStatus = byId("history-status");
   private historyList = byId("history-list");
   /** The view last rendered: parts that did not change are not rewritten (D20). */
@@ -97,21 +105,22 @@ export class Menu {
       auth("login");
     });
     byId("login-up").addEventListener("click", () => auth("signup"));
-    byId("hub-play").addEventListener("click", () => h.dispatch({ type: "play", name: "" }));
-    byId("hub-logout").addEventListener("click", () => h.dispatch({ type: "logout" }));
-    for (const button of this.bar.querySelectorAll<HTMLElement>("[data-page]")) {
-      button.addEventListener("click", go(button.dataset.page as PageId));
-    }
-    // The bar wraps on a narrow window: screens pad by its live height (D2).
-    if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => this.measureBar()).observe(this.bar);
+    // The Header only navigates; the page already shown is a no-op (plan menu-redesign D2).
+    const open = (item: HeaderItem) => () => {
+      if (this.last && page(this.last.screen) === item) return;
+      h.dispatch({ type: "openPage", page: PAGE_OF[item] });
+    };
+    for (const button of this.nav) button.addEventListener("click", open(button.dataset.item as HeaderItem));
+    byId("m-wordmark").addEventListener("click", open("play"));
+    byId("m-learn").addEventListener("click", open("howto"));
+    byId("m-login").addEventListener("click", open("play"));
+    byId("m-logout").addEventListener("click", () => h.dispatch({ type: "logout" }));
     byId("history-back").addEventListener("click", go("menu"));
     byId("home-see-all").addEventListener("click", go("history"));
     this.nameInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !this.play.disabled) this.play.click();
     });
-    byId("menu-howto").addEventListener("click", go("howto"));
     byId("howto-back").addEventListener("click", go("menu"));
-    byId("menu-settings").addEventListener("click", go("settings"));
     byId("settings-back").addEventListener("click", go("menu"));
     for (const input of [this.sens, this.fov, this.invert, this.vol]) {
       input.addEventListener("input", () => {
@@ -147,6 +156,30 @@ export class Menu {
     this.splashText.textContent = view.splash;
     if (view.screen === "settings" && last?.screen !== "settings") this.fillSettings(this.h.onSettingsOpen());
     if (!last || last.screen !== view.screen) this.showOnly(view.screen);
+    const was = last ? header(last.screen, last.account) : null;
+    const now = header(view.screen, view.account);
+    if (!was || was.current !== now.current || was.locked !== now.locked || was.items.length !== now.items.length) this.applyHeader(now);
+    if (!last || last.account !== view.account) this.applyWho(view.account);
+  }
+
+  /** The Header's nav: which items, which one is current, locked while searching (plan menu-redesign D2). */
+  private applyHeader(view: ReturnType<typeof header>): void {
+    for (const button of this.nav) {
+      const item = button.dataset.item as HeaderItem;
+      button.classList.toggle("hidden", !view.items.includes(item));
+      if (item === view.current) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+      button.disabled = view.locked;
+    }
+    for (const button of this.headerButtons) button.disabled = view.locked;
+  }
+
+  /** The Header's right side: a guest with Log in, or the account's name, rating and Log out. */
+  private applyWho(account: AccountSummary | null): void {
+    for (const id of ["m-guest", "m-login"]) byId(id).classList.toggle("hidden", account !== null);
+    for (const id of ["m-user", "m-rating", "m-logout"]) byId(id).classList.toggle("hidden", account === null);
+    byId("m-user").textContent = account?.username ?? "";
+    byId("m-rating").textContent = account ? `Rating ${account.rating}` : "";
   }
 
   /** One chip per preset, grouped under its category (plan time-controls D10). */
@@ -212,30 +245,9 @@ export class Menu {
     const guest = account === null;
     for (const el of [this.guest, this.login, this.nudge]) el.classList.toggle("hidden", !guest);
     for (const el of [this.homeStats, this.homeRecentBox]) el.classList.toggle("hidden", guest);
-    // The bar has How to play and Settings for an account.
-    for (const el of this.guestOnly) el.classList.toggle("hidden", !guest);
     this.menu.classList.toggle("account", !guest);
     // Logged in just now: the password is done with (plan client-flow D9).
     if (account && !before) this.loginPass.value = "";
-    this.applyBar();
-  }
-
-  /** The hub bar for the screen showing now (plan player-hub D2). */
-  private applyBar(): void {
-    const { visible, current } = hubBar(this.showing(), this.last?.account != null);
-    this.bar.classList.toggle("hidden", !visible);
-    document.body.classList.toggle("hub", visible);
-    for (const button of this.bar.querySelectorAll<HTMLElement>("[data-page]")) {
-      if (button.dataset.page === current) button.setAttribute("aria-current", "page");
-      else button.removeAttribute("aria-current");
-    }
-    this.measureBar();
-  }
-
-  /** `--hub-h` = the bar's height; a hidden bar measures 0, so it is skipped. */
-  private measureBar(): void {
-    if (this.bar.classList.contains("hidden")) return;
-    document.body.style.setProperty("--hub-h", `${this.bar.offsetHeight}px`);
   }
 
   private refreshPlay(): void {
@@ -249,11 +261,17 @@ export class Menu {
     this.error.textContent = result.ok ? "" : result.error;
   }
 
-  /** Show one screen, or none (back to the game). The status line hides under a screen. */
-  private showOnly(id: string | null): void {
-    for (const s of this.screens) s.classList.toggle("hidden", s.id !== id);
-    this.status.style.visibility = id === null ? "" : "hidden";
-    this.applyBar();
+  /**
+   * Show the screen: a page section in the shell, or an overlay; none = back to the game. The status
+   * line hides under any screen. Until slice 8 searching is still the old overlay, so the shell hides then.
+   */
+  private showOnly(screen: string | null): void {
+    const inShell = screen !== null && this.sections.some((s) => s.id === screen);
+    this.root.classList.toggle("hidden", !inShell);
+    for (const s of this.sections) s.classList.toggle("hidden", s.id !== screen);
+    for (const s of this.overlays) s.classList.toggle("hidden", s.id !== screen);
+    if (inShell) this.root.scrollTop = 0;
+    this.status.style.visibility = screen === null ? "" : "hidden";
   }
 
   /** Home's stats: the cached summary while loading or on error (with the reason), else the fresh ones (player-hub D6, D10, D11). */
@@ -327,9 +345,9 @@ export class Menu {
     return coversGame(this.showing());
   }
 
-  /** The id of the screen showing, or `null` (the game). */
+  /** The screen showing: the last rendered view's (plan menu-redesign D15), or `null` (the game). */
   showing(): string | null {
-    return this.screens.find((s) => !s.classList.contains("hidden"))?.id ?? null;
+    return this.last?.screen ?? null;
   }
 
   /** Advance the matchmaking timer; called from the frame loop with `Date.now()` (the flow's clock). */
