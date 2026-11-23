@@ -14,7 +14,8 @@ device. The default theme looks exactly like today.
 
 - Free colour pickers.
 - Theming the highlights (check, selected, last move, targets): fixed in every theme (D1).
-- Theming the arena, sky, lights, shot effects, outlines, or the menu/site UI.
+- Theming the arena, sky, lights, shot effects or outlines. (The menu and in-game UI were out of scope
+  at first; the extension below brings their surface and brand colours in, D9.)
 - Syncing the choice to an account.
 
 ## Decisions
@@ -33,7 +34,8 @@ device. The default theme looks exactly like today.
   here.
 - **D2 What a theme colours**: board squares, the board frame (the model board), the pieces on the board
   (the chess set templates and placed pieces), the duel bodies (built from the same templates) and the
-  Board preview SVG (squares, pieces and its base slab use the theme's frame colour). Nothing else.
+  Board preview SVG (squares, pieces and its base slab use the theme's frame colour); the preview's
+  outline strokes and shadows stay fixed. Since the extension, also the UI colours of D9–D14.
 - **D3 Applied at once**: choosing a theme recolours the Board preview and the 3D board, frame and pieces
   immediately (materials swapped, no reload). Settings is only reachable outside a match, so a running
   duel is never recoloured mid-fight; duel bodies built later use the new colours (the scene's cached
@@ -185,54 +187,85 @@ answers "yes"):
   buttons, toasts, modals). The 3D arena, sky, effects and square highlights stay as they are.
 - **D10 Themed vs fixed UI colours** (user decision): a theme sets the surface and brand colours:
   background, panel, panel 2, line (borders), text, muted text, action (accent), action hover, text on
-  the action, action edge, selection/focus, hover tint, field background, and the side colours shown in
-  the UI (`--side-white` / `--side-black` = the theme's piece colours). Fixed in every theme: the health
-  green (`#3dffa0`, `#157a55`), the value orange `--gold` (`#ffa62b`, `#9c6a0f`), the danger reds of the
-  damage flash and the toast (`rgba(200,10,40,…)`, `rgba(120,14,32,…)`), white/black text shadows
-  (`#fff`, `#000`), and the sky tint `#1d1233`.
+  the action, action edge, selection/focus, hover tint, field background, and the UI's side colours
+  (`--side-white` / `--side-black`: the side dots, captured-piece glyphs and duel banner glyphs; their
+  own `ui` columns, readable on the panels, D12; Crypt's equal its piece colours). Fixed in every theme:
+  - the health green (`#3dffa0`, `#157a55`);
+  - the value orange `--gold` (`#ffa62b`, `#9c6a0f`); every `#ffa62b` use is written `var(--gold)`;
+  - a new `--danger: #ff2a4a` for errors and losses (`.m-error`, `.match-list .loss .badge`); the
+    wordmark, step numbers and slider `accent-color` are brand: `var(--accent)` / `var(--m-accent)`;
+  - the danger reds of the damage flash and the toast (`rgba(200,10,40,…)`, `rgba(120,14,32,…)`);
+  - `#fff` (hover/strong text and text shadows) and `#000` (shadows);
+  - `--ink: #050408` (outlines, shadows, translucent dimming overlays, the swatch borders: written
+    `var(--ink)`); `--m-accent-ink` stays themed (accentInk);
+  - the in-game crosshair (`rgba(230,224,238,.85)` and its ring), which sits over the 3D world;
+  - the sky tint `#1d1233` in the board card gradient (its other stops become `var(--m-card)` /
+    `var(--m-bg)`).
 - **D11 UI colours per theme** (user decision; may be nudged to pass D12):
 
-  | theme | bg | panel | panel2 | line | text | muted | accent | accentHi | accentInk | accentEdge | focus | hover | field |
-  |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-  | crypt | 0b0a10 | 15121c | 1f1a29 | 3a3349 | e6e0ee | 9a90ad | ff2a4a | ff5068 | 050408 | a3142c | 2ad8ff | 2a1f2e | 0e0c14 |
-  | classic | 1b1510 | 261d16 | 33271d | 5a4632 | f0e6d6 | b3a08a | c8832a | dc9a45 | 120c06 | 8a5a1c | f0d68a | 3a2c20 | 140f0b |
-  | forest | 0c140f | 14201a | 1c2c23 | 36503f | e4efe6 | 94ab9b | e07a3a | ee9358 | 0c0804 | 9c4f22 | 9fe07a | 233629 | 0a110d |
-  | green | 312e2b | 262421 | 3c3a37 | 4b4845 | ffffff | bababa | 81b64c | 95c95f | 0e1a05 | 5d8a32 | f6e65a | 45423e | 211f1d |
-  | contrast | 000000 | 111111 | 1e1e1e | ffffff | ffffff | d6d6d6 | ffb000 | ffc640 | 000000 | b37b00 | 00e5ff | 2a2a2a | 000000 |
+  | theme | bg | panel | panel2 | line | text | muted | accent | accentHi | accentInk | accentEdge | focus | hover | field | sideWhite | sideBlack |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | crypt | 0b0a10 | 15121c | 1f1a29 | 3a3349 | e6e0ee | 9a90ad | ff2a4a | ff5068 | 050408 | a3142c | 2ad8ff | 2a1f2e | 0e0c14 | d8cfbd | 6e2a3a |
+  | classic | 1b1510 | 261d16 | 33271d | 5a4632 | f0e6d6 | b3a08a | c8832a | dc9a45 | 120c06 | 8a5a1c | f0d68a | 3a2c20 | 140f0b | f2ead8 | 8a6a52 |
+  | forest | 0c140f | 14201a | 1c2c23 | 36503f | e4efe6 | 94ab9b | e07a3a | ee9358 | 0c0804 | 9c4f22 | 9fe07a | 233629 | 0a110d | f0ecd8 | b0563a |
+  | green | 312e2b | 262421 | 3c3a37 | 4b4845 | ffffff | bababa | 81b64c | 95c95f | 0e1a05 | 5d8a32 | f6e65a | 45423e | 211f1d | f9f9f9 | 8b8987 |
+  | contrast | 000000 | 111111 | 1e1e1e | ffffff | ffffff | d6d6d6 | ffb000 | ffc640 | 000000 | b37b00 | 00e5ff | 2a2a2a | 000000 | ffffff | ffb000 |
+
+  Column → CSS variables (`uiVars`): bg → `--bg`, `--m-bg`; panel → `--panel`, `--m-header`, `--m-card`;
+  panel2 → `--panel-2`, `--m-card-2`; line → `--line`, `--m-line`; text → `--text`, `--m-text`; muted →
+  `--muted`, `--m-muted`; accent → `--accent`, `--m-accent`; accentHi → `--m-accent-hi`; accentInk →
+  `--m-accent-ink`; accentEdge → `--m-accent-edge`; focus → `--accent-2`, `--m-focus`, `--m-eyebrow`;
+  hover → `--hover`; field → `--input-bg`, `--m-field`; sideWhite → `--side-white`; sideBlack →
+  `--side-black`. Not set by `uiVars` (fixed in `:root`): `--ink`, `--gold`, `--danger`, `--cut`,
+  `--cut-sm`, `--m-font`.
 
   Crypt's row is exactly today's `:root` values.
 - **D12 Readability guard** (user decision), `theme.test.ts` for every theme, WCAG 2 contrast ratio
-  (relative luminance): text and muted text on bg, panel and panel2 ≥ 4.5; accentInk on accent and on
-  accentHi ≥ 4.5; focus against panel and panel2 ≥ 3.
+  (relative luminance): text and muted text on bg, panel, panel2, hover and field ≥ 4.5; accentInk on
+  accent and on accentHi ≥ 4.5; focus against panel and panel2 ≥ 3; accent against bg ≥ 3 (accent is
+  also used as text: wordmark, step numbers). The UI side colours: ΔE ≥ 30 against panel and panel2,
+  and white vs black side ΔE ≥ 30.
 - **D13 Applied at once** (user decision): `theme.ts` gains `ui` per theme and a pure `uiVars(theme):
   Record<string, string>` (CSS custom property name → `#rrggbb`). `main.ts` applies it on
   `document.documentElement.style` in `applySettings`, which runs at module start (before the scene and
-  menu are built), so a returning player's first painted frame is themed except for any paint before
-  the module runs (accepted: "where possible"). Picking a theme recolours the open menu live.
+  menu are built; it touches only `document.documentElement`), so a returning player's first painted
+  frame is themed except for any paint before the module runs (accepted: "where possible"). Picking a
+  theme recolours the open menu live; Restore defaults reapplies Crypt's variables (through the same
+  `onSettings` → `applySettings` path).
 - **D14 The CSS uses only variables**: in `client/index.html`, every surface/brand colour (outside the
   `:root` block that defines the Crypt defaults) is a `var(--…)`. Today's derived tints become
   `color-mix(in srgb, …)` of variables: the pressed-chip background (`#122a33` → focus 15 % on panel),
   pressed-chip text (`#bff4ff` → `color-mix(in srgb, var(--m-focus) 35%, #fff)`), `#7fe8ff` → `color-mix(in srgb, var(--m-focus) 60%, #fff)`, the hover border `#5a4f6e` →
   `color-mix(in srgb, var(--m-line) 75%, var(--m-text))`, and the translucent surfaces (`rgba(5,4,8,a)` →
   `color-mix(in srgb, var(--ink) a%, transparent)`, `rgba(11,10,16,a)` / `rgba(21,18,28,a)` /
-  `rgba(31,26,41,a)` → bg / panel / panel 2 the same way, the side-black glow → `--side-black`). The two
-  variable sets (`--…` and `--m-…`) both stay; `uiVars` sets both.
+  `rgba(31,26,41,a)` → bg / panel / panel 2 the same way, the side-black glyph glow →
+  `color-mix(in srgb, var(--side-black) 90%, transparent)`). Raw `#e6e0ee` → `var(--text)` (or
+  `--m-text`), `#9a90ad` → muted, `#3a3349` → line, `#2ad8ff` → focus/`--accent-2`, `#1f1a29` → panel 2,
+  `#15121c` → panel, `#0b0a10` → bg, `#2a1f2e` → hover, `#0e0c14` → field, `#ff5068` → accent hi,
+  `#a3142c` → accent edge, `#d8cfbd` / `#6e2a3a` → side vars; inside the menu (`.m-…`, `#m-…`) the
+  `--m-…` names, elsewhere the plain ones. The two variable sets both stay; `uiVars` sets both.
 
 Expected behaviours (extension):
 
 - **U1** every theme has all 13 `ui` colours; Crypt's equal today's `:root` values (the table's first row).
 - **U2** (D12) the contrast rules for every theme.
-- **U3** `uiVars(themeById("green"))` maps: `--bg` and `--m-bg` → `#312e2b`, `--accent` and `--m-accent` →
-  `#81b64c`, `--accent-2`, `--m-focus` and `--m-eyebrow` → `#f6e65a`, `--side-white` → `#f9f9f9`,
-  `--side-black` → `#312e2b` (its black piece), and every name it sets is defined in `index.html`'s
-  `:root` block (read from the file).
-- **U4** `index.html`'s CSS outside `:root` contains no colour literal except the fixed ones of D10 (a test
-  reads the file and lists every `#hex` and `rgba(` outside `:root`).
+- **U3** `uiVars(themeById("green"))` is exactly the 24 names of D11's mapping, e.g. `--bg` and `--m-bg` →
+  `#312e2b`, `--accent` and `--m-accent` → `#81b64c`, `--accent-2`, `--m-focus` and `--m-eyebrow` →
+  `#f6e65a`, `--m-accent-hi` → `#95c95f`, `--m-accent-edge` → `#5d8a32`, `--side-black` → `#8b8987`.
+- **U3b** (golden) `uiVars(themeById("crypt"))` equals the values those names have in `index.html`'s
+  `:root` block today (read from the file), so Crypt is unchanged.
+- **U4** in `index.html`'s `<style>` block outside `:root` (and in inline `style=` attributes), every colour
+  literal (`#hex`, `rgb(`/`rgba(`, `hsl(`, and the operands of `color-mix`) is in the fixed list of D10:
+  `#fff`, `#000`, `#3dffa0`, `#157a55`, `#9c6a0f`, `#1d1233`, `rgba(200, 10, 40, …)`,
+  `rgba(120, 14, 32, …)`, `rgba(230, 224, 238, …)`, `transparent`; and every `var(--x)` used is defined in
+  `:root`.
 - Manual: **M6** each theme recolours the menu live, and the in-game cards and duel HUD in a match; **M7**
   Crypt looks exactly as before.
 
 Slices (extension):
 
-6. `ui` colours per theme, `uiVars`, U1–U3 (U3 without the `index.html` half until slice 7).
-7. `index.html` colours to variables and `color-mix` (U4, U3's `:root` half); Crypt unchanged by eye.
+6. `ui` colours per theme, `uiVars`, U1–U3, U3b.
+7a. `index.html`: `--danger`, `--ink` uses, surfaces and translucents to variables.
+7b. `index.html`: chips, theme buttons, the graph and the rest; U4 green; Crypt unchanged by eye.
 8. `main.ts` applies `uiVars` in `applySettings`; M6, M7.
+9. Glossary: **Board theme** also covers the UI's surface and brand colours.
