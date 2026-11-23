@@ -133,7 +133,7 @@
       #m-root.hidden { display: none; }
       .m-screen button { clip-path: none; text-transform: none; letter-spacing: normal; min-width: 0; font-family: var(--m-font); }
       .m-screen button:focus-visible, .m-screen input:focus-visible, .m-screen select:focus-visible { outline: 2px solid var(--m-focus); outline-offset: 2px; }
-      .m-header { position: sticky; top: 0; z-index: 1; background: var(--m-header); border-bottom: 1px solid var(--m-line); }
+      .m-header { position: sticky; top: 0; z-index: 20; background: var(--m-header); border-bottom: 1px solid var(--m-line); }
       .m-header-in { max-width: 1240px; margin: 0 auto; padding: 0 40px; box-sizing: border-box; min-height: 80px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 28px; }
       .m-header button { background: transparent; border: 0; color: inherit; min-height: 44px; padding: 0 12px; border-radius: 6px; }
       .m-header button:hover:not(:disabled) { background: transparent; color: #fff; border-color: transparent; }
@@ -167,7 +167,7 @@
       /* Play page (plan menu-redesign D3): Board preview and Ready card. */
       .m-play-grid { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr) 320px; }
       .m-board-card { position: relative; min-height: 555px; min-width: 0; border: 1px solid #3a3349; border-radius: 12px; overflow: hidden; background: radial-gradient(ellipse at 50% 40%, #1d1233 0%, #15121c 55%, #0b0a10 100%); }
-      .m-board-card { display: flex; flex-direction: column; }
+      .m-board-card { display: flex; flex-direction: column; isolation: isolate; }
       .m-board-top { position: relative; z-index: 1; padding: 20px; }
       .m-board-title { display: flex; align-items: center; gap: 8px; font: 800 12px var(--m-font); letter-spacing: .12em; text-transform: uppercase; color: #e6e0ee; }
       .m-board-title .dot { width: 6px; height: 6px; border-radius: 50%; background: #2ad8ff; }
