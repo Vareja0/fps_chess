@@ -64,6 +64,8 @@ export class Menu {
   private vol = byId("set-vol") as HTMLInputElement;
   private volVal = byId("set-vol-val");
   private guest = byId("menu-guest");
+  private readyAccount = byId("ready-account");
+  private readyUser = byId("ready-user");
   private nudge = byId("menu-nudge");
   private homeStats = byId("home-stats");
   private homeName = byId("home-name");
@@ -244,7 +246,8 @@ export class Menu {
   private layoutAccount(account: AccountSummary | null, before: AccountSummary | null): void {
     const guest = account === null;
     for (const el of [this.guest, this.login, this.nudge]) el.classList.toggle("hidden", !guest);
-    for (const el of [this.homeStats, this.homeRecentBox]) el.classList.toggle("hidden", guest);
+    for (const el of [this.homeStats, this.homeRecentBox, this.readyAccount]) el.classList.toggle("hidden", guest);
+    this.readyUser.textContent = account?.username ?? "";
     this.menu.classList.toggle("account", !guest);
     // Logged in just now: the password is done with (plan client-flow D9).
     if (account && !before) this.loginPass.value = "";

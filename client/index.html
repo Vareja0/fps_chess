@@ -196,11 +196,50 @@
       .m-main { max-width: 1240px; margin: 0 auto; padding: 36px 40px; box-sizing: border-box; }
       #m-root .screen { position: static; display: block; background: none; padding: 0; z-index: auto; place-items: normal; }
       #m-root .screen.hidden { display: none; }
-      #m-root .screen > .panel { margin: 0 auto; }
+      #m-root .screen > .panel { margin: 20px auto 0; }
       .m-footer { max-width: 1240px; margin: 0 auto; padding: 20px 40px 28px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid #474238; font: 600 12px var(--m-font); color: #beb7a9; }
       .m-footer button { background: transparent; border: 0; color: #beb7a9; min-height: 44px; font: 600 14px var(--m-font); }
       .m-footer button:hover:not(:disabled) { background: transparent; color: #d0e7ad; }
+      /* Page title block (plan menu-redesign D10). */
+      .m-title { margin-bottom: 28px; }
+      .m-eyebrow { margin: 0 0 8px; font: 800 12px var(--m-font); letter-spacing: .2em; color: var(--m-eyebrow); }
+      .m-title h1 { margin: 0; font: 900 38px/1.1 var(--m-font); letter-spacing: -.01em; color: var(--m-text); text-shadow: none; text-transform: none; }
+      .m-sub { margin: 8px 0 0; font: 400 14px var(--m-font); color: var(--m-muted); }
+      .m-icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+      .m-card { background: var(--m-card); border: 1px solid #45423b; border-radius: 12px; min-width: 0; }
+      /* Play page (plan menu-redesign D3): Board preview and Ready card. */
+      .m-play-grid { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr) 320px; }
+      .m-board-card { position: relative; min-height: 555px; min-width: 0; border: 1px solid #45493a; border-radius: 12px; overflow: hidden; background: radial-gradient(ellipse at 50% 40%, #3e4732 0%, #252b23 55%, #222620 100%); }
+      .m-ready-head { padding: 20px; border-bottom: 1px solid #423f38; }
+      .m-ready-head h2 { display: flex; align-items: center; gap: 10px; margin: 0; font: 800 20px var(--m-font); }
+      .m-ready-head h2 .m-icon { width: 24px; height: 24px; color: #b7d68f; }
+      .m-ready-head p { margin: 8px 0 0; font: 400 14px var(--m-font); color: #c6c1b6; }
+      .m-ready-body { padding: 20px; display: flex; flex-direction: column; gap: 20px; }
+      .m-field { display: flex; flex-direction: column; gap: 8px; }
+      .m-field.hidden { display: none; }
+      .m-field label, .m-label { font: 700 14px var(--m-font); color: #d4d0c5; }
+      .m-screen input[type="text"], .m-screen input[type="password"] { box-sizing: border-box; width: 100%; min-height: 48px; padding: 0 12px; border: 1px solid #4e4c43; border-radius: 8px; background: var(--m-field); color: #eeeee5; font: 400 15px var(--m-font); clip-path: none; outline: none; }
+      .m-screen input[type="text"]:focus-visible, .m-screen input[type="password"]:focus-visible { outline: 2px solid var(--m-focus); outline-offset: 1px; }
+      #ready-user { min-height: 48px; display: flex; align-items: center; padding: 0 12px; border: 1px solid #4e4c43; border-radius: 8px; background: var(--m-field); font: 800 15px var(--m-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .m-error { min-height: 16px; font: 600 13px var(--m-font); color: #e8a27c; }
+      .m-note { min-height: 18px; font: 400 13px/1.5 var(--m-font); color: #c1bbae; text-align: center; }
+      .m-note:empty { display: none; }
+      #m-ready .tc-picker { flex-direction: column; align-items: stretch; gap: 10px; }
+      #m-ready .tc-group { flex-direction: row; align-items: center; gap: 10px; }
+      #m-ready .tc-cat { width: 48px; flex: none; text-align: left; color: var(--m-muted); font: 800 11px var(--m-font); letter-spacing: .08em; text-transform: uppercase; }
+      #m-ready .tc-row { flex-wrap: wrap; gap: 6px; }
+      #m-ready .tc-picker button { min-height: 44px; min-width: 56px; padding: 0 10px; border: 1px solid #514c41; border-radius: 8px; background: #34312b; color: #d0cabd; font: 800 14px var(--m-font); opacity: 1; outline: none; }
+      #m-ready .tc-picker button:hover:not(:disabled) { background: #413c33; border-color: #514c41; color: #fff; }
+      #m-ready .tc-picker button[aria-pressed="true"] { border-color: #a3c576; background: #3d472f; color: #d2e7b7; }
+      #m-ready .tc-picker button:focus-visible { outline: 2px solid var(--m-focus); outline-offset: 2px; }
+      .m-cta { display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; min-height: 56px; border: 0; border-bottom: 4px solid var(--m-green-edge); border-radius: 8px; background: var(--m-green); color: var(--m-green-ink); font: 900 18px var(--m-font); }
+      .m-screen .m-cta:hover:not(:disabled) { background: var(--m-green-hi); color: var(--m-green-ink); border-color: var(--m-green-edge); }
+      .m-cta:disabled { opacity: .5; }
+      .m-cta .m-icon:last-child { margin-left: 4px; }
       @media (max-width: 799px) {
+        .m-play-grid { grid-template-columns: minmax(0, 1fr); }
+        .m-board-card { min-height: 470px; }
+        .m-title h1 { font-size: 30px; }
         .m-header-in { padding: 0 16px; }
         #m-nav { order: 3; width: 100%; gap: 2px; }
         .m-main { padding: 24px 16px; }
@@ -276,12 +315,38 @@
       </header>
       <main class="m-main">
         <div id="menu" class="screen hidden">
+          <div class="m-title">
+            <p class="m-eyebrow">A DIFFERENT KIND OF CHESS</p>
+            <h1>Small board. Big battles.</h1>
+            <p class="m-sub">Your next move is only the beginning. Step into 3D FPS chess.</p>
+          </div>
+          <div class="m-play-grid">
+            <section class="m-board-card" aria-label="The board"><div id="m-board"></div></section>
+            <aside id="m-ready" class="m-card">
+              <div class="m-ready-head">
+                <h2><svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v4m0 12v4M2 12h4m12 0h4M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z" /></svg>Ready to play?</h2>
+                <p>One game. All the action.</p>
+              </div>
+              <div class="m-ready-body">
+                <div id="menu-guest" class="m-field">
+                  <label for="menu-name">Your name</label>
+                  <input id="menu-name" type="text" autocomplete="off" spellcheck="false" />
+                  <div id="menu-error" class="m-error"></div>
+                </div>
+                <div id="ready-account" class="m-field hidden">
+                  <span class="m-label">Playing as</span>
+                  <div id="ready-user"></div>
+                </div>
+                <div class="m-field">
+                  <span class="m-label" id="menu-tc-label">Match time</span>
+                  <div id="menu-tc" class="tc-picker" role="group" aria-labelledby="menu-tc-label"></div>
+                </div>
+                <button id="menu-play" type="button" class="m-cta"><svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 4 12 8-12 8Z" /></svg>Enter arena<svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></button>
+                <div id="menu-note" class="m-note"></div>
+              </div>
+            </aside>
+          </div>
           <div class="panel">
-            <h1>FPS Chess</h1>
-            <div id="menu-guest" class="group">
-              <input id="menu-name" type="text" autocomplete="off" spellcheck="false" aria-label="Display name" />
-              <div id="menu-error" class="error"></div>
-            </div>
             <div id="home-stats" class="group hidden">
               <div id="home-name"></div>
               <div id="home-rating"></div>
@@ -289,8 +354,6 @@
               <div id="home-played" class="note"></div>
               <div id="home-stats-note" class="note"></div>
             </div>
-            <div id="menu-tc" class="tc-picker" role="group" aria-label="Time control"></div>
-            <button id="menu-play">Play</button>
             <div id="home-recent-box" class="group hidden">
               <div id="home-recent-status" class="note"></div>
               <ul id="home-recent" class="match-list"></ul>
@@ -303,7 +366,6 @@
               <div class="row"><button id="login-in" type="submit">Log in</button><button id="login-up" type="button">Sign up</button></div>
               <div id="login-error" class="error"></div>
             </form>
-            <div id="menu-note" class="note"></div>
           </div>
         </div>
         <div id="howto" class="screen hidden">
