@@ -10,6 +10,7 @@ import {
   applyBodyPose,
   duelBody,
   kickOffset,
+  reloadPose,
   weaponMesh,
   weaponModelSize,
   highlightMaterial,
@@ -303,6 +304,42 @@ describe("weapon model", () => {
     expect(kickOffset(60)).toBe(0);
     expect(kickOffset(500)).toBe(0);
     expect(kickOffset(-1)).toBe(0);
+  });
+});
+
+describe("reload animation (plan reload-animation D2, D3)", () => {
+  const close = (p: number | null, y: number, roll: number, pitch: number) => {
+    const pose = reloadPose(p);
+    expect(pose.y).toBeCloseTo(y, 9);
+    expect(pose.roll).toBeCloseTo(roll, 9);
+    expect(pose.pitch).toBeCloseTo(pitch, 9);
+  };
+
+  test("no reload is the rest pose", () => {
+    expect(reloadPose(null)).toEqual({ y: 0, roll: 0, pitch: 0 });
+  });
+
+  test("the reload starts and ends at rest", () => {
+    close(0, 0, 0, 0);
+    close(1, 0, 0, 0);
+  });
+
+  test("held down and tilted mid-reload", () => {
+    close(0.3, -0.12, 0.5, 0.25);
+  });
+
+  test("the magazine seats with a 2 cm bump at 55%", () => {
+    close(0.55, -0.1, 0.5, 0.25);
+  });
+
+  test("half way down at 10% and half way up at 90%", () => {
+    close(0.1, -0.06, 0.25, 0.125);
+    close(0.9, -0.06, 0.25, 0.125);
+  });
+
+  test("goes down steadily and comes up steadily", () => {
+    for (let i = 0; i < 20; i++) expect(reloadPose((i + 1) / 100).y).toBeLessThanOrEqual(reloadPose(i / 100).y);
+    for (let i = 80; i < 100; i++) expect(reloadPose((i + 1) / 100).y).toBeGreaterThanOrEqual(reloadPose(i / 100).y);
   });
 });
 
