@@ -157,6 +157,24 @@ describe("ClientMatch", () => {
     expect(m.view(0).status).toBe("");
   });
 
+  test("C3 an away opponent shows on the status line, counting down; back, the line clears", () => {
+    const m = new ClientMatch();
+    m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }, 0);
+    m.receive(state({ type: "chess" }, "white", null, empty, { opponent_away_ms: 45_000 }), 1_000);
+    expect(m.view(3_200).status).toBe("Opponent disconnected — forfeits in 43 s");
+    expect(m.view(3_200).cards).not.toBeNull();
+    m.receive(state({ type: "chess" }, "white"), 4_000);
+    expect(m.view(4_000).status).toBeNull();
+  });
+
+  test("C5 the duel's waiting countdown is the sooner of the grace and the away budget", () => {
+    const m = inDuel();
+    m.receive(state(duelPhase({ waiting_for: "black", grace_ms: 15_000 }), null, null, empty, { opponent_away_ms: 5_000 }), 0);
+    expect(m.view(0).duelHud?.timer).toBe("Waiting for opponent 0:05");
+    m.receive(state(duelPhase({ waiting_for: "black", grace_ms: 15_000 }), null, null, empty, { opponent_away_ms: 50_000 }), 0);
+    expect(m.view(0).duelHud?.timer).toBe("Waiting for opponent 0:15");
+  });
+
   test("a socket closed in the chess phase is rejoined too (plan reconnect D15)", () => {
     const m = new ClientMatch();
     m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }, 0);

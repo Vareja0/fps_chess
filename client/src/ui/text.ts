@@ -182,6 +182,11 @@ export function duelEndedText(ended: { winner: DuelRole; reason: DuelEndReason }
   return `Duel ${ended.winner === myRole ? "won" : "lost"} — ${DUEL_REASON_TEXT[ended.reason]}`;
 }
 
+/** The status line while the opponent is away (plan reconnect D8): whole seconds left, rounded up. */
+export function opponentAwayText(leftMs: number): string {
+  return `Opponent disconnected — forfeits in ${Math.ceil(Math.max(0, leftMs) / 1000)} s`;
+}
+
 export function rejoinFailedText(): string {
   return "Could not rejoin the match";
 }

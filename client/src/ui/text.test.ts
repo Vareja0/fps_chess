@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DuelEndReason, DuelRole, GameResult, PieceKind, ResultReason, WeaponKind } from "../net/protocol";
-import { accountRecordText, homeTiles, historyRow, memberSinceText, playedText, winRateText, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, traitHud, traitName, weaponName } from "./text";
+import { accountRecordText, homeTiles, historyRow, memberSinceText, opponentAwayText, playedText, winRateText, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, traitHud, traitName, weaponName } from "./text";
 import type { HistoryEntry } from "../net/history";
 import { DASH_COOLDOWN, readyAbility, type AbilityState } from "../game/movement";
 
@@ -344,5 +344,13 @@ describe("homeTiles (plan menu-redesign D13)", () => {
   test("T4: no matches yet", () => {
     const fresh = { ...profile, rating: 1200, matches_played: 0, matches_won: 0, matches_drawn: 0 };
     expect(homeTiles({ state: "ok", value: fresh }, cached)).toEqual({ rating: "1200", record: "0 W · 0 L · 0 D", winRate: "—", played: "0", note: "" });
+  });
+});
+
+describe("opponent away (plan reconnect D8)", () => {
+  test("whole seconds left, rounded up, never below zero", () => {
+    expect(opponentAwayText(42_800)).toBe("Opponent disconnected — forfeits in 43 s");
+    expect(opponentAwayText(60_000)).toBe("Opponent disconnected — forfeits in 60 s");
+    expect(opponentAwayText(-5)).toBe("Opponent disconnected — forfeits in 0 s");
   });
 });

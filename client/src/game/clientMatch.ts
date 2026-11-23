@@ -21,6 +21,7 @@ import {
   drawButtons,
   duelHud,
   fightPrompt,
+  opponentAwayText,
   rejectText,
   resultText,
   type DrawButtons,
@@ -143,7 +144,16 @@ export class ClientMatch {
   /** Own display name for the player card; set by the adapter on match start (plan hud, D3). */
   private myName = "";
   private shown:
-    | { phase: PhaseView; toMove: Color; clocks: Clocks; drawOffer: Color | null; check: Color | null; at: number }
+    | {
+        phase: PhaseView;
+        toMove: Color;
+        clocks: Clocks;
+        drawOffer: Color | null;
+        check: Color | null;
+        /** The opponent's away budget left when this state arrived (plan reconnect D8). */
+        awayMs: number | null;
+        at: number;
+      }
     | undefined;
   private lastBoard: Board | null = null;
   private outcomes = new OutcomeQueue();
@@ -247,7 +257,7 @@ export class ClientMatch {
     if (!s || !this._mySide) return { status: null, cards: null, duelHud: null, buttons: "hidden" };
     const elapsed = now - s.at;
     const buttons = drawButtons({ inMatch: true, phase: s.phase.type, drawOffer: s.drawOffer, mySide: this._mySide });
-    if (s.phase.type === "duel") return { status: "", cards: null, duelHud: this.hud(s.phase, elapsed, now), buttons };
+    if (s.phase.type === "duel") return { status: "", cards: null, duelHud: this.hud(s.phase, s.awayMs, elapsed, now), buttons };
     const left = (c: Color) => {
       const base = c === "white" ? s.clocks.white_ms : s.clocks.black_ms;
       return s.clocks.running === c ? base - elapsed : base;
@@ -269,13 +279,22 @@ export class ClientMatch {
         captured: captured[side],
       };
     };
-    return { status: null, cards: { white: card("white"), black: card("black") }, duelHud: null, buttons };
+    const status = s.awayMs === null ? null : opponentAwayText(s.awayMs - elapsed);
+    return { status, cards: { white: card("white"), black: card("black") }, duelHud: null, buttons };
   }
 
   private onState(msg: Extract<ServerMessage, { type: "match_state" }>, now: number): Effect[] {
     const fx: Effect[] = [{ type: "board", board: msg.board, previous: this.lastBoard }];
     this.lastBoard = msg.board;
-    this.shown = { phase: msg.phase, toMove: msg.side_to_move, clocks: msg.clocks, drawOffer: msg.draw_offer, check: msg.check, at: now };
+    this.shown = {
+      phase: msg.phase,
+      toMove: msg.side_to_move,
+      clocks: msg.clocks,
+      drawOffer: msg.draw_offer,
+      check: msg.check,
+      awayMs: msg.opponent_away_ms ?? null,
+      at: now,
+    };
     // Before any duel-start reset: the post-duel state shows the stored outcome.
     const outcome = this.outcomes.state(msg.phase.type, msg.clocks.running, msg.last_move);
     const p = msg.phase;
@@ -363,7 +382,7 @@ export class ClientMatch {
     return fx;
   }
 
-  private hud(p: DuelPhase, elapsed: number, now: number): DuelHudView | null {
+  private hud(p: DuelPhase, awayMs: number | null, elapsed: number, now: number): DuelHudView | null {
     if (!this.weapon) return null;
     return duelHud({
       attacker: p.attacker,
@@ -372,7 +391,8 @@ export class ClientMatch {
       enemyHealth: this.healths.enemy,
       // The time limit runs after the countdown (plan duel-countdown D8).
       timeLeftMs: p.waiting_for === null ? p.time_left_ms - Math.max(0, elapsed - p.countdown_ms) : p.time_left_ms,
-      waitingGraceMs: p.grace_ms === null ? null : p.grace_ms - elapsed,
+      // The seat is lost at whichever runs out first: the grace or the away budget (plan reconnect D12).
+      waitingGraceMs: p.grace_ms === null ? null : Math.min(p.grace_ms, awayMs ?? Infinity) - elapsed,
       countdownMs: this.countdownLeft(now),
       weapon: {
         kind: p.weapon.kind,
