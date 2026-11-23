@@ -173,7 +173,7 @@
       .m-board-title .dot { width: 6px; height: 6px; border-radius: 50%; background: #b6d48e; }
       .m-board-top p { margin: 6px 0 0; font: 400 14px var(--m-font); color: #bfc7b4; }
       #m-board { flex: 1; display: flex; align-items: center; min-height: 0; margin: -28px 0; }
-      #m-board svg { width: 100%; height: 100%; }
+      #m-board svg { display: block; width: 100%; height: auto; }
       #m-board-turn { position: absolute; right: 20px; bottom: 20px; z-index: 1; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 1px solid #626b51; border-radius: 8px; background: #303829; color: #d9e4c8; }
       .m-screen #m-board-turn:hover:not(:disabled) { background: #465138; border-color: #626b51; color: #fff; }
       .m-ready-head { padding: 20px; border-bottom: 1px solid #423f38; }
@@ -359,7 +359,7 @@
             <button type="button" data-item="settings">Settings</button>
           </nav>
           <div class="m-who">
-            <span id="m-guest" class="m-guest"><span class="dot"></span> Guest player</span>
+            <span id="m-guest"><span class="dot"></span> Guest player</span>
             <button id="m-login" type="button">Log in</button>
             <span id="m-user" class="hidden"></span>
             <span id="m-rating" class="hidden"></span>
@@ -485,7 +485,7 @@
             <h1>Your game, in numbers.</h1>
             <p class="m-sub">Rating, record and how it moved.</p>
           </div>
-          <section class="m-card m-page-card m-narrow m-profile">
+          <section class="m-card m-page-card m-narrow">
             <h2 id="profile-name"></h2>
             <p id="profile-since" class="m-sub"></p>
             <div class="m-profile-stats">
@@ -529,7 +529,6 @@
         <span>fpschess · Strategy meets instinct.</span>
         <button id="m-learn" type="button">New here? Learn the basics</button>
       </footer>
-    </div>
     </div>
     <div id="splash" class="m-screen m-overlay m-cover hidden"><div class="m-card m-overlay-card" id="splash-text"></div></div>
     <div id="rejoining" class="m-screen m-overlay hidden"><div class="m-card m-overlay-card" role="status">Rejoining match…</div></div>

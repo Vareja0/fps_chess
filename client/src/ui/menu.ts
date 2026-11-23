@@ -45,14 +45,14 @@ export class Menu {
   private root = byId("m-root");
   /** The page sections inside the shell. */
   private sections = ["menu", "profile", "howto", "history", "settings"].map(byId);
-  /** Screens still drawn as their own overlays (until plan menu-redesign slices 8–9). */
+  /** Screens drawn as overlays outside the shell: the splash and rejoining cards (plan menu-redesign D6). */
   private overlays = ["splash", "rejoining"].map(byId);
   private readyIdle = byId("ready-idle");
   private readySearch = byId("ready-search");
   private nav = [...byId("m-nav").querySelectorAll<HTMLButtonElement>("[data-item]")];
-  private headerButtons = [byId("m-wordmark"), byId("m-login"), byId("m-logout"), byId("m-learn")] as HTMLButtonElement[];
+  /** Locked with the Header while searching (plan menu-redesign D2); See all sits under the searching Ready card. */
+  private headerButtons = [byId("m-wordmark"), byId("m-login"), byId("m-logout"), byId("m-learn"), byId("home-see-all")] as HTMLButtonElement[];
   private status = byId("status");
-  private menu = byId("menu");
   private nameInput = byId("menu-name") as HTMLInputElement;
   private error = byId("menu-error");
   private note = byId("menu-note");
@@ -181,7 +181,7 @@ export class Menu {
     if (!last || last.screen !== view.screen) this.showOnly(view.screen, last?.screen ?? null);
     const was = last ? header(last.screen, last.account) : null;
     const now = header(view.screen, view.account);
-    if (!was || was.current !== now.current || was.locked !== now.locked || was.items.length !== now.items.length) this.applyHeader(now);
+    if (!was || was.current !== now.current || was.locked !== now.locked || was.items.join() !== now.items.join()) this.applyHeader(now);
     if (!last || last.account !== view.account) this.applyWho(view.account);
     if (loginFocus(this.loginPending, view.screen, view.account)) this.focusLogin();
     this.loginPending = false;
@@ -277,7 +277,6 @@ export class Menu {
     for (const el of [this.guest, this.guestBelow]) el.classList.toggle("hidden", !guest);
     for (const el of [this.home, this.readyAccount]) el.classList.toggle("hidden", guest);
     this.readyUser.textContent = account?.username ?? "";
-    this.menu.classList.toggle("account", !guest);
     // Logged in just now: the password is done with (plan client-flow D9).
     if (account && !before) this.loginPass.value = "";
   }

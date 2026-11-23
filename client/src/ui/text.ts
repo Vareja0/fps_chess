@@ -2,6 +2,7 @@
 import { timeControlLabel } from "../game/timeControl";
 import { traitCooldown, type AbilityState, type Trait } from "../game/movement";
 import type {
+  AccountSummary,
   Color,
   DuelEndReason,
   DuelRole,
@@ -12,7 +13,9 @@ import type {
   ResultReason,
   WeaponKind,
 } from "../net/protocol";
+import type { Half } from "../game/clientFlow";
 import type { HistoryEntry } from "../net/history";
+import type { Profile } from "../net/profile";
 
 const PIECE_GLYPH: Record<PieceKind, string> = {
   king: "♚",
@@ -334,10 +337,7 @@ function shortDate(iso: string, timeZone?: string): string {
 }
 
 /** **Home**'s four stat tiles (plan menu-redesign D13): fresh once loaded, else the cached summary's rating and played. */
-export function homeTiles(
-  stats: { state: "loading" } | { state: "ok"; value: { rating: number; matches_played: number; matches_won: number; matches_drawn: number } } | { state: "error"; text: string },
-  cached: { rating: number; matches_played: number },
-): { rating: string; record: string; winRate: string; played: string; note: string } {
+export function homeTiles(stats: Half<Profile>, cached: AccountSummary): { rating: string; record: string; winRate: string; played: string; note: string } {
   if (stats.state === "ok") {
     const p = stats.value;
     return { rating: String(p.rating), record: accountRecordText(p), winRate: winRateText(p), played: String(p.matches_played), note: "" };

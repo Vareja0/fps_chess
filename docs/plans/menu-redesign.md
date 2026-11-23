@@ -140,6 +140,9 @@ menu function of today stays reachable.
   - Settings: "Make it feel like your game." / "A few simple preferences for your next match."
   - Profile: "Your game, in numbers." / "Rating, record and how it moved."
   - History: "Every match you played." / "Newest first."
+  Every page's title block carries the same eyebrow "A DIFFERENT KIND OF CHESS". The Settings card is
+  headed "Game preferences" / "Saved on this device and applied at once." (the design's line said session-only;
+  ours persist). Implementation adds these two; noted after the code review.
   Footer: "fpschess · Strategy meets instinct." and "New here? Learn the basics" (→ How to play). The
   design's placeholder lines are dropped. How to play: the three steps large, then today's rules text
   (better piece better gun with the weapon list, 100 health and 60 s, the 3 s countdown, cover, controls),

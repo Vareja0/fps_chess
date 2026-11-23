@@ -42,6 +42,10 @@ describe("boardPreview (plan menu-redesign D8)", () => {
     expect(king(true)).toMatchObject({ x: 481, y: 211, height: 62 });
   });
 
+  test("B4b: square (0, 0)'s corners, unturned", () => {
+    expect(boardPreview(false).squares[0].points).toEqual([[370, 135], [407, 154], [370, 173], [333, 154]]);
+  });
+
   test("B5: turned, square (c, r) sits where (7 - c, 7 - r) was, corners rotated by two", () => {
     const flat = boardPreview(false).squares;
     const turned = boardPreview(true).squares;
