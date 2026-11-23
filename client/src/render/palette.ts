@@ -3,29 +3,12 @@
 // vs crimson-obsidian sides, hot accents for highlights and shot effects
 // (was the bright cartoon look, docs/plans/cartoon-look.md D3, D5). Pure.
 
-/** Scene colours, `0xRRGGBB`. */
-/** The board's squares and frame and the pieces' colours are the **Board theme**'s (`theme.ts`). */
+/**
+ * The fixed scene colours, `0xRRGGBB`: the outline. The board, pieces, sky,
+ * arena and lights are the **Board theme**'s (`theme.ts`, plan board-themes).
+ */
 export const PALETTE = {
-  background: 0x0b0a10,
   outline: 0x050408,
-  /** Sky dome, zenith to horizon. */
-  skyTop: 0x1d1233,
-  skyHorizon: 0x0b0a10,
-  /** Duel arena: dark stone floor, wall slabs, lighter cover blocks. */
-  arenaFloor: 0x24212e,
-  arenaWall: 0x2b2636,
-  arenaCover: 0x4b4560,
-  /** Arena model (#28): stone trim (caps, bases, buttresses) and floor tile seams. */
-  arenaTrim: 0x3a3448,
-  arenaSeam: 0x121018,
-} as const;
-
-/** Lights (issue #32): dim cold fill, warm key, cyan rim behind the subject. */
-export const LIGHTS = {
-  skyFill: 0x6a5f90,
-  groundFill: 0x120e18,
-  key: 0xffe6d0,
-  rim: 0x3ad6ff,
 } as const;
 
 /** Shot effects in the accent colours, so they pop against the dark. */

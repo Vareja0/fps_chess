@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { blend, deltaE, EFFECTS, PALETTE } from "./palette";
+import { blend, deltaE, EFFECTS } from "./palette";
 import { themeById } from "./theme";
 
 /** The default board theme: the dark look (#32) is checked on its colours. */
@@ -29,11 +29,11 @@ describe("dark look (issue #32)", () => {
   const lightness = (c: number) => deltaE(c, 0x000000);
 
   test("the world is dark: background, frame and squares stay low in lightness", () => {
-    expect(lightness(PALETTE.background)).toBeLessThan(10);
+    expect(lightness(CRYPT.world.bg)).toBeLessThan(10);
     expect(lightness(CRYPT.frame)).toBeLessThan(15);
     expect(lightness(CRYPT.darkSquare)).toBeLessThan(20);
     expect(lightness(CRYPT.lightSquare)).toBeLessThan(40);
-    expect(lightness(PALETTE.arenaFloor)).toBeLessThan(25);
+    expect(lightness(CRYPT.world.floor)).toBeLessThan(25);
   });
 
   test("both sides' pieces read on both squares and against each other", () => {
@@ -46,9 +46,9 @@ describe("dark look (issue #32)", () => {
   });
 
   test("arena model roles step up in lightness: seam < floor, wall < trim < cover (arena-model D7)", () => {
-    expect(lightness(PALETTE.arenaSeam)).toBeLessThan(lightness(PALETTE.arenaFloor));
-    expect(lightness(PALETTE.arenaWall)).toBeLessThan(lightness(PALETTE.arenaTrim));
-    expect(lightness(PALETTE.arenaTrim)).toBeLessThan(lightness(PALETTE.arenaCover));
+    expect(lightness(CRYPT.world.seam)).toBeLessThan(lightness(CRYPT.world.floor));
+    expect(lightness(CRYPT.world.wall)).toBeLessThan(lightness(CRYPT.world.trim));
+    expect(lightness(CRYPT.world.trim)).toBeLessThan(lightness(CRYPT.world.cover));
   });
 });
 
@@ -57,7 +57,7 @@ describe("gunfire effects (plan gunfire-effects M2)", () => {
     expect(Object.keys(EFFECTS).sort()).toEqual(["dust", "flash", "flashCore", "flashMid", "smoke", "spark", "tracer"]);
     for (const [name, color] of Object.entries(EFFECTS)) {
       const min = name === "smoke" || name === "dust" ? 15 : 30; // smoke and dust are muted clouds
-      for (const under of [PALETTE.arenaFloor, PALETTE.arenaWall]) {
+      for (const under of [CRYPT.world.floor, CRYPT.world.wall]) {
         expect(deltaE(color, under), name).toBeGreaterThanOrEqual(min);
       }
     }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { blend, deltaE, EFFECTS, HIGHLIGHT, LIGHTS, PALETTE, TARGET_OPACITY, TILE_OPACITY } from "./palette";
+import { blend, deltaE, EFFECTS, HIGHLIGHT, PALETTE, TARGET_OPACITY, TILE_OPACITY } from "./palette";
 import { applyUiVars, cssHex, DEFAULT_THEME_ID, kitColor, THEMES, themeById, uiVars } from "./theme";
 
 describe("board themes (plan board-themes D1, T1–T3)", () => {
@@ -157,9 +157,9 @@ describe("world colours (plan board-themes D16, W1)", () => {
   test("W1 every theme has all 12 world colours; Crypt's are today's scene colours", () => {
     for (const t of THEMES) expect(Object.keys(t.world)).toHaveLength(12);
     expect(themeById("crypt").world).toEqual({
-      bg: PALETTE.background, skyTop: PALETTE.skyTop, skyHorizon: PALETTE.skyHorizon,
-      floor: PALETTE.arenaFloor, wall: PALETTE.arenaWall, cover: PALETTE.arenaCover, trim: PALETTE.arenaTrim, seam: PALETTE.arenaSeam,
-      skyFill: LIGHTS.skyFill, groundFill: LIGHTS.groundFill, key: LIGHTS.key, rim: LIGHTS.rim,
+      bg: 0x0b0a10, skyTop: 0x1d1233, skyHorizon: 0x0b0a10,
+      floor: 0x24212e, wall: 0x2b2636, cover: 0x4b4560, trim: 0x3a3448, seam: 0x121018,
+      skyFill: 0x6a5f90, groundFill: 0x120e18, key: 0xffe6d0, rim: 0x3ad6ff,
     });
   });
 

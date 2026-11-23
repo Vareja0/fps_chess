@@ -15,6 +15,7 @@ import { loadModel } from "../assets/loader";
 import {
   buildArena,
   disposeBlockout,
+  paintSky,
   skyDome,
   buildBoard,
   highlightMaterial,
@@ -32,7 +33,7 @@ import {
   squareCenter,
   TARGET_DISC_MATERIAL,
 } from "./meshes";
-import { HIGHLIGHT, LIGHTS, PALETTE } from "./palette";
+import { HIGHLIGHT, PALETTE } from "./palette";
 import { fitGun, GUN_MODEL, gunMuzzle, toonifyGun } from "./guns";
 import { DEFAULT_THEME_ID, themeById, type BoardTheme } from "./theme";
 import { toonify } from "./toon";
@@ -100,6 +101,12 @@ export class GameScene {
   private pieceTemplates: Map<PieceKey, THREE.Object3D> | null = null;
   /** The **Board theme** in use (plan board-themes D7); set before the tiles are built. */
   private theme: BoardTheme = themeById(DEFAULT_THEME_ID);
+  /** The world's sky dome, haze and lights, recoloured with the theme (plan board-themes D18). */
+  private sky = skyDome(this.theme);
+  private fog = new THREE.Fog(0, 35, 130);
+  private fill = new THREE.HemisphereLight(0, 0, 0.7);
+  private keyLight = new THREE.DirectionalLight(0, 2.2);
+  private rimLight = new THREE.DirectionalLight(0, 1.4);
   /** The squares: flat toon tiles; hidden while in first person (arena D6). */
   private tiles: THREE.Object3D = buildBoard(this.theme);
   /** The model board's slab and frame; hidden while in first person. */
@@ -135,16 +142,16 @@ export class GameScene {
     // Dark look (#32): a dim cold fill, a warm key for hard toon bands and a
     // cyan rim from the far side to cut silhouettes out of the dark;
     // shadowless. Haze closes in, under a dark sky dome.
-    this.scene.background = new THREE.Color(PALETTE.background);
-    this.scene.fog = new THREE.Fog(PALETTE.background, 35, 130);
-    this.scene.add(skyDome(this.theme));
-    this.scene.add(new THREE.HemisphereLight(LIGHTS.skyFill, LIGHTS.groundFill, 0.7));
-    const key = new THREE.DirectionalLight(LIGHTS.key, 2.2);
-    key.position.set(12, 30, 8);
-    this.scene.add(key);
-    const rim = new THREE.DirectionalLight(LIGHTS.rim, 1.4);
-    rim.position.set(-14, 10, -22);
-    this.scene.add(rim);
+    // The colours are the theme's world (plan board-themes D16), set by applyWorld.
+    this.scene.background = new THREE.Color();
+    this.scene.fog = this.fog;
+    this.scene.add(this.sky);
+    this.scene.add(this.fill);
+    this.keyLight.position.set(12, 30, 8);
+    this.scene.add(this.keyLight);
+    this.rimLight.position.set(-14, 10, -22);
+    this.scene.add(this.rimLight);
+    this.applyWorld();
     this.scene.add(this.tiles);
     this.scene.add(this.pieces);
     this.scene.add(this.highlights);
@@ -215,6 +222,21 @@ export class GameScene {
       if (key) recolorPiece(holder, key, theme);
     }
     this.dropBodies();
+    this.applyWorld();
+    // A later duel in the same arena rebuilds it in the new colours (D18).
+    this.arenaName = null;
+  }
+
+  /** Background, haze, sky and lights in the theme's world colours (D16, D18). */
+  private applyWorld(): void {
+    const w = this.theme.world;
+    (this.scene.background as THREE.Color).setHex(w.bg);
+    this.fog.color.setHex(w.bg);
+    paintSky(this.sky, this.theme);
+    this.fill.color.setHex(w.skyFill);
+    this.fill.groundColor.setHex(w.groundFill);
+    this.keyLight.color.setHex(w.key);
+    this.rimLight.color.setHex(w.rim);
   }
 
   /** The settings' first-person field of view (plan interface D5); the board view keeps BASE_FOV. */
