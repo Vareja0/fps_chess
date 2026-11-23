@@ -332,3 +332,21 @@ function shortDate(iso: string, timeZone?: string): string {
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "";
   return `${Number(part("day"))} ${MONTHS[Number(part("month")) - 1]}, ${part("hour")}:${part("minute")}`;
 }
+
+/** **Home**'s four stat tiles (plan menu-redesign D13): fresh once loaded, else the cached summary's rating and played. */
+export function homeTiles(
+  stats: { state: "loading" } | { state: "ok"; value: { rating: number; matches_played: number; matches_won: number; matches_drawn: number } } | { state: "error"; text: string },
+  cached: { rating: number; matches_played: number },
+): { rating: string; record: string; winRate: string; played: string; note: string } {
+  if (stats.state === "ok") {
+    const p = stats.value;
+    return { rating: String(p.rating), record: accountRecordText(p), winRate: winRateText(p), played: String(p.matches_played), note: "" };
+  }
+  return {
+    rating: String(cached.rating),
+    record: "—",
+    winRate: "—",
+    played: String(cached.matches_played),
+    note: stats.state === "error" ? stats.text : "",
+  };
+}

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DuelEndReason, DuelRole, GameResult, PieceKind, ResultReason, WeaponKind } from "../net/protocol";
-import { accountRecordText, historyRow, memberSinceText, playedText, winRateText, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, traitHud, traitName, weaponName } from "./text";
+import { accountRecordText, homeTiles, historyRow, memberSinceText, playedText, winRateText, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, traitHud, traitName, weaponName } from "./text";
 import type { HistoryEntry } from "../net/history";
 import { DASH_COOLDOWN, readyAbility, type AbilityState } from "../game/movement";
 
@@ -322,5 +322,27 @@ describe("hub numbers (plan player-hub P4)", () => {
     expect(playedText(1)).toBe("1 match played");
     expect(playedText(19)).toBe("19 matches played");
     expect(playedText(0)).toBe("0 matches played");
+  });
+});
+
+describe("homeTiles (plan menu-redesign D13)", () => {
+  const profile = { username: "neo", member_since: "2026-11-01T00:00:00Z", rating: 1234, matches_played: 10, matches_won: 6, matches_drawn: 2 };
+  const cached = { username: "neo", rating: 1200, matches_played: 9, matches_won: 5 };
+
+  test("T1: fresh stats", () => {
+    expect(homeTiles({ state: "ok", value: profile }, cached)).toEqual({ rating: "1234", record: "6 W · 2 L · 2 D", winRate: "60%", played: "10", note: "" });
+  });
+
+  test("T2: loading shows the cached rating and played", () => {
+    expect(homeTiles({ state: "loading" }, cached)).toEqual({ rating: "1200", record: "—", winRate: "—", played: "9", note: "" });
+  });
+
+  test("T3: an error is the cached ones with the reason", () => {
+    expect(homeTiles({ state: "error", text: "Couldn't load" }, cached)).toEqual({ rating: "1200", record: "—", winRate: "—", played: "9", note: "Couldn't load" });
+  });
+
+  test("T4: no matches yet", () => {
+    const fresh = { ...profile, rating: 1200, matches_played: 0, matches_won: 0, matches_drawn: 0 };
+    expect(homeTiles({ state: "ok", value: fresh }, cached)).toEqual({ rating: "1200", record: "0 W · 0 L · 0 D", winRate: "—", played: "0", note: "" });
   });
 });
