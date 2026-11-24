@@ -133,9 +133,12 @@ Every duelist moves the same way (#19); numbers are _tuning_ (`shared/src/moveme
 - Jump (Space): about 0.95 m high, about 0.6 s in the air (jump speed 6.5 m/s, gravity 20 m/s²); only from the
   ground, one jump per press. Air control is reduced (15 m/s²) and there is no friction in the air.
 - The hitbox moves with the body: a jumping duelist can dodge a shot aimed at its chest.
-- The hitbox is the piece's shape (`shared/src/hitbox.rs`, stacked cylinders measured from the chess set): a shot hits
-  what the shooter sees, so thin pieces (bishop, queen, king) are harder to hit than wide ones (rook, knight, a pawn's
-  base). Spreads were tightened by about 0.6× with it, keeping average hit rates near the old uniform body's.
+- The hitbox is the piece's shape (`shared/hitboxes.json`, stacked elliptical cylinders measured per 0.1 m from the
+  chess set, #52): a shot hits what the shooter sees, so thin pieces (bishop, queen, king) are harder to hit than wide
+  ones (rook, a pawn's base). It turns with the duelist: a knight is about 0.6 m wide side-on but under 0.3 m
+  front-on. Lag compensation rewinds its facing with its position. Spreads were tightened by about 0.6× with the
+  first piece-shaped hitbox, keeping average hit rates near the old uniform body's. The body animation's lean and hop
+  stay cosmetic (the drawn piece may leave the hitbox by up to about 0.3 m).
 - No sprint, crouch or dodge in the base movement: those belong to the piece [traits](#movement-traits) (built, #14).
 
 ## Movement traits
