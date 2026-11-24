@@ -43,6 +43,8 @@ import { Effects, type ImpactOn, type ImpactOptions } from "./effects";
 
 /** The opponent's body is drawn in this while it flashes on a hit (plan bullet-effects D8); outlined like the body. */
 const BODY_FLASH_WHITE = new THREE.MeshBasicMaterial({ color: 0xffffff });
+/** `casing()`'s scratch (no allocation per shot, plan bullet-effects D10). */
+const CASING_TMP = { at: new THREE.Vector3(), vel: new THREE.Vector3(), turn: new THREE.Quaternion() };
 
 /** Square size in the chess-set model (metres), used to scale board and pieces to the arena. */
 const MODEL_SQUARE_SIZE = 0.0578880906;
@@ -514,11 +516,11 @@ export class GameScene {
    */
   casing(now = performance.now()): void {
     const m = this.muzzleCameraSpace(now);
-    const at = new THREE.Vector3(m[0] - 0.05, m[1] + 0.02, m[2] + 0.12);
+    const at = CASING_TMP.at.set(m[0] - 0.05, m[1] + 0.02, m[2] + 0.12);
     this.camera.updateMatrixWorld();
     this.camera.localToWorld(at);
     const jitter = () => 0.8 + 0.4 * Math.random();
-    const vel = new THREE.Vector3(2.0 * jitter(), 1.5 * jitter(), 0).applyQuaternion(this.camera.getWorldQuaternion(new THREE.Quaternion()));
+    const vel = CASING_TMP.vel.set(2.0 * jitter(), 1.5 * jitter(), 0).applyQuaternion(this.camera.getWorldQuaternion(CASING_TMP.turn));
     this.effects.casing([at.x, at.y, at.z], [vel.x, vel.y, vel.z], now);
   }
 

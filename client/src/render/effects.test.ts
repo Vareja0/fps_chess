@@ -383,6 +383,11 @@ describe("Effects impacts (plan gunfire-effects D9–D11)", () => {
     for (let k = 0; k < 500; k++) {
       fx.tracer([0, 1, 0], [0, 0, -1], 20, "heavy", k);
       fx.impact(at, dir, { type: "world" }, "heavy", k);
+      // Plan bullet-effects E8: delayed impacts with marks and chips, floor dirt, hit bursts and casings too.
+      fx.impact(at, dir, { type: "world" }, "shotgun", k, { delayMs: 50, surface: { kind: "box", normal: [0, 0, 1] } });
+      fx.impact([0, 0, -5], dir, { type: "world" }, "pistol", k, { delayMs: 0, surface: { kind: "floor", normal: [0, 1, 0] } });
+      fx.impact(at, dir, { type: "body", color: 0x6e2a3a }, "pistol", k, { delayMs: 20 });
+      fx.casing([0, 1.5, 0], [2, 1.5, 0], k);
       if (k % 10 === 0) fx.flash(world([0, 1, 0], [0, 0, -1]), "heavy", k);
       fx.update(k, cam);
     }
