@@ -349,14 +349,19 @@ function shortDate(iso: string, timeZone?: string): string {
   return `${Number(part("day"))} ${MONTHS[Number(part("month")) - 1]}, ${part("hour")}:${part("minute")}`;
 }
 
+/** A **Rating** as shown: a **Provisional rating** gets "?" (plan glicko-ratings D6). */
+export function ratingText(rating: number, provisional: boolean): string {
+  return provisional ? `${rating}?` : String(rating);
+}
+
 /** **Home**'s four stat tiles (plan menu-redesign D13): fresh once loaded, else the cached summary's rating and played. */
 export function homeTiles(stats: Half<Profile>, cached: AccountSummary): { rating: string; record: string; winRate: string; played: string; note: string } {
   if (stats.state === "ok") {
     const p = stats.value;
-    return { rating: String(p.rating), record: accountRecordText(p), winRate: winRateText(p), played: String(p.matches_played), note: "" };
+    return { rating: ratingText(p.rating, p.provisional), record: accountRecordText(p), winRate: winRateText(p), played: String(p.matches_played), note: "" };
   }
   return {
-    rating: String(cached.rating),
+    rating: ratingText(cached.rating, cached.provisional),
     record: "—",
     winRate: "—",
     played: String(cached.matches_played),

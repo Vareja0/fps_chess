@@ -15,14 +15,17 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 
 function parseAccount(v: unknown): AccountSummary | null {
   if (!isObject(v)) return null;
-  const { username, matches_played, matches_won, rating } = v;
+  const { username, matches_played, matches_won, rating, provisional = false } = v;
   if (typeof username !== "string") return null;
   if (![matches_played, matches_won, rating].every((n) => typeof n === "number")) return null;
+  // Older servers and caches have no `provisional`: settled (plan glicko-ratings D6).
+  if (typeof provisional !== "boolean") return null;
   return {
     username,
     matches_played: matches_played as number,
     matches_won: matches_won as number,
     rating: rating as number,
+    provisional,
   };
 }
 

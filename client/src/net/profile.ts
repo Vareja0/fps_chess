@@ -12,6 +12,8 @@ export interface Profile {
   matches_played: number;
   matches_won: number;
   matches_drawn: number;
+  /** A **Provisional rating** (plan glicko-ratings D6); absent: false. */
+  provisional: boolean;
 }
 
 export type ProfileResult =
@@ -25,7 +27,7 @@ const isCount = (v: unknown): v is number => typeof v === "number" && Number.isI
 /** A `GET /api/me` body; `null` if anything is missing or malformed (P1). */
 export function parseProfile(body: unknown): Profile | null {
   if (!isObject(body)) return null;
-  const { username, member_since, rating, matches_played, matches_won, matches_drawn } = body;
+  const { username, member_since, rating, matches_played, matches_won, matches_drawn, provisional = false } = body;
   const valid =
     typeof username === "string" &&
     typeof member_since === "string" &&
@@ -34,8 +36,9 @@ export function parseProfile(body: unknown): Profile | null {
     Number.isInteger(rating) &&
     isCount(matches_played) &&
     isCount(matches_won) &&
-    isCount(matches_drawn);
-  return valid ? { username, member_since, rating, matches_played, matches_won, matches_drawn } : null;
+    isCount(matches_drawn) &&
+    typeof provisional === "boolean";
+  return valid ? { username, member_since, rating, matches_played, matches_won, matches_drawn, provisional } : null;
 }
 
 /** Fetch the logged-in player's profile; never throws. */

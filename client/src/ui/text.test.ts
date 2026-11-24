@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DuelEndReason, DuelRole, GameResult, PieceKind, ResultReason, WeaponKind } from "../net/protocol";
-import { accountRecordText, homeTiles, historyRow, memberSinceText, opponentAwayText, playedText, winRateText, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, traitHud, traitName, weaponName } from "./text";
+import { accountRecordText, homeTiles, ratingText, historyRow, memberSinceText, opponentAwayText, playedText, winRateText, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, traitHud, traitName, weaponName } from "./text";
 import type { HistoryEntry } from "../net/history";
 import { DASH_COOLDOWN, readyAbility, type AbilityState } from "../game/movement";
 
@@ -326,8 +326,13 @@ describe("hub numbers (plan player-hub P4)", () => {
 });
 
 describe("homeTiles (plan menu-redesign D13)", () => {
-  const profile = { username: "neo", member_since: "2026-11-01T00:00:00Z", rating: 1234, matches_played: 10, matches_won: 6, matches_drawn: 2 };
-  const cached = { username: "neo", rating: 1200, matches_played: 9, matches_won: 5 };
+  const profile = { username: "neo", member_since: "2026-11-01T00:00:00Z", rating: 1234, matches_played: 10, matches_won: 6, matches_drawn: 2, provisional: false };
+  const cached = { username: "neo", rating: 1200, matches_played: 9, matches_won: 5, provisional: false };
+
+  test("C3: a provisional rating shows \"?\", fresh or cached (plan glicko-ratings D6)", () => {
+    expect(homeTiles({ state: "ok", value: { ...profile, provisional: true } }, cached).rating).toBe("1234?");
+    expect(homeTiles({ state: "loading" }, { ...cached, provisional: true }).rating).toBe("1200?");
+  });
 
   test("T1: fresh stats", () => {
     expect(homeTiles({ state: "ok", value: profile }, cached)).toEqual({ rating: "1234", record: "6 W · 2 L · 2 D", winRate: "60%", played: "10", note: "" });
@@ -353,4 +358,9 @@ describe("opponent away (plan reconnect D8)", () => {
     expect(opponentAwayText(60_000)).toBe("Opponent disconnected — forfeits in 60 s");
     expect(opponentAwayText(-5)).toBe("Opponent disconnected — forfeits in 0 s");
   });
+});
+
+test("C1: ratingText marks a provisional rating with \"?\" (plan glicko-ratings D6)", () => {
+  expect(ratingText(1234, true)).toBe("1234?");
+  expect(ratingText(1234, false)).toBe("1234");
 });

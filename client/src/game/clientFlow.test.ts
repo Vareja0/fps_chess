@@ -4,7 +4,7 @@ import type { Auth } from "../net/auth";
 
 // Plan client-flow: every behaviour through dispatch / view.
 
-const NEO: Auth = { token: "tok-neo", account: { username: "neo", matches_played: 3, matches_won: 2, rating: 1216 } };
+const NEO: Auth = { token: "tok-neo", account: { username: "neo", matches_played: 3, matches_won: 2, rating: 1216, provisional: false } };
 const NONE: Stored = { name: null, timeControl: null, auth: null, rejoinToken: null };
 
 function flow(stored: Partial<Stored> = {}): ClientFlow {
@@ -295,6 +295,14 @@ describe("hub pages and late answers (F13–F18b)", () => {
     const cmds = run(f, 0, { type: "answered", request: again, result: { ok: true, profile: { ...PROFILE, rating: 1230 } } });
     expect(persistedAuth(cmds).map((v) => JSON.parse(v!))).toEqual([{ token: "tok-neo", account: { ...NEO.account, rating: 1230 } }]);
     expect(f.view().account?.rating).toBe(1230);
+  });
+
+  test("C4: a fresh profile's provisional flag refreshes the cached summary (plan glicko-ratings D6)", () => {
+    const f = booted({ auth: { ...NEO, account: { ...NEO.account, provisional: true } } });
+    const [stats] = fetches(run(f, 0, { type: "openPage", page: "menu" }));
+    const cmds = run(f, 0, { type: "answered", request: stats, result: { ok: true, profile: { ...PROFILE, provisional: false } } });
+    expect(persistedAuth(cmds).map((v) => JSON.parse(v!))).toEqual([{ token: "tok-neo", account: { ...NEO.account, provisional: false } }]);
+    expect(f.view().account?.provisional).toBe(false);
   });
 
   test("F18b the name field resets on menu entries, not on going back to Home", () => {

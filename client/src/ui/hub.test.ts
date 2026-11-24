@@ -15,7 +15,7 @@ describe("coversGame (plan player-hub P8)", () => {
   });
 });
 
-const NEO: AccountSummary = { username: "neo", matches_played: 3, matches_won: 2, rating: 1210 };
+const NEO: AccountSummary = { username: "neo", matches_played: 3, matches_won: 2, rating: 1210, provisional: false };
 const GUEST_ITEMS = ["play", "howto", "settings"];
 const ACCOUNT_ITEMS = ["play", "profile", "history", "howto", "settings"];
 const HIDDEN = { visible: false, items: [], current: null, locked: false };

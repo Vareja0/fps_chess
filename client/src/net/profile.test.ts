@@ -8,6 +8,7 @@ const neo: Profile = {
   matches_played: 19,
   matches_won: 12,
   matches_drawn: 2,
+  provisional: false,
 };
 
 /** A fetch answering every request with `status` and a raw `body`, recording the calls. */
@@ -23,6 +24,11 @@ function fakeFetch(status: number, body: string | null) {
 describe("parseProfile (plan player-hub P1)", () => {
   test("the documented shape parses", () => {
     expect(parseProfile({ ...neo })).toEqual(neo);
+    // C2 (plan glicko-ratings D6): read, settled when absent, a boolean only.
+    expect(parseProfile({ ...neo, provisional: true })?.provisional).toBe(true);
+    const { provisional: _, ...older } = neo;
+    expect(parseProfile(older)?.provisional).toBe(false);
+    expect(parseProfile({ ...neo, provisional: 1 })).toBeNull();
   });
 
   test("a missing, mistyped or impossible field is rejected", () => {

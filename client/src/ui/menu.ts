@@ -21,6 +21,7 @@ import {
   homeTiles,
   memberSinceText,
   playedText,
+  ratingText,
   winRateText,
   type HistoryRow,
 } from "./text";
@@ -214,7 +215,7 @@ export class Menu {
     for (const id of ["m-guest", "m-login"]) byId(id).classList.toggle("hidden", account !== null);
     for (const id of ["m-user", "m-rating", "m-logout"]) byId(id).classList.toggle("hidden", account === null);
     byId("m-user").textContent = account?.username ?? "";
-    byId("m-rating").textContent = account ? `Rating ${account.rating}` : "";
+    byId("m-rating").textContent = account ? `Rating ${ratingText(account.rating, account.provisional)}` : "";
   }
 
   /** One button per **Board theme** with its name and a 2×2 swatch (plan board-themes D4). */
@@ -396,7 +397,7 @@ export class Menu {
       const p = half.value;
       this.profileName.textContent = p.username;
       this.profileSince.textContent = `Member since ${memberSinceText(p.member_since)}`;
-      this.profileRating.textContent = `Rating ${p.rating}`;
+      this.profileRating.textContent = `Rating ${ratingText(p.rating, p.provisional)}`;
       this.profileRecord.textContent = accountRecordText(p);
       this.profileWinRate.textContent = `${playedText(p.matches_played)} · ${winRateText(p)} win rate`;
       this.profileStatus.textContent = "";
@@ -405,7 +406,7 @@ export class Menu {
     if (half.state === "loading") {
       this.profileName.textContent = cached.username;
       this.profileSince.textContent = "Member since —";
-      this.profileRating.textContent = `Rating ${cached.rating}`;
+      this.profileRating.textContent = `Rating ${ratingText(cached.rating, cached.provisional)}`;
       this.profileRecord.textContent = "—";
       this.profileWinRate.textContent = "— win rate";
     }

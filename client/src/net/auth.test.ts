@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { authenticate, authErrorText, logout, parseAuth } from "./auth";
 
-const account = { username: "neo", matches_played: 3, matches_won: 2, rating: 1216 };
+const account = { username: "neo", matches_played: 3, matches_won: 2, rating: 1216, provisional: false };
 
 /** A fetch that answers every request with `status` and `body`, recording the calls. */
 function fakeFetch(status: number, body: unknown) {
@@ -14,6 +14,13 @@ function fakeFetch(status: number, body: unknown) {
 }
 
 describe("parseAuth (plan accounts T1)", () => {
+  test("C2: provisional is read, defaults to settled, and must be a boolean (plan glicko-ratings D6)", () => {
+    expect(parseAuth({ token: "t", account: { ...account, provisional: true } })?.account.provisional).toBe(true);
+    const { provisional: _, ...older } = account;
+    expect(parseAuth({ token: "t", account: older })?.account.provisional).toBe(false);
+    expect(parseAuth({ token: "t", account: { ...account, provisional: "yes" } })).toBeNull();
+  });
+
   test("a well-formed response parses", () => {
     expect(parseAuth({ token: "t", account })).toEqual({ token: "t", account });
   });

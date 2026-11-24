@@ -97,6 +97,8 @@ export interface AccountSummary {
   matches_played: number;
   matches_won: number;
   rating: number;
+  /** A **Provisional rating**, shown with "?" (plan glicko-ratings D6); absent from older servers: false. */
+  provisional: boolean;
 }
 
 export type ClientMessage =

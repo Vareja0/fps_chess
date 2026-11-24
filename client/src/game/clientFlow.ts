@@ -395,16 +395,17 @@ export class ClientFlow {
     if (result.ok && (request.half === "stats" || request.half === "profile")) this.cacheProfile(profile());
   }
 
-  /** A fresh profile refreshes the cached summary when any of its four fields changed (D11). */
+  /** A fresh profile refreshes the cached summary when any of its fields changed (D11, plan glicko-ratings D6). */
   private cacheProfile(p: Profile): void {
     const cached = this.auth!.account;
-    const { username, matches_played, matches_won, rating } = p;
+    const { username, matches_played, matches_won, rating, provisional } = p;
     const same =
       cached.username === username &&
       cached.matches_played === matches_played &&
       cached.matches_won === matches_won &&
-      cached.rating === rating;
-    if (!same) this.setAuth({ token: this.auth!.token, account: { username, matches_played, matches_won, rating } });
+      cached.rating === rating &&
+      cached.provisional === provisional;
+    if (!same) this.setAuth({ token: this.auth!.token, account: { username, matches_played, matches_won, rating, provisional } });
   }
 
   /** Queued: matchmaking shows; join now, or reconnect and join on open (D12). */
