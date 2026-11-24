@@ -205,6 +205,19 @@ Dashes and charges slide along walls and end when fully blocked; momentum after 
   x = ±9 stay clear at eye height — rifle, LMG and pistol country. Data in
   `client/assets-src/arenas/courtyard.layout.json` → `shared/arenas/courtyard.json`.
 
+## Audio
+
+Every event makes a **sound cue** (#50, plan [game-audio](plans/game-audio.md)), synthesised in the browser (Web
+Audio; no recorded samples, no music):
+
+- **Duel**: a gunshot per weapon (five), reload, hit marker, damage taken, footsteps (every 2.2 m on the ground),
+  jump, landing, one sound per movement trait, the countdown's ticks and "fight", duel won / lost.
+- **Chess**: a move, a capture (as its duel opens), check, the own clock entering low time, match won / lost / drawn.
+- **Menu**: a click on every button, a chime when a match is found (not on a rejoin).
+- The opponent's gunshots and footsteps come from where they are (3D, heard from the first-person camera, nothing
+  beyond 30 m); everything else is centred. The Settings volume scales all of it (squared curve; 0 mutes). Audio
+  starts on the first click or key press (browser autoplay rules).
+
 ## Match structure
 
 - A match is exactly two players: white and black.
