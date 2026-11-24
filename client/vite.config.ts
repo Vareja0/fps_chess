@@ -6,6 +6,15 @@ import { defineConfig } from "vite";
 const api = process.env.API_TARGET ?? "localhost:3000";
 
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      output: {
+        // three.js in its own chunk: unchanged between deploys, so it stays
+        // cached (plan render-performance D4).
+        manualChunks: (id) => (id.includes("node_modules/three/") ? "vendor-three" : undefined),
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {
