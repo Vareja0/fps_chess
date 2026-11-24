@@ -1,5 +1,9 @@
 # Plan: gunfire effects — a round cartoon muzzle flash, a flat tracer, sparks and puffs on impact
 
+> Superseded in part by plan [bullet-effects](bullet-effects.md) (#51): tracers now fly (200 m/s, per-gun look; the
+> fixed 80 ms tracer of D8 is gone), impacts land when their tracer arrives, add shot marks, chips and dirt, and a
+> body hit is a hit burst with a body flash instead of coloured sparks (D9); the own gun throws casings.
+
 Relies on: [GLOSSARY.md](../../GLOSSARY.md) (**Duel**, **Muzzle**, **Shot**, **Hit**; adds **Tracer**, **Muzzle
 flash**, **Impact**), plans [muzzle](muzzle.md) (the muzzle point and light), [arena](arena.md) D5 (a shot's length
 ends at the first wall, cover or floor, else `MAX_SHOT_RANGE`), [cartoon-look](cartoon-look.md) and #32 (the dark

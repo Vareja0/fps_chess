@@ -205,6 +205,14 @@ Dashes and charges slide along walls and end when fully blocked; momentum after 
   x = ±9 stay clear at eye height — rifle, LMG and pistol country. Data in
   `client/assets-src/arenas/courtyard.layout.json` → `shared/arenas/courtyard.json`.
 
+## Shot effects
+
+Cosmetic, client-only (#51, plan [bullet-effects](plans/bullet-effects.md)): every shot's **tracer** flies from the
+gun at 200 m/s, its size and tint telling the guns apart (a shotgun shows all its pellets, the own included); where
+it ends, when the tracer gets there, the arena shows sparks with stone chips and smoke (walls and cover) or a dirt
+kick (the floor) and keeps a **shot mark** for 6 s; a hit on the opponent shows a **hit burst** in their colour and
+flashes their body white. The own gun throws a brass **casing** per trigger pull.
+
 ## Audio
 
 Every event makes a **sound cue** (#50, plan [game-audio](plans/game-audio.md)), synthesised in the browser (Web
