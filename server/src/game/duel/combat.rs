@@ -112,9 +112,9 @@ struct Duelist {
     reload_until: Option<u64>,
     /// First weapon clock this duelist may pull the trigger at.
     ready_at: u64,
-    /// Lag compensation: feet positions by the match tick the snapshots
-    /// carry, oldest first (plan lag-compensation D5).
-    history: std::collections::VecDeque<(u64, [f32; 3])>,
+    /// Lag compensation: feet and facing by the match tick the snapshots
+    /// carry, oldest first (plans lag-compensation D5, tighter-hitboxes D8).
+    history: std::collections::VecDeque<(u64, Placed)>,
     count: ShotCount,
 }
 
@@ -232,7 +232,7 @@ impl Combat {
         // Push this tick's positions before any pull resolves, so a view tick
         // of `match_tick` finds the just-pushed present position (D5).
         for (i, d) in self.duelists.iter_mut().enumerate() {
-            d.history.push_back((match_tick, bodies[i].feet));
+            d.history.push_back((match_tick, bodies[i]));
             if d.history.len() > HISTORY_TICKS {
                 d.history.pop_front();
             }
@@ -247,15 +247,14 @@ impl Combat {
                 if !self.duelists[shooter].step_weapon(f.fire, f.reload) {
                     continue;
                 }
-                let at = self.rewound(target, match_tick, f.view_tick, bodies[target].feet);
+                let at = self.rewound(target, match_tick, f.view_tick, bodies[target]);
                 let origin = eye(f.feet);
-                let distance = dist(origin, eye(at));
+                let distance = dist(origin, eye(at.feet));
                 let dirs = spread(f.yaw, f.pitch, w, &mut self.rng);
                 for dir in dirs {
                     // What the shot meets first: cover, the floor, or the target.
                     let blocked = obstacle_distance(origin, dir, boxes, ramps);
-                    let to_target =
-                        hit_distance(f.feet, dir, at, bodies[target].yaw, hitboxes[target]);
+                    let to_target = hit_distance(f.feet, dir, at.feet, at.yaw, hitboxes[target]);
                     let hit = to_target.is_some_and(|t| blocked.is_none_or(|b| t < b));
                     let length = match (hit, to_target, blocked) {
                         (true, Some(t), _) => t,
@@ -296,18 +295,13 @@ impl Combat {
         }
     }
 
-    /// Duelist `target`'s feet as a shooter reporting `view_tick` saw them:
+    /// Duelist `target`'s feet and facing as a shooter reporting `view_tick`
+    /// saw them:
     /// rewound to the view tick, clamped to the cap; a view tick older than
     /// the history uses its oldest entry. The shooter itself is never
     /// rewound: the client predicts its own position (plan lag-compensation
     /// D1, D3).
-    fn rewound(
-        &self,
-        target: usize,
-        match_tick: u64,
-        view_tick: u64,
-        present: [f32; 3],
-    ) -> [f32; 3] {
+    fn rewound(&self, target: usize, match_tick: u64, view_tick: u64, present: Placed) -> Placed {
         let rewind = match_tick.saturating_sub(view_tick).min(MAX_REWIND_TICKS);
         let view = match_tick - rewind;
         let history = &self.duelists[target].history;
@@ -318,7 +312,7 @@ impl Combat {
             .rev()
             .find(|(tick, _)| *tick <= view)
             .or_else(|| history.front())
-            .map(|&(_, pos)| pos)
+            .map(|&(_, body)| body)
             .unwrap_or(present)
     }
 
@@ -738,6 +732,45 @@ mod tests {
         let mut d = Sim::seeded(Pawn, Pawn, 7);
         run_until(&mut d, 10, &pos);
         assert!(!fire_at(&mut d, 10, 10, pos(10)).hit);
+    }
+
+    /// A knight 0.4 m beside the aim line of a pawn 3 m away: inside its
+    /// head side-on (yaw PI/2), outside it front-on (yaw 0). The knight
+    /// faces `yaw(t)` at tick `t` for ticks `from..at`; at `at` the pawn
+    /// fires reporting `view_tick`. Hit?
+    fn turning_knight_hit(from: u64, at: u64, yaw: &dyn Fn(u64) -> f32, view_tick: u64) -> bool {
+        let (shooter, knight) = ([0.0, 0.0, 17.0], [0.4, 0.0, 20.0]);
+        let mut d = Sim::seeded(Pawn, Knight, 7);
+        for t in from..at {
+            d.yaw[1] = yaw(t);
+            d.tick(t, shooter, knight, &[], &[]);
+        }
+        d.yaw[1] = yaw(at);
+        d.aim(
+            DuelRole::Attacker,
+            &frame_at(PI, chest(3.0), true, view_tick),
+            false,
+        );
+        d.tick(at, shooter, knight, &[], &[]).shots[0].hit
+    }
+
+    #[test]
+    fn h5_a_shot_meets_the_target_turned_as_the_shooter_saw_it() {
+        // Front-on until tick 9, side-on from tick 10.
+        let yaw = |t: u64| if t >= 10 { PI / 2.0 } else { 0.0 };
+        assert!(!turning_knight_hit(1, 10, &yaw, 7), "view tick 7: front-on");
+        assert!(turning_knight_hit(1, 10, &yaw, 10), "the present: side-on");
+        assert!(
+            turning_knight_hit(1, 10, &yaw, 15),
+            "a future view: the present"
+        );
+    }
+
+    #[test]
+    fn h5b_a_view_older_than_the_history_uses_its_oldest_facing() {
+        // The history starts at tick 100, front-on; side-on at 101.
+        let yaw = |t: u64| if t >= 101 { PI / 2.0 } else { 0.0 };
+        assert!(!turning_knight_hit(100, 101, &yaw, 95));
     }
 
     #[test]
