@@ -12,8 +12,8 @@ opponent across the board, turned or not.
 
 ## Out of scope
 
-The other five heads (unchanged, byte for byte); the 3D board and duel pieces; the body, base and collar shared by
-every preview piece; an eye colour that adapts to dark pieces (Q4: the eye uses the outline colour like every other
+The other five heads (unchanged, byte for byte); the 3D board and duel pieces; the base shared by every preview piece, and the
+other pieces' stem and collar; an eye colour that adapts to dark pieces (Q4: the eye uses the outline colour like every other
 detail); any new glossary term or ADR (cosmetic, easy to reverse).
 
 ## Decisions

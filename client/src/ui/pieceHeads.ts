@@ -46,8 +46,9 @@ export const KNIGHT_EYE = { x: 3, y: -38, r: 1.3 } as const;
 
 /**
  * The SVG path `d` of `kind`'s head, its base on the collar at y = `top`,
- * centred on x = 0. A knight looks towards +x when `facing` is 1 and is
- * mirrored when -1; the other heads are symmetric.
+ * centred on x = 0; the other heads are symmetric. A knight has no stem or
+ * collar: its path is its whole body above the base (`top` unused), looking
+ * towards +x when `facing` is 1, mirrored when -1.
  */
 export function headPath(kind: PieceKind, top: number, facing: 1 | -1): string {
   switch (kind) {
