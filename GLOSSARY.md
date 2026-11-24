@@ -27,6 +27,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Exposed king**: a king left attacked by the side to move after its own side's failed capture; it can be taken (king capture).
 - **Arena**: the map a duel is played in.
 - **Arena pool**: the arenas a duel may be fought in; each duel draws one at random, never the previous duel's arena of the same match.
+- **Spawn**: where a duelist stands when a duel starts; each **Arena** has two, one per side, facing each other. _Avoid:_ start point, respawn (a duel has no respawns).
 - **Cover**: arena geometry (walls, pillars, low blocks) that stops movement and shots. _Avoid:_ obstacle, prop.
 - **Ramp**: arena geometry with a sloped top that duelists walk up and down without jumping; like cover, it stops movement from its sides and stops shots. _Avoid:_ slope, incline.
 - **Arena model**: what an arena looks like; drawn to fit its cover exactly (a ramp's drawn top may differ from its slope by up to 0.1 m), it never decides movement or shots. _Avoid:_ map mesh, level geometry.
