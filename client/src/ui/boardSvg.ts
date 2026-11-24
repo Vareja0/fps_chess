@@ -35,6 +35,7 @@ export function boardSvg(flipped: boolean, theme: BoardTheme): SVGSVGElement {
 /** One piece: a shadow, a base, a body and a head that tells the kind apart. */
 function pieceSvg(p: PreviewPiece, fill: string): SVGGElement {
   const h = p.height;
+  const knight = p.kind === "knight";
   const g = svgEl("g", { transform: `translate(${p.x} ${p.y})` });
   g.append(svgEl("ellipse", { cx: 5, cy: 4, rx: 17, ry: 6, fill: LINE, opacity: 0.3 }));
   const body = svgEl("g", { fill, stroke: LINE, "stroke-width": 0.8, "stroke-linejoin": "round" });
@@ -43,7 +44,7 @@ function pieceSvg(p: PreviewPiece, fill: string): SVGGElement {
     svgEl("ellipse", { cy: -3, rx: 13, ry: 5 }),
   );
   // The knight has no stem or collar: its traced body stands on the base.
-  if (p.kind !== "knight") {
+  if (!knight) {
     body.append(
       svgEl("path", { d: `M-9 -6Q-3 ${-h * 0.5} -5 ${-h + 10}H5Q3 ${-h * 0.5} 9 -6Q0 -2 -9 -6Z` }),
       svgEl("ellipse", { cy: -h + 10, rx: p.kind === "pawn" ? 7 : 9, ry: 3 }),
@@ -51,7 +52,7 @@ function pieceSvg(p: PreviewPiece, fill: string): SVGGElement {
   }
   const top = -h + 10;
   body.append(svgEl("path", { d: headPath(p.kind, top, p.facing) }));
-  if (p.kind === "knight") {
+  if (knight) {
     // The group's stroke would ring the eye: none (plan preview-knight D4).
     body.append(
       svgEl("circle", { cx: KNIGHT_EYE.x * p.facing, cy: KNIGHT_EYE.y, r: KNIGHT_EYE.r, fill: LINE, stroke: "none" }),
