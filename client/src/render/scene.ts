@@ -40,6 +40,10 @@ import { DEFAULT_THEME_ID, themeById, type BoardTheme } from "./theme";
 import { toonify } from "./toon";
 import { loadArenaModel } from "./arenaModel";
 import { Effects, type ImpactOn, type ImpactOptions } from "./effects";
+import { hitboxFor, hitboxOutline } from "./hitboxOutline";
+
+/** `?hitboxes` in the page URL draws the opponent's hitbox (plan tighter-hitboxes D9). */
+const SHOW_HITBOXES = typeof location !== "undefined" && new URLSearchParams(location.search).has("hitboxes");
 
 /** The opponent's body is drawn in this while it flashes on a hit (plan bullet-effects D8); outlined like the body. */
 const BODY_FLASH_WHITE = new THREE.MeshBasicMaterial({ color: 0xffffff });
@@ -625,7 +629,11 @@ export class GameScene {
 
   private meshFor(_e: EntityState): THREE.Object3D {
     const { kind, color } = this.opponent;
-    return duelBody(this.pieceTemplates?.get(`${kind}_${color}`) ?? null, kind, color, this.theme);
+    const body = duelBody(this.pieceTemplates?.get(`${kind}_${color}`) ?? null, kind, color, this.theme);
+    // On the outer group, which is placed and turned like the server's
+    // hitbox, not on the pose group the body animation leans and hops.
+    if (SHOW_HITBOXES) body.add(hitboxLines(kind));
+    return body;
   }
 }
 
@@ -645,4 +653,13 @@ function pieceTemplate(node: THREE.Object3D): THREE.Object3D {
   const holder = new THREE.Group().add(inner);
   holder.scale.setScalar(PIECE_SCALE);
   return holder;
+}
+
+/** The wireframe of `kind`'s hitbox (the `?hitboxes` debug view). */
+function hitboxLines(kind: PieceKind): THREE.LineSegments {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(hitboxOutline(hitboxFor(kind)), 3));
+  const lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: 0xff00ff, depthTest: false }));
+  lines.renderOrder = 999;
+  return lines;
 }
