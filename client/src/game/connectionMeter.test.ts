@@ -93,3 +93,52 @@ describe("the poor-connection warning (M7, M9)", () => {
     expect(m.read(5000).warning).toBe("Poor connection: no response");
   });
 });
+
+describe("streak breaks and re-arm (M8, M10, M11)", () => {
+  /** M8's base: warned at 5000, then pongs of 20 make the median good from 8000. */
+  function warnedThenGood(): ConnectionMeter {
+    const m = new ConnectionMeter();
+    expect(play(m, 200, every(0, 5000))).toEqual([[5000, "Poor connection: 200 ms"]]);
+    play(m, 20, every(6000, 8000));
+    expect(m.read(8000).tier).toBe("good");
+    return m;
+  }
+
+  test("M8a: 5 s of good or fair re-arms the warning", () => {
+    const m = warnedThenGood();
+    play(m, 20, every(9000, 13_000));
+    const seen = play(m, 300, every(14_000, 20_000));
+    expect(m.read(16_000).tier).toBe("poor");
+    expect(m.read(20_999).warning).toBeNull();
+    expect(seen).toEqual([]);
+    expect(m.read(21_000).warning).toBe("Poor connection: 300 ms");
+  });
+
+  test("M8b: a shorter good streak does not", () => {
+    const m = warnedThenGood();
+    expect(play(m, 300, every(9000, 30_000))).toEqual([]);
+    expect(m.read(30_000).warning).toBeNull();
+  });
+
+  test("M10: a fair reading breaks a poor streak; the count starts again", () => {
+    const m = new ConnectionMeter();
+    const seen = play(m, 200, every(0, 2000));
+    play(m, 100, every(3000, 5000), seen);
+    expect(m.read(5000).tier).toBe("fair");
+    play(m, 200, every(6000, 12_000), seen);
+    expect(m.read(8000).tier).toBe("poor");
+    expect(m.read(12_999).warning).toBeNull();
+    expect(seen).toEqual([]);
+    expect(m.read(13_000).warning).toBe("Poor connection: 200 ms");
+  });
+
+  test("M11: reset re-arms the warning and clears the streaks", () => {
+    const m = new ConnectionMeter();
+    play(m, 200, every(0, 5000));
+    m.reset(5500);
+    const seen = play(m, 200, every(6000, 10_000));
+    expect(seen).toEqual([]);
+    expect(m.read(10_999).warning).toBeNull();
+    expect(m.read(11_000).warning).toBe("Poor connection: 200 ms");
+  });
+});

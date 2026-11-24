@@ -30,12 +30,17 @@ export class ConnectionMeter {
   private heardAt = 0;
   /** The first read of the current poor streak, or null (D6). */
   private poorSince: number | null = null;
+  /** The first read of the current good-or-fair streak, or null (D6). */
+  private okSince: number | null = null;
   private armed = true;
 
   /** A new match or a rejoin (D4): no samples, the stall clock from `now`. */
   reset(now: number): void {
     this.samples = [];
     this.heardAt = now;
+    this.poorSince = null;
+    this.okSince = null;
+    this.armed = true;
   }
 
   pong(rttMs: number, now: number): void {
@@ -56,8 +61,11 @@ export class ConnectionMeter {
   private warn(tier: ConnectionTier, ms: number | null, now: number): string | null {
     if (tier !== "poor") {
       this.poorSince = null;
+      this.okSince ??= now;
+      if (now - this.okSince >= STREAK_MS) this.armed = true;
       return null;
     }
+    this.okSince = null;
     this.poorSince ??= now;
     if (!this.armed || now - this.poorSince < STREAK_MS) return null;
     this.armed = false;
