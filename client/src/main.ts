@@ -565,11 +565,13 @@ function frame(now: number): void {
     // shot's kick is in the muzzle and matches where the gun is drawn. The
     // frame's rAF timestamp drives both, exactly as render() decays the kick.
     scene.kick(now);
-    const shots = duel.shots(frameStep.alpha, controls.yaw, controls.pitch, scene.muzzleCameraSpace(now))!;
-    scene.muzzleFlash(now);
-    // One casing per shot fired this frame, a shotgun's pellets sharing theirs (bullet-effects D9).
-    for (let k = 0; k < shots.count; k++) scene.casing(now);
-    for (const t of shots.tracers) scene.tracer(shots.muzzle, t.dir, t.length, duel.weapon);
+    const shots = duel.shots(frameStep.alpha, controls.yaw, controls.pitch, scene.muzzleCameraSpace(now));
+    if (shots) {
+      scene.muzzleFlash(now);
+      // One casing per shot fired this frame, a shotgun's pellets sharing theirs (bullet-effects D9).
+      for (let k = 0; k < shots.count; k++) scene.casing(now);
+      for (const t of shots.tracers) scene.tracer(shots.muzzle, t.dir, t.length, duel.weapon);
+    }
   }
 
   // Frozen while paused; capped after a stall so the bob and the bodies'

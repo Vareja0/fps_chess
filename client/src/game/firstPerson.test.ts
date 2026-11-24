@@ -2,7 +2,7 @@
 import { describe, expect, test } from "vitest";
 import type { Arena, EntityState, InputFrame, Vec3 } from "../net/protocol";
 import { FirstPerson, impactTiming } from "./firstPerson";
-import { aimDir, EYE_HEIGHT, SHOTGUN_PELLETS, shotgunPattern } from "./aim";
+import { aimDir, cameraSpaceToWorld, EYE_HEIGHT, SHOTGUN_PELLETS, shotgunPattern } from "./aim";
 import { CameraFeel } from "./cameraFeel";
 import { arrivalMs } from "../render/streak";
 import { neutralFrame, readyAbility, traitFor, type MotionState } from "./movement";
@@ -48,13 +48,18 @@ describe("FirstPerson (plan first-person)", () => {
 
   test("F2 (part): a second duel starts at its own spawn, untouched by the first", () => {
     const first = pistolDuel();
-    for (let t = 0; t < 30; t++) first.apply(walk(true), t === 10);
+    for (let t = 0; t < 30; t++) first.apply(walk(true), false);
+    first.apply(walk(false), true);
     first.snapshot([entity(1, [0, 0, -3])], 5, null, 0, 0);
-    expect(Math.abs(first.drawn(1)[2])).toBeGreaterThan(1); // it walked
+    expect(first.pending).toBe(1);
+    expect(first.seen(0).entities).toHaveLength(1);
     const second = new FirstPerson({ arena: WALLED, weapon: "smg", myPiece: "bishop", spawnPos: [3, 0, 3] });
     expect(second.drawn(1)).toEqual([3, 0, 3]);
     expect(second.seen(1000).entities).toEqual([]);
     expect(second.pending).toBe(0);
+    expect(second.shots(1, 0, 0, [0, 0, 0])).toBeNull();
+    second.apply(walk(true), false);
+    expect(second.pending).toBe(0); // no pull, nothing to draw
   });
 
   test("F8: a snapshot of the own motion reconciles the prediction", () => {
@@ -124,6 +129,24 @@ describe("FirstPerson: own shots, feel and impacts (plan first-person)", () => {
     const s = d.shots(1, 0, 0, ZERO)!;
     expect(s.muzzle[1]).toBeCloseTo(d.drawn(1)[1] + EYE_HEIGHT + feel.offsetY, 9);
     expect(d.eye(1)[1]).toBeCloseTo(d.drawn(1)[1] + EYE_HEIGHT + feel.offsetY, 9);
+  });
+
+  test("F6b: the muzzle offset is turned by the aim and the previous frame's roll", () => {
+    const d = pistolDuel();
+    let feel = { offsetY: 0, roll: 0, fovDelta: 0 };
+    for (let t = 0; t < 20; t++) {
+      d.apply({ ...walk(false), move_x: 1 }, false); // strafing rolls the camera
+      feel = d.frame(1, 0.3, 16).feel;
+    }
+    expect(feel.roll).not.toBe(0);
+    d.apply({ ...walk(false), move_x: 1, yaw: 0.3, pitch: -0.1 }, true);
+    const offset: Vec3 = [0.2, -0.1, -0.3];
+    const eye = d.eye(1);
+    const s = d.shots(1, 0.3, -0.1, offset)!;
+    const off = cameraSpaceToWorld(0.3, -0.1, feel.roll, offset);
+    const unrolled = cameraSpaceToWorld(0.3, -0.1, 0, offset);
+    expect(off).not.toEqual(unrolled);
+    s.muzzle.forEach((v, i) => expect(v).toBeCloseTo(eye[i] + off[i], 9));
   });
 
   test("F2 (rest): a new duel's camera feel and muzzle start from rest", () => {
