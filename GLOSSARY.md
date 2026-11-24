@@ -91,7 +91,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Home**: the part of the Play page only an **Account** sees, under the **Board preview** and **Ready card**: the **Rating**, the **Record**, **Win rate** and matches played, and the last few matches of the **Match history**. _Avoid:_ dashboard, main page.
 - **Profile page**: the **Player hub** page about the **Account** itself: **Username**, member since, **Rating**, **Record** and the **Rating graph**. Only your own. _Avoid:_ account page, stats page.
 - **Rating graph**: the line of an **Account**'s **Rating** over its recent **Match history**, oldest first. _Avoid:_ chart, Elo graph.
-- **History screen**: the menu screen listing a logged-in **Account**'s **Match history**, newest first: win, loss or draw, opponent, reason, **Rating** change and when. _Avoid:_ match list, games tab.
+- **History screen**: the menu screen listing a logged-in **Account**'s **Match history**, newest first: win, loss or draw, opponent, reason, **Rating** change and when; opening a match shows its **Duel record**s. _Avoid:_ match list, games tab.
 - **Settings**: the player's local preferences, stored in the browser: mouse sensitivity, invert Y, field of view, volume.
 - **Outcome panel**: the screen after a duel saying who won it and what happened to the board. _Avoid:_ result screen (a **Result** is how the match ended).
 - **Game over screen**: the screen after the match ends: the result, the duel tally, and Play again / Main menu. _Avoid:_ end screen, result screen.
