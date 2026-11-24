@@ -137,6 +137,10 @@ pub struct EntityState {
     /// (plan hide-enemy-state D1), as are its `ammo` and `reloading`.
     pub ability: crate::movement::AbilityState,
     pub yaw: f32,
+    /// Its **Body pose** (plan hitbox-pose D6): the client draws it, the
+    /// hitbox takes it. Absent in older JSON: at rest.
+    #[serde(default)]
+    pub pose: crate::pose::Pose,
 }
 
 // Messages are built, serialised once and dropped; boxing the big
@@ -471,6 +475,7 @@ mod tests {
                 on_ground: true,
                 ability: Default::default(),
                 yaw: 0.0,
+                pose: crate::pose::Pose::default(),
             }],
             shots: vec![ShotEvent {
                 shooter: 1,
@@ -763,6 +768,18 @@ mod tests {
     }
 
     #[test]
+    fn w2_an_entity_without_a_pose_stands_at_rest() {
+        let e: EntityState = serde_json::from_str(
+            r#"{"id":3,"kind":{"type":"player","name":"w","health":100,"ammo":8,"reloading":false},
+                "pos":[0,0,0],"vel":[0,0,0],"on_ground":true,
+                "ability":{"cooldown":0,"active":0,"dir":[0,0],"air_jump_used":false,"held":false},
+                "yaw":0}"#,
+        )
+        .unwrap();
+        assert_eq!(e.pose, crate::pose::Pose::default());
+    }
+
+    #[test]
     fn entity_state_carries_its_motion() {
         let e = EntityState {
             id: 3,
@@ -783,6 +800,7 @@ mod tests {
                 held: true,
             },
             yaw: 0.0,
+            pose: crate::pose::Pose::default(),
         };
         let v = serde_json::to_value(&e).unwrap();
         assert_eq!(

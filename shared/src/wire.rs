@@ -134,6 +134,7 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<ServerMessage, WireError> {
                 on_ground: flags & ON_GROUND != 0,
                 ability,
                 yaw,
+                pose: crate::pose::Pose::default(),
             })
         })
         .collect::<Result<_, _>>()?;
@@ -437,6 +438,7 @@ mod tests {
             on_ground: true,
             ability: Default::default(),
             yaw: 0.0,
+            pose: crate::pose::Pose::default(),
         }
     }
 

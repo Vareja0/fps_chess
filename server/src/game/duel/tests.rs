@@ -2,7 +2,7 @@
 //! tokio task, no channels.
 
 use super::*;
-use shared::{chess::PieceKind, protocol::DuelEndReason};
+use shared::{chess::PieceKind, pose::Pose, protocol::DuelEndReason};
 use std::f32::consts::PI;
 
 fn piece(color: Color, kind: PieceKind) -> Piece {
@@ -1122,4 +1122,31 @@ fn s2_duelists_start_at_the_arenas_spawns_facing_each_other_and_a_rejoin_repeats
     let pos = |nid: u64| entities.iter().find(|e| e.id == nid).unwrap().pos;
     assert_eq!(pos(id(Color::White)), [-6.5, 0.0, -6.5]);
     assert_eq!(pos(id(Color::Black)), [6.5, 0.0, 6.5]);
+}
+
+// --- Body pose (plan hitbox-pose) ---
+
+#[test]
+fn h7_a_walking_duelist_leans_and_hops_in_its_snapshots() {
+    let t0 = Instant::now();
+    let mut duel = start(t0);
+    let mut hopped = false;
+    let mut last = None;
+    for seq in 1..=60 {
+        // move_z 1 at yaw PI walks forward, along the facing (+z).
+        duel.input(Color::White, frame(seq, 1.0, PI, false));
+        let (entities, _) = snapshot(duel.tick(u64::from(seq), t0));
+        let w = body(&entities, 1).pose;
+        hopped |= w.hop > 100;
+        assert_eq!(
+            body(&entities, 2).pose,
+            Pose::default(),
+            "black stands still"
+        );
+        last = Some(w);
+    }
+    let w = last.unwrap();
+    assert!(w.forward > 100, "{w:?}");
+    assert!(w.right.abs() <= 2, "{w:?}");
+    assert!(hopped);
 }

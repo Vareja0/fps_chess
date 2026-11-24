@@ -20,14 +20,13 @@ use tokio::time::{Duration, Instant};
 
 use crate::services::history::{DuelRecord, DuelistRecord};
 
-use components::{NetId, Player, Transform};
+use components::{NetId, Player, Posed, Transform};
 
 mod combat;
 mod components;
 
 pub use combat::Outcome;
 use combat::{Combat, Fired, Placed};
-use shared::pose::Pose;
 
 /// A duel's time limit (capture-duel D6), counted from the end of its countdown.
 pub const DUEL_TIME_LIMIT: Duration = Duration::from_secs(60);
@@ -157,6 +156,7 @@ impl Duel {
                     motion: MotionState::at_rest(pos),
                     yaw,
                 },
+                Posed::default(),
                 Player {
                     name: e.name,
                     role,
@@ -362,11 +362,17 @@ impl Duel {
         for (i, seat) in self.seats.iter_mut().enumerate() {
             seat.budget = (seat.budget + 1).min(INPUT_BUDGET_CAP);
             frames[i] = apply_inputs(&mut self.world, seat, &self.arena, aim_only);
-            if let Ok(t) = self.world.get::<&Transform>(seat.entity) {
+            // The pose steps once per tick, after all of this tick's inputs,
+            // also when none applied (plan hitbox-pose D5).
+            if let Ok((t, posed)) = self
+                .world
+                .query_one_mut::<(&Transform, &mut Posed)>(seat.entity)
+            {
+                posed.pose = posed.state.step(&t.motion, t.yaw);
                 bodies[i] = Placed {
                     feet: t.motion.pos,
                     yaw: t.yaw,
-                    pose: Pose::default(),
+                    pose: posed.pose,
                 };
             }
         }
@@ -457,7 +463,11 @@ impl Duel {
     /// Every duelist's networked state.
     fn entities(&self) -> Vec<EntityState> {
         let mut out = Vec::new();
-        for (_, (id, t, player)) in self.world.query::<(&NetId, &Transform, &Player)>().iter() {
+        for (_, (id, t, posed, player)) in self
+            .world
+            .query::<(&NetId, &Transform, &Posed, &Player)>()
+            .iter()
+        {
             let v = self.combat.view(player.role);
             out.push(EntityState {
                 id: id.0,
@@ -472,6 +482,7 @@ impl Duel {
                 on_ground: t.motion.on_ground,
                 ability: t.motion.ability,
                 yaw: t.yaw,
+                pose: posed.pose,
             });
         }
         out
