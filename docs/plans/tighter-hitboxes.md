@@ -46,6 +46,7 @@ Measuring (`client/scripts/hitboxes.test.ts`, Vitest; the script module `client/
 - M1 (D3): every kind has 18 bands, every `rx`, `rz` > 0 (no 0.00 gaps), all ≤ 0.65 (the knight's head measures 0.61 with triangle clipping).
 - M2 (D3): the knight's widest band between 0.8 m and 1.4 m has `rz` ≥ 1.5 × `rx`; for pawn, bishop, rook and queen every band has `|rx − rz|` ≤ 0.02.
 - M3b (D4, R6): drifting bands `0.50, 0.51, 0.52, 0.53, 0.54` (rx = rz) give 2 segments: `0–0.3 (0.52)`, `0.3–0.5 (0.54)`.
+- M7 (D3, code review): a synthetic triangle 1.8 m tall with corners only at the feet and the top is measured in every band (half-width 0.5 (1 − y/1.8) at each band's bottom).
 - M6 (D3, R2): the pawn's measured centre is on the axis: in every band `|max x + min x| / 2` and `|max z + min z| / 2` ≤ 0.02 m (`measureBands` reports signed extents too).
 - M3 (D4): `mergeBands` on synthetic bands `[0.50/0.50, 0.51/0.49, 0.30/0.30, 0.31/0.31, 0.10/0.40]` gives 3 segments: `0–0.2 (0.51, 0.50)`, `0.2–0.4 (0.31, 0.31)`, `0.4–0.5 (0.10, 0.40)`; every segment's radii ≥ each covered band's; segments are contiguous from 0 to the last band's top.
 - M4 (D5): the shipped `shared/hitboxes.json` equals `hitboxJson(mergeBands(measureBands(chess-set.glb)))` byte for byte, and `client/src/game/hitboxes.json` is byte-identical to it (the generated file is current).
@@ -54,13 +55,15 @@ Measuring (`client/scripts/hitboxes.test.ts`, Vitest; the script module `client/
 Shared (`shared/src/hitbox.rs` tests):
 
 - S1 (D6): every kind's segments stack from 0 to `BODY_HEIGHT`, contiguous, `bottom < top`, `0 < rx, rz ≤ 0.65`.
-- S2: thin stems: bishop, queen and king have `max(rx, rz)` < 0.2 at 0.7 m; wide bases: pawn, rook and knight > 0.4 at 0.2 m; the knight at 1.0 m has `rz` > `rx` + 0.1.
+- S2: thin stems: bishop, queen and king narrow under 0.2 m (`max(rx, rz)`) somewhere between 0.5 and 1.2 m (implementation: the measured stems sit at 0.6–1.1 m, not at the old hand-tuned 0.7 m); wide bases: pawn, rook and knight > 0.4 at 0.2 m; the knight at 1.0 m has `rz` > `rx` + 0.1.
 
 Server (`server/src/game/duel/combat.rs` tests; target knight, feet at origin, shot at 1.0 m height, pitch 0):
 
 - H1 (D7): target yaw 0. A shot travelling along +x (side-on, across the knight) on the line z = −0.4 (0.4 m in front of its axis) **hits** (inside `rz`); a shot along −z passing 0.4 m to the side (x = 0.4) **misses** (outside `rx`).
 - H2 (D7): the same two shots against yaw π/2 swap: the first misses, the second hits.
 - H3 (D7): a round segment (`rx = rz = 0.4`) gives the same hit/miss and the same distance (±1e-5) at yaw 0, 1.0 and 2.5 (round shapes ignore yaw); the existing `hit_distance_measures_to_the_front_of_the_body` holds with `UNIFORM_HITBOX` (now `rx = rz = 0.4`).
+- H2b (D7, code review): at yaw π/4 (a diagonal turn, where the two turn directions differ) a long thin synthetic segment is hit 0.8 m ahead along its facing, placed by three.js `rotation.y` maths, and missed at the mirror point.
+- H3b: a round segment misses 0.5 m off its axis at yaw 0, 1.0 and 2.5.
 - H4 (D7): non-finite `target_yaw` → no hit.
 - H4b (D7, R5): a vertical shot (pitch −π/2) from above the knight at yaw 0: at horizontal offset (0, 0, −0.4) hits (inside the ellipse), at (0.4, 0, 0) misses.
 - H5 (D8): rewind with yaw: the knight target holds its feet still; ticks 1–9 at yaw 0, tick 10 at yaw π/2. At tick 10 a shot along −z passing x = 0.4 with `view_tick = 7` **misses** (checked against yaw 0, thin side); the same shot with `view_tick = 10` **hits**; with `view_tick = 15` (future) it hits (present yaw). H5b: the duel's history starts at match tick 100 (target yaw 0) and the target turns to π/2 at tick 101; at tick 101 the same shot with `view_tick = 95` (older than the history, within the cap) uses the oldest entry's feet **and** yaw (tick 100, yaw 0) → misses (R4).

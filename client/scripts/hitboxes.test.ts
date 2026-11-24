@@ -101,3 +101,28 @@ describe("the hitbox table", () => {
     expect(shared).toBe(hitboxJson(hitboxTable(white, black)));
   });
 });
+
+describe("measureBands on a synthetic piece", () => {
+  test("a triangle spanning every band is measured in each, not only where its corners are", async () => {
+    const { Document } = await import("@gltf-transform/core");
+    const doc = new Document();
+    const buffer = doc.createBuffer();
+    // A right triangle 1.8 m tall, 0.5 m wide at its feet, narrowing to 0 at
+    // the top; corners only at the feet and the top. The node sits on the
+    // model-board square at the origin, whose centre is 0.0289 m in.
+    const c = 0.0578880906 / 2;
+    const pos = doc
+      .createAccessor()
+      .setType("VEC3")
+      .setArray(new Float32Array([c, 0, c, c + 0.5, 0, c, c, 1.8, c]))
+      .setBuffer(buffer);
+    const mesh = doc.createMesh().addPrimitive(doc.createPrimitive().setAttribute("POSITION", pos));
+    doc.createScene().addChild(doc.createNode("piece_pawn_white").setMesh(mesh));
+    const bands = measureBands(doc, "white").pawn;
+    expect(bands).toHaveLength(18);
+    // Half-width at a band's bottom y: 0.5 (1 - y / 1.8), rounded up.
+    bands.forEach((b: Band, k: number) => {
+      expect(b.rx, `band ${k}`).toBeCloseTo(Math.ceil(50 * (1 - k / 18) - 1e-6) / 100, 6);
+    });
+  });
+});

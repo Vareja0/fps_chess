@@ -356,10 +356,7 @@ impl Duel {
     /// countdown) inputs only aim (plan duel-countdown D2).
     pub fn tick(&mut self, match_tick: u64, now: Instant) -> Tick {
         let aim_only = now < self.fight_at;
-        let mut bodies = [Placed {
-            feet: [0.0; 3],
-            yaw: 0.0,
-        }; 2];
+        let mut bodies = [Placed::default(); 2];
         let mut frames: [Vec<Fired>; 2] = Default::default();
         for (i, seat) in self.seats.iter_mut().enumerate() {
             seat.budget = (seat.budget + 1).min(INPUT_BUDGET_CAP);

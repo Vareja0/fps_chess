@@ -83,7 +83,7 @@ pub struct Fired {
 
 /// Where a duelist is at the end of a tick: its feet and its facing (the
 /// hitbox turns with it; plan tighter-hitboxes D8).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Placed {
     pub feet: [f32; 3],
     pub yaw: f32,
@@ -214,13 +214,14 @@ impl Combat {
     }
 
     /// One duel tick, after movement. `bodies` are both duelists' feet and
-    /// facing at the end of the tick (the rewind history); `frames` are the input frames
-    /// each applied this tick, in order. Every frame steps its duelist's
-    /// weapon; a pull starts at the eye over that frame's feet, along that
-    /// frame's aim, and is checked against the target rewound to that
-    /// frame's view tick, capped (plan lag-compensation D1, D2;
-    /// per-frame-fire D1-D5). No frame, no pull. Cover and the floor stop
-    /// shots; all damage of the tick applies together.
+    /// facing at the end of the tick (the rewind history); `frames` are the
+    /// input frames each applied this tick, in order. Every frame steps its
+    /// duelist's weapon; a pull starts at the eye over that frame's feet,
+    /// along that frame's aim, and is checked against the target (feet and
+    /// facing) rewound to that frame's view tick, capped (plans
+    /// lag-compensation D1, D2; per-frame-fire D1-D5; tighter-hitboxes D8).
+    /// No frame, no pull. Cover and the floor stop shots; all damage of the
+    /// tick applies together.
     pub fn tick(
         &mut self,
         match_tick: u64,
@@ -574,7 +575,9 @@ mod tests {
         combat: Combat,
         held: [Option<InputFrame>; 2],
         reload: [bool; 2],
-        /// Facing of a duelist with no held frame.
+        /// Facing of a duelist with no held frame. A duelist holding a frame
+        /// faces its aim instead, so tests that turn a target set this and
+        /// never aim with it.
         yaw: [f32; 2],
     }
 
@@ -1072,6 +1075,43 @@ mod tests {
         let at = |yaw| hit_distance(from, d, [0.0; 3], yaw, &UNIFORM_HITBOX).expect("hit");
         for yaw in [1.0, 2.5] {
             assert!((at(yaw) - at(0.0)).abs() < 1e-5, "{yaw}");
+        }
+    }
+
+    #[test]
+    fn h2b_the_hitbox_turns_the_way_the_drawn_model_does() {
+        // A body long along its facing axis (local z), thin across it.
+        let long = [Segment {
+            bottom: 0.0,
+            top: 1.8,
+            rx: 0.1,
+            rz: 1.0,
+        }];
+        let yaw = PI / 4.0;
+        // three.js draws the model with `rotation.y = yaw`, which takes a
+        // model point (x, z) to world (x cos + z sin, -x sin + z cos).
+        let world = |x: f32, z: f32| {
+            let (s, c) = yaw.sin_cos();
+            (x * c + z * s, -x * s + z * c)
+        };
+        let down = [0.0, -1.0, 0.0];
+        let hit_at =
+            |(x, z): (f32, f32)| hit_distance([x, 3.0, z], down, [0.0; 3], yaw, &long).is_some();
+        // 0.8 m ahead along its facing: inside. Mirrored across world z (what
+        // a turn the other way would put there): outside.
+        let ahead = world(0.0, -0.8);
+        assert!(hit_at(ahead), "{ahead:?}");
+        assert!(!hit_at((-ahead.0, ahead.1)));
+    }
+
+    #[test]
+    fn h3b_a_round_hitbox_misses_past_its_radius_at_any_yaw() {
+        let from = eye_at_head(5.0, 0.5);
+        for yaw in [0.0, 1.0, 2.5] {
+            assert_eq!(
+                hit_distance(from, [-1.0, 0.0, 0.0], [0.0; 3], yaw, &UNIFORM_HITBOX),
+                None
+            );
         }
     }
 
