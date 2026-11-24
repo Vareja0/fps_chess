@@ -27,7 +27,9 @@ in the game (e.g. a credits screen, #23).
 ## Arena kit
 
 The modular arena kit is the project owner's own work, made in Blender, under the project's licence. It is used
-for the crypt arena (`arenas/crypt.layout.json` → `public/models/arenas/crypt.glb`).
+for every kit arena (`arenas/<name>.layout.json` → `public/models/arenas/<name>.glb`): the pooled Crucible,
+Crossroads, Monolith and Split (laid out from the project owner's own top-down drawings), and the retired crypt and
+courtyard.
 
 | File | What |
 | --- | --- |

@@ -160,29 +160,46 @@ Dashes and charges slide along walls and end when fully blocked; momentum after 
 
 ## Arena
 
-- **An arena pool** (#27, plan [arena-pool](plans/arena-pool.md)): each duel is fought in one of the pooled
-  arenas — the **crypt** and the **courtyard** — drawn at random, never the previous duel's arena of the same
-  match. Every pooled arena is the same enclosed 40 × 56 m room with the same perimeter and two spawns facing each
-  other 40 m apart; only the interior differs. Choosing by square or matchup stays possible later.
+- **An arena pool** (#27, plan [arena-pool](plans/arena-pool.md); maps since plan [map-pool](plans/map-pool.md)):
+  each duel is fought in one of the pooled arenas — **Crucible**, **Crossroads**, **Monolith** and **Split** —
+  drawn at random, never the previous duel's arena of the same match. Choosing by square or matchup stays
+  possible later.
+- **Spawns per arena** (plan [map-pool](plans/map-pool.md) D5): each arena lists its two spawns, White's and
+  Black's, point mirrors of each other and at least 8 m apart; each duelist starts at its side's spawn facing the
+  other. In the new maps the spawns need not see each other (the duel countdown allows only aiming anyway).
+- **The four pooled maps** (plan [map-pool](plans/map-pool.md), from the project owner's top-down drawings): each an
+  18 × 18 m room built from the modular kit (brick-wall perimeter, gothic corner pillars, chess-tile floor),
+  point-symmetric, with invisible 30 m bounds; the drawings' raised levels are the kit's 0.9 m platforms, their
+  sunken pit and trench are flat floor, and their power-up spots are open floor (no pickups).
+  - **Crucible**: corner spawns (NW / SE); a corridor along each spawn's side wall, a flank platform per side
+    with a ramp, containers, crates and a pillar around an open centre.
+  - **Crossroads**: north / south spawns behind a divider wall with three doors; three lanes split by walls;
+    crates and a container per side; an open band across the middle.
+  - **Monolith**: west / east spawns in alcoves with a pillar between two gates; a central 0.9 m platform with
+    a rook statue on it and a ramp north and south; rook-statue bastions in the corners, four ring pillars, two
+    crates.
+  - **Split**: diagonal corner spawns (SW / NE), each behind a wall with a door; an L-shaped raised deck per
+    side (three platforms, one ramp, crates on top); a walled core in the middle open to west and east.
+  Layouts: `client/assets-src/arenas/<name>.layout.json` → `shared/arenas/<name>.json`.
 - **Placeholder arena** (built, #9): a 40 × 56 m room enclosed by 4 m walls, with point-symmetric cover —
   two full-height pillars, two mid walls (tall cover) and four low covers (chest height, too high to jump
   onto). Spawns face each other 40 m apart across a clear centre line. The layout is _tuning_ and lives in
   code (`placeholder()` in `shared/src/arena.rs`); the floor is the plane y = 0. Cover stops both movement
   and shots. Kept for tests; duels no longer use it.
-- **Crypt** (mid-range, pooled): the same 40 × 56 m room built from the project's modular kit — brick walls
+- **Crypt** (mid-range; retired from the pool, kept with its tests): a 40 × 56 m room built from the project's modular kit — brick walls
   (2.9 m) on the long sides, iron fences with a gothic gate on the short sides, gothic pillars in the corners,
   a chess-tile floor. Inside, kept simple and point-symmetric (plan [crypt-layout](plans/crypt-layout.md),
   24 pieces): three lanes — a centre lane and two flanks — split by fence walls in each half, open in the
   centre and at the spawn ends; a small court of two rook statues flanking the spawn-to-spawn line and two
   pillars; a low cover in the centre lane on each side; in the flanks two raised platforms (0.9 m), one per
   side with a stone ramp facing its own spawn, a high cover near each spawn and a pawn statue mid-flank; a
-  clear run along each long wall for the rook's sprint; spectral braziers by the spawns. Spawns and the clear centre line are unchanged. Every placed piece is one
+  clear run along each long wall for the rook's sprint; spectral braziers by the spawns. Spawns at (0, ±20) and the clear centre line. Every placed piece is one
   collision box from its bounds and stops movement and shots (a ramp is a sloped wedge instead: walked up
   and down without jumping, a wall at its high end and its high sides, it stops shots at its slope — plan
   [ramps](plans/ramps.md)); invisible 30 m bounds keep a knight from
   double-jumping out over the walls. The layout is data (`client/assets-src/arenas/crypt.layout.json`); its
   boxes are generated into `shared/arenas/crypt.json` (plan [crypt-arena](plans/crypt-arena.md)).
-- **Courtyard** (long-range, pooled): the crypt's room and perimeter with an open interior (16 pieces): two raised
+- **Courtyard** (long-range; retired from the pool, kept with its tests): the crypt's room and perimeter with an open interior (16 pieces): two raised
   platforms (0.9 m) on the centre flanks, each with a ramp from its own side; sparse tall gothic pillars; two
   rook statues beside the clear centre line; two low covers; braziers by the spawns. Two 48 m lanes along
   x = ±9 stay clear at eye height — rifle, LMG and pistol country. Data in
