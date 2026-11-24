@@ -10,7 +10,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { deltaE } from "../src/render/palette";
 import { kitColor, THEMES, themeById } from "../src/render/theme";
 
-const ARENAS = ["crypt", "courtyard"];
+const ARENAS = ["crucible", "crossroads", "monolith", "split", "crypt", "courtyard"];
 const kit = new Set<number>();
 
 beforeAll(async () => {

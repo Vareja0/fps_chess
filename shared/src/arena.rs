@@ -153,10 +153,11 @@ pub fn split() -> Arena {
         .expect("shared/arenas/split.json is a valid arena")
 }
 
-/// The arena pool (plan arena-pool D4): the arenas a duel may be fought in;
-/// the match draws one per duel.
+/// The arena pool (plans arena-pool D4, map-pool D1): the arenas a duel may
+/// be fought in; the match draws one per duel. The crypt and the courtyard
+/// are retired from it.
 pub fn pool() -> Vec<Arena> {
-    vec![crypt(), courtyard()]
+    vec![crucible(), crossroads(), monolith(), split()]
 }
 
 #[cfg(test)]
@@ -732,12 +733,12 @@ mod tests {
         }
     }
 
-    // ---- the pool and the courtyard (plan arena-pool P1, C1-C3) ----
+    // ---- the pool (plan map-pool A1) and the courtyard (plan arena-pool C1-C3) ----
 
     #[test]
-    fn p1_the_pool_holds_the_crypt_and_the_courtyard() {
+    fn a1_the_pool_holds_the_four_new_maps() {
         let names: Vec<_> = pool().into_iter().map(|a| a.name).collect();
-        assert_eq!(names, ["crypt", "courtyard"]);
+        assert_eq!(names, ["crucible", "crossroads", "monolith", "split"]);
     }
 
     #[test]

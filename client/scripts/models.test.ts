@@ -13,7 +13,7 @@ function glbJson(path: string): Record<string, unknown> {
 const shipped = (name: string) => fileURLToPath(new URL(`../public/models/${name}`, import.meta.url));
 
 describe("shipped models", () => {
-  for (const name of ["chess-set.glb", "guns/pistol.glb", "guns/shotgun.glb", "guns/assault_rifle.glb", "guns/heavy.glb", "arenas/placeholder.glb", "arenas/crypt.glb", "arenas/courtyard.glb"]) {
+  for (const name of ["chess-set.glb", "guns/pistol.glb", "guns/shotgun.glb", "guns/assault_rifle.glb", "guns/heavy.glb", "arenas/placeholder.glb", "arenas/crypt.glb", "arenas/courtyard.glb", "arenas/crucible.glb", "arenas/crossroads.glb", "arenas/monolith.glb", "arenas/split.glb"]) {
     test(`${name} exists, compressed, with no textures`, () => {
       expect(existsSync(shipped(name))).toBe(true);
       const json = glbJson(shipped(name));

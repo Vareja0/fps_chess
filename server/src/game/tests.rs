@@ -2448,7 +2448,8 @@ async fn match_state_reports_who_is_in_check() {
 #[test]
 fn s1_pick_never_repeats_the_previous_arena_and_reaches_every_one() {
     use rand::SeedableRng;
-    let pool = shared::arena::pool();
+    // Two arenas, so a no-repeat pick is forced (the real pool has four: plan map-pool).
+    let pool = vec![shared::arena::crypt(), shared::arena::courtyard()];
     let mut rng = rand::rngs::StdRng::seed_from_u64(7);
     for _ in 0..200 {
         assert_eq!(pick(&pool, Some("crypt"), &mut rng).name, "courtyard");
