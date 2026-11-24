@@ -58,4 +58,19 @@ describe("boardPreview (plan menu-redesign D8)", () => {
       }
     }
   });
+
+  test("B6: every piece faces the other side; turned, both swap", () => {
+    for (const p of boardPreview(false).pieces) expect(p.facing).toBe(p.white ? 1 : -1);
+    for (const p of boardPreview(true).pieces) expect(p.facing).toBe(p.white ? -1 : 1);
+  });
+
+  test("B7: on screen, each knight looks towards the other side's knights", () => {
+    for (const flipped of [false, true]) {
+      const knights = boardPreview(flipped).pieces.filter((p) => p.kind === "knight");
+      for (const k of knights) {
+        const theirs = mean(knights.filter((o) => o.white !== k.white).map((o) => o.x));
+        expect(k.facing, `flipped ${flipped}`).toBe(Math.sign(theirs - k.x));
+      }
+    }
+  });
 });

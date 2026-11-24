@@ -19,6 +19,8 @@ export interface PreviewPiece {
   x: number;
   y: number;
   height: number;
+  /** Which way a side-on head looks on screen: 1 towards +x, -1 towards -x; always the other side's half. */
+  facing: 1 | -1;
 }
 
 const BACK_ROW: readonly PieceKind[] = ["rook", "knight", "bishop", "queen", "king", "bishop", "knight", "rook"];
@@ -40,11 +42,14 @@ export function boardPreview(flipped: boolean): { squares: PreviewSquare[]; piec
     }
   }
   const pieces: PreviewPiece[] = [];
-  const row = (r: number, white: boolean, kinds: readonly PieceKind[]) =>
+  const row = (r: number, white: boolean, kinds: readonly PieceKind[]) => {
+    // Unturned, black's half is up and to the right of white's (plan preview-knight D2).
+    const facing: 1 | -1 = white !== flipped ? 1 : -1;
     kinds.forEach((kind, c) => {
       const [x, y] = project(c + 0.5, r + 0.5);
-      pieces.push({ kind, white, x, y, height: HEIGHT[kind] });
+      pieces.push({ kind, white, x, y, height: HEIGHT[kind], facing });
     });
+  };
   const pawns: PieceKind[] = Array(8).fill("pawn");
   row(0, false, BACK_ROW);
   row(1, false, pawns);
