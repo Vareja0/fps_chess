@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Aabb, Ramp } from "../net/protocol";
-import { MAX_SHOT_RANGE, ownTracerLength, rampSurface, rayBox, rayRamp } from "./arena";
+import { MAX_SHOT_RANGE, ownTracerLength, rampSurface, rayBox, rayRamp, surfaceAt } from "./arena";
 
 // Cases as H2/H3 in `server/src/game/duel/combat.rs`, without the target.
 const blocker: Aabb = { min: [-1, 0, -1], max: [1, 3, 1] };
@@ -75,5 +75,40 @@ describe("shots against ramps (plan ramps H1, H3)", () => {
   test("H3: an own tracer stops at a ramp", () => {
     expect(ownTracerLength([0, 0.3, 5], [0, 0, -1], [], [R])).toBeCloseTo(5 - 2 / 3, 3);
     expect(ownTracerLength([0, 1, 5], [0, 0, -1], [], [R])).toBe(MAX_SHOT_RANGE);
+  });
+});
+
+describe("surfaceAt: what an arena shot ended on (plan bullet-effects D5)", () => {
+  const box: Aabb = { min: [2, 0, -1], max: [3, 2, 1] };
+  const ramp: Ramp = { min: [-1, 0, 5], max: [1, 0.9, 9], rise: "neg_z" }; // high end at z 5
+  const close = (got: number[], want: number[]) => want.forEach((w, i) => expect(got[i]).toBeCloseTo(w, 6));
+
+  test("A1: straight down onto the floor", () => {
+    expect(surfaceAt([0, 1.7, 0], [0, -1, 0], 1.7, [box], [ramp])).toEqual({ kind: "floor", normal: [0, 1, 0] });
+  });
+
+  test("A2: into a box's side, and onto its top", () => {
+    const side = surfaceAt([0, 1, 0], [1, 0, 0], 2, [box], [])!;
+    expect(side.kind).toBe("box");
+    close(side.normal, [-1, 0, 0]);
+    const top = surfaceAt([2.5, 5, 0], [0, -1, 0], 3, [box], [])!;
+    expect(top.kind).toBe("box");
+    close(top.normal, [0, 1, 0]);
+  });
+
+  test("A3: onto a ramp's slope from above, and into its high side face", () => {
+    // Straight down at z 7: the slope there is 0.9 · (9 − 7) / 4 = 0.45 high.
+    const slope = surfaceAt([0, 3, 7], [0, -1, 0], 3 - 0.45, [], [ramp])!;
+    expect(slope.kind).toBe("ramp");
+    const n = Math.hypot(0.9, 4);
+    close(slope.normal, [0, 4 / n, 0.9 / n]); // rising towards −z, it faces up and towards +z
+    // Along +z into the high end's face at z 5, 0.5 m up.
+    const face = surfaceAt([0, 0.5, 0], [0, 0, 1], 5, [], [ramp])!;
+    expect(face.kind).toBe("ramp");
+    close(face.normal, [0, 0, -1]);
+  });
+
+  test("A4: a shot that ended in the air touches nothing", () => {
+    expect(surfaceAt([0, 1.7, 0], [0, 0, 1], 100, [box], [ramp])).toBeNull();
   });
 });

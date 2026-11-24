@@ -87,3 +87,77 @@ export function rampSurface(r: Ramp, x: number, z: number): number {
   const t = Math.min(1, Math.max(0, rampFraction(r, x, z)));
   return r.min[1] + (r.max[1] - r.min[1]) * t;
 }
+
+// ---- the surface a shot ended on (client-only, no server counterpart; plan bullet-effects D5) ----
+
+/** What an arena shot ended on and which way that surface faces (unit normal). */
+export interface Surface {
+  kind: "floor" | "box" | "ramp";
+  normal: Vec3;
+}
+
+/** How close to the shot's end a surface must be to be the one it hit, m. */
+const ON_SURFACE = 0.02;
+
+/** Where the ray enters `b` (from 0) and the face it enters through, or null. */
+function boxEntry(origin: Vec3, dir: Vec3, b: Aabb): { t: number; normal: Vec3 } | null {
+  const range = slabs(origin, dir, b);
+  if (!range) return null;
+  const t = range[0];
+  let axis = -1;
+  let best = -Infinity;
+  for (let i = 0; i < 3; i++) {
+    if (Math.abs(dir[i]) < 1e-9) continue;
+    const enter = Math.min((b.min[i] - origin[i]) / dir[i], (b.max[i] - origin[i]) / dir[i]);
+    if (enter > best) [best, axis] = [enter, i];
+  }
+  const normal: Vec3 = [0, 0, 0];
+  if (axis >= 0) normal[axis] = -Math.sign(dir[axis]);
+  return { t, normal };
+}
+
+/** A ramp's slope normal: up, leaning away from the side it rises towards. */
+function slopeNormal(r: Ramp): Vec3 {
+  const axis = r.rise === "pos_x" || r.rise === "neg_x" ? 0 : 2;
+  const lean = (r.max[1] - r.min[1]) / (r.max[axis] - r.min[axis]);
+  const n: Vec3 = [0, 1, 0];
+  n[axis] = r.rise === "pos_x" || r.rise === "pos_z" ? -lean : lean;
+  const len = Math.hypot(n[0], n[1], n[2]);
+  return [n[0] / len, n[1] / len, n[2] / len];
+}
+
+/** Where the ray enters the ramp and through what: its slope or one of its box's faces (as `rayRamp`). */
+function rampEntry(origin: Vec3, dir: Vec3, r: Ramp): { t: number; normal: Vec3 } | null {
+  const t = rayRamp(origin, dir, r);
+  if (t === null) return null;
+  const face = boxEntry(origin, dir, r);
+  // Entered through a box face unless the slope cut in later than the box's own entry.
+  if (face && Math.abs(face.t - t) < 1e-6) return { t, normal: face.normal };
+  return { t, normal: slopeNormal(r) };
+}
+
+/**
+ * The surface a shot from `origin` along `dir` that ended at `length` hit: the
+ * floor (y = 0), a box or a ramp within 2 cm of its end, the nearest; null if
+ * none is there (a shot at full range, or over the walls).
+ */
+export function surfaceAt(origin: Vec3, dir: Vec3, length: number, boxes: readonly Aabb[], ramps: readonly Ramp[]): Surface | null {
+  let found: (Surface & { gap: number }) | null = null;
+  const consider = (kind: Surface["kind"], t: number | null, normal: Vec3) => {
+    if (t === null) return;
+    const gap = Math.abs(t - length);
+    if (gap <= ON_SURFACE && (found === null || gap < found.gap)) found = { kind, normal, gap };
+  };
+  if (dir[1] < 0) consider("floor", origin[1] / -dir[1], [0, 1, 0]);
+  for (const b of boxes) {
+    const e = boxEntry(origin, dir, b);
+    if (e) consider("box", e.t, e.normal);
+  }
+  for (const r of ramps) {
+    const e = rampEntry(origin, dir, r);
+    if (e) consider("ramp", e.t, e.normal);
+  }
+  if (found === null) return null;
+  const { kind, normal } = found as Surface & { gap: number };
+  return { kind, normal: normal.map((v) => v + 0) as Vec3 };
+}
