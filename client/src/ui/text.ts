@@ -46,10 +46,18 @@ const REASON_TEXT: Record<ResultReason, string> = {
 };
 
 /** "You win — checkmate" / "You lose — time" / "Draw — stalemate". */
+/** A finished match from my side (plan game-audio R6). */
+export type MatchResult = "won" | "lost" | "drawn";
+
+export function resultFor(result: GameResult, mySide: Color | undefined): MatchResult {
+  if (result.winner === null) return "drawn";
+  return result.winner === mySide ? "won" : "lost";
+}
+
 export function resultText(result: GameResult, mySide: Color | undefined): string {
   const why = REASON_TEXT[result.reason];
-  if (result.winner === null) return `Draw — ${why}`;
-  return result.winner === mySide ? `You win — ${why}` : `You lose — ${why}`;
+  const head = { won: "You win", lost: "You lose", drawn: "Draw" }[resultFor(result, mySide)];
+  return `${head} — ${why}`;
 }
 
 const REJECT_TEXT: Record<RejectReason, string> = {

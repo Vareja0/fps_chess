@@ -23,7 +23,9 @@ import {
   fightPrompt,
   opponentAwayText,
   rejectText,
+  resultFor,
   resultText,
+  type MatchResult,
   type DrawButtons,
   type DuelHudView,
 } from "../ui/text";
@@ -44,6 +46,8 @@ export type Effect =
       opponentName: string;
       /** The match's **Time control** id (plan time-controls D9). */
       timeControl: string;
+      /** Back into a match after a lost connection, not a new one (plan game-audio R4). */
+      rejoined: boolean;
     }
   /** A new board to show (`previous` for animating the change). */
   | { type: "board"; board: Board; previous: Board | null }
@@ -74,7 +78,9 @@ export type Effect =
   /** Where a shot ended on the arena or the opponent (D9); `weapon` is the shooter's. */
   | { type: "impact"; at: Vec3; dir: Vec3; weapon: WeaponKind; on: { type: "world" } | { type: "body"; side: Color } }
   | { type: "toast"; text: string }
-  | { type: "gameOver"; text: string; record: { won: number; lost: number } };
+  | { type: "gameOver"; text: string; record: { won: number; lost: number }; result: MatchResult }
+  /** A duel of mine ended (plan game-audio D7). */
+  | { type: "duelEnded"; won: boolean };
 
 /** One player's board-view card (plan hud, D3). */
 export interface PlayerCardView {
@@ -168,7 +174,8 @@ export class ClientMatch {
 
   receive(msg: ServerMessage, now: number): Effect[] {
     switch (msg.type) {
-      case "match_started":
+      case "match_started": {
+        const rejoined = this.rejoining;
         this.rejoining = false;
         this._mySide = msg.side;
         this.opponentName = msg.opponent_name;
@@ -179,14 +186,17 @@ export class ClientMatch {
             rejoinToken: msg.rejoin_token,
             opponentName: msg.opponent_name,
             timeControl: msg.time_control,
+            rejoined,
           },
         ];
+      }
       case "match_state":
         return this.onState(msg, now);
       case "duel_ended": {
         const p = this.duelPhase();
         if (p) {
-          if (this.myRole(p) === msg.winner) this.tally.won += 1;
+          const won = this.myRole(p) === msg.winner;
+          if (won) this.tally.won += 1;
           else this.tally.lost += 1;
           this.outcomes.duelEnded({
             winner: msg.winner,
@@ -195,6 +205,7 @@ export class ClientMatch {
             defender: p.defender.kind,
             myRole: this.myRole(p),
           });
+          return [{ type: "duelEnded", won }];
         }
         return [];
       }
@@ -207,7 +218,12 @@ export class ClientMatch {
         this.outcomes.clear();
         fx.push(...this.leaveDuel()); // leaving first person is harmless when not in it
         this.shown = undefined;
-        fx.push({ type: "gameOver", text: resultText(msg.result, this._mySide), record: { ...this.tally } });
+        fx.push({
+          type: "gameOver",
+          text: resultText(msg.result, this._mySide),
+          record: { ...this.tally },
+          result: resultFor(msg.result, this._mySide),
+        });
         return fx;
       }
       default:
