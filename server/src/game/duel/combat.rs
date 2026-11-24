@@ -1176,6 +1176,61 @@ mod tests {
         assert_eq!(hits, vec![2]);
     }
 
+    /// The aims of the shotgun pattern fixture the client mirror is checked
+    /// against (plan bullet-effects D4).
+    const PATTERN_AIMS: [(f32, f32); 3] = [(0.0, 0.0), (1.2, -0.3), (-2.5, 0.4)];
+
+    fn pattern_fixture() -> serde_json::Value {
+        let aims: Vec<_> = PATTERN_AIMS
+            .iter()
+            .map(|&(yaw, pitch)| serde_json::json!({ "yaw": yaw, "pitch": pitch, "dirs": shotgun_dirs(yaw, pitch) }))
+            .collect();
+        serde_json::json!({ "aims": aims })
+    }
+
+    /// Rewrites the fixture after a pattern change:
+    /// `cargo test -p server write_shotgun_pattern_fixture -- --ignored`.
+    #[test]
+    #[ignore]
+    fn write_shotgun_pattern_fixture() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../shared/weapons/shotgun_pattern.json"
+        );
+        std::fs::write(
+            path,
+            serde_json::to_string_pretty(&pattern_fixture()).unwrap() + "\n",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn the_shotgun_pattern_fixture_matches_the_pattern() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../shared/weapons/shotgun_pattern.json"
+        ))
+        .unwrap();
+        let now = pattern_fixture();
+        let (a, b) = (&fixture["aims"], &now["aims"]);
+        assert_eq!(a.as_array().unwrap().len(), PATTERN_AIMS.len());
+        for (fa, na) in a.as_array().unwrap().iter().zip(b.as_array().unwrap()) {
+            let dirs = |v: &serde_json::Value| -> Vec<f64> {
+                v["dirs"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .flat_map(|d| d.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()))
+                    .collect()
+            };
+            for (x, y) in dirs(fa).iter().zip(dirs(na)) {
+                assert!(
+                    (x - y).abs() < 1e-5,
+                    "shotgun pattern changed: rewrite the fixture and the client mirror"
+                );
+            }
+        }
+    }
+
     #[test]
     fn the_shotgun_pattern_is_a_centre_pellet_and_a_ring_at_the_spread_angle() {
         let (yaw, pitch) = (0.3, 0.2);
