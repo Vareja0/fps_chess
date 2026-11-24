@@ -67,7 +67,9 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Progress**: an **Account**'s persistent record: matches played, won and drawn, and its **Rating**.
 - **Record**: an **Account**'s wins, losses and draws, from its **Progress** (losses = played − won − drawn). _Avoid:_ score, stats.
 - **Win rate**: wins as a whole percentage of matches played; none while nothing has been played.
-- **Rating**: a number tracking an **Account**'s strength, updated after every match; a **Guest** counts as rating 1200. _Avoid:_ Elo (an implementation choice, ADR-0009), MMR.
+- **Rating**: a number tracking an **Account**'s strength, updated after every match; new accounts start at 1200, and a **Guest** counts as rating 1200 whose strength is unknown. How much one match moves it depends on how sure the rating is (its **Rating deviation**). _Avoid:_ Elo (the old placeholder; ADR-0012 uses Glicko-2), MMR.
+- **Rating deviation**: how unsure an **Account**'s **Rating** is: high for new and long-inactive accounts (their rating moves a lot per match), shrinking as they play. _Avoid:_ RD (in prose), uncertainty, confidence.
+- **Provisional rating**: a **Rating** whose **Rating deviation** is still high (above 110): shown with a "?" after it. _Avoid:_ unranked, placement.
 - **Match history**: an **Account**'s record of its finished matches, newest first: when, the opponent's **Display name** (or that they were a **Guest**), the **Result** from the account's side, and its **Rating** before and after. Matches between two **Guests**, and matches that end with no **Result**, are not in anyone's history. _Avoid:_ game log, match log, replay (a replay would re-show the play itself).
 - **Duel record**: what **Match history** keeps about one decided duel of a match: its place in the match, the capture move, the arena, both pieces, which duelist won and why, both final **Health**s, how long it was fought, and each duelist's **Shot**s and **Hit**s. A duel cut short by the match ending has no record. _Avoid:_ duel log, replay.
 - **Accuracy**: one duelist's **Hit**s divided by its **Shot**s in one duel (a shotgun pull counts every pellet). _Avoid:_ hit rate.
