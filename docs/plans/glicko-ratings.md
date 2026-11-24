@@ -56,7 +56,7 @@ matchmaking by rating; rating floors other than today's clamp at 0.
   the same day.
 - R3 (D8): `history_sides`' after-ratings equal `rate`'s written ratings (white and black, win, loss, draw).
 - R4 (D2): a rating that would go below 0 is written as 0.
-- R5 (D1, R2): both accounts aged: an opponent whose `last_rated_at` is 60 days back (wider deviation) moves the player less than the same opponent rated today.
+- R5 (D1, R2): both accounts aged: an opponent whose `last_rated_at` is years back (implementation: at 60 days the effect is under the integer rounding) (wider deviation) moves the player less than the same opponent rated today.
 - R6 (D8, R3): with a non-finite update for one side (forced through a test hook, `rate_with` taking the update function), that side keeps its previous rating/deviation/volatility and gets `last_rated_at`; the other side is updated normally.
 - Existing progress tests (scores, updates for guests) adapted; Elo-number tests replaced.
 
@@ -102,7 +102,7 @@ sets the deviations per D4.
 
 1. `rating.rs`: `Glicko`, `update`, `age`, `provisional` (G1–G7).
 2. `progress.rs` pure part: `rate` (+ `rate_with`), `history_sides` on Glicko (R1–R6), no DB.
-3. Migration 0007 and the SQL in `record_result` (checked by hand + local `sqlx migrate run`, D8).
+3. (Done together with step 2: `record_result` must switch to `rate` for the code to compile.) Migration 0007 and the SQL in `record_result` (checked by hand + local `sqlx migrate run`, D8).
 4a. The `provisional` field on `AccountProfile` / `AccountSummary` and every literal (hard-coded `false`), green build.
 4b. `provisional_now`, the login/profile SELECTs, `MemoryAccountStore` (A1, A2); needs 0007's columns.
 5. Client: mirrors, `ratingText`, Header/Home/Profile (C1–C3).

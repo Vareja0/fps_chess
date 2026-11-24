@@ -1,6 +1,7 @@
-//! Progress after a match (plan accounts D4, D13): matches played, wins and
-//! a placeholder Elo rating (K = 32; a better algorithm is #30). Guests
-//! count as 1200 and are never written.
+//! Progress after a match (plan accounts D4, D13): matches played, won and
+//! drawn, and the Glicko-2 **Rating** with its **Rating deviation** and
+//! volatility (plan glicko-ratings, ADR-0012). Guests count as rated 1200 with
+//! an unknown strength, and are never written.
 
 use std::collections::HashMap;
 
@@ -14,21 +15,102 @@ use uuid::Uuid;
 use crate::services::{
     auth::AccountIdentity,
     history::{result_columns, DuelRecord, DuelRow, SideRecord},
+    rating::{self, Glicko},
 };
 
-/// Elo K-factor (D4).
-const K: f64 = 32.0;
-/// The rating a guest counts as, and a fresh account's (`progress` default).
-pub const GUEST_RATING: i32 = 1200;
+/// An account's stored rating state (its `progress` row, plan glicko-ratings D2).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stored {
+    pub rating: i32,
+    pub deviation: f64,
+    pub volatility: f64,
+    /// When it last played a rated match; `None` never (or before 0007).
+    pub last_rated_at: Option<DateTime<Utc>>,
+}
 
-/// New ratings after a game where side A scored `score_a` (1 win, 0.5 draw,
-/// 0 loss). Rounded half away from zero, clamped at 0 (D4).
-pub fn elo(rating_a: i32, rating_b: i32, score_a: f64) -> (i32, i32) {
-    let expected_a = 1.0 / (1.0 + 10f64.powf(f64::from(rating_b - rating_a) / 400.0));
-    let delta = K * (score_a - expected_a);
-    let a = (f64::from(rating_a) + delta).round().max(0.0) as i32;
-    let b = (f64::from(rating_b) - delta).round().max(0.0) as i32;
-    (a, b)
+impl Stored {
+    /// A new account (the column defaults).
+    pub fn fresh() -> Self {
+        Self {
+            rating: rating::FRESH.rating as i32,
+            deviation: rating::FRESH.deviation,
+            volatility: rating::FRESH.volatility,
+            last_rated_at: None,
+        }
+    }
+
+    fn glicko(&self) -> Glicko {
+        Glicko {
+            rating: f64::from(self.rating),
+            deviation: self.deviation,
+            volatility: self.volatility,
+        }
+    }
+
+    /// Aged by the days from its last rated match to `at` (D5).
+    pub fn aged(&self, at: DateTime<Utc>) -> Glicko {
+        let days = self.last_rated_at.map_or(0.0, |last| {
+            (at - last).num_milliseconds() as f64 / 86_400_000.0
+        });
+        rating::age(self.glicko(), days)
+    }
+}
+
+/// An account's rating state after a match, to write back (D8).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rated {
+    pub rating: i32,
+    pub deviation: f64,
+    pub volatility: f64,
+    pub last_rated_at: DateTime<Utc>,
+}
+
+/// White's and black's new rating states for a match finished `at`: `Some`
+/// for each account side (a missing row counts as a fresh account), `None`
+/// for a guest. Both sides are aged first and rated from those pre-match
+/// values; a guest is `rating::GUEST`, never aged (D1, D3, D5).
+pub fn rate(
+    sides: [Side; 2],
+    before: [Option<Stored>; 2],
+    at: DateTime<Utc>,
+) -> [Option<Rated>; 2] {
+    rate_with(sides, before, at, rating::update)
+}
+
+/// `rate` with the update step injected (tests break it to check the guard, D8).
+pub fn rate_with(
+    sides: [Side; 2],
+    before: [Option<Stored>; 2],
+    at: DateTime<Utc>,
+    update: impl Fn(Glicko, &[(Glicko, f64)]) -> Glicko,
+) -> [Option<Rated>; 2] {
+    let stored = |i: usize| before[i].unwrap_or_else(Stored::fresh);
+    let pre = [0, 1].map(|i| match sides[i].account {
+        Some(_) => stored(i).aged(at),
+        None => rating::GUEST,
+    });
+    [0, 1].map(|i| {
+        sides[i].account?;
+        let previous = stored(i);
+        let last_rated_at = previous.last_rated_at.map_or(at, |last| last.max(at));
+        let new = update(pre[i], &[(pre[1 - i], sides[i].score)]);
+        if ![new.rating, new.deviation, new.volatility].iter().all(|v| v.is_finite()) {
+            tracing::error!(account = ?sides[i].account, ?new, "non-finite rating update; keeping the old rating");
+            return Some(Rated {
+                rating: previous.rating,
+                deviation: previous.deviation,
+                volatility: previous.volatility,
+                last_rated_at,
+            });
+        }
+        Some(Rated {
+            // Rounded half away from zero, never below 0 (D2).
+            rating: new.rating.round().max(0.0) as i32,
+            deviation: new.deviation,
+            volatility: new.volatility,
+            last_rated_at,
+        })
+    })
 }
 
 /// One side of a finished match: its account (`None` = guest) and score.
@@ -52,29 +134,35 @@ pub fn scores(result: GameResult, accounts: &HashMap<Color, AccountIdentity>) ->
     })
 }
 
-/// A row to write: an account's new rating, and whether it won or drew
-/// (plan player-hub D3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A row to write: an account's new rating state, and whether it won or
+/// drew (plan player-hub D3).
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Update {
     pub account: Uuid,
     pub won: bool,
     pub drawn: bool,
     pub rating: i32,
+    pub deviation: f64,
+    pub volatility: f64,
+    pub last_rated_at: DateTime<Utc>,
 }
 
-/// The writes for a finished match given both sides' current ratings
-/// (`GUEST_RATING` for a guest). Guests produce no row (D3).
-pub fn updates(sides: [Side; 2], ratings: [i32; 2]) -> Vec<Update> {
-    let (white, black) = elo(ratings[0], ratings[1], sides[0].score);
+/// The writes for a finished match from `rate`'s results. Guests produce no
+/// row (D3).
+pub fn updates(sides: [Side; 2], rated: [Option<Rated>; 2]) -> Vec<Update> {
     sides
         .iter()
-        .zip([white, black])
-        .filter_map(|(side, rating)| {
-            side.account.map(|account| Update {
+        .zip(rated)
+        .filter_map(|(side, rated)| {
+            let (account, r) = (side.account?, rated?);
+            Some(Update {
                 account,
                 won: side.score == 1.0,
                 drawn: side.score == 0.5,
-                rating,
+                rating: r.rating,
+                deviation: r.deviation,
+                volatility: r.volatility,
+                last_rated_at: r.last_rated_at,
             })
         })
         .collect()
@@ -97,23 +185,23 @@ pub struct FinishedMatch {
 }
 
 /// White's and black's history sides (plan match-history H1). `before[i]`
-/// is `None` for a guest or an account whose progress row was missing; Elo
-/// counts it as `GUEST_RATING`, and its history ratings stay `None` (D3).
+/// is `None` for a guest or an account whose progress row was missing, and
+/// its history ratings stay `None` (D3); `after` is `rate`'s written rating
+/// (so history and progress agree, plan glicko-ratings D8).
 pub fn history_sides(
     sides: [Side; 2],
     names: [String; 2],
     before: [Option<i32>; 2],
+    after: [Option<i32>; 2],
 ) -> [SideRecord; 2] {
-    let counted = before.map(|r| r.unwrap_or(GUEST_RATING));
-    let (white, black) = elo(counted[0], counted[1], sides[0].score);
     let [white_name, black_name] = names;
-    let side = |i: usize, name: String, after: i32| SideRecord {
+    let side = |i: usize, name: String| SideRecord {
         account: sides[i].account,
         name,
         rating_before: before[i],
-        rating_after: before[i].map(|_| after),
+        rating_after: before[i].and(after[i]),
     };
-    [side(0, white_name, white), side(1, black_name, black)]
+    [side(0, white_name), side(1, black_name)]
 }
 
 /// Record a finished match in PostgreSQL, in one transaction: both rows are
@@ -128,38 +216,55 @@ pub async fn record_result(db: &sqlx::PgPool, done: FinishedMatch) -> sqlx::Resu
     }
     let mut tx = db.begin().await?;
     // `None` for a guest or a missing progress row (match-history D3).
-    let mut before = [None; 2];
+    let mut before: [Option<Stored>; 2] = [None; 2];
     // Lock rows in account-id order, not colour order: two matches between
     // the same accounts on swapped colours would otherwise deadlock.
     let mut order = [0, 1];
     order.sort_by_key(|&i| sides[i].account);
     for i in order {
         if let Some(id) = sides[i].account {
-            let row: Option<(i32,)> =
-                sqlx::query_as("SELECT rating FROM progress WHERE account_id = $1 FOR UPDATE")
-                    .bind(id)
-                    .fetch_optional(&mut *tx)
-                    .await?;
-            before[i] = row.map(|(r,)| r);
+            let row: Option<(i32, f64, f64, Option<DateTime<Utc>>)> = sqlx::query_as(
+                "SELECT rating, rating_deviation, volatility, last_rated_at \
+                 FROM progress WHERE account_id = $1 FOR UPDATE",
+            )
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            before[i] = row.map(|(rating, deviation, volatility, last_rated_at)| Stored {
+                rating,
+                deviation,
+                volatility,
+                last_rated_at,
+            });
         }
     }
-    for u in updates(sides, before.map(|r| r.unwrap_or(GUEST_RATING))) {
+    let rated = rate(sides, before, done.finished_at);
+    for u in updates(sides, rated) {
         let written = sqlx::query(
             "UPDATE progress SET matches_played = matches_played + 1, \
              matches_won = matches_won + $2, matches_drawn = matches_drawn + $4, \
-             rating = $3 WHERE account_id = $1",
+             rating = $3, rating_deviation = $5, volatility = $6, \
+             last_rated_at = GREATEST(last_rated_at, $7) WHERE account_id = $1",
         )
         .bind(u.account)
         .bind(i32::from(u.won))
         .bind(u.rating)
         .bind(i32::from(u.drawn))
+        .bind(u.deviation)
+        .bind(u.volatility)
+        .bind(u.last_rated_at)
         .execute(&mut *tx)
         .await?;
         if written.rows_affected() == 0 {
             tracing::error!(account = %u.account, "no progress row to update");
         }
     }
-    let [white, black] = history_sides(sides, done.names, before);
+    let [white, black] = history_sides(
+        sides,
+        done.names,
+        before.map(|s| s.map(|s| s.rating)),
+        rated.map(|r| r.map(|r| r.rating)),
+    );
     let (winner, reason) = result_columns(done.result);
     let match_id = Uuid::new_v4();
     sqlx::query(
@@ -225,20 +330,6 @@ mod tests {
     use super::*;
     use shared::chess::ResultReason;
 
-    #[test]
-    fn elo_moves_ratings_by_the_k_factor() {
-        assert_eq!(elo(1200, 1200, 1.0), (1216, 1184));
-        assert_eq!(elo(1200, 1200, 0.5), (1200, 1200));
-        // Expected 0.523 for the stronger side: 1216 - 16.74 -> 1199.26 -> 1199.
-        assert_eq!(elo(1216, 1200, 0.0), (1199, 1217));
-    }
-
-    #[test]
-    fn elo_never_goes_below_zero() {
-        assert_eq!(elo(0, 1200, 0.0).0, 0);
-        assert_eq!(elo(5, 5, 0.0), (0, 21));
-    }
-
     fn neo() -> HashMap<Color, AccountIdentity> {
         HashMap::from([(
             Color::White,
@@ -249,72 +340,17 @@ mod tests {
         )])
     }
 
-    #[test]
-    fn a_win_scores_one_and_zero_and_a_draw_half_each() {
-        let win = GameResult {
-            winner: Some(Color::Black),
-            reason: ResultReason::Checkmate,
-        };
-        let [w, b] = scores(win, &neo());
-        assert_eq!((w.score, b.score), (0.0, 1.0));
-        assert_eq!((w.account, b.account), (Some(Uuid::from_u128(1)), None));
-
-        let draw = GameResult {
-            winner: None,
-            reason: ResultReason::Stalemate,
-        };
-        let [w, b] = scores(draw, &neo());
-        assert_eq!((w.score, b.score), (0.5, 0.5));
+    fn at(day: i64) -> DateTime<Utc> {
+        DateTime::from_timestamp(1_800_000_000 + day * 86_400, 0).unwrap()
     }
 
-    #[test]
-    fn guests_get_no_row_and_count_as_1200() {
-        let win = GameResult {
-            winner: Some(Color::White),
-            reason: ResultReason::Resignation,
-        };
-        let rows = updates(scores(win, &neo()), [GUEST_RATING; 2]);
-        assert_eq!(
-            rows,
-            vec![Update {
-                account: Uuid::from_u128(1),
-                won: true,
-                drawn: false,
-                rating: 1216,
-            }]
-        );
-        let guests = scores(win, &HashMap::new());
-        assert!(updates(guests, [GUEST_RATING; 2]).is_empty());
-    }
-
-    #[test]
-    fn both_accounts_get_a_row() {
-        let both = [
-            Side {
-                account: Some(Uuid::from_u128(1)),
-                score: 0.5,
-            },
-            Side {
-                account: Some(Uuid::from_u128(2)),
-                score: 0.5,
-            },
-        ];
-        let rows = updates(both, [1300, 1100]);
-        assert_eq!(rows.len(), 2);
-        assert!(rows.iter().all(|u| !u.won));
-        // The stronger side loses rating on a draw.
-        assert_eq!((rows[0].rating, rows[1].rating), (1292, 1108));
-    }
-
-    #[test]
-    fn a_draw_counts_as_drawn_for_both_and_a_win_for_neither() {
-        let rows = updates([account(1, 0.5), account(2, 0.5)], [1200, 1200]);
-        assert!(rows.iter().all(|u| u.drawn && !u.won));
-        let rows = updates([account(1, 1.0), account(2, 0.0)], [1200, 1200]);
-        assert_eq!(
-            rows.iter().map(|u| (u.won, u.drawn)).collect::<Vec<_>>(),
-            vec![(true, false), (false, false)]
-        );
+    fn stored(rating: i32, deviation: f64, last: Option<i64>) -> Stored {
+        Stored {
+            rating,
+            deviation,
+            volatility: 0.06,
+            last_rated_at: last.map(at),
+        }
     }
 
     fn account(id: u128, score: f64) -> Side {
@@ -324,28 +360,167 @@ mod tests {
         }
     }
 
+    const GUEST_SIDE: Side = Side {
+        account: None,
+        score: 0.0,
+    };
+
     fn names() -> [String; 2] {
         ["neo".into(), "bob".into()]
     }
 
     #[test]
-    fn a_guest_side_has_a_name_and_no_ratings() {
-        let guest = Side {
-            account: None,
-            score: 0.0,
+    fn a_win_scores_one_and_zero_and_a_draw_half_each() {
+        let win = GameResult {
+            winner: Some(Color::White),
+            reason: ResultReason::Resignation,
         };
-        let [white, black] = history_sides([account(1, 1.0), guest], names(), [Some(1200), None]);
-        assert_eq!(
-            white,
-            SideRecord {
-                account: Some(Uuid::from_u128(1)),
-                name: "neo".into(),
-                rating_before: Some(1200),
-                rating_after: Some(1216),
-            }
+        let [w, b] = scores(win, &neo());
+        assert_eq!((w.account, w.score), (Some(Uuid::from_u128(1)), 1.0));
+        assert_eq!((b.account, b.score), (None, 0.0));
+        let draw = GameResult {
+            winner: None,
+            reason: ResultReason::Stalemate,
+        };
+        let [w, b] = scores(draw, &neo());
+        assert_eq!((w.score, b.score), (0.5, 0.5));
+    }
+
+    #[test]
+    fn r1_only_accounts_are_rated_and_stamped() {
+        let fresh = Stored::fresh();
+        let [w, b] = rate([account(1, 1.0), GUEST_SIDE], [Some(fresh), None], at(0));
+        let w = w.expect("the account is rated");
+        assert!(b.is_none(), "a guest is never written");
+        assert_eq!(w.last_rated_at, at(0));
+        let want = rating::update(rating::FRESH, &[(rating::GUEST, 1.0)]);
+        assert_eq!(w.rating, want.rating.round() as i32);
+        assert!((w.deviation - want.deviation).abs() < 1e-9);
+    }
+
+    #[test]
+    fn r2_an_inactive_account_moves_more() {
+        let rested = rate(
+            [account(1, 1.0), account(2, 0.0)],
+            [
+                Some(stored(1500, 60.0, Some(0))),
+                Some(stored(1500, 60.0, Some(60))),
+            ],
+            at(60),
         );
+        let today = rate(
+            [account(1, 1.0), account(2, 0.0)],
+            [
+                Some(stored(1500, 60.0, Some(60))),
+                Some(stored(1500, 60.0, Some(60))),
+            ],
+            at(60),
+        );
+        assert!(rested[0].unwrap().rating > today[0].unwrap().rating);
+    }
+
+    #[test]
+    fn r3_history_after_ratings_are_the_written_ratings() {
+        for (ws, bs) in [(1.0, 0.0), (0.0, 1.0), (0.5, 0.5)] {
+            let sides = [account(1, ws), account(2, bs)];
+            let before = [
+                Some(stored(1250, 120.0, Some(0))),
+                Some(stored(1180, 90.0, None)),
+            ];
+            let rated = rate(sides, before, at(3));
+            let [w, b] = history_sides(
+                sides,
+                names(),
+                before.map(|s| s.map(|s| s.rating)),
+                rated.map(|r| r.map(|r| r.rating)),
+            );
+            assert_eq!(w.rating_after, Some(rated[0].unwrap().rating));
+            assert_eq!(b.rating_after, Some(rated[1].unwrap().rating));
+            assert_eq!((w.rating_before, b.rating_before), (Some(1250), Some(1180)));
+        }
+    }
+
+    #[test]
+    fn r4_a_rating_never_goes_below_zero() {
+        // An unsure rating losing to an equal one drops ~170 points.
+        let [w, _] = rate(
+            [account(1, 0.0), account(2, 1.0)],
+            [Some(stored(3, 350.0, None)), Some(stored(3, 30.0, None))],
+            at(0),
+        );
+        assert_eq!(w.unwrap().rating, 0);
+    }
+
+    #[test]
+    fn r5_an_inactive_opponent_counts_for_less() {
+        // The opponent's widened deviation (years away: capped at 350) makes the
+        // result tell less. (After 60 days the difference is under the integer
+        // rounding: volatility 0.06 widens a deviation slowly.)
+        let me = Some(stored(1500, 60.0, Some(2000)));
+        let vs_rested = rate(
+            [account(1, 1.0), account(2, 0.0)],
+            [me, Some(stored(1500, 60.0, Some(0)))],
+            at(2000),
+        );
+        let vs_active = rate(
+            [account(1, 1.0), account(2, 0.0)],
+            [me, Some(stored(1500, 60.0, Some(2000)))],
+            at(2000),
+        );
+        assert!(vs_rested[0].unwrap().rating < vs_active[0].unwrap().rating);
+    }
+
+    #[test]
+    fn r6_a_non_finite_update_keeps_that_side_as_it_was() {
+        let before = [
+            Some(stored(1300, 80.0, Some(0))),
+            Some(stored(1200, 90.0, Some(0))),
+        ];
+        // White's update breaks; black's is the real one.
+        let broken = |p: rating::Glicko, r: &[(rating::Glicko, f64)]| {
+            if p.rating == 1300.0 {
+                rating::Glicko {
+                    rating: f64::NAN,
+                    ..p
+                }
+            } else {
+                rating::update(p, r)
+            }
+        };
+        let [w, b] = rate_with([account(1, 1.0), account(2, 0.0)], before, at(2), broken);
+        let w = w.unwrap();
+        assert_eq!((w.rating, w.deviation, w.volatility), (1300, 80.0, 0.06));
+        assert_eq!(w.last_rated_at, at(2));
+        assert!(b.unwrap().rating < 1200);
+    }
+
+    #[test]
+    fn last_rated_at_never_moves_backwards() {
+        let [w, _] = rate(
+            [account(1, 1.0), GUEST_SIDE],
+            [Some(stored(1200, 100.0, Some(5))), None],
+            at(3),
+        );
+        assert_eq!(w.unwrap().last_rated_at, at(5));
+    }
+
+    #[test]
+    fn guests_and_missing_rows_get_no_history_ratings() {
+        let sides = [account(1, 1.0), GUEST_SIDE];
+        let rated = rate(sides, [None, None], at(0));
+        assert!(
+            rated[0].is_some(),
+            "a missing row is still rated (as a fresh account) and its write logged"
+        );
+        let [w, b] = history_sides(
+            sides,
+            names(),
+            [None, None],
+            rated.map(|r| r.map(|r| r.rating)),
+        );
+        assert_eq!((w.rating_before, w.rating_after), (None, None));
         assert_eq!(
-            black,
+            b,
             SideRecord {
                 account: None,
                 name: "bob".into(),
@@ -356,51 +531,15 @@ mod tests {
     }
 
     #[test]
-    fn two_accounts_record_both_ratings() {
-        let [w, b] = history_sides(
-            [account(1, 0.5), account(2, 0.5)],
-            names(),
-            [Some(1300), Some(1100)],
-        );
-        assert_eq!((w.rating_before, w.rating_after), (Some(1300), Some(1292)));
-        assert_eq!((b.rating_before, b.rating_after), (Some(1100), Some(1108)));
-        let [w, b] = history_sides(
-            [account(1, 0.5), account(2, 0.5)],
-            names(),
-            [Some(1200), Some(1200)],
-        );
-        assert_eq!((w.rating_after, b.rating_after), (Some(1200), Some(1200)));
-    }
-
-    #[test]
-    fn a_missing_progress_row_records_no_ratings_but_counts_as_1200() {
-        let [w, b] = history_sides(
-            [account(1, 1.0), account(2, 0.0)],
-            names(),
-            [None, Some(1200)],
-        );
-        assert_eq!((w.rating_before, w.rating_after), (None, None));
-        assert_eq!((b.rating_before, b.rating_after), (Some(1200), Some(1184)));
-        let guest = Side {
-            account: None,
-            score: 0.0,
-        };
-        let [w, b] = history_sides([account(1, 1.0), guest], names(), [None, None]);
-        assert_eq!((w.rating_before, w.rating_after), (None, None));
-        assert_eq!((b.rating_before, b.rating_after), (None, None));
-    }
-
-    #[test]
-    fn history_ratings_match_the_progress_writes() {
-        let sides = [account(1, 1.0), account(2, 0.0)];
-        let before = [Some(1250), Some(1180)];
-        let records = history_sides(sides, names(), before);
-        for update in updates(sides, before.map(|r| r.unwrap_or(GUEST_RATING))) {
-            let record = records
-                .iter()
-                .find(|r| r.account == Some(update.account))
-                .unwrap();
-            assert_eq!(record.rating_after, Some(update.rating));
-        }
+    fn updates_carry_the_counters_and_the_new_values() {
+        let sides = [account(1, 0.5), account(2, 0.5)];
+        let rated = rate(sides, [Some(Stored::fresh()), Some(Stored::fresh())], at(0));
+        let rows = updates(sides, rated);
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|u| u.drawn && !u.won && u.rating == 1200));
+        let sides = [account(1, 1.0), GUEST_SIDE];
+        let rows = updates(sides, rate(sides, [Some(Stored::fresh()), None], at(0)));
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].won && rows[0].rating > 1200);
     }
 }
