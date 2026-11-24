@@ -2,7 +2,7 @@
 // network, input, prediction, interpolation, scene and HUD, applies the
 // match's effects and draws its view each frame.
 import { Connection } from "./net/connection";
-import { type Aabb, type Color, type EntityState, type Ramp, type ChessMove, type Square, type Vec3 } from "./net/protocol";
+import { type Aabb, type Color, type EntityState, type Ramp, type ChessMove, type Square, type Vec3, type WeaponKind } from "./net/protocol";
 import { Controls } from "./input/controls";
 import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
@@ -440,6 +440,7 @@ function apply(effect: Effect): void {
       hud.setOverlayText(effect.prompt);
       scene.setDuelOpponent(effect.opponent);
       scene.setWeapon(effect.weapon);
+      myWeapon = effect.weapon;
       scene.setArena(effect.arena);
       predictor.setArena(effect.arena.boxes, effect.arena.ramps);
       myTrait = traitFor(effect.myPiece);
@@ -478,7 +479,7 @@ function apply(effect: Effect): void {
       break;
     case "enemyShot":
       // The server measured the shot: tracers end where it ended (arena D5).
-      scene.tracer(effect.origin, effect.dir, effect.length);
+      scene.tracer(effect.origin, effect.dir, effect.length, effect.weapon);
       break;
     case "enemyFlash":
       scene.enemyFlash(effect.origin, effect.dir, effect.weapon);
@@ -553,6 +554,8 @@ let duelRamps: readonly Ramp[] = [];
 const fired: { yaw: number; pitch: number }[] = [];
 /** The previous frame's camera feel: the fire-effects block runs before it is recomputed (plan muzzle D4). */
 let lastFeel = { offsetY: 0, roll: 0, fovDelta: 0 };
+/** Our gun in the current duel (its tracers' look, plan bullet-effects D2). */
+let myWeapon: WeaponKind = "pistol";
 /** Our piece's trait in the current duel (plan traits D12); null outside one. */
 let myTrait: Trait | null = null;
 
@@ -600,7 +603,7 @@ function frame(now: number): void {
       // The direction is the aim from the eye, so the tracer converges on the
       // crosshair; its length ends at the first wall, cover or the floor (arena D5).
       const dir = aimDir(yaw, pitch);
-      scene.tracer(muzzle, dir, ownTracerLength(muzzle, dir, duelBoxes, duelRamps));
+      scene.tracer(muzzle, dir, ownTracerLength(muzzle, dir, duelBoxes, duelRamps), myWeapon);
     }
     fired.length = 0;
   }

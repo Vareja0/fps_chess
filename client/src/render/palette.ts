@@ -13,7 +13,13 @@ export const PALETTE = {
 
 /** Shot effects in the accent colours, so they pop against the dark. */
 export const EFFECTS = {
-  tracer: 0xff4a5e,
+  /** Tracer tints by gun and the tracers' dark ink edge (plan bullet-effects D2). */
+  tracerPistol: 0xffd27a,
+  tracerSmg: 0xffe9a0,
+  tracerRifle: 0xff9a4a,
+  tracerHeavy: 0xff5a3a,
+  tracerShotgun: 0xfff0c0,
+  tracerInk: 0x2a1a12,
   /** Muzzle flash layers, outside in (plan gunfire-effects D1): orange-red, yellow, white-hot. */
   flash: 0xff6a3a,
   flashMid: 0xffd23a,

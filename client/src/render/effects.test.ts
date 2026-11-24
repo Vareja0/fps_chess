@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import type { Vec3 } from "../net/protocol";
-import { BUMP, DUST_MS, Effects, FLASH_RADIUS, FOOT_SIDE, INK_MARGIN, RING_RADIUS, type FlashSource } from "./effects";
+import type { Vec3, WeaponKind } from "../net/protocol";
+import { BUMP, DUST_MS, Effects, FLASH_RADIUS, FOOT_SIDE, INK_MARGIN, RING_RADIUS, TRACER_LOOK, type FlashSource } from "./effects";
 import { EFFECTS } from "./palette";
 
 /** mulberry32: a small seeded generator, uniform in [0, 1). */
@@ -235,30 +235,56 @@ describe("Effects flash placement (plan gunfire-effects D4, D5)", () => {
   });
 });
 
-describe("Effects tracer (plan gunfire-effects D8)", () => {
-  test("E9: a flat strip from origin to the shot's end, shrinking to nothing in 80 ms", () => {
+describe("Effects tracer (plans gunfire-effects D8, bullet-effects D1, D2)", () => {
+  /** The strip's two ends in the world: x 0 and x 1 of the tracer object. */
+  const ends = (t: THREE.Object3D) => [new THREE.Vector3(0, 0, 0).applyMatrix4(t.matrixWorld), new THREE.Vector3(1, 0, 0).applyMatrix4(t.matrixWorld)];
+
+  test("E1: a short inked strip flies from the origin along the shot at 200 m/s and is gone once its tail reaches the end", () => {
     const fx = effects();
     const cam = cameraAt([5, 3, 2]);
     const origin: Vec3 = [1, 1.5, 0];
     const dir: Vec3 = [0, 0.6, -0.8];
-    const t = fx.tracer(origin, dir, 10, 0);
-    fx.update(0, cam);
-    const start = new THREE.Vector3(0, 0, 0).applyMatrix4(t.matrixWorld);
-    const end = new THREE.Vector3(1, 0, 0).applyMatrix4(t.matrixWorld);
-    expect(start.distanceTo(new THREE.Vector3(...origin))).toBeLessThan(1e-9);
-    expect(end.distanceTo(new THREE.Vector3(1, 7.5, -8))).toBeLessThan(1e-6);
-    expect(t.scale.y).toBeCloseTo(0.03, 9);
-    expect(((t as THREE.Mesh).material as THREE.Material).userData.outlineParameters).toEqual({ visible: false });
-    fx.update(40, cam);
-    expect(t.scale.y).toBeCloseTo(0.015, 9);
-    fx.update(80, cam);
+    const t = fx.tracer(origin, dir, 10, "pistol", 0);
+    const along = (d: number) => new THREE.Vector3(...origin).addScaledVector(new THREE.Vector3(...dir), d);
+    fx.update(20, cam); // head 4 m, tail 4 − 1.2 = 2.8 m
+    const [a, b] = ends(t);
+    expect(a.distanceTo(along(2.8))).toBeLessThan(1e-6);
+    expect(b.distanceTo(along(4))).toBeLessThan(1e-6);
+    fx.update(52, cam); // head at the end (10 m), tail 9.2 m
+    const [c, d] = ends(t);
+    expect(c.distanceTo(along(9.2))).toBeLessThan(1e-6);
+    expect(d.distanceTo(along(10))).toBeLessThan(1e-6);
+    fx.update(57, cam); // tail reached the end at 56 ms
     expect(t.visible).toBe(false);
   });
 
-  test("E9: seen from its own line, the strip stays finite", () => {
+  test("E2: each gun's tracer has its own width and tint, with a wider dark ink strip behind; never outlined", () => {
     const fx = effects();
-    const t = fx.tracer([0, 1, 0], [0, 0, -1], 30, 0);
-    fx.update(0, cameraAt([0, 1, 2], [0, 1, -10]));
+    const cam = cameraAt([5, 3, 2]);
+    const width = (w: WeaponKind) => {
+      const t = fx.tracer([0, 1, 0], [0, 0, -1], 30, w, 0);
+      fx.update(20, cam);
+      const face = mesh(t, "face");
+      const ink = mesh(t, "ink");
+      expect((face.material as THREE.MeshBasicMaterial).color.getHex()).toBe(TRACER_LOOK[w].tint);
+      expect((ink.material as THREE.MeshBasicMaterial).color.getHex()).toBe(EFFECTS.tracerInk);
+      expect(ink.scale.y).toBeGreaterThan(face.scale.y);
+      for (const m of [face, ink]) expect((m.material as THREE.Material).userData.outlineParameters).toEqual({ visible: false });
+      return t.scale.y;
+    };
+    expect(width("heavy")).toBeCloseTo(TRACER_LOOK.heavy.width, 9);
+    expect(width("smg")).toBeCloseTo(TRACER_LOOK.smg.width, 9);
+    expect(TRACER_LOOK.heavy.width).toBeGreaterThan(TRACER_LOOK.smg.width);
+    expect(new Set((["pistol", "smg", "assault_rifle", "heavy", "shotgun"] as const).map((w) => TRACER_LOOK[w].tint)).size).toBe(5);
+  });
+
+  test("E1: a shot of length 0 never shows; seen from its own line the strip stays finite", () => {
+    const fx = effects();
+    const zero = fx.tracer([0, 1, 0], [0, 0, -1], 0, "pistol", 0);
+    fx.update(1, cameraAt([5, 3, 2]));
+    expect(zero.visible).toBe(false);
+    const t = fx.tracer([0, 1, 0], [0, 0, -1], 30, "pistol", 0);
+    fx.update(20, cameraAt([0, 1, 2], [0, 1, -10]));
     for (const v of t.matrixWorld.elements) expect(Number.isFinite(v)).toBe(true);
     expect(t.visible).toBe(true);
   });
@@ -325,11 +351,12 @@ describe("Effects impacts (plan gunfire-effects D9–D11)", () => {
 
   test("E11: an item past its time is free again even if no frame ran", () => {
     const fx = effects();
-    const first = fx.tracer([0, 1, 0], [0, 0, -1], 10, 0);
-    const busy = Array.from({ length: 23 }, (_, k) => fx.tracer([0, 1, 0], [0, 0, -1], 10, 1 + k));
+    // A 10 m pistol tracer lives (10 + 1.2) / 200 s = 56 ms.
+    const first = fx.tracer([0, 1, 0], [0, 0, -1], 10, "pistol", 0);
+    const busy = Array.from({ length: 47 }, (_, k) => fx.tracer([0, 1, 0], [0, 0, -1], 10, "pistol", 10 + k / 10));
     expect(busy).not.toContain(first);
-    // 80 ms after the first, it is the one taken; the others are still showing.
-    expect(fx.tracer([0, 1, 0], [0, 0, -1], 10, 80)).toBe(first);
+    // 56 ms after the first, it is the one taken; the others are still showing.
+    expect(fx.tracer([0, 1, 0], [0, 0, -1], 10, "pistol", 56)).toBe(first);
   });
 
   test("E11: pools never grow; clear() hides everything and darkens the light", () => {
@@ -337,7 +364,7 @@ describe("Effects impacts (plan gunfire-effects D9–D11)", () => {
     const cam = cameraAt([5, 3, 2]);
     const fresh = descendants(fx.group);
     for (let k = 0; k < 500; k++) {
-      fx.tracer([0, 1, 0], [0, 0, -1], 20, k);
+      fx.tracer([0, 1, 0], [0, 0, -1], 20, "heavy", k);
       fx.impact(at, dir, { type: "world" }, "heavy", k);
       if (k % 10 === 0) fx.flash(world([0, 1, 0], [0, 0, -1]), "heavy", k);
       fx.update(k, cam);

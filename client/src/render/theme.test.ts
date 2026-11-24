@@ -182,6 +182,7 @@ describe.each(THEMES)("$name world stays readable", (t) => {
 
   test("shot effects read on the floor and walls", () => {
     for (const [name, color] of Object.entries(EFFECTS)) {
+      if (name.endsWith("Ink")) continue; // ink edges: the fill carries the contrast (plan bullet-effects D11)
       const min = name === "smoke" || name === "dust" ? 15 : 30;
       for (const under of [w.floor, w.wall]) expect(deltaE(color, under), name).toBeGreaterThanOrEqual(min);
     }

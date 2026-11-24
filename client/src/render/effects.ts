@@ -8,6 +8,7 @@ import type { Vec3, WeaponKind } from "../net/protocol";
 import { noOutline } from "./meshes";
 import { EFFECTS, PALETTE } from "./palette";
 import { toonMaterial } from "./toon";
+import { streakAt, TRACER_SPEED } from "./streak";
 
 /** The bang's bumps: radius `1 + BUMP · sin(n·θ + φ)` (D1). */
 export const BUMP = 0.1;
@@ -168,9 +169,17 @@ const tmp = {
 
 // ---- tracers, sparks, puffs (D8–D11) ----
 
-const TRACER_MS = 80;
-const TRACER_WIDTH = 0.03;
-const TRACER_POOL = 24;
+/** Each gun's tracer: length and width (m) and tint (plan bullet-effects D2). */
+export const TRACER_LOOK: Record<WeaponKind, { length: number; width: number; tint: number }> = {
+  pistol: { length: 1.2, width: 0.03, tint: EFFECTS.tracerPistol },
+  smg: { length: 1.0, width: 0.025, tint: EFFECTS.tracerSmg },
+  assault_rifle: { length: 2.0, width: 0.035, tint: EFFECTS.tracerRifle },
+  heavy: { length: 2.5, width: 0.05, tint: EFFECTS.tracerHeavy },
+  shotgun: { length: 0.6, width: 0.02, tint: EFFECTS.tracerShotgun },
+};
+/** The ink strip behind a tracer, as a multiple of its width (D2). */
+const TRACER_INK = 1.6;
+const TRACER_POOL = 48;
 const IMPACT_MS = 250;
 const SPARK_SIZE = 0.04;
 const SPARK_INK = 1.3;
@@ -210,7 +219,12 @@ export type ImpactOn = { type: "world" } | { type: "body"; color: number };
 
 /** A unit strip along x from 0 to 1, y from −½ to ½. */
 const STRIP = new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0);
-const TRACER_MATERIAL = noOutline(new THREE.MeshBasicMaterial({ color: EFFECTS.tracer, side: THREE.DoubleSide, depthWrite: false }));
+const tracerMaterial = (color: number) => noOutline(new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, depthWrite: false }));
+/** One tint material per gun and the shared ink, made once. */
+const TRACER_TINTS = Object.fromEntries(
+  Object.entries(TRACER_LOOK).map(([w, look]) => [w, tracerMaterial(look.tint)]),
+) as Record<WeaponKind, THREE.MeshBasicMaterial>;
+const TRACER_INK_MATERIAL = tracerMaterial(EFFECTS.tracerInk);
 
 /** A flat 4-point star of radius 1. */
 function starGeometry(): THREE.BufferGeometry {
@@ -247,9 +261,12 @@ interface Timed {
   lifeMs: number;
 }
 interface Tracer extends Timed {
+  face: THREE.Mesh;
   origin: THREE.Vector3;
   dir: THREE.Vector3;
   length: number;
+  /** This gun's tracer length and width (D2). */
+  look: { length: number; width: number };
 }
 interface Spark extends Timed {
   face: THREE.Mesh;
@@ -345,8 +362,23 @@ export class Effects {
       return o;
     };
     for (let i = 0; i < TRACER_POOL; i++) {
-      const obj = hidden(layer(new THREE.Mesh(STRIP, TRACER_MATERIAL), "outer"), "tracer");
-      this.tracers.push({ obj, start: -Infinity, live: false, lifeMs: TRACER_MS, origin: new THREE.Vector3(), dir: new THREE.Vector3(), length: 0 });
+      const face = layer(new THREE.Mesh(STRIP, TRACER_TINTS.pistol), "outer");
+      face.name = "face";
+      const ink = layer(new THREE.Mesh(STRIP, TRACER_INK_MATERIAL), "ink");
+      ink.name = "ink";
+      ink.scale.y = TRACER_INK;
+      const obj = hidden(new THREE.Group().add(ink, face), "tracer");
+      this.tracers.push({
+        obj,
+        face,
+        start: -Infinity,
+        live: false,
+        lifeMs: 0,
+        origin: new THREE.Vector3(),
+        dir: new THREE.Vector3(),
+        length: 0,
+        look: TRACER_LOOK.pistol,
+      });
     }
     for (let i = 0; i < SPARK_POOL; i++) {
       const face = layer(new THREE.Mesh(STAR, sparkMaterial(EFFECTS.spark)), "outer");
@@ -360,12 +392,20 @@ export class Effects {
     }
   }
 
-  /** A tracer from `origin` along `dir` for `length` m (D8); returns its strip (tests). */
-  tracer(origin: Vec3, dir: Vec3, length: number, now: number): THREE.Object3D {
+  /**
+   * A tracer flying from `origin` along `dir` to the shot's end at `length` m, in `weapon`'s look (bullet-effects
+   * D1, D2); it lives until its tail reaches the end. Returns its object (tests).
+   */
+  tracer(origin: Vec3, dir: Vec3, length: number, weapon: WeaponKind, now: number): THREE.Object3D {
     const t = take(this.tracers, now);
+    const look = TRACER_LOOK[weapon];
     t.origin.set(...origin);
     t.dir.set(...dir).normalize();
     t.length = length;
+    t.look = look;
+    t.face.material = TRACER_TINTS[weapon];
+    t.lifeMs = length > 0 ? (1000 * (length + look.length)) / TRACER_SPEED : 0;
+    t.obj.visible = false; // shown by update() once it is under way
     return t.obj;
   }
 
@@ -514,10 +554,16 @@ export class Effects {
     }
     for (const t of this.tracers) {
       if (!alive(t, now)) continue;
-      const age = Math.max(0, now - t.start);
-      t.obj.position.copy(t.origin);
-      axialFacing(t.obj.quaternion, t.dir, tmp.centre.copy(t.origin).addScaledVector(t.dir, t.length / 2), cam, camera);
-      t.obj.scale.set(t.length, TRACER_WIDTH * (1 - age / TRACER_MS), 1);
+      const s = streakAt((now - t.start) / 1000, t.length, t.look.length);
+      if (!s || s.head - s.tail <= 0) {
+        t.obj.visible = false;
+        if (!s) t.live = false;
+        continue;
+      }
+      t.obj.visible = true;
+      t.obj.position.copy(t.origin).addScaledVector(t.dir, s.tail);
+      axialFacing(t.obj.quaternion, t.dir, tmp.centre.copy(t.origin).addScaledVector(t.dir, (s.tail + s.head) / 2), cam, camera);
+      t.obj.scale.set(s.head - s.tail, t.look.width, 1);
     }
     for (const s of this.sparks) {
       if (!alive(s, now)) continue;

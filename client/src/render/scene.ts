@@ -455,9 +455,9 @@ export class GameScene {
     this.effects.landing(feet, fallSpeed, now);
   }
 
-  /** A shot's tracer from `origin` along `dir` for `length` (plan gunfire-effects D8). */
-  tracer(origin: Vec3, dir: Vec3, length: number, now = performance.now()): void {
-    this.effects.tracer(origin, dir, length, now);
+  /** A shot's tracer from `origin` along `dir` for `length`, in `weapon`'s look (plans gunfire-effects D8, bullet-effects D1, D2). */
+  tracer(origin: Vec3, dir: Vec3, length: number, weapon: WeaponKind, now = performance.now()): void {
+    this.effects.tracer(origin, dir, length, weapon, now);
   }
 
   /** The enemy's muzzle flash at its shot's origin (D5). */
