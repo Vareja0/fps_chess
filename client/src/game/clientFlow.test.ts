@@ -602,6 +602,68 @@ describe("duel detail on History (plan history-duels D4a, D8)", () => {
     expect(f.view().historyOpen).toBeNull();
   });
 
+  const ok = (request: unknown, id: string): FlowEvent => ({ type: "answered", request: request as never, result: { ok: true, detail: detail(id) } });
+  const failed = (request: unknown, error: string): FlowEvent => ({ type: "answered", request: request as never, result: { ok: false, expired: false, error } });
+
+  test("F2: the answer shows on the open match", () => {
+    const f = onHistory();
+    const [req] = fetches(run(f, 0, toggle("m1")));
+    expect(run(f, 0, ok(req, "m1"))).toEqual([]);
+    expect(f.view().historyOpen).toEqual({ id: "m1", detail: { state: "ok", value: detail("m1") } });
+    expect(f.view().history).toEqual({ state: "ok", value: [M1, M2] });
+  });
+
+  test("F4: opening another match closes the first; going back uses the cache", () => {
+    const f = onHistory();
+    const [r1] = fetches(run(f, 0, toggle("m1")));
+    run(f, 0, ok(r1, "m1"));
+    expect(fetches(run(f, 0, toggle("m2")))).toEqual([detailRequest("m2")]);
+    expect(f.view().historyOpen).toEqual({ id: "m2", detail: { state: "loading" } });
+    expect(run(f, 0, toggle("m1"))).toEqual([]);
+    expect(f.view().historyOpen).toEqual({ id: "m1", detail: { state: "ok", value: detail("m1") } });
+  });
+
+  test("F5: an error shows on the open match and is not kept: reopening fetches again", () => {
+    const f = onHistory();
+    const [req] = fetches(run(f, 0, toggle("m1")));
+    run(f, 0, failed(req, "Match not found"));
+    expect(f.view().historyOpen).toEqual({ id: "m1", detail: { state: "error", text: "Match not found" } });
+    run(f, 0, toggle("m1"));
+    expect(fetches(run(f, 0, toggle("m1")))).toEqual([detailRequest("m1")]);
+    expect(f.view().historyOpen).toEqual({ id: "m1", detail: { state: "loading" } });
+  });
+
+  test("F9: an answer for a closed match is cached for it, the open one untouched", () => {
+    const f = onHistory();
+    const [r1] = fetches(run(f, 0, toggle("m1")));
+    run(f, 0, toggle("m2"));
+    run(f, 0, ok(r1, "m1"));
+    expect(f.view().historyOpen).toEqual({ id: "m2", detail: { state: "loading" } });
+    expect(run(f, 0, toggle("m1"))).toEqual([]);
+    expect(f.view().historyOpen).toEqual({ id: "m1", detail: { state: "ok", value: detail("m1") } });
+  });
+
+  test("F12: an error for a closed match is dropped; opening it fetches again", () => {
+    const f = onHistory();
+    const [r1] = fetches(run(f, 0, toggle("m1")));
+    run(f, 0, toggle("m2"));
+    run(f, 0, failed(r1, "down"));
+    expect(f.view().historyOpen).toEqual({ id: "m2", detail: { state: "loading" } });
+    expect(fetches(run(f, 0, toggle("m1")))).toEqual([detailRequest("m1")]);
+  });
+
+  test("F14: the open match keeps its identity until what it shows changes", () => {
+    const f = onHistory();
+    const [r1] = fetches(run(f, 0, toggle("m1")));
+    const [r2] = fetches(run(f, 0, toggle("m2")));
+    const before = f.view().historyOpen;
+    expect(f.view().historyOpen).toBe(before);
+    run(f, 0, ok(r1, "m1"));
+    expect(f.view().historyOpen).toBe(before);
+    run(f, 0, ok(r2, "m2"));
+    expect(f.view().historyOpen).not.toBe(before);
+  });
+
   test("F11: closing a match while it loads and reopening it sends no second fetch", () => {
     const f = onHistory();
     const [req] = fetches(run(f, 0, toggle("m1")));
