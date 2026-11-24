@@ -38,7 +38,7 @@ import { fitGun, GUN_MODEL, gunMuzzle, toonifyGun } from "./guns";
 import { DEFAULT_THEME_ID, themeById, type BoardTheme } from "./theme";
 import { toonify } from "./toon";
 import { loadArenaModel } from "./arenaModel";
-import { Effects, type ImpactOn } from "./effects";
+import { Effects, type ImpactOn, type ImpactOptions } from "./effects";
 
 /** Square size in the chess-set model (metres), used to scale board and pieces to the arena. */
 const MODEL_SQUARE_SIZE = 0.0578880906;
@@ -465,9 +465,9 @@ export class GameScene {
     this.effects.flash({ type: "world", at: origin, dir }, weapon, now);
   }
 
-  /** Sparks and smoke where a shot ended (D9). */
-  impact(at: Vec3, dir: Vec3, on: ImpactOn, weapon: WeaponKind, now = performance.now()): void {
-    this.effects.impact(at, dir, on, weapon, now);
+  /** What a shot leaves where it ended, once its tracer gets there (plans gunfire-effects D9, bullet-effects D3–D7). */
+  impact(at: Vec3, dir: Vec3, on: ImpactOn, weapon: WeaponKind, opts: ImpactOptions = {}, now = performance.now()): void {
+    this.effects.impact(at, dir, on, weapon, now, opts);
   }
 
   /**

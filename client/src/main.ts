@@ -7,7 +7,8 @@ import { Controls } from "./input/controls";
 import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
 import { ClientMatch, type Effect } from "./game/clientMatch";
-import { ownTracerLength } from "./game/arena";
+import { ownTracerLength, surfaceAt } from "./game/arena";
+import { arrivalMs } from "./render/streak";
 import { aimDir, cameraSpaceToWorld, EYE_HEIGHT, shotgunPattern } from "./game/aim";
 import { advance } from "./game/fixedStep";
 import { abilityFromWire, frameFor, traitFor, type Trait } from "./game/movement";
@@ -484,14 +485,21 @@ function apply(effect: Effect): void {
     case "enemyFlash":
       scene.enemyFlash(effect.origin, effect.dir, effect.weapon);
       break;
-    case "impact":
+    case "impact": {
+      // It lands when its tracer gets there (plan bullet-effects D3): an enemy's tracer starts now; mine started at
+      // fire time, about a round trip ago (N1). Its surface comes from the arena (D5).
+      const arrival = arrivalMs(effect.length);
+      const delayMs = effect.mine ? Math.max(0, arrival - rttMs) : arrival;
+      const surface = effect.on.type === "world" ? surfaceAt(effect.origin, effect.dir, effect.length, duelBoxes, duelRamps) : null;
       scene.impact(
         effect.at,
         effect.dir,
         effect.on.type === "body" ? { type: "body", color: pieceColor(effect.on.side, themeById(settings.theme)) } : effect.on,
         effect.weapon,
+        { delayMs, surface },
       );
       break;
+    }
     case "toast":
       hud.showToast(effect.text);
       break;
