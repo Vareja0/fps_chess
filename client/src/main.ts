@@ -42,6 +42,7 @@ import {
 } from "./game/clientFlow";
 import { authenticate, logout, parseAuth, type Auth } from "./net/auth";
 import { fetchHistory, fetchMatchDetail } from "./net/history";
+import { ConnectionMeter } from "./game/connectionMeter";
 import { fetchProfile } from "./net/profile";
 
 const container = document.getElementById("app")!;
@@ -153,6 +154,9 @@ addEventListener("keydown", (e) => {
 });
 let serverTick = 0;
 let rttMs = 0;
+/** The **Connection indicator**'s reading (plan connection-indicator D10); reset on entering a match. */
+const meter = new ConnectionMeter();
+let wasInMatch = false;
 
 hud.onOverlayClick(() => controls.lock());
 /** The click-to-play overlay is only for first person (duels). */
@@ -290,6 +294,17 @@ function run(command: Command): void {
   }
 }
 
+/** The connection indicator in a match with the socket open, its warning as a toast (plan connection-indicator D1, D6, D10). */
+function showConnection(now: number, inDuel: boolean): void {
+  const inMatch = flow.view().stage === "inMatch";
+  if (inMatch && !wasInMatch) meter.reset(now);
+  wasInMatch = inMatch;
+  if (!inMatch || !conn.open) return hud.setConnection(null, false);
+  const reading = meter.read(now);
+  hud.setConnection(reading, inDuel);
+  if (reading.warning) hud.showToast(reading.warning);
+}
+
 /** Ask the endpoint a hub fetch names and hand the answer back (D6). */
 async function answer(request: FetchRequest): Promise<void> {
   const result =
@@ -402,6 +417,7 @@ conn.onMessage((msg) => {
     }
     case "pong":
       rttMs = performance.now() - msg.t;
+      meter.pong(rttMs, performance.now());
       return;
     case "error":
       console.warn("server:", msg.message);
@@ -603,6 +619,7 @@ function frame(now: number): void {
   hud.setDuelHud(view.duelHud);
   hud.setTrait(view.duelHud && duel ? traitHud(duel.trait, duel.motion.ability) : null);
   if (view.buttons !== shownButtons) hud.setButtons((shownButtons = view.buttons));
+  showConnection(now, view.duelHud !== null);
   hud.setStats({ tick: serverTick, rtt: `${rttMs.toFixed(0)}ms`, connected: conn.open ? "yes" : "no" });
   menu.tick(Date.now()); // the flow's clock (client-flow D3)
   requestAnimationFrame(frame);

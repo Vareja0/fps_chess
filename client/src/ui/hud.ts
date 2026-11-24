@@ -4,6 +4,7 @@ import type { PieceKind } from "../net/protocol";
 import type { PlayerCardView } from "../game/clientMatch";
 import { ammoText, bannerText, clockText, pieceGlyph, recordText, type DrawButtons, type DuelHudView, type TraitHudView } from "./text";
 import { TraitRow } from "./traitRow";
+import type { ConnectionReading } from "../game/connectionMeter";
 
 const TOAST_MS = 2000;
 /** How long "Confirm resign?" waits for the second click (plan D10). */
@@ -46,6 +47,10 @@ export class Hud {
   private gameoverRecord = byId("gameover-record");
   private playAgain = byId("play-again");
   private mainMenu = byId("gameover-menu");
+  private net = byId("net");
+  private netText = this.net.querySelector<HTMLElement>(".ms")!;
+  /** What the connection indicator last showed, so a frame without a change writes nothing (plan connection-indicator D10). */
+  private netShown = "";
 
   constructor() {
     this.outcome.addEventListener("click", (e) => {
@@ -307,6 +312,17 @@ export class Hud {
     clearTimeout(this.toastTimer);
     this.toast.textContent = text;
     this.toastTimer = window.setTimeout(() => (this.toast.textContent = ""), TOAST_MS);
+  }
+
+  /** The **Connection indicator** (plan connection-indicator D1, D2); `null` hides it. In a duel it sits above the health bar. */
+  setConnection(reading: ConnectionReading | null, inDuel: boolean): void {
+    const key = reading ? `${reading.tier}|${reading.bars}|${reading.text}|${inDuel}` : "hidden";
+    if (key === this.netShown) return;
+    this.netShown = key;
+    this.net.classList.toggle("hidden", reading === null);
+    if (!reading) return;
+    this.net.className = `tier-${reading.tier ?? "none"} bars-${reading.bars}${inDuel ? " duel" : ""}`;
+    this.netText.textContent = reading.text;
   }
 
   clearToast(): void {
