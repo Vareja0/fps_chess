@@ -210,7 +210,7 @@ describe("hub pages and late answers (F13–F18b)", () => {
   test("F14 Profile asks for the profile and 50 matches on one seq", () => {
     const f = booted({ auth: NEO });
     const [profile, graph] = fetches(run(f, 0, { type: "openPage", page: "profile" }));
-    expect([profile.half, profile.what, graph.half, graph.what, graph.limit, profile.seq === graph.seq]).toEqual([
+    expect([profile.half, profile.what, graph.half, graph.what, "limit" in graph && graph.limit, profile.seq === graph.seq]).toEqual([
       "profile", "profile", "graph", "history", 50, true,
     ]);
     run(f, 0, { type: "answered", request: graph, result: { ok: true, matches: [ENTRY] } });
@@ -548,5 +548,67 @@ describe("code review", () => {
     run(f, 0, duelDrop, { type: "socketOpen" }, started(), { type: "timer", id: "splash" });
     run(f, 0, chessDrop);
     expect([f.view().stage, f.view().gameOver]).toEqual(["rejoining", null]);
+  });
+});
+
+describe("duel detail on History (plan history-duels D4a, D8)", () => {
+  const M1 = { ...ENTRY, id: "m1" };
+  const M2 = { ...ENTRY, id: "m2" };
+  const detail = (id: string) => ({ ...ENTRY, id, duels: [] });
+  const toggle = (id: string): FlowEvent => ({ type: "toggleMatch", id });
+  /** Logged in, on History, its list (m1, m2) loaded; the page seq is 1. */
+  function onHistory(): ClientFlow {
+    const f = booted({ auth: NEO });
+    const [req] = fetches(run(f, 0, { type: "openPage", page: "history" }));
+    run(f, 0, { type: "answered", request: req, result: { ok: true, matches: [M1, M2] } });
+    return f;
+  }
+  const detailRequest = (id: string, seq = 1) => ({ page: "history", half: "detail", what: "detail", id, token: "tok-neo", seq });
+
+  test("F1: opening a match fetches its detail and shows it loading", () => {
+    const f = onHistory();
+    expect(fetches(run(f, 0, toggle("m1")))).toEqual([detailRequest("m1")]);
+    expect(f.view().historyOpen).toEqual({ id: "m1", detail: { state: "loading" } });
+  });
+
+  test("F3: clicking the open match closes it; reopening a cached one sends nothing", () => {
+    const f = onHistory();
+    const [req] = fetches(run(f, 0, toggle("m1")));
+    run(f, 0, { type: "answered", request: req, result: { ok: true, detail: detail("m1") } });
+    expect(run(f, 0, toggle("m1"))).toEqual([]);
+    expect(f.view().historyOpen).toBeNull();
+    expect(run(f, 0, toggle("m1"))).toEqual([]);
+    expect(f.view().historyOpen).toEqual({ id: "m1", detail: { state: "ok", value: detail("m1") } });
+  });
+
+  test("F10: ignored when logged out, off History, without a loaded list, or for an unknown id", () => {
+    const guest = booted();
+    expect(run(guest, 0, toggle("m1"))).toEqual([]);
+    expect(guest.view().historyOpen).toBeNull();
+
+    const loading = booted({ auth: NEO });
+    run(loading, 0, { type: "openPage", page: "history" });
+    expect(run(loading, 0, toggle("m1"))).toEqual([]);
+
+    const failed = booted({ auth: NEO });
+    const [req] = fetches(run(failed, 0, { type: "openPage", page: "history" }));
+    run(failed, 0, { type: "answered", request: req, result: { ok: false, expired: false, error: "down" } });
+    expect(run(failed, 0, toggle("m1"))).toEqual([]);
+
+    const f = onHistory();
+    expect(run(f, 0, toggle("m9"))).toEqual([]);
+    run(f, 0, { type: "openPage", page: "profile" });
+    expect(run(f, 0, toggle("m1"))).toEqual([]);
+    expect(f.view().historyOpen).toBeNull();
+  });
+
+  test("F11: closing a match while it loads and reopening it sends no second fetch", () => {
+    const f = onHistory();
+    const [req] = fetches(run(f, 0, toggle("m1")));
+    run(f, 0, toggle("m1"));
+    expect(run(f, 0, toggle("m1"))).toEqual([]);
+    expect(f.view().historyOpen).toEqual({ id: "m1", detail: { state: "loading" } });
+    run(f, 0, { type: "answered", request: req, result: { ok: true, detail: detail("m1") } });
+    expect(f.view().historyOpen).toEqual({ id: "m1", detail: { state: "ok", value: detail("m1") } });
   });
 });

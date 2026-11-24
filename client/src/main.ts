@@ -41,7 +41,7 @@ import {
   type TimerId,
 } from "./game/clientFlow";
 import { authenticate, logout, parseAuth, type Auth } from "./net/auth";
-import { fetchHistory } from "./net/history";
+import { fetchHistory, fetchMatchDetail } from "./net/history";
 import { fetchProfile } from "./net/profile";
 
 const container = document.getElementById("app")!;
@@ -293,7 +293,11 @@ function run(command: Command): void {
 /** Ask the endpoint a hub fetch names and hand the answer back (D6). */
 async function answer(request: FetchRequest): Promise<void> {
   const result =
-    request.what === "profile" ? await fetchProfile(request.token) : await fetchHistory(request.token, fetch, request.limit);
+    request.what === "detail"
+      ? await fetchMatchDetail(request.token, request.id)
+      : request.what === "profile"
+        ? await fetchProfile(request.token)
+        : await fetchHistory(request.token, fetch, request.limit);
   dispatch({ type: "answered", request, result });
 }
 

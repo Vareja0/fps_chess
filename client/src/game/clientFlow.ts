@@ -4,7 +4,7 @@
 // comes in as `now`, everything it wants done goes out as commands; the
 // adapter (`main.ts`) owns the socket, fetch, timers, storage and DOM.
 import type { Auth, AuthResult } from "../net/auth";
-import type { HistoryEntry, HistoryResult } from "../net/history";
+import type { HistoryEntry, HistoryResult, MatchDetail, MatchDetailResult } from "../net/history";
 import type { Profile, ProfileResult } from "../net/profile";
 import type { AccountSummary, ClientMessage, Color } from "../net/protocol";
 import { rejoinFailedText, sideName } from "../ui/text";
@@ -27,14 +27,13 @@ export interface Stored {
 }
 
 /** One hub fetch (D6): `half` decides where the answer goes, `what` which endpoint the adapter calls. */
-export interface FetchRequest {
-  page: Page;
-  half: HalfName;
-  what: "profile" | "history";
-  limit?: number;
-  token: string;
-  seq: number;
-}
+export type FetchRequest =
+  | { page: Page; half: HalfName; what: "profile" | "history"; limit?: number; token: string; seq: number }
+  /** One History match's duels (plan history-duels D4). */
+  | { page: "history"; half: "detail"; what: "detail"; id: string; token: string; seq: number };
+
+/** The History match shown open and its detail (plan history-duels D8). */
+export type OpenMatch = { id: string; detail: Half<MatchDetail> } | null;
 
 export interface FlowView {
   stage: Stage;
@@ -47,6 +46,7 @@ export interface FlowView {
   home: { stats: Half<Profile>; recent: Half<HistoryEntry[]> };
   profile: { profile: Half<Profile>; graph: Half<HistoryEntry[]> };
   history: Half<HistoryEntry[]>;
+  historyOpen: OpenMatch;
   queuedAt: number | null;
   searching: string;
   splash: string;
@@ -64,7 +64,8 @@ export type FlowEvent =
   | { type: "authAnswered"; result: AuthResult }
   | { type: "logout" }
   | { type: "openPage"; page: "menu" | "profile" | "history" | "howto" | "settings" }
-  | { type: "answered"; request: FetchRequest; result: HistoryResult | ProfileResult }
+  | { type: "answered"; request: FetchRequest; result: HistoryResult | ProfileResult | MatchDetailResult }
+  | { type: "toggleMatch"; id: string }
   | { type: "playAgain" }
   | { type: "mainMenu" }
   | { type: "socketOpen" }
@@ -118,6 +119,11 @@ export class ClientFlow {
   private profile: FlowView["profile"] = { profile: LOADING, graph: LOADING };
   private history: FlowView["history"] = LOADING;
   private seq: { [p in Page]: number } = { menu: 0, profile: 0, history: 0 };
+  /** History's match details this page visit: only in-flight (`loading`) and `ok` ones (plan history-duels D4a). */
+  private details = new Map<string, Half<MatchDetail>>();
+  private openId: string | null = null;
+  private openError: Half<MatchDetail> | null = null;
+  private historyOpen: OpenMatch = null;
   private out: Command[] = [];
 
   constructor(stored: Stored, suggestName: () => string = () => `player-${Math.floor(Math.random() * 1000)}`) {
@@ -199,6 +205,9 @@ export class ClientFlow {
       case "answered":
         this.answered(event.request, event.result);
         break;
+      case "toggleMatch":
+        this.toggleMatch(event.id);
+        break;
       case "matchStarted":
         // From the menu too: a Cancel racing the pairing loses, the join was accepted (code review).
         if (this.stage === "queued" || this.stage === "rejoining" || this.stage === "menu") this.matchStarted(event, now);
@@ -249,6 +258,7 @@ export class ClientFlow {
       home: this.home,
       profile: this.profile,
       history: this.history,
+      historyOpen: this.historyOpen,
       queuedAt: this.stage === "queued" ? this.queuedAt : null,
       searching: timeControlLabel(this.timeControl),
       splash: this.splash,
@@ -361,7 +371,7 @@ export class ClientFlow {
    * A hub answer (D7): only the login that asked may act on it; it renders
    * only as its page's latest open while that page shows; a 401 logs out.
    */
-  private answered(request: FetchRequest, result: HistoryResult | ProfileResult): void {
+  private answered(request: FetchRequest, result: HistoryResult | ProfileResult | MatchDetailResult): void {
     if (!this.auth || request.token !== this.auth.token) return;
     const current = request.seq === this.seq[request.page] && this.stage === "menu" && this.screen === request.page;
     if (!result.ok && result.expired) {
@@ -372,6 +382,7 @@ export class ClientFlow {
       return;
     }
     if (!current) return;
+    if (request.half === "detail") return this.detailAnswered(request.id, result as MatchDetailResult);
     const half = <T>(value: () => T): Half<T> => (result.ok ? { state: "ok", value: value() } : { state: "error", text: (result as { error: string }).error });
     const matches = () => (result as { matches: HistoryEntry[] }).matches;
     const profile = () => (result as { profile: Profile }).profile;
@@ -393,6 +404,46 @@ export class ClientFlow {
         break;
     }
     if (result.ok && (request.half === "stats" || request.half === "profile")) this.cacheProfile(profile());
+  }
+
+  /**
+   * Open or close one History match (plan history-duels D4a): only a match of
+   * the loaded list, on History; a match with no detail cached or in flight
+   * is fetched.
+   */
+  private toggleMatch(id: string): void {
+    if (!this.auth || this.stage !== "menu" || this.screen !== "history") return;
+    if (this.history.state !== "ok" || !this.history.value.some((m) => m.id === id)) return;
+    this.openError = null;
+    if (this.openId === id) {
+      this.openId = null;
+      return this.refreshOpen();
+    }
+    this.openId = id;
+    if (!this.details.has(id)) {
+      this.details.set(id, LOADING);
+      const request: FetchRequest = { page: "history", half: "detail", what: "detail", id, token: this.auth.token, seq: this.seq.history };
+      this.out.push({ type: "fetch", request });
+    }
+    this.refreshOpen();
+  }
+
+  /** A current detail answer: cached when ok; an error shows only on its open match and is not kept (D4a, D5). */
+  private detailAnswered(id: string, result: MatchDetailResult): void {
+    if (result.ok) this.details.set(id, { state: "ok", value: result.detail });
+    else {
+      this.details.delete(id);
+      if (this.openId === id) this.openError = { state: "error", text: (result as { error: string }).error };
+    }
+    this.refreshOpen();
+  }
+
+  /** The view's open match, a new object only when what it shows changed (D8). */
+  private refreshOpen(): void {
+    const detail = this.openId === null ? null : (this.openError ?? this.details.get(this.openId) ?? LOADING);
+    const open = this.historyOpen;
+    if (detail === null) this.historyOpen = null;
+    else if (!open || open.id !== this.openId || open.detail !== detail) this.historyOpen = { id: this.openId!, detail };
   }
 
   /** A fresh profile refreshes the cached summary when any of its fields changed (D11, plan glicko-ratings D6). */
