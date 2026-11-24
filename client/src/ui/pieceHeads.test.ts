@@ -51,19 +51,27 @@ function inside(p: Pt, poly: Pt[]): boolean {
   return n;
 }
 
-describe("the knight's head (plan preview-knight D1)", () => {
-  const top = -39;
+describe("the knight (plan preview-knight D1)", () => {
+  const top = -39; // ignored: the knight is its whole body
   const right = points(headPath("knight", top, 1));
 
-  test("P2: a horse head looking right, within the piece's width", () => {
-    for (const [x] of right) expect(Math.abs(x)).toBeLessThanOrEqual(11);
-    const height = top - Math.min(...right.map(([, y]) => y));
-    expect(height).toBeGreaterThanOrEqual(22);
-    expect(height).toBeLessThanOrEqual(30);
-    const ear = right.reduce((a, b) => (b[1] < a[1] ? b : a));
+  test("P2: the chess set's knight from the side, looking right, standing on the base", () => {
+    for (const [x, y] of right) {
+      expect(Math.abs(x)).toBeLessThanOrEqual(18);
+      expect(y).toBeLessThanOrEqual(-4);
+    }
+    expect(Math.min(...right.map(([, y]) => y))).toBe(-49); // as tall as the piece
+    const bottom = right.filter(([, y]) => y > -6);
+    for (const [x] of bottom) expect(Math.abs(x)).toBeLessThanOrEqual(13); // on the base's rim
     const muzzle = right.reduce((a, b) => (b[0] > a[0] ? b : a));
-    expect(ear[0]).toBeLessThanOrEqual(2);
-    expect(muzzle[1] - ear[1]).toBeGreaterThanOrEqual(10);
+    const nape = right.reduce((a, b) => (b[0] < a[0] ? b : a));
+    expect(muzzle[0]).toBeGreaterThanOrEqual(15);
+    expect(muzzle[1]).toBeGreaterThan(-34);
+    expect(muzzle[1]).toBeLessThan(-22);
+    expect(nape[0]).toBeLessThanOrEqual(-13);
+    // The notch under the jaw: below the muzzle the outline comes back in.
+    const jaw = right.filter(([, y]) => y > muzzle[1] && y < muzzle[1] + 8);
+    expect(Math.min(...jaw.map(([x]) => x))).toBeLessThan(muzzle[0] - 8);
   });
 
   test("P3: facing -1 mirrors it", () => {
@@ -83,7 +91,8 @@ describe("the knight's head (plan preview-knight D1)", () => {
 
   test("P5: the eye is inside the head, both ways", () => {
     const left = points(headPath("knight", top, -1));
-    expect(inside([KNIGHT_EYE.x, top + KNIGHT_EYE.dy], right)).toBe(true);
-    expect(inside([-KNIGHT_EYE.x, top + KNIGHT_EYE.dy], left)).toBe(true);
+    expect(inside([KNIGHT_EYE.x, KNIGHT_EYE.y], right)).toBe(true);
+    expect(inside([-KNIGHT_EYE.x, KNIGHT_EYE.y], left)).toBe(true);
+    expect(KNIGHT_EYE.y).toBeLessThan(-34); // above the muzzle: in the head
   });
 });

@@ -41,15 +41,20 @@ function pieceSvg(p: PreviewPiece, fill: string): SVGGElement {
   body.append(
     svgEl("path", { d: "M-13 -3Q-15 2 -12 4Q0 10 12 4Q15 2 13 -3Z" }),
     svgEl("ellipse", { cy: -3, rx: 13, ry: 5 }),
-    svgEl("path", { d: `M-9 -6Q-3 ${-h * 0.5} -5 ${-h + 10}H5Q3 ${-h * 0.5} 9 -6Q0 -2 -9 -6Z` }),
-    svgEl("ellipse", { cy: -h + 10, rx: p.kind === "pawn" ? 7 : 9, ry: 3 }),
   );
+  // The knight has no stem or collar: its traced body stands on the base.
+  if (p.kind !== "knight") {
+    body.append(
+      svgEl("path", { d: `M-9 -6Q-3 ${-h * 0.5} -5 ${-h + 10}H5Q3 ${-h * 0.5} 9 -6Q0 -2 -9 -6Z` }),
+      svgEl("ellipse", { cy: -h + 10, rx: p.kind === "pawn" ? 7 : 9, ry: 3 }),
+    );
+  }
   const top = -h + 10;
   body.append(svgEl("path", { d: headPath(p.kind, top, p.facing) }));
   if (p.kind === "knight") {
     // The group's stroke would ring the eye: none (plan preview-knight D4).
     body.append(
-      svgEl("circle", { cx: KNIGHT_EYE.x * p.facing, cy: top + KNIGHT_EYE.dy, r: KNIGHT_EYE.r, fill: LINE, stroke: "none" }),
+      svgEl("circle", { cx: KNIGHT_EYE.x * p.facing, cy: KNIGHT_EYE.y, r: KNIGHT_EYE.r, fill: LINE, stroke: "none" }),
     );
   }
   g.append(body);
