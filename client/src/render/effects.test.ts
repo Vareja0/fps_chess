@@ -336,17 +336,33 @@ describe("Effects impacts (plan gunfire-effects D9–D11)", () => {
     expect(visibleNamed(fx, "puff")).toHaveLength(1);
   });
 
-  test("E10: a body impact throws sparks in the piece's colour and no smoke", () => {
+  test("E5: a body hit draws a hit burst in the piece's colour, no sparks, smoke or mark, and flashes the body for 80 ms", () => {
     const fx = effects();
-    fx.impact(at, dir, { type: "body", color: 0x6e2a3a }, "assault_rifle", 0);
-    fx.update(0, cameraAt([5, 3, 2]));
-    const sparks = visibleNamed(fx, "spark");
-    expect(sparks).toHaveLength(7);
-    for (const s of sparks) {
-      const face = mesh(s, "face").material as THREE.MeshBasicMaterial;
-      expect(face.color.getHex()).toBe(0x6e2a3a);
-    }
+    const cam = cameraAt([5, 3, 2]);
+    fx.impact(at, dir, { type: "body", color: 0x6e2a3a }, "assault_rifle", 0, { delayMs: 0, surface: { kind: "box", normal: [0, 0, 1] } });
+    fx.update(10, cam);
+    const bursts = visibleNamed(fx, "burst");
+    expect(bursts).toHaveLength(1);
+    expect((mesh(bursts[0], "face").material as THREE.MeshBasicMaterial).color.getHex()).toBe(0x6e2a3a);
+    expect((mesh(bursts[0], "ink").material as THREE.MeshBasicMaterial).color.getHex()).toBe(EFFECTS.flashCore);
+    expect(bursts[0].position.distanceTo(new THREE.Vector3(...at))).toBeLessThan(1e-9);
+    expect(visibleNamed(fx, "spark")).toHaveLength(0);
     expect(visibleNamed(fx, "puff")).toHaveLength(0);
+    expect(visibleNamed(fx, "mark")).toHaveLength(0);
+    expect(fx.bodyFlashing(10)).toBe(true);
+    expect(fx.bodyFlashing(79)).toBe(true);
+    expect(fx.bodyFlashing(81)).toBe(false);
+    fx.update(151, cam);
+    expect(visibleNamed(fx, "burst")).toHaveLength(0);
+  });
+
+  test("E5: a delayed body hit flashes only once its tracer arrives", () => {
+    const fx = effects();
+    fx.impact(at, dir, { type: "body", color: 0x6e2a3a }, "pistol", 0, { delayMs: 100 });
+    expect(fx.bodyFlashing(50)).toBe(false);
+    expect(fx.bodyFlashing(120)).toBe(true);
+    fx.clear();
+    expect(fx.bodyFlashing(120)).toBe(false);
   });
 
   test("E11: an item past its time is free again even if no frame ran", () => {

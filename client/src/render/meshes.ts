@@ -46,6 +46,28 @@ export function noOutline<M extends THREE.Material>(m: M): M {
   return m;
 }
 
+/**
+ * Draw `root`'s outlined meshes in `white` (`on`) or put their own materials
+ * back (`!on`): the opponent's body flash on a hit (plan bullet-effects D8).
+ * Meshes tagged `noOutline` (glows, discs) are left alone; the original is kept
+ * in `userData` and never overwritten by the white.
+ */
+export function flashMeshes(root: THREE.Object3D, on: boolean, white: THREE.Material): void {
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    if (on) {
+      if (o.material === white) return;
+      const m = o.material as THREE.Material;
+      if (Array.isArray(o.material) || m.userData.outlineParameters?.visible === false) return;
+      o.userData.flashOriginal = m;
+      o.material = white;
+    } else if (o.userData.flashOriginal) {
+      o.material = o.userData.flashOriginal;
+      delete o.userData.flashOriginal;
+    }
+  });
+}
+
 /** A side's piece colour in the **Board theme** (plan board-themes D7). */
 export function pieceColor(side: Color, theme: BoardTheme): number {
   return side === "white" ? theme.whitePiece : theme.blackPiece;

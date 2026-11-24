@@ -9,6 +9,8 @@ import {
   buildBoard,
   applyBodyPose,
   duelBody,
+  flashMeshes,
+  noOutline,
   kickOffset,
   pieceColor,
   recolorBoard,
@@ -573,5 +575,24 @@ describe("the 3D world in a theme (plan board-themes W3–W6)", () => {
     expect([at((a, b) => a > b), at((a, b) => a < b)]).toEqual([green.world.skyTop, green.world.skyHorizon]);
     paintSky(sky, forest);
     expect([at((a, b) => a > b), at((a, b) => a < b)]).toEqual([forest.world.skyTop, forest.world.skyHorizon]);
+  });
+});
+
+describe("flashMeshes: the body flash (plan bullet-effects D8, E5b)", () => {
+  test("swaps outlined meshes to the white material and back; noOutline meshes are left alone", () => {
+    const white = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const own = new THREE.MeshToonMaterial({ color: 0x123456 });
+    const plain = noOutline(new THREE.MeshBasicMaterial({ color: 0x654321 }));
+    const a = new THREE.Mesh(new THREE.BoxGeometry(), own);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(), plain);
+    const root = new THREE.Group().add(a, b);
+    flashMeshes(root, true, white);
+    expect(a.material).toBe(white);
+    expect(b.material).toBe(plain);
+    flashMeshes(root, true, white); // twice: the original is kept, not the white
+    flashMeshes(root, false, white);
+    expect(a.material).toBe(own);
+    expect(b.material).toBe(plain);
+    expect(white.userData.outlineParameters).toBeUndefined(); // the flash keeps the outline
   });
 });

@@ -26,6 +26,7 @@ import {
   recolorPiece,
   applyBodyPose,
   duelBody,
+  flashMeshes,
   kickOffset,
   reloadPose,
   weaponMesh,
@@ -39,6 +40,9 @@ import { DEFAULT_THEME_ID, themeById, type BoardTheme } from "./theme";
 import { toonify } from "./toon";
 import { loadArenaModel } from "./arenaModel";
 import { Effects, type ImpactOn, type ImpactOptions } from "./effects";
+
+/** The opponent's body is drawn in this while it flashes on a hit (plan bullet-effects D8); outlined like the body. */
+const BODY_FLASH_WHITE = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
 /** Square size in the chess-set model (metres), used to scale board and pieces to the arena. */
 const MODEL_SQUARE_SIZE = 0.0578880906;
@@ -130,6 +134,9 @@ export class GameScene {
   private muzzleLocal: Vec3 = [0, 0, -0.1];
   /** Fitted, toon-coloured gun models by weapon, loaded once. */
   private guns = new Map<WeaponKind, Promise<THREE.Object3D | null>>();
+  /** The body flash last applied, and to how many bodies (plan bullet-effects D8). */
+  private bodyFlashed = false;
+  private flashedBodies = 0;
   /** The piece the opponent duels as; its body is drawn as that piece. */
   private opponent: Piece = { color: "white", kind: "pawn" };
 
@@ -532,6 +539,13 @@ export class GameScene {
     this.weapon.position.y = WEAPON_POS.y + pose.y;
     this.weapon.rotation.set(pose.pitch, 0, pose.roll);
     this.effects.update(now, this.camera);
+    // The opponent's body flashes white on a hit (plan bullet-effects D8); only on a change, or a body built since.
+    const flashing = this.effects.bodyFlashing(now);
+    if (flashing !== this.bodyFlashed || (flashing && this.meshes.size !== this.flashedBodies)) {
+      for (const body of this.meshes.values()) flashMeshes(body, flashing, BODY_FLASH_WHITE);
+      this.bodyFlashed = flashing;
+      this.flashedBodies = this.meshes.size;
+    }
     this.outline.render(this.scene, this.camera);
   }
 

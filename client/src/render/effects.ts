@@ -190,6 +190,12 @@ const CHIP_POOL = 64;
 /** A floor hit's dirt kick (D7): radius (m) and rise (m/s). */
 const DIRT_RADIUS = [0.1, 0.14];
 const DIRT_RISE = 0.6;
+/** The hit burst (D8): radius (m), pop-in and life (ms); the body flash's length (ms). */
+const BURST_RADIUS = 0.25;
+const BURST_POP_MS = 40;
+const BURST_MS = 150;
+const BURST_POOL = 8;
+const BODY_FLASH_MS = 80;
 /** A mark lies this far off its surface, m. */
 const MARK_LIFT = 0.005;
 const MARK_POOL = 64;
@@ -243,6 +249,8 @@ export interface ImpactOptions {
   surface?: Surface | null;
 }
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
+/** An impact's scratch vectors (bullet-effects D10). */
+const hit = { point: new THREE.Vector3(), back: new THREE.Vector3(), u: new THREE.Vector3(), v: new THREE.Vector3(), offset: new THREE.Vector3(), near: new THREE.Vector3() };
 
 /** What an impact struck: the arena (sparks and smoke) or a duelist (sparks in its colour; D9). */
 export type ImpactOn = { type: "world" } | { type: "body"; color: number };
@@ -274,6 +282,23 @@ function starGeometry(): THREE.BufferGeometry {
 const STAR = starGeometry();
 const STAR_INK = starGeometry().scale(SPARK_INK, SPARK_INK, 1);
 const PUFF_GEOMETRY = new THREE.IcosahedronGeometry(1, 1);
+/** The hit burst: a flat 8-point star of radius 1 and its light rim (bullet-effects D8, N6). */
+const BURST = (() => {
+  const g = new THREE.BufferGeometry();
+  const pos: number[] = [0, 0, 0];
+  for (let i = 0; i < 16; i++) {
+    const a = (Math.PI * i) / 8;
+    const r = i % 2 === 0 ? 1 : 0.45;
+    pos.push(r * Math.cos(a), r * Math.sin(a), 0);
+  }
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  const index: number[] = [];
+  for (let i = 0; i < 16; i++) index.push(0, 1 + i, 1 + ((i + 1) % 16));
+  g.setIndex(index);
+  return g;
+})();
+const BURST_INK = BURST.clone().scale(SPARK_INK, SPARK_INK, 1);
+const BURST_RIM_MATERIAL = basic(EFFECTS.flashCore);
 /** A stone chip: a flat, uneven triangle of size ~1, and its ink outline. */
 const SHARD = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([0, 0.6, 0, -0.5, -0.35, 0, 0.45, -0.45, 0], 3));
 const SHARD_INK = SHARD.clone().scale(SPARK_INK, SPARK_INK, 1);
@@ -317,6 +342,9 @@ interface Tracer extends Timed {
   length: number;
   /** This gun's tracer length and width (D2). */
   look: { length: number; width: number };
+}
+interface Burst extends Timed {
+  face: THREE.Mesh;
 }
 interface Chip extends Timed {
   from: THREE.Vector3;
@@ -416,6 +444,9 @@ export class Effects {
   private puffs: Puff[] = [];
   private marks: Mark[] = [];
   private chips: Chip[] = [];
+  private bursts: Burst[] = [];
+  /** When the latest body flash starts (bullet-effects D8). */
+  private flashAt = -Infinity;
   /** Which foot the next footstep puff is beside: 1 or −1. */
   private foot = 1;
 
@@ -456,6 +487,14 @@ export class Effects {
       face.name = "face";
       const obj = hidden(new THREE.Group().add(layer(new THREE.Mesh(STAR_INK, MATERIALS.ink), "ink"), face), "spark");
       this.sparks.push({ obj, face, start: -Infinity, live: false, lifeMs: IMPACT_MS, from: new THREE.Vector3(), vel: new THREE.Vector3() });
+    }
+    for (let i = 0; i < BURST_POOL; i++) {
+      const face = layer(new THREE.Mesh(BURST, sparkMaterial(EFFECTS.spark)), "outer");
+      face.name = "face";
+      const ink = layer(new THREE.Mesh(BURST_INK, BURST_RIM_MATERIAL), "ink");
+      ink.name = "ink";
+      const obj = hidden(new THREE.Group().add(ink, face), "burst");
+      this.bursts.push({ obj, face, start: -Infinity, live: false, lifeMs: BURST_MS });
     }
     for (let i = 0; i < CHIP_POOL; i++) {
       const face = layer(new THREE.Mesh(SHARD, CHIP_MATERIAL), "outer");
@@ -502,13 +541,23 @@ export class Effects {
    */
   impact(at: Vec3, dir: Vec3, on: ImpactOn, weapon: WeaponKind, now: number, opts: ImpactOptions = {}): void {
     const start = now + Math.max(0, opts.delayMs ?? 0);
-    if (on.type === "world" && opts.surface) this.mark(at, opts.surface.normal, MARK_SIZE[weapon], now, start);
-    const point = new THREE.Vector3(...at);
-    const back = new THREE.Vector3(...dir).normalize().negate();
+    if (on.type === "body") {
+      // A hit burst in the piece's colour and the body flash, instead of sparks (bullet-effects D8).
+      const b = take(this.bursts, now, start);
+      b.face.material = sparkMaterial(on.color);
+      b.obj.position.set(...at);
+      b.obj.scale.setScalar(0);
+      this.flashAt = start;
+      return;
+    }
+    if (opts.surface) this.mark(at, opts.surface.normal, MARK_SIZE[weapon], now, start);
+    // Scratch vectors, no allocation per shot (bullet-effects D10).
+    const point = hit.point.set(...at);
+    const back = hit.back.set(...dir).normalize().negate();
     // Two axes square to `back`, for the cone.
-    const u = new THREE.Vector3(Math.abs(back.y) < 0.9 ? 0 : 1, Math.abs(back.y) < 0.9 ? 1 : 0, 0).cross(back).normalize();
-    const v = new THREE.Vector3().crossVectors(back, u);
-    const material = sparkMaterial(on.type === "body" ? on.color : EFFECTS.spark);
+    const u = hit.u.set(Math.abs(back.y) < 0.9 ? 0 : 1, Math.abs(back.y) < 0.9 ? 1 : 0, 0).cross(back).normalize();
+    const v = hit.v.crossVectors(back, u);
+    const material = sparkMaterial(EFFECTS.spark);
     for (let i = 0; i < SPARKS[weapon]; i++) {
       const s = take(this.sparks, now, start);
       s.face.material = material;
@@ -525,7 +574,6 @@ export class Effects {
       s.from.copy(point);
       s.obj.position.copy(point);
     }
-    if (on.type !== "world") return;
     const surface = opts.surface ?? null;
     if (surface?.kind === "floor") {
       // The floor: a dirt kick, no smoke (D7, N4).
@@ -569,9 +617,9 @@ export class Effects {
 
   /** A random point within `spread` of `at`. */
   private near(at: THREE.Vector3, spread: number): THREE.Vector3 {
-    const d = new THREE.Vector3(this.rand() * 2 - 1, this.rand() * 2 - 1, this.rand() * 2 - 1);
+    const d = hit.offset.set(this.rand() * 2 - 1, this.rand() * 2 - 1, this.rand() * 2 - 1);
     if (d.lengthSq() > 1) d.normalize();
-    return at.clone().addScaledVector(d, spread);
+    return hit.near.copy(at).addScaledVector(d, spread); // copied by the puff
   }
 
   /** One smoke or dust ball from the pool (D5): its colour, start, drift, swell and life are its own. */
@@ -635,13 +683,19 @@ export class Effects {
     for (const mat of m.materials) mat.opacity = 1;
   }
 
+  /** The opponent's body is flashing white at `now` (bullet-effects D8). */
+  bodyFlashing(now: number): boolean {
+    return now >= this.flashAt && now - this.flashAt < BODY_FLASH_MS;
+  }
+
   /** Hide every effect (leaving a duel). */
   clear(): void {
     for (const f of this.flashes) {
       f.live = false;
       f.root.visible = false;
     }
-    for (const x of [...this.tracers, ...this.sparks, ...this.puffs, ...this.marks, ...this.chips]) {
+    this.flashAt = -Infinity;
+    for (const x of [...this.tracers, ...this.sparks, ...this.puffs, ...this.marks, ...this.chips, ...this.bursts]) {
       x.live = false;
       x.obj.visible = false;
     }
@@ -710,6 +764,13 @@ export class Effects {
       s.obj.position.y -= 0.5 * GRAVITY * sec * sec;
       s.obj.lookAt(cam);
       s.obj.scale.setScalar(SPARK_SIZE * (1 - (sec * 1000) / IMPACT_MS));
+    }
+    for (const b of this.bursts) {
+      if (!alive(b, now) || !started(b, now)) continue;
+      const age = now - b.start;
+      const grow = age < BURST_POP_MS ? age / BURST_POP_MS : 1 - (age - BURST_POP_MS) / (BURST_MS - BURST_POP_MS);
+      b.obj.scale.setScalar(BURST_RADIUS * Math.max(0, grow));
+      b.obj.lookAt(cam);
     }
     for (const c of this.chips) {
       if (!alive(c, now) || !started(c, now)) continue;
