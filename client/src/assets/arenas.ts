@@ -13,3 +13,21 @@ export const loadArena: (name: string) => Promise<THREE.Object3D> = cached(async
   if (!path) throw new Error(`no arena model for ${JSON.stringify(name)}`);
   return mergeByMaterial((await loadModel(path)).scene);
 });
+
+/** The arena pool: the kit arenas that ship (plan render-performance D5; `shared::arena::pool()` is tested against it). */
+export { default as ARENA_POOL } from "../../assets-src/arenas/pool.json";
+
+/**
+ * Load `names` one after another in the background, each waited for before
+ * the next (no burst of downloads); a failure is warned and skipped, and
+ * `load` retries it when the duel asks (plan render-performance D6).
+ */
+export async function prefetchArenas(names: readonly string[], load: (name: string) => Promise<unknown>): Promise<void> {
+  for (const name of names) {
+    try {
+      await load(name);
+    } catch (e) {
+      console.warn(`prefetching arena ${name} failed; its duel will try again`, e);
+    }
+  }
+}

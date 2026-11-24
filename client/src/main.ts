@@ -8,6 +8,7 @@ import { ClientMatch, type Effect } from "./game/clientMatch";
 import { advance } from "./game/fixedStep";
 import { abilityFromWire, frameFor } from "./game/movement";
 import { FirstPerson, impactTiming } from "./game/firstPerson";
+import { ARENA_POOL, loadArena, prefetchArenas } from "./assets/arenas";
 import { diffMoves } from "./game/boardDiff";
 import { kingSquare } from "./game/board";
 import {
@@ -412,6 +413,9 @@ function apply(effect: Effect): void {
   audio.playAll(director.effects([effect]));
   switch (effect.type) {
     case "matchStarted":
+      // The pool's arena models download (and merge) in the background, so a duel finds
+      // its arena ready; repeats are cache hits (plan render-performance D6).
+      void prefetchArenas(ARENA_POOL, loadArena);
       // The splash, the rejoin token and the board view are the flow's (client-flow D13).
       dispatch({
         type: "matchStarted",
