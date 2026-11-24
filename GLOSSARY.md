@@ -39,7 +39,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Pull**: one trigger pull by a duelist: uses one round of the magazine and releases one shot (several for the shotgun). Decided per input frame. _Avoid:_ shot (a pull may release several).
 - **Shot**: one bullet or shotgun pellet fired, decided by the server. _Avoid:_ bullet (a shotgun fires several shots at once).
 - **Hit**: a shot that struck the opponent and dealt damage.
-- **Hitbox**: the shape a shot must enter to hit a duelist; it follows the duelist's piece (thin bishop, wide rook), unlike the uniform body used for movement. _Avoid:_ hurtbox, collider.
+- **Hitbox**: the shape a shot must enter to hit a duelist; it follows the duelist's piece (thin bishop, wide rook, a knight longer front to back than side to side) and turns with the duelist's facing, unlike the uniform body used for movement. _Avoid:_ hurtbox, collider.
 - **Trait**: the one movement ability a piece has in duels (e.g. knight double jump). _Avoid:_ skill, power.
 - **Cooldown**: the wait after using a trait before it can be used again. _Avoid:_ recharge.
 - **King capture**: taking an exposed king; wins the game instantly, no duel.
