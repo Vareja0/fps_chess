@@ -40,6 +40,7 @@ import { fitGun, GUN_MODEL, gunMuzzle, toonifyGun } from "./guns";
 import { DEFAULT_THEME_ID, themeById, type BoardTheme } from "./theme";
 import { toonify } from "./toon";
 import { loadArenaModel } from "./arenaModel";
+import { loadArena } from "../assets/arenas";
 import { Effects, type ImpactOn, type ImpactOptions } from "./effects";
 import { hitboxFor, hitboxOutline } from "./hitboxOutline";
 import { renderQuality } from "./quality";
@@ -276,7 +277,7 @@ export class GameScene {
     const name = arena.name;
     this.arenaName = name;
     this.replaceArena(buildArena(arena, this.theme));
-    void loadArenaModel(name, this.theme, loadModel, () => this.arenaName === name).then((model) => {
+    void loadArenaModel(name, this.theme, loadArena, () => this.arenaName === name).then((model) => {
       if (model) this.replaceArena(model);
     });
   }
