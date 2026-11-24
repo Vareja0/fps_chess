@@ -327,6 +327,7 @@ export class ClientFlow {
   }
 
   private setAuth(next: Auth | null): void {
+    if (next?.token !== this.auth?.token) this.closeMatches();
     this.auth = next;
     this.persist("auth", next ? JSON.stringify(next) : null);
   }
@@ -359,6 +360,7 @@ export class ClientFlow {
     const seq = ++this.seq[page];
     if (page === "history") {
       this.history = LOADING;
+      this.closeMatches();
       this.fetch({ page, half: "list", what: "history", token, seq });
     } else {
       this.profile = { profile: LOADING, graph: LOADING };
@@ -436,6 +438,14 @@ export class ClientFlow {
       if (this.openId === id) this.openError = { state: "error", text: (result as { error: string }).error };
     }
     this.refreshOpen();
+  }
+
+  /** A new History visit or login forgets every match detail (plan history-duels D4a). */
+  private closeMatches(): void {
+    this.details.clear();
+    this.openId = null;
+    this.openError = null;
+    this.historyOpen = null;
   }
 
   /** The view's open match, a new object only when what it shows changed (D8). */

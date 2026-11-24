@@ -664,6 +664,57 @@ describe("duel detail on History (plan history-duels D4a, D8)", () => {
     expect(f.view().historyOpen).not.toBe(before);
   });
 
+  test("F6: reopening History drops a late answer, closes the match and clears the cache", () => {
+    const f = onHistory();
+    const [r1] = fetches(run(f, 0, toggle("m1")));
+    run(f, 0, ok(r1, "m1"));
+    const [r2] = fetches(run(f, 0, toggle("m2")));
+    const [list] = fetches(run(f, 0, { type: "openPage", page: "history" }));
+    expect(f.view().historyOpen).toBeNull();
+    run(f, 0, ok(r2, "m2"));
+    run(f, 0, { type: "answered", request: list, result: { ok: true, matches: [M1, M2] } });
+    expect(f.view().historyOpen).toBeNull();
+    expect(fetches(run(f, 0, toggle("m1")))).toEqual([detailRequest("m1", 2)]);
+    expect(fetches(run(f, 0, toggle("m2")))).toEqual([detailRequest("m2", 2)]);
+  });
+
+  test("F7: an answer arriving on another page is dropped", () => {
+    const f = onHistory();
+    const [r1] = fetches(run(f, 0, toggle("m1")));
+    run(f, 0, { type: "openPage", page: "profile" });
+    run(f, 0, ok(r1, "m1"));
+    const [list] = fetches(run(f, 0, { type: "openPage", page: "history" }));
+    run(f, 0, { type: "answered", request: list, result: { ok: true, matches: [M1, M2] } });
+    expect(fetches(run(f, 0, toggle("m1")))).toEqual([detailRequest("m1", 2)]);
+  });
+
+  test("F8: a 401 on a detail logs out like a list 401, current or not", () => {
+    const f = onHistory();
+    const [req] = fetches(run(f, 0, toggle("m1")));
+    expect(run(f, 0, { type: "answered", request: req, result: EXPIRED })).toEqual([{ type: "persist", key: "auth", value: null }]);
+    expect([f.view().screen, f.view().account, f.view().note]).toEqual(["menu", null, "Login expired — play as guest"]);
+
+    const settings = onHistory();
+    const [late] = fetches(run(settings, 0, toggle("m1")));
+    run(settings, 0, { type: "openPage", page: "settings" });
+    expect(run(settings, 0, { type: "answered", request: late, result: EXPIRED })).toEqual([{ type: "persist", key: "auth", value: null }]);
+    expect([settings.view().screen, settings.view().account]).toEqual(["settings", null]);
+  });
+
+  test("F13: logging out and in again leaves no open match and no cached detail", () => {
+    const f = onHistory();
+    const [r1] = fetches(run(f, 0, toggle("m1")));
+    run(f, 0, ok(r1, "m1"));
+    run(f, 0, { type: "logout" });
+    expect(f.view().historyOpen).toBeNull();
+    run(f, 0, { type: "authAnswered", result: { ok: true, auth: NEO } });
+    expect(f.view().historyOpen).toBeNull();
+    const [list] = fetches(run(f, 0, { type: "openPage", page: "history" }));
+    run(f, 0, { type: "answered", request: list, result: { ok: true, matches: [M1, M2] } });
+    expect(f.view().historyOpen).toBeNull();
+    expect(fetches(run(f, 0, toggle("m1")))).toEqual([detailRequest("m1", 2)]);
+  });
+
   test("F11: closing a match while it loads and reopening it sends no second fetch", () => {
     const f = onHistory();
     const [req] = fetches(run(f, 0, toggle("m1")));
