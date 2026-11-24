@@ -9,8 +9,13 @@ import { cached } from "./cache";
 
 const BASE = ((import.meta.env.VITE_ASSETS_URL as string | undefined) ?? "/models").replace(/\/$/, "");
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+/** Download and parse a glTF by path relative to the asset base, uncached. */
+export function fetchModel(path: string): Promise<GLTF> {
+  return loader.loadAsync(`${BASE}/${path}`);
+}
+
 /**
  * Load (once) a glTF by path relative to the asset base, e.g. "pieces/knight.glb".
  * A failed load is retried on the next call (plan render-performance D6).
  */
-export const loadModel: (path: string) => Promise<GLTF> = cached((path: string) => loader.loadAsync(`${BASE}/${path}`));
+export const loadModel: (path: string) => Promise<GLTF> = cached(fetchModel);

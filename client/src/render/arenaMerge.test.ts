@@ -117,3 +117,35 @@ describe("mergeByMaterial", () => {
     expect(face.dot(normal)).toBeCloseTo(1, 6);
   });
 });
+
+describe("mergeByMaterial: transforms and meshopt-style attributes (code review)", () => {
+  const A = new THREE.MeshStandardMaterial({ name: "stone" });
+
+  test("A6: normals go through the normal matrix (non-uniform scale bends a slanted normal)", () => {
+    const g = triangle();
+    const slant = new THREE.Vector3(1, 1, 0).normalize();
+    g.setAttribute("normal", new THREE.Float32BufferAttribute([...slant.toArray(), ...slant.toArray(), ...slant.toArray()], 3));
+    const root = new THREE.Group();
+    const src = placed(root, g, A, [0, 0, 0], 0.3, [1, 3, 1]);
+    root.updateMatrixWorld(true);
+    const want = slant.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(src.matrixWorld)).normalize();
+    const n = meshes(mergeByMaterial(root))[0].geometry.getAttribute("normal");
+    expect([n.getX(0), n.getY(0), n.getZ(0)].map((v) => +v.toFixed(6))).toEqual(want.toArray().map((v) => +v.toFixed(6)));
+  });
+
+  test("A7: normalized Int8 normals and interleaved positions are read as meshopt leaves them", () => {
+    const g = new THREE.BufferGeometry();
+    // Interleaved [x, y, z, pad] Float32 positions, as GLTFLoader builds for interleaved buffers.
+    const buffer = new THREE.InterleavedBuffer(new Float32Array([0, 0, 0, 9, 0, 0, 1, 9, 1, 0, 0, 9]), 4);
+    g.setAttribute("position", new THREE.InterleavedBufferAttribute(buffer, 3, 0));
+    g.setAttribute("normal", new THREE.BufferAttribute(new Int8Array([0, 127, 0, 0, 127, 0, 0, 127, 0]), 3, true));
+    g.setIndex([0, 1, 2]);
+    const root = new THREE.Group();
+    placed(root, g, A, [2, 0, 0]);
+    const m = meshes(mergeByMaterial(root))[0].geometry;
+    const pos = m.getAttribute("position");
+    expect([pos.getX(2), pos.getY(2), pos.getZ(2)]).toEqual([3, 0, 0]);
+    const n = m.getAttribute("normal");
+    expect([n.getX(0), n.getY(0), n.getZ(0)].map((v) => +v.toFixed(6))).toEqual([0, 1, 0]);
+  });
+});

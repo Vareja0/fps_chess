@@ -5,13 +5,16 @@ import type * as THREE from "three";
 import { arenaModelPath } from "../render/meshes";
 import { mergeByMaterial } from "../render/arenaMerge";
 import { cached } from "./cache";
-import { loadModel } from "./loader";
+import { fetchModel } from "./loader";
 
-/** Arena `name`'s model, loaded and merged once (a failure is retried next time). */
+/**
+ * Arena `name`'s model, loaded and merged once (a failure is retried next time). Downloaded
+ * uncached: only the merged copy is kept, not the unmerged glTF as well.
+ */
 export const loadArena: (name: string) => Promise<THREE.Object3D> = cached(async (name: string) => {
   const path = arenaModelPath(name);
   if (!path) throw new Error(`no arena model for ${JSON.stringify(name)}`);
-  return mergeByMaterial((await loadModel(path)).scene);
+  return mergeByMaterial((await fetchModel(path)).scene);
 });
 
 /** The arena pool: the kit arenas that ship (plan render-performance D5; `shared::arena::pool()` is tested against it). */

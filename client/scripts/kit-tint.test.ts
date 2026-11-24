@@ -18,10 +18,6 @@ const kit = new Set<number>();
 beforeAll(async () => {
   await MeshoptDecoder.ready;
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ "meshopt.decoder": MeshoptDecoder });
-
-test("P3: the pool's kit arenas still bring many authored colours (plan render-performance)", () => {
-  expect(kit.size).toBeGreaterThan(10);
-});
   for (const name of ARENAS) {
     const doc = await io.read(fileURLToPath(new URL(`../public/models/arenas/${name}.glb`, import.meta.url)));
     for (const m of doc.getRoot().listMaterials()) {
@@ -38,7 +34,7 @@ const bodyDistance = (theme: (typeof THEMES)[number], under: number) =>
   Math.min(deltaE(theme.whitePiece, under), deltaE(theme.blackPiece, under));
 
 describe("kit arenas in every theme (W7)", () => {
-  test("the shipped arenas have kit colours to check", () => {
+  test("P3: the shipped pool arenas have kit colours to check (plan render-performance)", () => {
     expect(kit.size).toBeGreaterThan(10);
   });
 
