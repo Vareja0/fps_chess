@@ -138,7 +138,8 @@ describe("mergeByMaterial: transforms and meshopt-style attributes (code review)
     // Interleaved [x, y, z, pad] Float32 positions, as GLTFLoader builds for interleaved buffers.
     const buffer = new THREE.InterleavedBuffer(new Float32Array([0, 0, 0, 9, 0, 0, 1, 9, 1, 0, 0, 9]), 4);
     g.setAttribute("position", new THREE.InterleavedBufferAttribute(buffer, 3, 0));
-    g.setAttribute("normal", new THREE.BufferAttribute(new Int8Array([0, 127, 0, 0, 127, 0, 0, 127, 0]), 3, true));
+    // -128 denormalizes to -1 (clamped), so (-128, 127) reads as (-1, 1): a raw read would tilt it.
+    g.setAttribute("normal", new THREE.BufferAttribute(new Int8Array([-128, 127, 0, -128, 127, 0, -128, 127, 0]), 3, true));
     g.setIndex([0, 1, 2]);
     const root = new THREE.Group();
     placed(root, g, A, [2, 0, 0]);
@@ -146,6 +147,6 @@ describe("mergeByMaterial: transforms and meshopt-style attributes (code review)
     const pos = m.getAttribute("position");
     expect([pos.getX(2), pos.getY(2), pos.getZ(2)]).toEqual([3, 0, 0]);
     const n = m.getAttribute("normal");
-    expect([n.getX(0), n.getY(0), n.getZ(0)].map((v) => +v.toFixed(6))).toEqual([0, 1, 0]);
+    expect([n.getX(0), n.getY(0), n.getZ(0)].map((v) => +v.toFixed(4))).toEqual([-0.7071, 0.7071, 0]);
   });
 });
