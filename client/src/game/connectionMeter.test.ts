@@ -60,3 +60,36 @@ describe("stall and reset (M6, M11)", () => {
     expect(m.read(13_000).tier).toBe("poor");
   });
 });
+
+/** Pongs `rtt` at each of `times`, reading right after each; returns the warnings seen with their times. */
+function play(m: ConnectionMeter, rtt: number, times: number[], seen: [number, string][] = []): [number, string][] {
+  for (const t of times) {
+    m.pong(rtt, t);
+    const w = m.read(t).warning;
+    if (w) seen.push([t, w]);
+  }
+  return seen;
+}
+const every = (from: number, to: number) => Array.from({ length: (to - from) / 1000 + 1 }, (_, i) => from + i * 1000);
+
+describe("the poor-connection warning (M7, M9)", () => {
+  test("M7: after 5 s poor, once", () => {
+    const m = new ConnectionMeter();
+    const seen = play(m, 200, every(0, 4000));
+    expect(m.read(4999).warning).toBeNull();
+    expect(m.read(5000).warning).toBe("Poor connection: 200 ms");
+    expect(m.read(5001).warning).toBeNull();
+    expect(play(m, 200, every(6000, 20_000), seen)).toEqual([]);
+  });
+
+  test("M9: a stall warns with no response, also when a poor streak turns into one", () => {
+    const silent = new ConnectionMeter();
+    expect(silent.read(3000).tier).toBe("poor");
+    expect(silent.read(7999).warning).toBeNull();
+    expect(silent.read(8000).warning).toBe("Poor connection: no response");
+
+    const m = new ConnectionMeter();
+    expect(play(m, 200, every(0, 2000))).toEqual([]);
+    expect(m.read(5000).warning).toBe("Poor connection: no response");
+  });
+});

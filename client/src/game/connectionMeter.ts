@@ -20,12 +20,17 @@ export function rttTier(ms: number): ConnectionTier {
 const SAMPLES = 5;
 /** No pong for this long is a stall (D5). */
 const STALL_MS = 3000;
+/** Poor this long warns; good or fair this long re-arms the warning (D6). */
+const STREAK_MS = 5000;
 const BARS: Record<ConnectionTier, 1 | 2 | 3> = { good: 3, fair: 2, poor: 1 };
 
 export class ConnectionMeter {
   private samples: number[] = [];
   /** The last pong, or the reset when none came since (D5). */
   private heardAt = 0;
+  /** The first read of the current poor streak, or null (D6). */
+  private poorSince: number | null = null;
+  private armed = true;
 
   /** A new match or a rejoin (D4): no samples, the stall clock from `now`. */
   reset(now: number): void {
@@ -40,11 +45,23 @@ export class ConnectionMeter {
   }
 
   read(now: number): ConnectionReading {
-    if (now - this.heardAt >= STALL_MS) return { tier: "poor", bars: 1, text: "— ms", warning: null };
-    const ms = median(this.samples);
-    if (ms === null) return { tier: null, bars: 0, text: "— ms", warning: null };
-    const tier = rttTier(ms);
-    return { tier, bars: BARS[tier], text: `${ms} ms`, warning: null };
+    const stalled = now - this.heardAt >= STALL_MS;
+    const ms = stalled ? null : median(this.samples);
+    const tier = stalled ? "poor" : ms === null ? null : rttTier(ms);
+    if (tier === null) return { tier, bars: 0, text: "— ms", warning: null };
+    return { tier, bars: BARS[tier], text: ms === null ? "— ms" : `${ms} ms`, warning: this.warn(tier, ms, now) };
+  }
+
+  /** The toast once a poor streak reaches STREAK_MS while armed (D6). */
+  private warn(tier: ConnectionTier, ms: number | null, now: number): string | null {
+    if (tier !== "poor") {
+      this.poorSince = null;
+      return null;
+    }
+    this.poorSince ??= now;
+    if (!this.armed || now - this.poorSince < STREAK_MS) return null;
+    this.armed = false;
+    return `Poor connection: ${ms === null ? "no response" : `${ms} ms`}`;
   }
 }
 
