@@ -81,6 +81,14 @@ pub struct Fired {
     pub feet: [f32; 3],
 }
 
+/// Where a duelist is at the end of a tick: its feet and its facing (the
+/// hitbox turns with it; plan tighter-hitboxes D8).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placed {
+    pub feet: [f32; 3],
+    pub yaw: f32,
+}
+
 /// What a client may know about a duelist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DuelistView {
@@ -205,8 +213,8 @@ impl Combat {
         }
     }
 
-    /// One duel tick, after movement. `pos` are both duelists' feet at the
-    /// end of the tick (the rewind history); `frames` are the input frames
+    /// One duel tick, after movement. `bodies` are both duelists' feet and
+    /// facing at the end of the tick (the rewind history); `frames` are the input frames
     /// each applied this tick, in order. Every frame steps its duelist's
     /// weapon; a pull starts at the eye over that frame's feet, along that
     /// frame's aim, and is checked against the target rewound to that
@@ -216,7 +224,7 @@ impl Combat {
     pub fn tick(
         &mut self,
         match_tick: u64,
-        pos: [[f32; 3]; 2],
+        bodies: [Placed; 2],
         frames: [&[Fired]; 2],
         boxes: &[Aabb],
         ramps: &[Ramp],
@@ -224,7 +232,7 @@ impl Combat {
         // Push this tick's positions before any pull resolves, so a view tick
         // of `match_tick` finds the just-pushed present position (D5).
         for (i, d) in self.duelists.iter_mut().enumerate() {
-            d.history.push_back((match_tick, pos[i]));
+            d.history.push_back((match_tick, bodies[i].feet));
             if d.history.len() > HISTORY_TICKS {
                 d.history.pop_front();
             }
@@ -239,14 +247,15 @@ impl Combat {
                 if !self.duelists[shooter].step_weapon(f.fire, f.reload) {
                     continue;
                 }
-                let at = self.rewound(target, match_tick, f.view_tick, pos[target]);
+                let at = self.rewound(target, match_tick, f.view_tick, bodies[target].feet);
                 let origin = eye(f.feet);
                 let distance = dist(origin, eye(at));
                 let dirs = spread(f.yaw, f.pitch, w, &mut self.rng);
                 for dir in dirs {
                     // What the shot meets first: cover, the floor, or the target.
                     let blocked = obstacle_distance(origin, dir, boxes, ramps);
-                    let to_target = hit_distance(f.feet, dir, at, hitboxes[target]);
+                    let to_target =
+                        hit_distance(f.feet, dir, at, bodies[target].yaw, hitboxes[target]);
                     let hit = to_target.is_some_and(|t| blocked.is_none_or(|b| t < b));
                     let length = match (hit, to_target, blocked) {
                         (true, Some(t), _) => t,
@@ -395,7 +404,8 @@ pub fn aim_dir(yaw: f32, pitch: f32) -> [f32; 3] {
 pub const UNIFORM_HITBOX: [Segment; 1] = [Segment {
     bottom: 0.0,
     top: 1.8,
-    radius: 0.4,
+    rx: 0.4,
+    rz: 0.4,
 }];
 
 /// Does a shot from a duelist standing at `from` (feet), fired from its eye
@@ -403,7 +413,7 @@ pub const UNIFORM_HITBOX: [Segment; 1] = [Segment {
 /// Ignores cover.
 #[cfg(test)]
 pub fn hits(from: [f32; 3], d: [f32; 3], target: [f32; 3]) -> bool {
-    hit_distance(from, d, target, &UNIFORM_HITBOX).is_some()
+    hit_distance(from, d, target, 0.0, &UNIFORM_HITBOX).is_some()
 }
 
 /// How far a shot travels before it can reach anything (plan arena D5).
@@ -470,40 +480,51 @@ pub fn ray_box(origin: [f32; 3], d: [f32; 3], b: &Aabb) -> Option<f32> {
 }
 
 /// Distance along the shot from the shooter's eye to the target's hitbox
-/// (`shared::hitbox`: stacked cylinders shaped like its piece), if it hits;
-/// infinite range, ignores cover.
+/// (`shared::hitbox`: stacked elliptical cylinders shaped like its piece,
+/// turned by its `target_yaw` like the drawn model), if it hits; infinite
+/// range, ignores cover.
 pub fn hit_distance(
     from: [f32; 3],
     d: [f32; 3],
     target: [f32; 3],
+    target_yaw: f32,
     segments: &[Segment],
 ) -> Option<f32> {
     let finite = |v: &[f32]| v.iter().all(|x| x.is_finite());
-    if !finite(&d) || !finite(&from) || !finite(&target) {
+    if !finite(&d) || !finite(&from) || !finite(&target) || !target_yaw.is_finite() {
         return None;
     }
-    // The eye relative to the target's feet.
-    let o = [
+    // Into the target's body frame: the eye relative to its feet, and the
+    // direction, turned back by its yaw (the model is turned by
+    // `rotation.y = yaw`; plan tighter-hitboxes D7).
+    let (sin, cos) = target_yaw.sin_cos();
+    let body = |x: f32, y: f32, z: f32| [x * cos - z * sin, y, x * sin + z * cos];
+    let o = body(
         from[0] - target[0],
         from[1] + EYE_HEIGHT - target[1],
         from[2] - target[2],
-    ];
+    );
+    let d = body(d[0], d[1], d[2]);
     segments
         .iter()
         .filter_map(|s| cylinder_entry(o, d, s))
         .min_by(f32::total_cmp)
 }
 
-/// Where a ray from `o` (relative to the target's feet) along `d` enters one
-/// hitbox cylinder, if it does; a ray starting inside enters at 0.
+/// Where a ray from `o` (in the target's body frame, relative to its feet)
+/// along `d` enters one hitbox cylinder, if it does; a ray starting inside
+/// enters at 0.
 fn cylinder_entry(o: [f32; 3], d: [f32; 3], s: &Segment) -> Option<f32> {
     // Ray parameter range [lo, hi] inside the cylinder; start at the eye.
     let (mut lo, mut hi) = (0.0_f32, f32::INFINITY);
 
-    // Infinite vertical cylinder around the target's axis.
-    let a = d[0] * d[0] + d[2] * d[2];
-    let b = o[0] * d[0] + o[2] * d[2];
-    let c = o[0] * o[0] + o[2] * o[2] - s.radius * s.radius;
+    // Infinite vertical elliptical cylinder around the target's axis, tested
+    // as the unit circle with x scaled by 1/rx and z by 1/rz (the ray
+    // parameter is unchanged by the scaling).
+    let (ox, oz, dx, dz) = (o[0] / s.rx, o[2] / s.rz, d[0] / s.rx, d[2] / s.rz);
+    let a = dx * dx + dz * dz;
+    let b = ox * dx + oz * dz;
+    let c = ox * ox + oz * oz - 1.0;
     if a < 1e-9 {
         if c > 0.0 {
             return None;
@@ -559,6 +580,8 @@ mod tests {
         combat: Combat,
         held: [Option<InputFrame>; 2],
         reload: [bool; 2],
+        /// Facing of a duelist with no held frame.
+        yaw: [f32; 2],
     }
 
     impl Sim {
@@ -575,6 +598,7 @@ mod tests {
                 combat,
                 held: [None, None],
                 reload: [false; 2],
+                yaw: [0.0; 2],
             }
         }
 
@@ -597,6 +621,11 @@ mod tests {
             ramps: &[Ramp],
         ) -> DuelStep {
             let pos = [attacker, defender];
+            // A duelist faces where it aims (its held frame), else `yaw`.
+            let bodies = [0, 1].map(|i| Placed {
+                feet: pos[i],
+                yaw: self.held[i].as_ref().map_or(self.yaw[i], |f| f.yaw),
+            });
             let frames: [Vec<Fired>; 2] = [0, 1].map(|i| {
                 self.held[i]
                     .as_ref()
@@ -606,7 +635,7 @@ mod tests {
             });
             self.reload = [false; 2];
             self.combat
-                .tick(match_tick, pos, [&frames[0], &frames[1]], boxes, ramps)
+                .tick(match_tick, bodies, [&frames[0], &frames[1]], boxes, ramps)
         }
     }
 
@@ -621,6 +650,11 @@ mod tests {
         fn deref_mut(&mut self) -> &mut Combat {
             &mut self.combat
         }
+    }
+
+    /// Both duelists standing at `feet`, facing yaw 0.
+    fn still(feet: [[f32; 3]; 2]) -> [Placed; 2] {
+        feet.map(|feet| Placed { feet, yaw: 0.0 })
     }
 
     /// `frame` as combat sees it, applied with its shooter at `feet`.
@@ -650,9 +684,13 @@ mod tests {
         }
     }
 
-    /// Pitch that aims from an eye at the chest (1.0 m) of a target `d` away.
+    /// Height of a duelist's chest: a pawn's collar (1.0-1.2 m), the widest
+    /// part of its upper body (shared::hitbox); just under it is its neck.
+    const CHEST: f32 = 1.1;
+
+    /// Pitch that aims from an eye at the chest (`CHEST`) of a target `d` away.
     fn chest(d: f32) -> f32 {
-        -((EYE_HEIGHT - 1.0) / d).atan()
+        -((EYE_HEIGHT - CHEST) / d).atan()
     }
 
     /// A frame that reports the interpolated view it was sampled at (plan
@@ -722,11 +760,12 @@ mod tests {
         assert_eq!(shot.origin, [0.0, EYE_HEIGHT, -20.0]);
     }
 
-    /// Fires one pistol pull from `WHITE` at the chest (1.0 m) of a defender
-    /// of `kind` 3 m ahead, standing `offset` m to the side of the aim line
-    /// (the pistol's spread is under 1.5 cm there).
+    /// Fires one pistol pull from `WHITE` at the chest of a defender of
+    /// `kind` 3 m ahead, turned side-on (yaw PI/2), standing `offset` m to
+    /// the side of the aim line (the pistol's spread is under 1.5 cm there).
     fn pull_beside(kind: PieceKind, offset: f32) -> Shot {
         let mut d = Sim::seeded(Pawn, kind, 7);
+        d.yaw[1] = PI / 2.0;
         d.aim(DuelRole::Attacker, &frame(PI, chest(3.0), true), false);
         d.tick(1, WHITE, [offset, 0.0, -17.0], &[], &[]).shots[0]
     }
@@ -734,7 +773,7 @@ mod tests {
     #[test]
     fn the_hitbox_is_the_targets_piece_shape() {
         // 0.3 m beside the axis at chest height: air next to a bishop's thin
-        // stem, but inside a knight's horse head (shared::hitbox).
+        // stem, but inside a side-on knight's horse head (shared::hitbox).
         assert!(!pull_beside(Bishop, 0.3).hit, "beside a bishop's stem");
         assert!(pull_beside(Knight, 0.3).hit, "into a knight's head");
         // Dead centre hits either.
@@ -799,7 +838,7 @@ mod tests {
     fn c1_a_fire_on_any_applied_frame_pulls_not_only_on_the_last() {
         let mut d = Combat::with_seed(Pawn, Pawn, 7);
         let frames = [at_black(true), at_black(false)];
-        let step = d.tick(1, [WHITE, BLACK], [&frames, &[]], &[], &[]);
+        let step = d.tick(1, still([WHITE, BLACK]), [&frames, &[]], &[], &[]);
         assert_eq!(step.shots.len(), 1);
         assert!(step.shots[0].hit);
     }
@@ -812,7 +851,9 @@ mod tests {
             as_fired(&frame(a.0, a.1, true), false, WHITE),
             as_fired(&frame(b.0, b.1, false), false, WHITE),
         ];
-        let shot = d.tick(1, [WHITE, BLACK], [&frames, &[]], &[], &[]).shots[0];
+        let shot = d
+            .tick(1, still([WHITE, BLACK]), [&frames, &[]], &[], &[])
+            .shots[0];
         assert!(angle(shot.dir, aim_dir(a.0, a.1)) < 0.5_f32.to_radians());
         assert!(angle(shot.dir, aim_dir(b.0, b.1)) > 5.0_f32.to_radians());
     }
@@ -825,7 +866,9 @@ mod tests {
             at_black(true),
             as_fired(&frame(PI, 0.0, false), false, later),
         ];
-        let shot = d.tick(1, [later, BLACK], [&frames, &[]], &[], &[]).shots[0];
+        let shot = d
+            .tick(1, still([later, BLACK]), [&frames, &[]], &[], &[])
+            .shots[0];
         assert_eq!(shot.origin, [0.0, EYE_HEIGHT, -20.0]);
         assert!(shot.hit, "aimed from where it fired");
     }
@@ -835,11 +878,13 @@ mod tests {
         let mut d = Combat::with_seed(Rook, Pawn, 7);
         let one = [at_black(true)];
         assert_eq!(
-            d.tick(1, [WHITE, BLACK], [&one, &[]], &[], &[]).shots.len(),
+            d.tick(1, still([WHITE, BLACK]), [&one, &[]], &[], &[])
+                .shots
+                .len(),
             1
         );
         for t in 2..=10 {
-            let step = d.tick(t, [WHITE, BLACK], [&[], &[]], &[], &[]);
+            let step = d.tick(t, still([WHITE, BLACK]), [&[], &[]], &[], &[]);
             assert!(step.shots.is_empty(), "tick {t}: the trigger is not held");
         }
     }
@@ -851,13 +896,13 @@ mod tests {
         let p = pistol();
         let held = vec![at_black(true); p as usize + 1];
         let mut burst = Combat::with_seed(Pawn, Pawn, 7);
-        let step = burst.tick(1, [WHITE, BLACK], [&held, &[]], &[], &[]);
+        let step = burst.tick(1, still([WHITE, BLACK]), [&held, &[]], &[], &[]);
         assert_eq!(step.shots.len(), 2, "interval + 1 frames in one tick");
         let mut paced = Combat::with_seed(Pawn, Pawn, 7);
         let pulls: Vec<u64> = (1..=p + 1)
             .filter(|&t| {
                 !paced
-                    .tick(t, [WHITE, BLACK], [&held[..1], &[]], &[], &[])
+                    .tick(t, still([WHITE, BLACK]), [&held[..1], &[]], &[], &[])
                     .shots
                     .is_empty()
             })
@@ -873,7 +918,7 @@ mod tests {
         let pos = |t: u64| if t == 7 { BLACK } else { [3.0, 0.0, 20.0] };
         let mut d = Combat::with_seed(Pawn, Pawn, 7);
         for t in 1..12 {
-            d.tick(t, [WHITE, pos(t)], [&[], &[]], &[], &[]);
+            d.tick(t, still([WHITE, pos(t)]), [&[], &[]], &[], &[]);
         }
         let at = |view_tick: u64, fire: bool| Fired {
             view_tick,
@@ -882,7 +927,9 @@ mod tests {
         let mut frames = vec![at(7, true)];
         frames.extend(vec![at(0, false); pistol() as usize - 1]);
         frames.push(at(10, true));
-        let shots = d.tick(12, [WHITE, pos(12)], [&frames, &[]], &[], &[]).shots;
+        let shots = d
+            .tick(12, still([WHITE, pos(12)]), [&frames, &[]], &[], &[])
+            .shots;
         assert_eq!(
             shots.iter().map(|s| s.hit).collect::<Vec<_>>(),
             vec![true, false]
@@ -934,7 +981,7 @@ mod tests {
 
     #[test]
     fn a_body_in_the_air_is_hit_where_it_is() {
-        let at_chest = aim_dir(0.0, -((EYE_HEIGHT - 1.0) / 5.0).atan());
+        let at_chest = aim_dir(0.0, chest(5.0));
         assert!(hits([0.0; 3], at_chest, [0.0, 0.0, -5.0]), "standing");
         assert!(
             !hits([0.0; 3], at_chest, [0.0, 1.5, -5.0]),
@@ -944,12 +991,73 @@ mod tests {
 
     #[test]
     fn hit_distance_measures_to_the_front_of_the_body() {
-        let d = hit_distance(WHITE, aim_dir(PI, 0.0), BLACK, &UNIFORM_HITBOX).expect("hit");
+        let d = hit_distance(WHITE, aim_dir(PI, 0.0), BLACK, 0.0, &UNIFORM_HITBOX).expect("hit");
         assert!((d - 39.6).abs() < 1e-3, "{d}");
         assert_eq!(
-            hit_distance(WHITE, aim_dir(0.0, 0.0), BLACK, &UNIFORM_HITBOX),
+            hit_distance(WHITE, aim_dir(0.0, 0.0), BLACK, 0.0, &UNIFORM_HITBOX),
             None
         );
+    }
+
+    /// Feet that put the eye at 1.0 m (a knight's head height), at `x`, `z`.
+    fn eye_at_head(x: f32, z: f32) -> [f32; 3] {
+        [x, 1.0 - EYE_HEIGHT, z]
+    }
+
+    /// Does a level shot into a knight at the origin facing `yaw` hit?
+    /// `across`: travelling along +x on the line z = -0.4 (0.4 m in front
+    /// of its axis at yaw 0); otherwise along -z on the line x = 0.4 (0.4 m
+    /// beside it at yaw 0).
+    fn knight_hit(yaw: f32, across: bool) -> bool {
+        let (from, d) = if across {
+            (eye_at_head(-5.0, -0.4), [1.0, 0.0, 0.0])
+        } else {
+            (eye_at_head(0.4, 5.0), [0.0, 0.0, -1.0])
+        };
+        hit_distance(from, d, [0.0; 3], yaw, hitbox(Knight)).is_some()
+    }
+
+    #[test]
+    fn h1_a_knight_is_long_front_to_back_and_thin_side_to_side() {
+        assert!(
+            knight_hit(0.0, true),
+            "0.4 m in front of its axis: its head"
+        );
+        assert!(!knight_hit(0.0, false), "0.4 m beside it: air");
+    }
+
+    #[test]
+    fn h2_the_hitbox_turns_with_the_duelist() {
+        assert!(!knight_hit(PI / 2.0, true));
+        assert!(knight_hit(PI / 2.0, false));
+    }
+
+    #[test]
+    fn h3_a_round_hitbox_ignores_yaw() {
+        let from = eye_at_head(5.0, 0.1);
+        let d = [-1.0, 0.0, 0.0];
+        let at = |yaw| hit_distance(from, d, [0.0; 3], yaw, &UNIFORM_HITBOX).expect("hit");
+        for yaw in [1.0, 2.5] {
+            assert!((at(yaw) - at(0.0)).abs() < 1e-5, "{yaw}");
+        }
+    }
+
+    #[test]
+    fn h4_a_non_finite_yaw_never_hits() {
+        let from = eye_at_head(5.0, 0.0);
+        let d = [-1.0, 0.0, 0.0];
+        for yaw in [f32::NAN, f32::INFINITY] {
+            assert_eq!(hit_distance(from, d, [0.0; 3], yaw, &UNIFORM_HITBOX), None);
+        }
+    }
+
+    #[test]
+    fn h4b_a_vertical_shot_hits_inside_the_ellipse_only() {
+        let down = [0.0, -1.0, 0.0];
+        let above = |x, z| [x, 3.0, z];
+        let h = hitbox(Knight);
+        assert!(hit_distance(above(0.0, -0.5), down, [0.0; 3], 0.0, h).is_some());
+        assert!(hit_distance(above(0.5, 0.0), down, [0.0; 3], 0.0, h).is_none());
     }
 
     #[test]
@@ -1152,10 +1260,12 @@ mod tests {
 
     #[test]
     fn a_shotgun_pull_at_close_range_lands_every_pellet_on_a_wide_piece() {
-        // The ring is 0.31 m wide at 3 m: inside a knight (0.48 m), wider
-        // than a pawn's upper body (shared::hitbox).
+        // The ring is 0.31 m wide at 3 m: inside a side-on knight (its head
+        // is about 0.6 m long), wider than a pawn's upper body
+        // (shared::hitbox).
         let (a, b) = close(3.0);
         let mut d = duel(Knight, Knight);
+        d.yaw[1] = PI / 2.0;
         d.aim(DuelRole::Attacker, &frame(0.0, chest(3.0), true), false);
         let step = d.tick(1, a, b, &[], &[]);
         assert!(step.shots.iter().all(|s| s.hit));
@@ -1354,7 +1464,7 @@ mod tests {
             as_fired(&held, false, a),
             as_fired(&held, false, a),
         ];
-        let step = d.combat.tick(2, [a, b], [&three, &[]], &[], &[]);
+        let step = d.combat.tick(2, still([a, b]), [&three, &[]], &[], &[]);
         assert!(
             step.shots.is_empty() && d.view(DuelRole::Attacker).reloading,
             "a request on the first of 3 frames still counts"
@@ -1506,6 +1616,7 @@ mod tests {
     fn a_shotgun_pull_counts_every_pellet_and_every_pellet_that_lands() {
         let (a, b) = close(3.0);
         let mut d = duel(Knight, Knight);
+        d.yaw[1] = PI / 2.0; // side-on: every pellet lands
         d.aim(DuelRole::Attacker, &frame(0.0, chest(3.0), true), false);
         d.tick(1, a, b, &[], &[]);
         assert_eq!(

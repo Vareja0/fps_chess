@@ -26,7 +26,7 @@ mod combat;
 mod components;
 
 pub use combat::Outcome;
-use combat::{Combat, Fired};
+use combat::{Combat, Fired, Placed};
 
 /// A duel's time limit (capture-duel D6), counted from the end of its countdown.
 pub const DUEL_TIME_LIMIT: Duration = Duration::from_secs(60);
@@ -356,18 +356,24 @@ impl Duel {
     /// countdown) inputs only aim (plan duel-countdown D2).
     pub fn tick(&mut self, match_tick: u64, now: Instant) -> Tick {
         let aim_only = now < self.fight_at;
-        let mut pos = [[0.0; 3]; 2];
+        let mut bodies = [Placed {
+            feet: [0.0; 3],
+            yaw: 0.0,
+        }; 2];
         let mut frames: [Vec<Fired>; 2] = Default::default();
         for (i, seat) in self.seats.iter_mut().enumerate() {
             seat.budget = (seat.budget + 1).min(INPUT_BUDGET_CAP);
             frames[i] = apply_inputs(&mut self.world, seat, &self.arena, aim_only);
             if let Ok(t) = self.world.get::<&Transform>(seat.entity) {
-                pos[i] = t.motion.pos;
+                bodies[i] = Placed {
+                    feet: t.motion.pos,
+                    yaw: t.yaw,
+                };
             }
         }
         let step = self.combat.tick(
             match_tick,
-            pos,
+            bodies,
             [&frames[0], &frames[1]],
             &self.arena.boxes,
             &self.arena.ramps,

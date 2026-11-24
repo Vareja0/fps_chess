@@ -924,10 +924,11 @@ async fn inputs_sent_in_the_chess_phase_are_not_applied_later() {
     }
 }
 
-/// Pitch from a spawn's eye to the other spawn's chest (1.0 m), 40 m away,
+/// Pitch from a spawn's eye to the other spawn's chest (1.1 m, a pawn's
+/// collar: just under it is its thin neck), 40 m away,
 /// so the pistol's spread always stays on the body.
 fn chest_pitch() -> f32 {
-    -(0.7_f32 / 40.0).atan()
+    -(0.6_f32 / 40.0).atan()
 }
 
 /// `session` aims at the opponent's chest from its spawn (white yaw PI,
