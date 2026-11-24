@@ -56,11 +56,11 @@ describe("dark look (issue #32)", () => {
 describe("gunfire effects (plan gunfire-effects M2)", () => {
   test("the flash, tracer, spark and smoke colours read on the arena floor and walls", () => {
     expect(Object.keys(EFFECTS).sort()).toEqual(
-      ["dust", "flash", "flashCore", "flashMid", "markCentre", "markRim", "smoke", "spark", "tracerHeavy", "tracerInk", "tracerPistol", "tracerRifle", "tracerShotgun", "tracerSmg"].sort(),
+      ["chip", "dirt", "dust", "flash", "flashCore", "flashMid", "markCentre", "markRim", "smoke", "spark", "tracerHeavy", "tracerInk", "tracerPistol", "tracerRifle", "tracerShotgun", "tracerSmg"].sort(),
     );
     for (const [name, color] of Object.entries(EFFECTS)) {
       if (name.endsWith("Ink") || name.startsWith("mark")) continue; // ink edges: the fill carries the contrast; marks: below (plan bullet-effects D11)
-      const min = name === "smoke" || name === "dust" ? 15 : 30; // smoke and dust are muted clouds
+      const min = ["smoke", "dust", "chip", "dirt"].includes(name) ? 15 : 30; // muted clouds and debris // smoke and dust are muted clouds
       for (const under of [CRYPT.world.floor, CRYPT.world.wall]) {
         expect(deltaE(color, under), name).toBeGreaterThanOrEqual(min);
       }
@@ -85,6 +85,11 @@ describe("shot effect colours read on every theme's arena (plan bullet-effects D
         expect(Math.max(deltaE(EFFECTS.markCentre, under), deltaE(EFFECTS.markRim, under)), t.id).toBeGreaterThanOrEqual(15);
       }
     }
+  });
+
+  test("C1: stone chips and dirt", () => {
+    expect(worst(EFFECTS.chip)).toBeGreaterThanOrEqual(15);
+    expect(worst(EFFECTS.dirt)).toBeGreaterThanOrEqual(15);
   });
 
   test("C1: every tracer tint", () => {

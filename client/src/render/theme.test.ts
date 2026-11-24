@@ -183,7 +183,7 @@ describe.each(THEMES)("$name world stays readable", (t) => {
   test("shot effects read on the floor and walls", () => {
     for (const [name, color] of Object.entries(EFFECTS)) {
       if (name.endsWith("Ink") || name.startsWith("mark")) continue; // ink edges: the fill carries the contrast; marks: below (plan bullet-effects D11)
-      const min = name === "smoke" || name === "dust" ? 15 : 30;
+      const min = ["smoke", "dust", "chip", "dirt"].includes(name) ? 15 : 30; // muted clouds and debris
       for (const under of [w.floor, w.wall]) expect(deltaE(color, under), name).toBeGreaterThanOrEqual(min);
     }
   });

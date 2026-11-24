@@ -551,3 +551,40 @@ describe("delayed impacts and shot marks (plan bullet-effects D3, D6, N2)", () =
     expect(visibleNamed(fx, "mark")).toHaveLength(64); // the pending one still came
   });
 });
+
+describe("chips and dirt (plan bullet-effects D7, N4)", () => {
+  const visibleNamed = (fx: Effects, name: string) => {
+    const out: THREE.Object3D[] = [];
+    fx.group.traverse((o) => o.name === name && o.visible && out.push(o));
+    return out;
+  };
+  const cam = cameraAt([0, 2, 2]);
+
+  test("E3: a wall hit throws 3–5 stone chips off the surface, falling, plus sparks and smoke", () => {
+    const fx = effects();
+    fx.impact([2, 1, -5], [1, 0, 0], { type: "world" }, "pistol", 0, { delayMs: 0, surface: { kind: "box", normal: [-1, 0, 0] } });
+    fx.update(0, cam);
+    const chips = visibleNamed(fx, "chip");
+    expect(chips.length).toBeGreaterThanOrEqual(3);
+    expect(chips.length).toBeLessThanOrEqual(5);
+    expect(visibleNamed(fx, "puff").length).toBeGreaterThan(0);
+    const y0 = chips.map((c) => c.position.y);
+    fx.update(200, cam);
+    for (const c of chips) expect(c.position.x).toBeLessThan(2); // off the wall, back towards the shooter
+    fx.update(400, cam);
+    chips.forEach((c, k) => expect(c.position.y).toBeLessThan(y0[k] + 1)); // gravity brings them down
+    fx.update(501, cam);
+    expect(visibleNamed(fx, "chip")).toHaveLength(0);
+  });
+
+  test("E4: a floor hit kicks up dirt, no chips and no smoke", () => {
+    const fx = effects();
+    fx.impact([0, 0, -5], [0, -0.5, -0.8], { type: "world" }, "pistol", 0, { delayMs: 0, surface: { kind: "floor", normal: [0, 1, 0] } });
+    fx.update(0, cam);
+    expect(visibleNamed(fx, "chip")).toHaveLength(0);
+    const puffs = visibleNamed(fx, "puff");
+    expect(puffs).toHaveLength(1);
+    expect(((puffs[0] as THREE.Mesh).material as THREE.MeshToonMaterial).color.getHex()).toBe(EFFECTS.dirt);
+    expect(visibleNamed(fx, "spark").length).toBeGreaterThan(0);
+  });
+});

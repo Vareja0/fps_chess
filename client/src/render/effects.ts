@@ -180,6 +180,16 @@ export const TRACER_LOOK: Record<WeaponKind, { length: number; width: number; ti
 };
 /** A shot mark's diameter by gun, m (plan bullet-effects D6). */
 export const MARK_SIZE: Record<WeaponKind, number> = { pistol: 0.08, smg: 0.08, assault_rifle: 0.08, heavy: 0.08, shotgun: 0.06 };
+/** Stone chips off a wall or cover hit (D7): how many, size (m), speed (m/s), cone off the normal, life (ms). */
+const CHIPS = [3, 5];
+const CHIP_SIZE = [0.04, 0.07];
+const CHIP_SPEED = [2, 4];
+const CHIP_CONE = Math.PI / 3;
+const CHIP_MS = 500;
+const CHIP_POOL = 64;
+/** A floor hit's dirt kick (D7): radius (m) and rise (m/s). */
+const DIRT_RADIUS = [0.1, 0.14];
+const DIRT_RISE = 0.6;
 /** A mark lies this far off its surface, m. */
 const MARK_LIFT = 0.005;
 const MARK_POOL = 64;
@@ -264,6 +274,10 @@ function starGeometry(): THREE.BufferGeometry {
 const STAR = starGeometry();
 const STAR_INK = starGeometry().scale(SPARK_INK, SPARK_INK, 1);
 const PUFF_GEOMETRY = new THREE.IcosahedronGeometry(1, 1);
+/** A stone chip: a flat, uneven triangle of size ~1, and its ink outline. */
+const SHARD = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([0, 0.6, 0, -0.5, -0.35, 0, 0.45, -0.45, 0], 3));
+const SHARD_INK = SHARD.clone().scale(SPARK_INK, SPARK_INK, 1);
+const CHIP_MATERIAL = noOutline(new THREE.MeshBasicMaterial({ color: EFFECTS.chip, side: THREE.DoubleSide, depthWrite: false }));
 /** A shot mark of diameter 1 facing +z: a centre disc inside a chipped rim (eight notches). */
 const MARK_CENTRE_GEOMETRY = new THREE.CircleGeometry(MARK_CENTRE / 2, 16);
 const MARK_RIM_GEOMETRY = (() => {
@@ -303,6 +317,12 @@ interface Tracer extends Timed {
   length: number;
   /** This gun's tracer length and width (D2). */
   look: { length: number; width: number };
+}
+interface Chip extends Timed {
+  from: THREE.Vector3;
+  vel: THREE.Vector3;
+  spin: THREE.Vector3;
+  size: number;
 }
 interface Mark extends Timed {
   materials: THREE.MeshBasicMaterial[];
@@ -395,6 +415,7 @@ export class Effects {
   private sparks: Spark[] = [];
   private puffs: Puff[] = [];
   private marks: Mark[] = [];
+  private chips: Chip[] = [];
   /** Which foot the next footstep puff is beside: 1 or −1. */
   private foot = 1;
 
@@ -435,6 +456,11 @@ export class Effects {
       face.name = "face";
       const obj = hidden(new THREE.Group().add(layer(new THREE.Mesh(STAR_INK, MATERIALS.ink), "ink"), face), "spark");
       this.sparks.push({ obj, face, start: -Infinity, live: false, lifeMs: IMPACT_MS, from: new THREE.Vector3(), vel: new THREE.Vector3() });
+    }
+    for (let i = 0; i < CHIP_POOL; i++) {
+      const face = layer(new THREE.Mesh(SHARD, CHIP_MATERIAL), "outer");
+      const obj = hidden(new THREE.Group().add(layer(new THREE.Mesh(SHARD_INK, MATERIALS.ink), "ink"), face), "chip");
+      this.chips.push({ obj, start: -Infinity, live: false, lifeMs: CHIP_MS, from: new THREE.Vector3(), vel: new THREE.Vector3(), spin: new THREE.Vector3(), size: 0 });
     }
     for (let i = 0; i < MARK_POOL; i++) {
       // Own materials per mark, made once: each fades on its own.
@@ -500,6 +526,14 @@ export class Effects {
       s.obj.position.copy(point);
     }
     if (on.type !== "world") return;
+    const surface = opts.surface ?? null;
+    if (surface?.kind === "floor") {
+      // The floor: a dirt kick, no smoke (D7, N4).
+      const radius = DIRT_RADIUS[0] + this.rand() * (DIRT_RADIUS[1] - DIRT_RADIUS[0]);
+      this.puff(point, radius, tmp.y.set(0, DIRT_RISE, 0), DUST_POP_MS, DUST_MS, EFFECTS.dirt, now, true, start);
+      return;
+    }
+    if (surface) this.chipsOff(point, surface.normal, now, start);
     const count = weapon === "shotgun" ? 1 : 2 + Math.floor(this.rand() * 2);
     for (let i = 0; i < count; i++) {
       const radius = PUFF_RADIUS[0] + this.rand() * (PUFF_RADIUS[1] - PUFF_RADIUS[0]);
@@ -564,6 +598,32 @@ export class Effects {
     p.obj.scale.setScalar(radius * 0.4);
   }
 
+  /** 3–5 stone chips thrown off a surface facing `normal`, from `start` (bullet-effects D7). */
+  private chipsOff(point: THREE.Vector3, normal: Vec3, now: number, start: number): void {
+    const n = tmp.z.set(...normal).normalize();
+    const u = tmp.x.set(Math.abs(n.y) < 0.9 ? 0 : 1, Math.abs(n.y) < 0.9 ? 1 : 0, 0).cross(n).normalize();
+    const v = tmp.y.crossVectors(n, u);
+    const count = CHIPS[0] + Math.floor(this.rand() * (CHIPS[1] - CHIPS[0] + 1));
+    for (let i = 0; i < count; i++) {
+      const c = take(this.chips, now, start);
+      const cosA = 1 - this.rand() * (1 - Math.cos(CHIP_CONE));
+      const sinA = Math.sqrt(1 - cosA * cosA);
+      const around = this.rand() * 2 * Math.PI;
+      const speed = CHIP_SPEED[0] + this.rand() * (CHIP_SPEED[1] - CHIP_SPEED[0]);
+      c.vel
+        .copy(n)
+        .multiplyScalar(cosA)
+        .addScaledVector(u, sinA * Math.cos(around))
+        .addScaledVector(v, sinA * Math.sin(around))
+        .multiplyScalar(speed);
+      c.from.copy(point);
+      c.obj.position.copy(point);
+      c.spin.set(this.rand() * 20 - 10, this.rand() * 20 - 10, this.rand() * 20 - 10);
+      c.size = CHIP_SIZE[0] + this.rand() * (CHIP_SIZE[1] - CHIP_SIZE[0]);
+      c.obj.scale.setScalar(c.size);
+    }
+  }
+
   /** A shot mark of `size` at `at` on a surface facing `normal`, from `start` (bullet-effects D6). */
   private mark(at: Vec3, normal: Vec3, size: number, now: number, start: number): void {
     const m = take(this.marks, now, start);
@@ -581,7 +641,7 @@ export class Effects {
       f.live = false;
       f.root.visible = false;
     }
-    for (const x of [...this.tracers, ...this.sparks, ...this.puffs, ...this.marks]) {
+    for (const x of [...this.tracers, ...this.sparks, ...this.puffs, ...this.marks, ...this.chips]) {
       x.live = false;
       x.obj.visible = false;
     }
@@ -650,6 +710,13 @@ export class Effects {
       s.obj.position.y -= 0.5 * GRAVITY * sec * sec;
       s.obj.lookAt(cam);
       s.obj.scale.setScalar(SPARK_SIZE * (1 - (sec * 1000) / IMPACT_MS));
+    }
+    for (const c of this.chips) {
+      if (!alive(c, now) || !started(c, now)) continue;
+      const sec = (now - c.start) / 1000;
+      c.obj.position.copy(c.from).addScaledVector(c.vel, sec);
+      c.obj.position.y -= 0.5 * GRAVITY * sec * sec;
+      c.obj.rotation.set(c.spin.x * sec, c.spin.y * sec, c.spin.z * sec);
     }
     for (const m of this.marks) {
       if (!alive(m, now) || !started(m, now)) continue;
