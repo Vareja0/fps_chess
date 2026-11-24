@@ -117,7 +117,7 @@ export class SoundDirector {
 
   /** `n` own shots fired this frame with `weapon` (D6): one centred gunshot each. */
   ownShots(n: number, weapon: WeaponKind): SoundRequest[] {
-    return Array.from({ length: n }, () => ({ cue: `gunshot:${weapon}` as Cue }));
+    return Array.from({ length: n }, (): SoundRequest => ({ cue: `gunshot:${weapon}` }));
   }
 
   private effectCue(e: Effect): SoundRequest | null {

@@ -49,6 +49,8 @@ describe("sound cue recipes (plan game-audio D1, D2)", () => {
         expect(l.gain, cue).toBeGreaterThan(0);
         expect(l.attackMs, cue).toBeGreaterThan(0);
         expect(Math.min(l.source.from, l.source.to), cue).toBeGreaterThan(0);
+        // Noise layers read one shared 1 s buffer, not looped.
+        if (l.source.type === "noise") expect(l.attackMs + l.decayMs, cue).toBeLessThanOrEqual(1000);
       }
     }
   });

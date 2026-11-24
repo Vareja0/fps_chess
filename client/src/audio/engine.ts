@@ -11,6 +11,8 @@ import { masterGain } from "./volume";
 /** The part of `AudioContext` the engine uses (a fake stands in for tests). */
 export interface AudioContextLike {
   readonly currentTime: number;
+  /** "running" once resumed; "suspended" before that and while the tab is hidden. */
+  readonly state: string;
   readonly sampleRate: number;
   readonly destination: AudioNode;
   readonly listener: AudioListener;
@@ -34,13 +36,22 @@ export class AudioEngine {
   private noise: AudioBuffer | null = null;
   private gain = masterGain(80);
   private ear: Vec3 = [0, 0, 0];
+  /** The context could not be made (no Web Audio): every call is a no-op. */
+  private unavailable = false;
 
   constructor(private readonly makeContext: () => AudioContextLike) {}
 
   /** Make and resume the context; call from a user gesture (D5). Later calls only resume it. */
   unlock(): void {
+    if (this.unavailable) return;
     if (!this.ctx) {
-      const ctx = this.makeContext();
+      let ctx: AudioContextLike;
+      try {
+        ctx = this.makeContext();
+      } catch {
+        this.unavailable = true; // no Web Audio here: stay silent
+        return;
+      }
       const master = ctx.createGain();
       master.gain.value = this.gain;
       master.connect(ctx.destination);
@@ -86,7 +97,8 @@ export class AudioEngine {
   /** Play `cue` now: centred, or from `at` in the arena (an opponent's cue). */
   play(cue: Cue, at?: Vec3): void {
     const { ctx, master } = this;
-    if (!ctx || !master || this.gain <= 0) return;
+    // Suspended (still starting, or a hidden tab): drop the cue rather than queue it for a burst on resume.
+    if (!ctx || !master || this.gain <= 0 || ctx.state !== "running") return;
     if (at && Math.hypot(at[0] - this.ear[0], at[1] - this.ear[1], at[2] - this.ear[2]) > AUDIBLE_M) return;
     let out: AudioNode = master;
     if (at) {

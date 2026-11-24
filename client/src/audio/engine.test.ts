@@ -209,4 +209,25 @@ describe("AudioEngine (plan game-audio D3-D5, D14)", () => {
       expect(s.stopped).toBeGreaterThan(((l.delayMs ?? 0) + l.attackMs + l.decayMs) / 1000);
     }
   });
+
+  test("E8: a suspended context (a hidden tab) plays nothing, so nothing bursts out on resume", () => {
+    const { e, ctx } = engine();
+    e.unlock();
+    const c = ctx()!;
+    c.state = "suspended";
+    const before = c.nodes.length;
+    e.play("click");
+    expect(c.nodes.length).toBe(before);
+  });
+
+  test("E9: a browser that cannot make an audio context stays silent instead of throwing", () => {
+    const e = new AudioEngine(() => {
+      throw new Error("no Web Audio");
+    });
+    expect(() => {
+      e.unlock();
+      e.setListener([0, 0, 0], 0, 0);
+      e.play("click");
+    }).not.toThrow();
+  });
 });
