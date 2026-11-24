@@ -156,7 +156,7 @@ let serverTick = 0;
 let rttMs = 0;
 /** The **Connection indicator**'s reading (plan connection-indicator D10); reset on entering a match. */
 const meter = new ConnectionMeter();
-let wasInMatch = false;
+let wasShown = false;
 
 hud.onOverlayClick(() => controls.lock());
 /** The click-to-play overlay is only for first person (duels). */
@@ -296,10 +296,11 @@ function run(command: Command): void {
 
 /** The connection indicator in a match with the socket open, its warning as a toast (plan connection-indicator D1, D6, D10). */
 function showConnection(now: number, inDuel: boolean): void {
-  const inMatch = flow.view().stage === "inMatch";
-  if (inMatch && !wasInMatch) meter.reset(now);
-  wasInMatch = inMatch;
-  if (!inMatch || !conn.open) return hud.setConnection(null, false);
+  // Entering a match, or the socket reopening in one, starts the meter over (D4, D10).
+  const shown = flow.view().stage === "inMatch" && conn.open;
+  if (shown && !wasShown) meter.reset(now);
+  wasShown = shown;
+  if (!shown) return hud.setConnection(null, false);
   const reading = meter.read(now);
   hud.setConnection(reading, inDuel);
   if (reading.warning) hud.showToast(reading.warning);

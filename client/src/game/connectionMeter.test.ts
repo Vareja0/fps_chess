@@ -61,36 +61,55 @@ describe("stall and reset (M6, M11)", () => {
   });
 });
 
-/** Pongs `rtt` at each of `times`, reading right after each; returns the warnings seen with their times. */
-function play(m: ConnectionMeter, rtt: number, times: number[], seen: [number, string][] = []): [number, string][] {
+/** What `play` saw: the tier at each read and the warnings with their times. */
+interface Log {
+  tiers: Map<number, string | null>;
+  warnings: [number, string][];
+}
+const newLog = (): Log => ({ tiers: new Map(), warnings: [] });
+
+/** Pongs `rtt` at each of `times`, reading right after each (time only moves forward); logs into `log`. */
+function play(m: ConnectionMeter, rtt: number, times: number[], log: Log = newLog()): Log {
   for (const t of times) {
     m.pong(rtt, t);
-    const w = m.read(t).warning;
-    if (w) seen.push([t, w]);
+    look(m, t, log);
   }
-  return seen;
+  return log;
+}
+/** One read at `t`, logged. */
+function look(m: ConnectionMeter, t: number, log: Log): ReturnType<ConnectionMeter["read"]> {
+  const r = m.read(t);
+  log.tiers.set(t, r.tier);
+  if (r.warning) log.warnings.push([t, r.warning]);
+  return r;
 }
 const every = (from: number, to: number) => Array.from({ length: (to - from) / 1000 + 1 }, (_, i) => from + i * 1000);
 
 describe("the poor-connection warning (M7, M9)", () => {
   test("M7: after 5 s poor, once", () => {
     const m = new ConnectionMeter();
-    const seen = play(m, 200, every(0, 4000));
-    expect(m.read(4999).warning).toBeNull();
-    expect(m.read(5000).warning).toBe("Poor connection: 200 ms");
-    expect(m.read(5001).warning).toBeNull();
-    expect(play(m, 200, every(6000, 20_000), seen)).toEqual([]);
+    const log = play(m, 200, every(0, 4000));
+    look(m, 4999, log);
+    expect(log.warnings).toEqual([]);
+    look(m, 5000, log);
+    look(m, 5001, log);
+    play(m, 200, every(6000, 20_000), log);
+    expect(log.warnings).toEqual([[5000, "Poor connection: 200 ms"]]);
   });
 
   test("M9: a stall warns with no response, also when a poor streak turns into one", () => {
     const silent = new ConnectionMeter();
-    expect(silent.read(3000).tier).toBe("poor");
-    expect(silent.read(7999).warning).toBeNull();
-    expect(silent.read(8000).warning).toBe("Poor connection: no response");
+    const log = newLog();
+    look(silent, 3000, log);
+    look(silent, 7999, log);
+    look(silent, 8000, log);
+    expect(log.tiers.get(3000)).toBe("poor");
+    expect(log.warnings).toEqual([[8000, "Poor connection: no response"]]);
 
     const m = new ConnectionMeter();
-    expect(play(m, 200, every(0, 2000))).toEqual([]);
-    expect(m.read(5000).warning).toBe("Poor connection: no response");
+    const poor = play(m, 200, every(0, 2000));
+    look(m, 5000, poor);
+    expect(poor.warnings).toEqual([[5000, "Poor connection: no response"]]);
   });
 });
 
@@ -98,58 +117,60 @@ describe("streak breaks and re-arm (M8, M10, M11)", () => {
   /** M8's base: warned at 5000, then pongs of 20 make the median good from 8000. */
   function warnedThenGood(): ConnectionMeter {
     const m = new ConnectionMeter();
-    expect(play(m, 200, every(0, 5000))).toEqual([[5000, "Poor connection: 200 ms"]]);
-    play(m, 20, every(6000, 8000));
-    expect(m.read(8000).tier).toBe("good");
+    expect(play(m, 200, every(0, 5000)).warnings).toEqual([[5000, "Poor connection: 200 ms"]]);
+    const log = play(m, 20, every(6000, 8000));
+    expect([log.tiers.get(7000), log.tiers.get(8000)]).toEqual(["poor", "good"]);
     return m;
   }
 
   test("M8a: 5 s of good or fair re-arms the warning", () => {
     const m = warnedThenGood();
-    play(m, 20, every(9000, 13_000));
-    const seen = play(m, 300, every(14_000, 20_000));
-    expect(m.read(16_000).tier).toBe("poor");
-    expect(m.read(20_999).warning).toBeNull();
-    expect(seen).toEqual([]);
-    expect(m.read(21_000).warning).toBe("Poor connection: 300 ms");
+    const log = play(m, 20, every(9000, 13_000));
+    play(m, 300, every(14_000, 20_000), log);
+    look(m, 20_999, log);
+    expect([log.tiers.get(15_000), log.tiers.get(16_000)]).toEqual(["good", "poor"]);
+    expect(log.warnings).toEqual([]);
+    look(m, 21_000, log);
+    expect(log.warnings).toEqual([[21_000, "Poor connection: 300 ms"]]);
   });
 
   test("M8b: a shorter good streak does not", () => {
     const m = warnedThenGood();
-    expect(play(m, 300, every(9000, 30_000))).toEqual([]);
-    expect(m.read(30_000).warning).toBeNull();
+    const log = play(m, 300, every(9000, 30_000));
+    expect([log.tiers.get(10_000), log.tiers.get(11_000)]).toEqual(["good", "poor"]);
+    expect(log.warnings).toEqual([]);
   });
 
   test("M8c: a poor reading (here a stall) breaks a good streak; the re-arm count starts again", () => {
     const m = warnedThenGood();
-    play(m, 20, every(9000, 10_000));
-    expect(m.read(13_000)).toMatchObject({ tier: "poor", text: "— ms" });
-    play(m, 20, [13_500, 14_000]);
-    expect(m.read(13_500).tier).toBe("good");
-    const seen = play(m, 300, every(15_000, 40_000));
-    expect(m.read(17_000).tier).toBe("poor");
-    expect(seen).toEqual([]);
+    const log = play(m, 20, every(9000, 10_000));
+    expect(look(m, 13_000, log)).toMatchObject({ tier: "poor", text: "— ms" });
+    play(m, 20, [13_500, 14_000], log);
+    play(m, 300, every(15_000, 40_000), log);
+    expect([log.tiers.get(13_500), log.tiers.get(16_000), log.tiers.get(17_000)]).toEqual(["good", "good", "poor"]);
+    expect(log.warnings).toEqual([]);
   });
 
   test("M10: a fair reading breaks a poor streak; the count starts again", () => {
     const m = new ConnectionMeter();
-    const seen = play(m, 200, every(0, 2000));
-    play(m, 100, every(3000, 5000), seen);
-    expect(m.read(5000).tier).toBe("fair");
-    play(m, 200, every(6000, 12_000), seen);
-    expect(m.read(8000).tier).toBe("poor");
-    expect(m.read(12_999).warning).toBeNull();
-    expect(seen).toEqual([]);
-    expect(m.read(13_000).warning).toBe("Poor connection: 200 ms");
+    const log = play(m, 200, every(0, 2000));
+    play(m, 100, every(3000, 5000), log);
+    play(m, 200, every(6000, 12_000), log);
+    look(m, 12_999, log);
+    expect([log.tiers.get(4000), log.tiers.get(5000), log.tiers.get(7000), log.tiers.get(8000)]).toEqual(["poor", "fair", "fair", "poor"]);
+    expect(log.warnings).toEqual([]);
+    look(m, 13_000, log);
+    expect(log.warnings).toEqual([[13_000, "Poor connection: 200 ms"]]);
   });
 
   test("M11: reset re-arms the warning and clears the streaks", () => {
     const m = new ConnectionMeter();
-    play(m, 200, every(0, 5000));
+    expect(play(m, 200, every(0, 5000)).warnings).toHaveLength(1);
     m.reset(5500);
-    const seen = play(m, 200, every(6000, 10_000));
-    expect(seen).toEqual([]);
-    expect(m.read(10_999).warning).toBeNull();
-    expect(m.read(11_000).warning).toBe("Poor connection: 200 ms");
+    const log = play(m, 200, every(6000, 10_000));
+    look(m, 10_999, log);
+    expect(log.warnings).toEqual([]);
+    look(m, 11_000, log);
+    expect(log.warnings).toEqual([[11_000, "Poor connection: 200 ms"]]);
   });
 });

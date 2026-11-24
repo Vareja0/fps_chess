@@ -54,6 +54,7 @@ export class ConnectionMeter {
     const ms = stalled ? null : median(this.samples);
     const tier = stalled ? "poor" : ms === null ? null : rttTier(ms);
     if (tier === null) return { tier, bars: 0, text: "— ms", warning: null };
+    // `ms` is null here only when stalled.
     return { tier, bars: BARS[tier], text: ms === null ? "— ms" : `${ms} ms`, warning: this.warn(tier, ms, now) };
   }
 

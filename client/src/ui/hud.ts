@@ -321,7 +321,9 @@ export class Hud {
     this.netShown = key;
     this.net.classList.toggle("hidden", reading === null);
     if (!reading) return;
-    this.net.className = `tier-${reading.tier ?? "none"} bars-${reading.bars}${inDuel ? " duel" : ""}`;
+    for (const tier of ["good", "fair", "poor", "none"]) this.net.classList.toggle(`tier-${tier}`, (reading.tier ?? "none") === tier);
+    for (const bars of [0, 1, 2, 3]) this.net.classList.toggle(`bars-${bars}`, reading.bars === bars);
+    this.net.classList.toggle("duel", inDuel);
     this.netText.textContent = reading.text;
   }
 
