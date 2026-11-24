@@ -135,7 +135,7 @@ const LAYOUTS = readdirSync(path("../assets-src/arenas"))
   .map((f) => f.replace(".layout.json", ""));
 
 test("every kit arena has a layout (plans arena-pool, map-pool)", () => {
-  expect([...LAYOUTS].sort()).toEqual(["courtyard", "crossroads", "crucible", "crypt"]);
+  expect([...LAYOUTS].sort()).toEqual(["courtyard", "crossroads", "crucible", "crypt", "monolith"]);
 });
 
 describe.each(LAYOUTS)("%s: the shipped model fits its generated boxes", (name) => {

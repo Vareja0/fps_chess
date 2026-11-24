@@ -139,6 +139,13 @@ pub fn crossroads() -> Arena {
         .expect("shared/arenas/crossroads.json is a valid arena")
 }
 
+/// Monolith (plan map-pool): 18 × 18 m, west and east spawn alcoves, a
+/// central platform crowned by a statue with a ramp north and south.
+pub fn monolith() -> Arena {
+    serde_json::from_str(include_str!("../arenas/monolith.json"))
+        .expect("shared/arenas/monolith.json is a valid arena")
+}
+
 /// The arena pool (plan arena-pool D4): the arenas a duel may be fought in;
 /// the match draws one per duel.
 pub fn pool() -> Vec<Arena> {
@@ -305,12 +312,12 @@ mod tests {
     /// Every arena built from the kit: the pool and the retired crypt and
     /// courtyard (plan map-pool D7).
     fn kit_arenas() -> Vec<Arena> {
-        vec![crypt(), courtyard(), crucible(), crossroads()]
+        vec![crypt(), courtyard(), crucible(), crossroads(), monolith()]
     }
 
     /// The maps of the user's map pool (plan map-pool), as built so far.
     fn small_maps() -> Vec<Arena> {
-        vec![crucible(), crossroads()]
+        vec![crucible(), crossroads(), monolith()]
     }
 
     #[test]

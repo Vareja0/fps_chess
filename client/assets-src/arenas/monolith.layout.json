@@ -1,0 +1,483 @@
+{
+  "name": "monolith",
+  "_comment": "Monolith (plan map-pool): west/east spawn alcoves, a central platform with a statue on top and ramps north and south, corner bastions; perimeter = pieces 0-23; every interior piece has its point mirror.",
+  "spawns": [
+    [
+      -7.2,
+      0.0,
+      0.0
+    ],
+    [
+      7.2,
+      0.0,
+      0.0
+    ]
+  ],
+  "floor": {
+    "piece": "Piso_Xadrez_4m",
+    "from": [
+      -10,
+      -10
+    ],
+    "to": [
+      10,
+      10
+    ],
+    "tile": 4,
+    "top": 0
+  },
+  "pieces": [
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -7.0,
+        0.0,
+        9.35
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        7.0,
+        0.0,
+        -9.35
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -3.5,
+        0.0,
+        9.35
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        3.5,
+        0.0,
+        -9.35
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        0.0,
+        0.0,
+        9.35
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        0.0,
+        0.0,
+        -9.35
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        3.5,
+        0.0,
+        9.35
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -3.5,
+        0.0,
+        -9.35
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        7.0,
+        0.0,
+        9.35
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -7.0,
+        0.0,
+        -9.35
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        9.35,
+        0.0,
+        -7.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -9.35,
+        0.0,
+        7.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        9.35,
+        0.0,
+        -3.5
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -9.35,
+        0.0,
+        3.5
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        9.35,
+        0.0,
+        0.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -9.35,
+        0.0,
+        0.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        9.35,
+        0.0,
+        3.5
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -9.35,
+        0.0,
+        -3.5
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        9.35,
+        0.0,
+        7.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -9.35,
+        0.0,
+        -7.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        9.3,
+        0.0,
+        9.3
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        -9.3,
+        0.0,
+        -9.3
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        -9.3,
+        0.0,
+        9.3
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        9.3,
+        0.0,
+        -9.3
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -7.0,
+        0.0,
+        1.9
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        7.0,
+        0.0,
+        -1.9
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -7.0,
+        0.0,
+        -1.9
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        7.0,
+        0.0,
+        1.9
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        -5.0,
+        0.0,
+        0.0
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        5.0,
+        0.0,
+        0.0
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Estatua_Torre",
+      "pos": [
+        -5.7,
+        0.0,
+        5.7
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Estatua_Torre",
+      "pos": [
+        5.7,
+        0.0,
+        -5.7
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Estatua_Torre",
+      "pos": [
+        5.7,
+        0.0,
+        5.7
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Estatua_Torre",
+      "pos": [
+        -5.7,
+        0.0,
+        -5.7
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        -3.4,
+        0.0,
+        3.8
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        3.4,
+        0.0,
+        -3.8
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        3.4,
+        0.0,
+        3.8
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        -3.4,
+        0.0,
+        -3.8
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Plataforma_Elevada_4m",
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Estatua_Torre",
+      "pos": [
+        0.0,
+        0.9,
+        0.0
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Rampa_Pedra_4m",
+      "pos": [
+        0.0,
+        0.0,
+        4.03
+      ],
+      "rot": 0,
+      "ramp": {
+        "top": 0.9
+      }
+    },
+    {
+      "piece": "Rampa_Pedra_4m",
+      "pos": [
+        0.0,
+        0.0,
+        -4.03
+      ],
+      "rot": 180,
+      "ramp": {
+        "top": 0.9
+      }
+    },
+    {
+      "piece": "Cobertura_Baixa_2m",
+      "pos": [
+        -2.6,
+        0.0,
+        5.6
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Cobertura_Baixa_2m",
+      "pos": [
+        2.6,
+        0.0,
+        -5.6
+      ],
+      "rot": 180
+    }
+  ],
+  "bounds": [
+    {
+      "min": [
+        -10,
+        0,
+        9
+      ],
+      "max": [
+        10,
+        30,
+        10
+      ]
+    },
+    {
+      "min": [
+        -10,
+        0,
+        -10
+      ],
+      "max": [
+        10,
+        30,
+        -9
+      ]
+    },
+    {
+      "min": [
+        9,
+        0,
+        -10
+      ],
+      "max": [
+        10,
+        30,
+        10
+      ]
+    },
+    {
+      "min": [
+        -10,
+        0,
+        -10
+      ],
+      "max": [
+        -9,
+        30,
+        10
+      ]
+    }
+  ]
+}
