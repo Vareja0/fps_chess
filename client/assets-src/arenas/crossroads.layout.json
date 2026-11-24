@@ -1,0 +1,531 @@
+{
+  "name": "crossroads",
+  "_comment": "Crossroads (plan map-pool): north/south spawns, divider walls with three doors, three lanes, open centre band; perimeter = pieces 0-23; every interior piece has its point mirror.",
+  "spawns": [
+    [
+      0.0,
+      0.0,
+      7.4
+    ],
+    [
+      0.0,
+      0.0,
+      -7.4
+    ]
+  ],
+  "floor": {
+    "piece": "Piso_Xadrez_4m",
+    "from": [
+      -10,
+      -10
+    ],
+    "to": [
+      10,
+      10
+    ],
+    "tile": 4,
+    "top": 0
+  },
+  "pieces": [
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -7.0,
+        0.0,
+        9.35
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        7.0,
+        0.0,
+        -9.35
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -3.5,
+        0.0,
+        9.35
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        3.5,
+        0.0,
+        -9.35
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        0.0,
+        0.0,
+        9.35
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        0.0,
+        0.0,
+        -9.35
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        3.5,
+        0.0,
+        9.35
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -3.5,
+        0.0,
+        -9.35
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        7.0,
+        0.0,
+        9.35
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -7.0,
+        0.0,
+        -9.35
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        9.35,
+        0.0,
+        -7.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -9.35,
+        0.0,
+        7.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        9.35,
+        0.0,
+        -3.5
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -9.35,
+        0.0,
+        3.5
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        9.35,
+        0.0,
+        0.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -9.35,
+        0.0,
+        0.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        9.35,
+        0.0,
+        3.5
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -9.35,
+        0.0,
+        -3.5
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        9.35,
+        0.0,
+        7.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -9.35,
+        0.0,
+        -7.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        9.3,
+        0.0,
+        9.3
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        -9.3,
+        0.0,
+        -9.3
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        -9.3,
+        0.0,
+        9.3
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        9.3,
+        0.0,
+        -9.3
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -4.3,
+        0.0,
+        5.9
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        4.3,
+        0.0,
+        -5.9
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -2.75,
+        0.0,
+        5.9
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        2.75,
+        0.0,
+        -5.9
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        2.75,
+        0.0,
+        5.9
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -2.75,
+        0.0,
+        -5.9
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        4.3,
+        0.0,
+        5.9
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -4.3,
+        0.0,
+        -5.9
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Cobertura_Alta_2m",
+      "pos": [
+        -8.2,
+        0.0,
+        5.9
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Cobertura_Alta_2m",
+      "pos": [
+        8.2,
+        0.0,
+        -5.9
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Cobertura_Alta_2m",
+      "pos": [
+        8.2,
+        0.0,
+        5.9
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Cobertura_Alta_2m",
+      "pos": [
+        -8.2,
+        0.0,
+        -5.9
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -4.1,
+        0.0,
+        3.6
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        4.1,
+        0.0,
+        -3.6
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        4.1,
+        0.0,
+        3.6
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -4.1,
+        0.0,
+        -3.6
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Cobertura_Baixa_2m",
+      "pos": [
+        -6.6,
+        0.0,
+        3.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Cobertura_Baixa_2m",
+      "pos": [
+        6.6,
+        0.0,
+        -3.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Cobertura_Baixa_2m",
+      "pos": [
+        6.6,
+        0.0,
+        3.4
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Cobertura_Baixa_2m",
+      "pos": [
+        -6.6,
+        0.0,
+        -3.4
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Cobertura_Baixa_2m",
+      "pos": [
+        -1.8,
+        0.0,
+        3.4
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Cobertura_Baixa_2m",
+      "pos": [
+        1.8,
+        0.0,
+        -3.4
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Cobertura_Baixa_2m",
+      "pos": [
+        1.8,
+        0.0,
+        3.4
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Cobertura_Baixa_2m",
+      "pos": [
+        -1.8,
+        0.0,
+        -3.4
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Cobertura_Alta_2m",
+      "pos": [
+        -2.0,
+        0.0,
+        1.6
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Cobertura_Alta_2m",
+      "pos": [
+        2.0,
+        0.0,
+        -1.6
+      ],
+      "rot": 180
+    }
+  ],
+  "bounds": [
+    {
+      "min": [
+        -10,
+        0,
+        9
+      ],
+      "max": [
+        10,
+        30,
+        10
+      ]
+    },
+    {
+      "min": [
+        -10,
+        0,
+        -10
+      ],
+      "max": [
+        10,
+        30,
+        -9
+      ]
+    },
+    {
+      "min": [
+        9,
+        0,
+        -10
+      ],
+      "max": [
+        10,
+        30,
+        10
+      ]
+    },
+    {
+      "min": [
+        -10,
+        0,
+        -10
+      ],
+      "max": [
+        -9,
+        30,
+        10
+      ]
+    }
+  ]
+}

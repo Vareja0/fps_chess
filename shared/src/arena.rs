@@ -132,6 +132,13 @@ pub fn crucible() -> Arena {
         .expect("shared/arenas/crucible.json is a valid arena")
 }
 
+/// Crossroads (plan map-pool): 18 × 18 m, north and south spawns behind a
+/// divider with three doors, three lanes, an open centre band.
+pub fn crossroads() -> Arena {
+    serde_json::from_str(include_str!("../arenas/crossroads.json"))
+        .expect("shared/arenas/crossroads.json is a valid arena")
+}
+
 /// The arena pool (plan arena-pool D4): the arenas a duel may be fought in;
 /// the match draws one per duel.
 pub fn pool() -> Vec<Arena> {
@@ -298,12 +305,12 @@ mod tests {
     /// Every arena built from the kit: the pool and the retired crypt and
     /// courtyard (plan map-pool D7).
     fn kit_arenas() -> Vec<Arena> {
-        vec![crypt(), courtyard(), crucible()]
+        vec![crypt(), courtyard(), crucible(), crossroads()]
     }
 
     /// The maps of the user's map pool (plan map-pool), as built so far.
     fn small_maps() -> Vec<Arena> {
-        vec![crucible()]
+        vec![crucible(), crossroads()]
     }
 
     #[test]
