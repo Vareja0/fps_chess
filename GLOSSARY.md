@@ -39,7 +39,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Pull**: one trigger pull by a duelist: uses one round of the magazine and releases one shot (several for the shotgun). Decided per input frame. _Avoid:_ shot (a pull may release several).
 - **Shot**: one bullet or shotgun pellet fired, decided by the server. _Avoid:_ bullet (a shotgun fires several shots at once).
 - **Hit**: a shot that struck the opponent and dealt damage.
-- **Hitbox**: the shape a shot must enter to hit a duelist; it follows the duelist's piece (thin bishop, wide rook, a knight longer front to back than side to side) and turns with the duelist's facing, unlike the uniform body used for movement. _Avoid:_ hurtbox, collider.
+- **Hitbox**: the shape a shot must enter to hit a duelist; it follows the duelist's piece (thin bishop, wide rook, a knight longer front to back than side to side) and turns with the duelist's facing and takes its **Body pose** (hop, lean, squash), unlike the uniform body used for movement. _Avoid:_ hurtbox, collider.
 - **Trait**: the one movement ability a piece has in duels (e.g. knight double jump). _Avoid:_ skill, power.
 - **Cooldown**: the wait after using a trait before it can be used again. _Avoid:_ recharge.
 - **King capture**: taking an exposed king; wins the game instantly, no duel.
@@ -117,7 +117,8 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Interpolation**: client drawing remote entities slightly in the past, between two snapshots, by an adaptive delay on the server's tick timeline.
 - **Interpolation delay**: how far behind the server's newest state remote duelists are drawn; adapts to the connection (≈ 50–150 ms). _Avoid:_ lag (that suggests lag compensation).
 - **Motion state**: a duelist's position, velocity, whether it stands on the ground and its trait's state (cooldown, running dash); advanced one tick at a time by the shared movement step, identically on server and client. _Avoid:_ move state (a **Move** is a chess move).
-- **Body animation**: the opponent's piece hopping while it walks, leaning into its motion, stretching as it rises and squashing when it lands; drawn from its interpolated motion, cosmetic only (the hitbox does not move). _Avoid:_ smoothing (that is the own player's drawing).
+- **Body animation**: a duelist's piece hopping while it walks, leaning into its motion, stretching as it rises and squashing when it lands. The server works it out each tick from the duelist's motion as its **Body pose**; the hitbox moves with it, and the client draws the opponent in it. _Avoid:_ smoothing (that is the own player's drawing).
+- **Body pose**: a duelist's hop height, forward and sideways lean and height squash at one tick: server state, sent in snapshots, applied to both the drawn piece and its **Hitbox**. _Avoid:_ animation state, pose group (the drawing's node).
 - **Smoothing**: client drawing its own predicted player between its last two ticks, so movement is as smooth as the display's frame rate. _Avoid:_ interpolation (that is for remote entities).
 - **Lag compensation**: the server checking a shot against the duelists' rewound positions, so hits match what the shooter saw. _Avoid:_ lag comp, rollback netcode.
 - **View tick**: the server tick a client's interpolated view was showing when it fired; sent with the input frame.
