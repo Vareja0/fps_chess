@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { headPath } from "./pieceHeads";
+import { headPath, KNIGHT_EYE } from "./pieceHeads";
 
 describe("headPath (plan preview-knight D3)", () => {
   test("P1: the other heads are today's paths, whichever way the piece faces", () => {
@@ -20,5 +20,69 @@ describe("headPath (plan preview-knight D3)", () => {
         expect(headPath(kind as never, -19, facing), kind).toBe(at19);
       }
     }
+  });
+});
+
+type Pt = [number, number];
+
+/** The points of a path of M/L/Q commands (control points included), in order. */
+function points(d: string): Pt[] {
+  expect(d).toMatch(/^M[-\d. MLQZ]*Z$/);
+  const nums = d.replace(/[MLQZ]/g, " ").trim().split(/\s+/).map(Number);
+  const out: Pt[] = [];
+  for (let i = 0; i < nums.length; i += 2) out.push([nums[i] + 0, nums[i + 1] + 0]);
+  return out;
+}
+
+/** Do segments ab and cd cross (sharing only an endpoint does not count)? */
+function cross(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
+  const o = (p: Pt, q: Pt, r: Pt) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+}
+
+/** Is `p` inside the closed polygon `poly` (even-odd)? */
+function inside(p: Pt, poly: Pt[]): boolean {
+  let n = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [a, b] = [poly[i], poly[j]];
+    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) n = !n;
+  }
+  return n;
+}
+
+describe("the knight's head (plan preview-knight D1)", () => {
+  const top = -39;
+  const right = points(headPath("knight", top, 1));
+
+  test("P2: a horse head looking right, within the piece's width", () => {
+    for (const [x] of right) expect(Math.abs(x)).toBeLessThanOrEqual(11);
+    const height = top - Math.min(...right.map(([, y]) => y));
+    expect(height).toBeGreaterThanOrEqual(22);
+    expect(height).toBeLessThanOrEqual(30);
+    const ear = right.reduce((a, b) => (b[1] < a[1] ? b : a));
+    const muzzle = right.reduce((a, b) => (b[0] > a[0] ? b : a));
+    expect(ear[0]).toBeLessThanOrEqual(2);
+    expect(muzzle[1] - ear[1]).toBeGreaterThanOrEqual(10);
+  });
+
+  test("P3: facing -1 mirrors it", () => {
+    const left = points(headPath("knight", top, -1));
+    expect(left).toEqual(right.map(([x, y]) => [-x + 0, y]));
+  });
+
+  test("P4: the outline does not cross itself", () => {
+    const n = right.length;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 2; j < n; j++) {
+        if (i === 0 && j === n - 1) continue; // the closing edge's neighbours
+        expect(cross(right[i], right[(i + 1) % n], right[j], right[(j + 1) % n]), `${i} ${j}`).toBe(false);
+      }
+    }
+  });
+
+  test("P5: the eye is inside the head, both ways", () => {
+    const left = points(headPath("knight", top, -1));
+    expect(inside([KNIGHT_EYE.x, top + KNIGHT_EYE.dy], right)).toBe(true);
+    expect(inside([-KNIGHT_EYE.x, top + KNIGHT_EYE.dy], left)).toBe(true);
   });
 });

@@ -2,7 +2,7 @@
 // (`boardPreview.ts`). DOM only; checked by eye (M1).
 import { boardPreview, PREVIEW_VIEWBOX, type PreviewPiece } from "./boardPreview";
 import { cssHex, type BoardTheme } from "../render/theme";
-import { headPath } from "./pieceHeads";
+import { headPath, KNIGHT_EYE } from "./pieceHeads";
 
 const SVG = "http://www.w3.org/2000/svg";
 /** An SVG element with attributes. */
@@ -46,6 +46,10 @@ function pieceSvg(p: PreviewPiece, fill: string): SVGGElement {
   );
   const top = -h + 10;
   body.append(svgEl("path", { d: headPath(p.kind, top, p.facing) }));
+  if (p.kind === "knight") {
+    // The group's stroke would ring the eye: none (plan preview-knight D4).
+    body.append(svgEl("circle", { cx: KNIGHT_EYE.x * p.facing, cy: top + KNIGHT_EYE.dy, r: KNIGHT_EYE.r, fill: LINE, stroke: "none" }));
+  }
   g.append(body);
   return g;
 }
