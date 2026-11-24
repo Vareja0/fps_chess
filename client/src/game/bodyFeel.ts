@@ -1,7 +1,8 @@
-// Body animation (cosmetic, client only): the opponent's rigid piece hops
-// while it walks, leans into its motion, stretches as it rises and squashes
-// when it lands, from its drawn (interpolated) motion (plan:
-// docs/plans/body-animation.md). Pure; stepped once per rendered frame.
+// The opponent's footsteps and landings for their dust (plan walk-dust), from
+// its drawn (interpolated) motion. Its pose output was the client-only body
+// animation (plan body-animation); the drawn pose now comes from the server
+// (plan hitbox-pose, ADR-0011, `shared::pose`), so the pose here is unused by
+// the scene. Pure; stepped once per rendered frame.
 import type { Vec3 } from "../net/protocol";
 import { ease } from "./cameraFeel";
 import { JUMP_SPEED, MAX_SPEED } from "./movement";

@@ -18,7 +18,7 @@ A shot hits what the shooter sees, more closely than today's hand-tuned 2–4 ro
 
 ## Out of scope
 
-- Lining the hitbox up with the body animation (Q4): the lean/hop stay cosmetic; the drawn piece may still sit up to
+- Lining the hitbox up with the body animation (Q4; done later in plan [hitbox-pose](hitbox-pose.md), #56): the lean/hop stay cosmetic; the drawn piece may still sit up to
   ≈ 0.3 m outside the hitbox at full lean (body-animation D2, unchanged).
 - Hit zones / headshots; per-segment centre offsets (asymmetric bands stay centred on the axis, D3).
 - A Settings entry for the debug view (Q6); any wire-protocol change; the uniform movement body (`arena::BODY_HALF`).

@@ -136,9 +136,10 @@ Every duelist moves the same way (#19); numbers are _tuning_ (`shared/src/moveme
 - The hitbox is the piece's shape (`shared/hitboxes.json`, stacked elliptical cylinders measured per 0.1 m from the
   chess set, #52): a shot hits what the shooter sees, so thin pieces (bishop, queen, king) are harder to hit than wide
   ones (rook, a pawn's base). It turns with the duelist: a knight is about 0.6 m wide side-on but under 0.3 m
-  front-on. Lag compensation rewinds its facing with its position. Spreads were tightened by about 0.6× with the
-  first piece-shaped hitbox, keeping average hit rates near the old uniform body's. The body animation's lean and hop
-  stay cosmetic (the drawn piece may leave the hitbox by up to about 0.3 m).
+  front-on. It also hops, leans and squashes with the body animation (#56): the server works out each duelist's pose
+  every tick, the hitbox takes it, and the client draws the same pose. Lag compensation rewinds the facing and the
+  pose with the position. Spreads were tightened by about 0.6× with the first piece-shaped hitbox, keeping average
+  hit rates near the old uniform body's.
 - No sprint, crouch or dodge in the base movement: those belong to the piece [traits](#movement-traits) (built, #14).
 
 ## Movement traits
