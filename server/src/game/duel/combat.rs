@@ -207,6 +207,16 @@ impl Combat {
         self.duelists[role.index()].weapon
     }
 
+    /// The pose of `role`'s newest rewind-history entry: what its latest
+    /// tick's shots were checked against (plan hitbox-pose D5).
+    #[cfg(test)]
+    pub fn latest_pose(&self, role: DuelRole) -> Option<Pose> {
+        self.duelists[role.index()]
+            .history
+            .back()
+            .map(|(_, b)| b.pose)
+    }
+
     pub fn view(&self, role: DuelRole) -> DuelistView {
         let d = &self.duelists[role.index()];
         DuelistView {

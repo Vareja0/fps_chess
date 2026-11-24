@@ -241,6 +241,7 @@ class Writer {
   u8(v: number): void {
     this.out.push(v & 0xff);
   }
+  /** Two's complement; the caller keeps `v` in -128..127 (the server's pose is quantized, plan hitbox-pose D3). */
   i8(v: number): void {
     this.out.push(v & 0xff);
   }

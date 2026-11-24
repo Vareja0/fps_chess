@@ -20,7 +20,8 @@ use tokio::time::{Duration, Instant};
 
 use crate::services::history::{DuelRecord, DuelistRecord};
 
-use components::{NetId, Player, Posed, Transform};
+use components::{NetId, Player, Transform};
+use shared::pose::PoseState;
 
 mod combat;
 mod components;
@@ -156,7 +157,8 @@ impl Duel {
                     motion: MotionState::at_rest(pos),
                     yaw,
                 },
-                Posed::default(),
+                // The body pose, stepped once per tick (plan hitbox-pose D5).
+                PoseState::default(),
                 Player {
                     name: e.name,
                     role,
@@ -364,15 +366,14 @@ impl Duel {
             frames[i] = apply_inputs(&mut self.world, seat, &self.arena, aim_only);
             // The pose steps once per tick, after all of this tick's inputs,
             // also when none applied (plan hitbox-pose D5).
-            if let Ok((t, posed)) = self
+            if let Ok((t, pose)) = self
                 .world
-                .query_one_mut::<(&Transform, &mut Posed)>(seat.entity)
+                .query_one_mut::<(&Transform, &mut PoseState)>(seat.entity)
             {
-                posed.pose = posed.state.step(&t.motion, t.yaw);
                 bodies[i] = Placed {
                     feet: t.motion.pos,
                     yaw: t.yaw,
-                    pose: posed.pose,
+                    pose: pose.step(&t.motion, t.yaw),
                 };
             }
         }
@@ -463,9 +464,9 @@ impl Duel {
     /// Every duelist's networked state.
     fn entities(&self) -> Vec<EntityState> {
         let mut out = Vec::new();
-        for (_, (id, t, posed, player)) in self
+        for (_, (id, t, pose, player)) in self
             .world
-            .query::<(&NetId, &Transform, &Posed, &Player)>()
+            .query::<(&NetId, &Transform, &PoseState, &Player)>()
             .iter()
         {
             let v = self.combat.view(player.role);
@@ -482,7 +483,7 @@ impl Duel {
                 on_ground: t.motion.on_ground,
                 ability: t.motion.ability,
                 yaw: t.yaw,
-                pose: posed.pose,
+                pose: pose.pose(),
             });
         }
         out

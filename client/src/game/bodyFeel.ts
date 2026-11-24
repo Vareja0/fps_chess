@@ -6,16 +6,11 @@
 import type { Vec3 } from "../net/protocol";
 import { ease } from "./cameraFeel";
 import { JUMP_SPEED, MAX_SPEED } from "./movement";
+import { HOP_HEIGHT, MAX_LEAN, MAX_SQUASH, MAX_STRETCH } from "./pose";
 
-/** Hop height at full speed, m (D2). */
-export const HOP_HEIGHT = 0.1;
+export { HOP_HEIGHT, MAX_LEAN, MAX_SQUASH, MAX_STRETCH };
 /** Hops per second at full speed (D3). */
 export const HOP_HZ = 2.5;
-/** Lean at full speed, rad (D2). */
-export const MAX_LEAN = (10 * Math.PI) / 180;
-/** Squash on landing and stretch while rising, fraction of the height (D2). */
-export const MAX_SQUASH = 0.12;
-export const MAX_STRETCH = 0.12;
 /** Landing squash per m/s of fall speed (D5). */
 const SQUASH_PER_FALL_SPEED = 0.015;
 /** A landing squash recovers linearly in this long, ms (D5). */

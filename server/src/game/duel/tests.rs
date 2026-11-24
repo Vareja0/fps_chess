@@ -1150,3 +1150,29 @@ fn h7_a_walking_duelist_leans_and_hops_in_its_snapshots() {
     assert!(w.right.abs() <= 2, "{w:?}");
     assert!(hopped);
 }
+
+#[test]
+fn h7b_combat_checks_shots_against_the_pose_the_snapshot_shows() {
+    let t0 = Instant::now();
+    let mut duel = start(t0);
+    let mut shown = Pose::default();
+    for seq in 1..=30 {
+        duel.input(Color::White, frame(seq, 1.0, PI, false));
+        let (entities, _) = snapshot(duel.tick(u64::from(seq), t0));
+        shown = body(&entities, 1).pose;
+    }
+    assert_ne!(shown, Pose::default());
+    let white = role_of(Color::White, &duel.attacker);
+    assert_eq!(duel.combat.latest_pose(white), Some(shown));
+}
+
+#[test]
+fn h7c_during_the_countdown_the_pose_stays_at_rest() {
+    let t0 = Instant::now();
+    let mut duel = open(t0);
+    for seq in 1..=30 {
+        duel.input(Color::White, frame(seq, 1.0, PI, false));
+        let w = white(&mut duel, t0 + secs(1), u64::from(seq));
+        assert_eq!(w.pose, Pose::default(), "tick {seq}");
+    }
+}

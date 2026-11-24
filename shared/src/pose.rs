@@ -101,6 +101,11 @@ pub struct PoseState {
 }
 
 impl PoseState {
+    /// The pose of the last step (at rest before the first).
+    pub fn pose(&self) -> Pose {
+        self.pose
+    }
+
     /// One server tick from the duelist's motion and facing: its new pose.
     /// Non-finite input leaves everything as it was.
     pub fn step(&mut self, motion: &MotionState, yaw: f32) -> Pose {

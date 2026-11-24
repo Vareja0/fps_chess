@@ -3,7 +3,13 @@
 // `shared::pose::Pose`'s dequantizing (`offset_y`, `forward_rad`, `right_rad`,
 // `scale_y`, `scale_xz`); interpolated values may be fractional. Pure.
 import type { PoseWire } from "../net/protocol";
-import { HOP_HEIGHT, MAX_LEAN, MAX_SQUASH, type BodyPose } from "./bodyFeel";
+import type { BodyPose } from "./bodyFeel";
+
+/** Mirrors of `shared::pose`'s constants: hop height at full speed (m), lean at full speed (rad), squash/stretch. */
+export const HOP_HEIGHT = 0.1;
+export const MAX_LEAN = (10 * Math.PI) / 180;
+export const MAX_SQUASH = 0.12;
+export const MAX_STRETCH = 0.12;
 
 /** The drawn pose of a received (possibly interpolated) quantized pose. */
 export function bodyPose(p: PoseWire): BodyPose {
