@@ -42,7 +42,7 @@ matchmaking by rating; rating floors other than today's clamp at 0.
 - G3 (D1): a draw between equal fresh accounts leaves both ratings at 1200 (±1e-9) and shrinks both deviations.
 - G4 (D1): beating the same 1500/60 opponent moves a 1500/350 player more than a 1500/60 player.
 - G1c (D1): extreme cases stay finite: a 4200/30 player losing to a 1200/30 one, and a 1200/350 player beating a 4200/30 one.
-- G5 (D3): a 1500/60 account beating `GUEST` gains less than beating a 1200/60 account.
+- G5 (D3): a 1500/60 account losing or drawing to `GUEST` moves less than the same result against a 1200/60 account. (Implementation finding: an expected *win* against the weaker guest gains slightly *more* than against a known 1200, about 0.161 vs 0.152 in Glicko-2 units, because the guest might really be stronger; that is Glicko-2 as designed, so the test covers loss and draw.)
 - G6 (D5): `age` grows the deviation with days (30 days > 1 day > 0 days = unchanged) and never past 350; non-finite or
   negative days → unchanged.
 - G1b (D1, R7): a single win where `Δ² ≤ φ² + v` (an even match against an opponent of equal rating and deviation 350) converges (no hang) to a finite volatility.

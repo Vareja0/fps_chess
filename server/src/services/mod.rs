@@ -5,4 +5,5 @@ pub mod auth;
 pub mod history;
 pub mod matchmaking;
 pub mod progress;
+pub mod rating;
 pub mod session_tokens;
