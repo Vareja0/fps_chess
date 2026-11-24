@@ -199,6 +199,7 @@ mod tests {
                     matches_played: 3,
                     matches_won: 2,
                     rating: 1216,
+                    provisional: false,
                 },
             })
             .await
@@ -215,7 +216,7 @@ mod tests {
         let welcome = next_of(&mut a, "welcome").await;
         assert_eq!(
             welcome["account"],
-            json!({"username": "neo", "matches_played": 3, "matches_won": 2, "rating": 1216})
+            json!({"username": "neo", "matches_played": 3, "matches_won": 2, "rating": 1216, "provisional": false})
         );
 
         // Paired opponents see the account's username as its display name.

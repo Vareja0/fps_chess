@@ -56,6 +56,12 @@ impl Stored {
     }
 }
 
+/// Is this stored rating a **Provisional rating** at `now`: its deviation,
+/// widened by the days since its last rated match, above the threshold (D6).
+pub fn provisional_now(stored: &Stored, now: DateTime<Utc>) -> bool {
+    rating::provisional(stored.aged(now).deviation)
+}
+
 /// An account's rating state after a match, to write back (D8).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rated {
@@ -492,6 +498,14 @@ mod tests {
         assert_eq!((w.rating, w.deviation, w.volatility), (1300, 80.0, 0.06));
         assert_eq!(w.last_rated_at, at(2));
         assert!(b.unwrap().rating < 1200);
+    }
+
+    #[test]
+    fn a2_provisional_is_judged_on_the_deviation_aged_to_now() {
+        let settled = stored(1500, 80.0, Some(0));
+        assert!(!provisional_now(&settled, at(0)));
+        assert!(provisional_now(&settled, at(2 * 365)), "two years away");
+        assert!(provisional_now(&Stored::fresh(), at(0)));
     }
 
     #[test]

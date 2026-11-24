@@ -251,7 +251,8 @@ mod tests {
         assert!(!body["token"].as_str().unwrap().is_empty());
         assert_eq!(
             body["account"],
-            json!({"username": "neo", "matches_played": 0, "matches_won": 0, "rating": 1200})
+            // A new account's rating is provisional (plan glicko-ratings D6).
+            json!({"username": "neo", "matches_played": 0, "matches_won": 0, "rating": 1200, "provisional": true})
         );
     }
 

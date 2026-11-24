@@ -7,6 +7,8 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use shared::protocol::AccountSummary;
+
+use crate::services::progress::{provisional_now, Stored};
 use uuid::Uuid;
 
 /// A registered player.
@@ -27,6 +29,8 @@ pub struct AccountProfile {
     pub matches_played: u32,
     pub matches_won: u32,
     pub matches_drawn: u32,
+    /// A **Provisional rating** (plan glicko-ratings D6); never the f64 deviation itself.
+    pub provisional: bool,
 }
 
 impl AccountProfile {
@@ -37,6 +41,7 @@ impl AccountProfile {
             matches_played: self.matches_played,
             matches_won: self.matches_won,
             rating: self.rating,
+            provisional: self.provisional,
         }
     }
 }
@@ -164,6 +169,7 @@ fn fresh_summary(username: &str) -> AccountSummary {
         matches_played: 0,
         matches_won: 0,
         rating: 1200,
+        provisional: true,
     }
 }
 
@@ -229,8 +235,23 @@ impl AccountStore for PgAccountStore {
         if password.chars().count() > 128 {
             return Err(LoginError::WrongCredentials);
         }
-        let row = sqlx::query_as::<_, (Uuid, String, String, i32, i32, i32)>(
-            "SELECT a.id, a.username, a.password_hash, p.matches_played, p.matches_won, p.rating \
+        #[allow(clippy::type_complexity)]
+        let row = sqlx::query_as::<
+            _,
+            (
+                Uuid,
+                String,
+                String,
+                i32,
+                i32,
+                i32,
+                f64,
+                f64,
+                Option<DateTime<Utc>>,
+            ),
+        >(
+            "SELECT a.id, a.username, a.password_hash, p.matches_played, p.matches_won, p.rating, \
+             p.rating_deviation, p.volatility, p.last_rated_at \
              FROM accounts a JOIN progress p ON p.account_id = a.id \
              WHERE lower(a.username) = lower($1)",
         )
@@ -241,7 +262,8 @@ impl AccountStore for PgAccountStore {
             tracing::error!(error = %e, "login lookup failed");
             LoginError::Unavailable
         })?;
-        let Some((id, name, hash, played, won, rating)) = row else {
+        let Some((id, name, hash, played, won, rating, deviation, volatility, last_rated_at)) = row
+        else {
             verify_blocking(password, None).await; // same time as a wrong password
             return Err(LoginError::WrongCredentials);
         };
@@ -258,6 +280,15 @@ impl AccountStore for PgAccountStore {
                 matches_played: played as u32,
                 matches_won: won as u32,
                 rating,
+                provisional: provisional_now(
+                    &Stored {
+                        rating,
+                        deviation,
+                        volatility,
+                        last_rated_at,
+                    },
+                    Utc::now(),
+                ),
             },
         ))
     }
@@ -268,7 +299,10 @@ impl AccountStore for PgAccountStore {
              COALESCE(p.matches_played, 0) AS matches_played, \
              COALESCE(p.matches_won, 0) AS matches_won, \
              COALESCE(p.matches_drawn, 0) AS matches_drawn, \
-             COALESCE(p.rating, 1200) AS rating \
+             COALESCE(p.rating, 1200) AS rating, \
+             COALESCE(p.rating_deviation, 350) AS rating_deviation, \
+             COALESCE(p.volatility, 0.06) AS volatility, \
+             p.last_rated_at \
              FROM accounts a LEFT JOIN progress p ON p.account_id = a.id WHERE a.id = $1",
         )
         .bind(id)
@@ -279,6 +313,7 @@ impl AccountStore for PgAccountStore {
             ProfileUnavailable
         })?;
         let count = |n: i32| u32::try_from(n).unwrap_or(0);
+        let now = Utc::now();
         Ok(row.map(|r| AccountProfile {
             username: r.username,
             member_since: r.created_at,
@@ -286,6 +321,16 @@ impl AccountStore for PgAccountStore {
             matches_played: count(r.matches_played),
             matches_won: count(r.matches_won),
             matches_drawn: count(r.matches_drawn),
+            // Judged at read time: a long-absent account is provisional again (D6).
+            provisional: provisional_now(
+                &Stored {
+                    rating: r.rating,
+                    deviation: r.rating_deviation,
+                    volatility: r.volatility,
+                    last_rated_at: r.last_rated_at,
+                },
+                now,
+            ),
         }))
     }
 }
@@ -299,6 +344,9 @@ struct ProfileRow {
     matches_won: i32,
     matches_drawn: i32,
     rating: i32,
+    rating_deviation: f64,
+    volatility: f64,
+    last_rated_at: Option<DateTime<Utc>>,
 }
 
 /// In-memory `AccountStore` for tests (D14): case-insensitive uniqueness
@@ -337,6 +385,13 @@ impl MemoryAccountStore {
         });
     }
 
+    /// Set an account's **Rating deviation** (never rated since: no aging).
+    pub fn set_deviation(&self, username: &str, deviation: f64) {
+        self.with_profile(username, |p| {
+            p.provisional = crate::services::rating::provisional(deviation)
+        });
+    }
+
     pub fn set_created_at(&self, username: &str, at: DateTime<Utc>) {
         self.with_profile(username, |p| p.member_since = at);
     }
@@ -370,6 +425,7 @@ impl AccountStore for MemoryAccountStore {
             matches_played: 0,
             matches_won: 0,
             matches_drawn: 0,
+            provisional: summary.provisional,
         };
         accounts.insert(key, (account.clone(), hash, profile));
         Ok((account, summary))
@@ -426,6 +482,20 @@ impl AccountStore for FailingAccountStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a1_a_rating_is_provisional_while_its_deviation_is_high() {
+        let store = MemoryAccountStore::new();
+        let (account, summary) = store.create("neo", "correct horse").await.unwrap();
+        assert!(summary.provisional, "a new account is provisional");
+        for (deviation, provisional) in [(200.0, true), (80.0, false)] {
+            store.set_deviation("neo", deviation);
+            let (_, login) = store.verify_login("neo", "correct horse").await.unwrap();
+            let profile = store.profile(account.id).await.unwrap().unwrap();
+            assert_eq!(login.provisional, provisional, "{deviation}");
+            assert_eq!(profile.provisional, provisional, "login and /api/me agree");
+        }
+    }
 
     /// V1: username rules — 3–20 chars `[A-Za-z0-9_-]`.
     #[test]

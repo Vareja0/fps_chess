@@ -172,6 +172,7 @@ mod tests {
                 matches_played: 2,
                 matches_won: 1,
                 rating: 1208,
+                provisional: false,
             },
         };
         assert_eq!(store.account_for_token("unknown").await, None);

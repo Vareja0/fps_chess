@@ -208,6 +208,7 @@ mod tests {
                     matches_played: 0,
                     matches_won: 0,
                     rating: 1200,
+                    provisional: false,
                 },
             })
             .await

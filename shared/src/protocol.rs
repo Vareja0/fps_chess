@@ -71,6 +71,10 @@ pub struct AccountSummary {
     pub matches_played: u32,
     pub matches_won: u32,
     pub rating: i32,
+    /// A **Provisional rating** (its deviation still high): shown with "?"
+    /// (plan glicko-ratings D6). Absent from older servers: settled.
+    #[serde(default)]
+    pub provisional: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -575,6 +579,7 @@ mod tests {
                 matches_played: 3,
                 matches_won: 2,
                 rating: 1216,
+                provisional: true,
             }),
         };
         let text = serde_json::to_string(&welcome).unwrap();
@@ -582,6 +587,12 @@ mod tests {
         assert_eq!(welcome, back);
         let failed: ServerMessage = serde_json::from_str(r#"{"type":"auth_failed"}"#).unwrap();
         assert_eq!(failed, ServerMessage::AuthFailed);
+        // A summary without `provisional` (an older server) reads as settled (plan glicko-ratings A1).
+        let old: AccountSummary = serde_json::from_str(
+            r#"{"username":"neo","matches_played":3,"matches_won":2,"rating":1216}"#,
+        )
+        .unwrap();
+        assert!(!old.provisional);
         // A welcome without the field (an older server) still parses as a guest's.
         let old: ServerMessage =
             serde_json::from_str(r#"{"type":"welcome","session_id":"s","tick_rate":30}"#).unwrap();

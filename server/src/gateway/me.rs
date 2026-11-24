@@ -89,6 +89,7 @@ mod tests {
                     matches_played: 0,
                     matches_won: 0,
                     rating: 1200,
+                    provisional: false,
                 },
             })
             .await
@@ -141,6 +142,8 @@ mod tests {
                     "matches_played": 19,
                     "matches_won": 12,
                     "matches_drawn": 2,
+                    // A memory account is provisional until its deviation is set (plan glicko-ratings D6).
+                    "provisional": true,
                 })
             )
         );
