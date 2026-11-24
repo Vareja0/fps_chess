@@ -22,7 +22,7 @@ const KNIGHT: readonly [string, ...[number, number][]][] = [
   ["Q", [3, 4], [6, 0]],
 ];
 
-/** The knight's eye, looking right: `x` across, `dy` from the collar, radius `r`. */
+/** The knight's eye, looking right: `x` across, `dy` added to the collar's `top` (SVG y grows down, so negative is up), radius `r`. */
 export const KNIGHT_EYE = { x: 2, dy: -18, r: 1.2 } as const;
 
 /**

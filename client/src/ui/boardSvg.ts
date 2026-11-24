@@ -48,7 +48,9 @@ function pieceSvg(p: PreviewPiece, fill: string): SVGGElement {
   body.append(svgEl("path", { d: headPath(p.kind, top, p.facing) }));
   if (p.kind === "knight") {
     // The group's stroke would ring the eye: none (plan preview-knight D4).
-    body.append(svgEl("circle", { cx: KNIGHT_EYE.x * p.facing, cy: top + KNIGHT_EYE.dy, r: KNIGHT_EYE.r, fill: LINE, stroke: "none" }));
+    body.append(
+      svgEl("circle", { cx: KNIGHT_EYE.x * p.facing, cy: top + KNIGHT_EYE.dy, r: KNIGHT_EYE.r, fill: LINE, stroke: "none" }),
+    );
   }
   g.append(body);
   return g;
