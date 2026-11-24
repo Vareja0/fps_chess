@@ -1,6 +1,6 @@
 // Mirror of the Rust movement tests (shared/src/movement.rs): same cases,
 // same numbers (plan: docs/plans/movement-feel.md, M1-M10).
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { TICK_DT, ticks, type InputFrame } from "../net/protocol";
 import {
@@ -682,7 +682,11 @@ describe("zero-velocity push-out goes to the nearer face (plan wall-flicker D2, 
 });
 
 describe("a duelist against a wall stays flush (plan wall-flicker M6)", () => {
-  for (const name of ["crypt", "courtyard"]) {
+  // Every kit arena (plan map-pool M1b): each generated arena but the placeholder.
+  const KIT = readdirSync(new URL("../../../shared/arenas/", import.meta.url))
+    .filter((f) => f.endsWith(".json") && f !== "placeholder.json")
+    .map((f) => f.replace(".json", ""));
+  for (const name of KIT) {
     test(`${name}: standing, pushing in and sliding along every face, from the server's f32 position`, () => {
       const { arena, tested, total } = faces(name);
       expect(tested.length).toBeGreaterThan(total / 3);

@@ -185,10 +185,11 @@ describe.each(LAYOUTS)("%s: the shipped model fits its generated boxes", (name) 
     });
   });
 
-  test("the floor tops out at y = 0 and covers the room", () => {
+  test("the floor tops out at y = 0 and covers the layout's floor (plan map-pool M1)", () => {
     const { min, max } = getBounds(root("floor"));
     expect(Math.abs(max[1])).toBeLessThanOrEqual(TOLERANCE);
-    expect([min[0], max[0], min[2], max[2]].map(Math.round)).toEqual([-20, 20, -28, 28]);
+    const { from, to } = layout.floor;
+    expect([min[0], max[0], min[2], max[2]].map(Math.round)).toEqual([from[0], to[0], from[1], to[1]]);
   });
 
   test("recomposing the layout reproduces the committed boxes", () => {
@@ -245,5 +246,36 @@ describe("arena-map.mjs (plan crypt-layout D8)", () => {
     expect(rows[4].slice(5)[20]).toBe("S");
     expect(rows[24].slice(5)[20]).toBe("S");
     for (const glyph of ["P", "/"]) expect(rows.join("\n")).toContain(glyph);
+  });
+
+  test("draws a small room in 0.5 m cells, the spawns where the arena puts them (plan map-pool D9)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "small-"));
+    const file = join(dir, "small.json");
+    const bound = (min: number[], max: number[]) => ({ min, max });
+    writeFileSync(
+      file,
+      JSON.stringify({
+        name: "small",
+        spawns: [[-6.5, 0, -6.5], [6.5, 0, 6.5]],
+        boxes: [
+          { min: [-1, 0, -1], max: [1, 3, 1] },
+          bound([-10, 0, 9], [10, 30, 10]),
+          bound([-10, 0, -10], [10, 30, -9]),
+          bound([9, 0, -10], [10, 30, 10]),
+          bound([-10, 0, -10], [-9, 30, 10]),
+        ],
+        ramps: [],
+      }),
+    );
+    const out = execFileSync("node", [path("./arena-map.mjs"), file], { encoding: "utf8" });
+    const rows = out.split("\n").filter((l) => /^\s*-?\d/.test(l));
+    expect(rows).toHaveLength(37); // z 9 .. -9 every 0.5 m, both edges
+    const cells = rows.map((r) => r.slice(6));
+    for (const r of cells) expect(r).toHaveLength(37);
+    // Row k is z = 9 - k / 2, column c is x = -9 + c / 2.
+    expect(cells[31][5]).toBe("S"); // (-6.5, -6.5)
+    expect(cells[5][31]).toBe("S"); // (6.5, 6.5)
+    expect(cells[18][18]).toBe("#"); // the centre block
+    expect(cells[18][10]).toBe(" ");
   });
 });

@@ -288,9 +288,57 @@ mod tests {
             .all(|bx| !segment_hits([0.0, 1.7, -20.0], [0.0, 1.7, 20.0], bx)));
     }
 
+    /// Every arena built from the kit: the pool and the retired crypt and
+    /// courtyard (plan map-pool D7).
+    fn kit_arenas() -> Vec<Arena> {
+        vec![crypt(), courtyard()]
+    }
+
+    /// The room inside an arena's invisible 30 m bounds (their inner faces).
+    #[derive(Debug, Clone, Copy)]
+    struct Room {
+        west: f32,
+        east: f32,
+        south: f32,
+        north: f32,
+    }
+
+    fn room(arena: &Arena) -> Room {
+        let tall: Vec<_> = arena.boxes.iter().filter(|b| b.max[1] >= 30.0).collect();
+        let most = |f: fn(&Aabb) -> f32| tall.iter().map(|b| f(b)).fold(f32::MIN, f32::max);
+        let least = |f: fn(&Aabb) -> f32| tall.iter().map(|b| f(b)).fold(f32::MAX, f32::min);
+        Room {
+            west: least(|b| b.max[0]),
+            east: most(|b| b.min[0]),
+            south: least(|b| b.max[2]),
+            north: most(|b| b.min[2]),
+        }
+    }
+
+    /// A duelist's body standing at `feet`.
+    fn body_at(feet: [f32; 3]) -> Aabb {
+        Aabb::centred(
+            [feet[0], feet[1] + BODY_HEIGHT / 2.0, feet[2]],
+            [2.0 * BODY_HALF, BODY_HEIGHT, 2.0 * BODY_HALF],
+        )
+    }
+
+    fn overlaps(a: &Aabb, b: &Aabb) -> bool {
+        (0..3).all(|i| a.max[i] > b.min[i] && a.min[i] < b.max[i])
+    }
+
     #[test]
-    fn every_pooled_arena_is_point_symmetric() {
-        for arena in pool() {
+    fn the_room_is_read_from_the_bounds() {
+        let r = room(&crypt());
+        assert_eq!(
+            (r.west, r.east, r.south, r.north),
+            (-20.0, 20.0, -28.0, 28.0)
+        );
+    }
+
+    #[test]
+    fn every_kit_arena_is_point_symmetric() {
+        for arena in kit_arenas() {
             let near = |a: &Aabb, b: &Aabb| {
                 (0..3).all(|i| {
                     (a.min[i] - b.min[i]).abs() < 1e-3 && (a.max[i] - b.max[i]).abs() < 1e-3
@@ -303,7 +351,8 @@ mod tests {
                 };
                 assert!(
                     arena.boxes.iter().any(|o| near(o, &mirrored)),
-                    "{b:?} has no mirror"
+                    "{}: {b:?} has no mirror",
+                    arena.name
                 );
             }
         }
@@ -312,15 +361,15 @@ mod tests {
     #[test]
     fn l1_the_crypt_has_two_ramps_and_two_platforms() {
         // Their flush joins, mirrors and clearance are checked for every
-        // pooled arena (every_ramp_of_a_pooled_arena_…).
+        // kit arena (every_ramp_of_a_kit_arena_…).
         let arena = crypt();
         assert_eq!(arena.ramps.len(), 2);
         assert_eq!(platforms(&arena).len(), 2);
     }
 
     #[test]
-    fn every_ramp_of_a_pooled_arena_meets_a_platform_flush_and_has_a_mirror() {
-        for arena in pool() {
+    fn every_ramp_of_a_kit_arena_meets_a_platform_flush_and_has_a_mirror() {
+        for arena in kit_arenas() {
             let platforms = platforms(&arena);
             for r in &arena.ramps {
                 // The high end's face meets a platform's near face flush, at
@@ -365,42 +414,65 @@ mod tests {
     }
 
     #[test]
-    fn every_pooled_arena_is_enclosed_higher_than_any_jump() {
-        for arena in pool() {
-            let boxes = &arena.boxes;
-            let tall = |b: &&Aabb| b.min[1] <= 0.0 && b.max[1] >= 30.0;
-            let walls: Vec<_> = boxes.iter().filter(tall).collect();
-            assert!(walls
+    fn every_kit_arena_is_enclosed_higher_than_any_jump() {
+        for arena in kit_arenas() {
+            let r = room(&arena);
+            let walls: Vec<_> = arena
+                .boxes
                 .iter()
-                .any(|b| b.min[2] == 28.0 && b.min[0] <= -20.0 && b.max[0] >= 20.0));
-            assert!(walls
-                .iter()
-                .any(|b| b.max[2] == -28.0 && b.min[0] <= -20.0 && b.max[0] >= 20.0));
-            assert!(walls
-                .iter()
-                .any(|b| b.min[0] == 20.0 && b.min[2] <= -28.0 && b.max[2] >= 28.0));
-            assert!(walls
-                .iter()
-                .any(|b| b.max[0] == -20.0 && b.min[2] <= -28.0 && b.max[2] >= 28.0));
+                .filter(|b| b.min[1] <= 0.0 && b.max[1] >= 30.0)
+                .collect();
+            let spans_x = |b: &&&Aabb| b.min[0] <= r.west && b.max[0] >= r.east;
+            let spans_z = |b: &&&Aabb| b.min[2] <= r.south && b.max[2] >= r.north;
+            let n = &arena.name;
+            assert!(
+                walls.iter().filter(spans_x).any(|b| b.min[2] == r.north),
+                "{n}"
+            );
+            assert!(
+                walls.iter().filter(spans_x).any(|b| b.max[2] == r.south),
+                "{n}"
+            );
+            assert!(
+                walls.iter().filter(spans_z).any(|b| b.min[0] == r.east),
+                "{n}"
+            );
+            assert!(
+                walls.iter().filter(spans_z).any(|b| b.max[0] == r.west),
+                "{n}"
+            );
         }
     }
 
     #[test]
-    fn every_pooled_arenas_spawns_are_clear_and_see_each_other() {
-        for arena in pool() {
-            let boxes = &arena.boxes;
-            for z in [-20.0, 20.0] {
-                let b = Aabb::centred(
-                    [0.0, BODY_HEIGHT / 2.0, z],
-                    [2.0 * BODY_HALF, BODY_HEIGHT, 2.0 * BODY_HALF],
-                );
-                assert!(boxes
-                    .iter()
-                    .all(|bx| (0..3).any(|i| b.max[i] <= bx.min[i] || b.min[i] >= bx.max[i])));
+    fn every_kit_arenas_spawns_are_clear_mirrored_and_at_least_8_m_apart() {
+        for arena in kit_arenas() {
+            let [a, b] = arena.spawns;
+            let n = &arena.name;
+            assert_eq!([a[0], a[1], a[2]], [-b[0] + 0.0, b[1], -b[2] + 0.0], "{n}");
+            assert!(
+                ((a[0] - b[0]).powi(2) + (a[2] - b[2]).powi(2)).sqrt() >= 8.0,
+                "{n}"
+            );
+            for s in arena.spawns {
+                assert_eq!(s[1], 0.0, "{n}: a spawn stands on the floor");
+                let body = body_at(s);
+                for bx in &arena.boxes {
+                    assert!(!overlaps(&body, bx), "{n}: {bx:?} covers the spawn {s:?}");
+                }
             }
-            assert!(boxes
+        }
+    }
+
+    #[test]
+    fn the_crypts_and_the_courtyards_spawns_see_each_other() {
+        for arena in [crypt(), courtyard()] {
+            let [a, b] = arena.spawns;
+            let eye = |p: [f32; 3]| [p[0], 1.7, p[2]];
+            assert!(arena
+                .boxes
                 .iter()
-                .all(|bx| !segment_hits([0.0, 1.7, -20.0], [0.0, 1.7, 20.0], bx)));
+                .all(|bx| !segment_hits(eye(a), eye(b), bx)));
         }
     }
 
@@ -422,15 +494,17 @@ mod tests {
 
     /// Interior boxes: not the invisible bounds, not the perimeter (touching the room edge within 0.5 m).
     /// Limit: an interior piece reaching within 0.5 m of the room edge would count as perimeter.
-    fn interior(boxes: &[Aabb]) -> Vec<Aabb> {
-        interior_at_least(boxes, 15)
+    fn interior(arena: &Arena) -> Vec<Aabb> {
+        interior_at_least(arena, 15)
     }
 
     /// As `interior`, with a sanity floor on how many pieces the layout holds.
-    fn interior_at_least(boxes: &[Aabb], floor: usize) -> Vec<Aabb> {
-        let inner: Vec<_> = boxes
+    fn interior_at_least(arena: &Arena, floor: usize) -> Vec<Aabb> {
+        let r = room(arena);
+        let inner: Vec<_> = arena
+            .boxes
             .iter()
-            .filter(|b| b.max[1] < 30.0 && !perimeter(b))
+            .filter(|b| b.max[1] < 30.0 && !perimeter(r, b))
             .copied()
             .collect();
         assert!(
@@ -440,13 +514,16 @@ mod tests {
         inner
     }
 
-    fn perimeter(b: &Aabb) -> bool {
-        b.max[0] >= 19.5 || b.min[0] <= -19.5 || b.max[2] >= 27.5 || b.min[2] <= -27.5
+    fn perimeter(r: Room, b: &Aabb) -> bool {
+        b.max[0] >= r.east - 0.5
+            || b.min[0] <= r.west + 0.5
+            || b.max[2] >= r.north - 0.5
+            || b.min[2] <= r.south + 0.5
     }
 
     #[test]
     fn l2_fence_walls_split_the_lanes_with_the_centre_and_spawn_ends_open() {
-        let boxes = interior(&crypt().boxes);
+        let boxes = interior(&crypt());
         for x in [7.5, -7.5_f32] {
             let walls: Vec<_> = boxes
                 .iter()
@@ -477,7 +554,7 @@ mod tests {
 
     #[test]
     fn l3_a_small_court_of_tall_cover_holds_the_centre() {
-        let court = interior(&crypt().boxes)
+        let court = interior(&crypt())
             .iter()
             .filter(|b| {
                 let (cx, cz) = ((b.min[0] + b.max[0]) / 2.0, (b.min[2] + b.max[2]) / 2.0);
@@ -489,13 +566,13 @@ mod tests {
 
     #[test]
     fn the_interior_stays_simple() {
-        let n = interior(&crypt().boxes).len() + crypt().ramps.len();
+        let n = interior(&crypt()).len() + crypt().ramps.len();
         assert!(n <= 30, "{n} interior pieces: keep the crypt uncluttered");
     }
 
     #[test]
     fn l4_each_long_wall_keeps_a_clear_run_for_the_rook() {
-        for b in interior(&crypt().boxes) {
+        for b in interior(&crypt()) {
             for (x0, x1) in [(16.5, 19.5), (-19.5, -16.5)] {
                 let intrudes =
                     b.max[0] > x0 && b.min[0] < x1 && b.max[2] > -24.0 && b.min[2] < 24.0;
@@ -505,13 +582,18 @@ mod tests {
     }
 
     #[test]
-    fn every_open_floor_cell_of_a_pooled_arena_is_reachable_from_both_spawns() {
-        for arena in pool() {
+    fn every_open_floor_cell_of_a_kit_arena_is_reachable_from_both_spawns() {
+        for arena in kit_arenas() {
             let boxes = &arena.boxes;
+            let r = room(&arena);
             const STEP: f32 = 0.25;
-            // The room, x -20..20 and z -28..28, sampled every STEP including both edges.
-            let (nx, nz) = ((40.0 / STEP) as usize + 1, (56.0 / STEP) as usize + 1);
-            let at = |i: usize, j: usize| [-20.0 + i as f32 * STEP, 0.0, -28.0 + j as f32 * STEP];
+            // The room, sampled every STEP including both edges.
+            let (nx, nz) = (
+                ((r.east - r.west) / STEP).round() as usize + 1,
+                ((r.north - r.south) / STEP).round() as usize + 1,
+            );
+            let at =
+                |i: usize, j: usize| [r.west + i as f32 * STEP, 0.0, r.south + j as f32 * STEP];
             let free = |p: [f32; 3]| {
                 let body = Aabb::centred(
                     [p[0], BODY_HEIGHT / 2.0, p[2]],
@@ -526,12 +608,17 @@ mod tests {
                 .collect();
             let cell = |x: f32, z: f32| {
                 (
-                    ((x + 20.0) / STEP).round() as usize,
-                    ((z + 28.0) / STEP).round() as usize,
+                    ((x - r.west) / STEP).round() as usize,
+                    ((z - r.south) / STEP).round() as usize,
                 )
             };
-            let (si, sj) = cell(0.0, -20.0);
-            assert!(open[si][sj]);
+            let [white, black] = arena.spawns;
+            let (si, sj) = cell(white[0], white[2]);
+            assert!(
+                open[si][sj],
+                "{}: White's spawn cell is blocked",
+                arena.name
+            );
             let mut seen = vec![vec![false; nz]; nx];
             let mut stack = vec![(si, sj)];
             seen[si][sj] = true;
@@ -548,7 +635,7 @@ mod tests {
                     }
                 }
             }
-            let (bi, bj) = cell(0.0, 20.0);
+            let (bi, bj) = cell(black[0], black[2]);
             assert!(
                 seen[bi][bj],
                 "{}: Black's spawn is unreachable from White's",
@@ -558,7 +645,8 @@ mod tests {
                 for j in 0..nz {
                     assert!(
                         !open[i][j] || seen[i][j],
-                        "a sealed pocket at {:?}",
+                        "{}: a sealed pocket at {:?}",
+                        arena.name,
                         at(i, j)
                     );
                 }
@@ -567,8 +655,9 @@ mod tests {
     }
 
     #[test]
-    fn no_pooled_arena_has_slivers_between_pieces() {
-        for arena in pool() {
+    fn no_kit_arena_has_slivers_between_pieces() {
+        for arena in kit_arenas() {
+            let r = room(&arena);
             let boxes: Vec<_> = arena
                 .boxes
                 .into_iter()
@@ -576,7 +665,7 @@ mod tests {
                 .collect();
             for (n, a) in boxes.iter().enumerate() {
                 for b in &boxes[n + 1..] {
-                    if perimeter(a) && perimeter(b) {
+                    if perimeter(r, a) && perimeter(r, b) {
                         continue;
                     }
                     for (along, across) in [(0, 2), (2, 0)] {
@@ -588,7 +677,8 @@ mod tests {
                         let gap = (b.min[along] - a.max[along]).max(a.min[along] - b.max[along]);
                         assert!(
                             !(gap > 0.05 && gap < 0.8),
-                            "a {gap} m sliver between {a:?} and {b:?}"
+                            "{}: a {gap} m sliver between {a:?} and {b:?}",
+                            arena.name
                         );
                     }
                 }
@@ -607,7 +697,7 @@ mod tests {
     #[test]
     fn c1_the_courtyard_stays_open() {
         let arena = courtyard();
-        let n = interior_at_least(&arena.boxes, 10).len() + arena.ramps.len();
+        let n = interior_at_least(&arena, 10).len() + arena.ramps.len();
         assert!(
             n <= 20,
             "{n} interior pieces: the courtyard is the open map"
