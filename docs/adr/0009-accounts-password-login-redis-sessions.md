@@ -44,7 +44,7 @@ the same queue.
   as-of-login stats (rating shown refreshes on the next login).
 - Match end is the only writer of progress: both seats' `matches_played`,
   winner's `matches_won`, and an Elo update (K=32, guests count as 1200). A
-  storage failure is logged, never fails the match. The Elo is a placeholder
-  (#30); match history is out of scope (#31).
+  storage failure is logged, never fails the match. The Elo was a placeholder,
+  replaced by Glicko-2 in ADR-0012 (#30); match history is out of scope (#31).
 - When `DATABASE_URL`/`REDIS_URL` are unset the game still runs fully as guests;
   signup/login return 503.
