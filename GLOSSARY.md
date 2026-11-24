@@ -97,6 +97,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Muzzle flash**: the round, inked cartoon "bang" drawn at the muzzle when a gun fires, once per trigger pull (a shotgun's pellets share one), held for three drawings, with the muzzle light.
 - **Tracer**: the flat line drawn along a shot, from the muzzle to where the shot ended; it shrinks away in a moment.
 - **Dust**: the cartoon smoke balls kicked up at a duelist's feet: small white puffs kicked back from the opponent's feet as it walks, one per step, and a ring when anyone lands hard; cosmetic. _Avoid:_ smoke (that is the gunsmoke of an **Impact**).
+- **Sound cue**: a named sound the game plays for one kind of event (a gunshot, a footstep, a check, a button press); it is played centred, or from a point in the arena when it comes from the opponent. _Avoid:_ SFX, sample (cues are synthesised, not recorded).
 - **Impact**: the sparks (and smoke, on walls and floor) drawn where a shot ended against the arena or the opponent; cosmetic. _Avoid:_ hit (a **Hit** is a shot that struck a duelist and dealt damage).
 - **Debug stats**: the readout of tick, round-trip time and connection state; hidden by default, F3 toggles it. _Avoid:_ debug block, net graph.
 
