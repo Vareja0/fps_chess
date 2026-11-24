@@ -23,6 +23,13 @@ pub struct Glicko {
     pub volatility: f64,
 }
 
+impl Glicko {
+    /// All three numbers are finite (the update's guard, plan glicko-ratings D8).
+    pub fn is_finite(&self) -> bool {
+        self.rating.is_finite() && self.deviation.is_finite() && self.volatility.is_finite()
+    }
+}
+
 /// A new account (D2).
 pub const FRESH: Glicko = Glicko {
     rating: 1200.0,

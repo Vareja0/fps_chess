@@ -90,6 +90,9 @@ pub fn rate_with(
     at: DateTime<Utc>,
     update: impl Fn(Glicko, &[(Glicko, f64)]) -> Glicko,
 ) -> [Option<Rated>; 2] {
+    // A missing progress row is rated as a fresh account (the same numbers as a
+    // guest); its write finds no row and is logged, and its history ratings stay
+    // `None` (match-history D3).
     let stored = |i: usize| before[i].unwrap_or_else(Stored::fresh);
     let pre = [0, 1].map(|i| match sides[i].account {
         Some(_) => stored(i).aged(at),
@@ -100,7 +103,7 @@ pub fn rate_with(
         let previous = stored(i);
         let last_rated_at = previous.last_rated_at.map_or(at, |last| last.max(at));
         let new = update(pre[i], &[(pre[1 - i], sides[i].score)]);
-        if ![new.rating, new.deviation, new.volatility].iter().all(|v| v.is_finite()) {
+        if !new.is_finite() {
             tracing::error!(account = ?sides[i].account, ?new, "non-finite rating update; keeping the old rating");
             return Some(Rated {
                 rating: previous.rating,
@@ -479,12 +482,12 @@ mod tests {
     #[test]
     fn r6_a_non_finite_update_keeps_that_side_as_it_was() {
         let before = [
-            Some(stored(1300, 80.0, Some(0))),
-            Some(stored(1200, 90.0, Some(0))),
+            Some(stored(1300, 80.0, Some(2))),
+            Some(stored(1200, 90.0, Some(2))),
         ];
-        // White's update breaks; black's is the real one.
+        // White's update breaks (picked by its deviation, 80, never aged: rated today); black's is real.
         let broken = |p: rating::Glicko, r: &[(rating::Glicko, f64)]| {
-            if p.rating == 1300.0 {
+            if p.deviation == 80.0 {
                 rating::Glicko {
                     rating: f64::NAN,
                     ..p
