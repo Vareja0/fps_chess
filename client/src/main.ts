@@ -2,7 +2,7 @@
 // network, input, prediction, interpolation, scene and HUD, applies the
 // match's effects and draws its view each frame.
 import { Connection } from "./net/connection";
-import { type Aabb, type Color, type Ramp, type ChessMove, type Square, type Vec3 } from "./net/protocol";
+import { type Aabb, type Color, type EntityState, type Ramp, type ChessMove, type Square, type Vec3 } from "./net/protocol";
 import { Controls } from "./input/controls";
 import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
@@ -33,6 +33,8 @@ import { Menu } from "./ui/menu";
 import { traitHud, type DrawButtons } from "./ui/text";
 import { loadSettings, serializeSettings, SETTINGS_KEY, type Settings } from "./game/settings";
 import { keyStorage } from "./game/keyStorage";
+import { AudioEngine } from "./audio/engine";
+import { SoundDirector } from "./audio/director";
 import {
   ClientFlow,
   type Command,
@@ -165,6 +167,20 @@ document.addEventListener("pointerlockchange", updateOverlay);
 updateOverlay();
 hud.setCrosshair(false);
 
+// ---- sound (plan game-audio): the director decides which cues, the engine plays them ----
+const audio = new AudioEngine(() => new AudioContext());
+const director = new SoundDirector();
+// The first gesture anywhere unlocks audio (browser autoplay rules, D5); registered before the button clicks (R5).
+for (const type of ["pointerdown", "keydown", "touchend"] as const) document.addEventListener(type, () => audio.unlock(), { capture: true });
+// Every button clicks (D12).
+document.addEventListener(
+  "pointerdown",
+  (e) => {
+    if ((e.target as Element | null)?.closest?.("button")) audio.play("click");
+  },
+  { capture: true },
+);
+
 // ---- settings (plan interface D5): stored locally, applied live ----
 const settingsStorage = keyStorage(() => localStorage, SETTINGS_KEY);
 let settings: Settings = loadSettings(settingsStorage.get());
@@ -173,6 +189,7 @@ let settings: Settings = loadSettings(settingsStorage.get());
 function applySettings(next: Settings): void {
   settings = next;
   controls.configure(next);
+  audio.setVolume(next.volume);
   scene.setBaseFov(next.fov);
   const theme = themeById(next.theme);
   scene.setTheme(theme);
@@ -400,6 +417,7 @@ conn.onMessage((msg) => {
 
 /** Do what the match asks for. */
 function apply(effect: Effect): void {
+  for (const r of director.effects([effect])) audio.play(r.cue, r.at);
   switch (effect.type) {
     case "matchStarted":
       // The splash, the rejoin token and the board view are the flow's (client-flow D13).
@@ -480,6 +498,29 @@ function apply(effect: Effect): void {
   }
 }
 
+/** This frame's sound cues (plan game-audio R2): own shots, then the per-frame edges; the listener follows the eye. */
+function playFrameSounds(now: number, alpha: number, view: ReturnType<ClientMatch["view"]>, entities: readonly EntityState[], shots: number): void {
+  const hud = view.duelHud;
+  if (hud && shots > 0) for (const r of director.ownShots(shots, hud.weapon.kind)) audio.play(r.cue, r.at);
+  const inDuel = match.myId !== undefined;
+  const mine = view.cards && match.mySide ? view.cards[match.mySide] : null;
+  const enemy = inDuel ? entities.find((e) => e.id !== match.myId && e.kind.type === "player") : undefined;
+  const st = predictor.state;
+  const feet = predictor.drawn(alpha);
+  if (inDuel) audio.setListener([feet[0], feet[1] + EYE_HEIGHT + lastFeel.offsetY, feet[2]], controls.yaw, controls.pitch);
+  const requests = director.frame({
+    nowMs: now,
+    checked: view.cards ? (view.cards.white.checked ? "white" : view.cards.black.checked ? "black" : null) : undefined,
+    lowTime: mine ? mine.lowTime : undefined,
+    countdownMs: match.countdownLeft(now),
+    reloadProgress: hud ? hud.weapon.reloadProgress : null,
+    trait: myTrait,
+    own: inDuel ? { feet, onGround: st.onGround, vy: st.vel[1], cooldown: st.ability.cooldown } : null,
+    enemy: enemy ? { feet: enemy.pos, onGround: enemy.on_ground } : null,
+  });
+  for (const r of requests) audio.play(r.cue, r.at);
+}
+
 /** Back to the board view: stop inputs, drop duel bodies, free the mouse. */
 function leaveFirstPerson(): void {
   predictor.dropPending();
@@ -542,6 +583,7 @@ function frame(now: number): void {
     }
   }
 
+  const shotsThisFrame = fired.length;
   if (fired.length > 0) {
     // Effects start at the muzzle (plan muzzle D3): kick first, so this
     // shot's kick is in the muzzle and matches where the gun is drawn. The
@@ -576,6 +618,7 @@ function frame(now: number): void {
   }
   // Behind a full page (the hub, matchmaking, the splash) nothing of the game shows: skip the draw (player-hub D20).
   const view = match.view(now);
+  playFrameSounds(now, frameStep.alpha, view, seen.entities, shotsThisFrame);
   // The own reload drives the gun's reload animation (plan reload-animation).
   if (!menu.coversGame()) scene.render(now, view.duelHud?.weapon.reloadProgress ?? null);
   // Null clears the line: the player cards replaced it, so it is not rewritten every frame (plan hud, D12).

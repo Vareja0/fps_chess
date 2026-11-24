@@ -10,7 +10,7 @@ export interface Settings {
   invertY: boolean;
   /** First-person field of view in degrees, 60..100. */
   fov: number;
-  /** Master volume 0..100; inert until sounds exist. */
+  /** Master volume 0..100: the gain of every sound cue (plan game-audio D4). */
   volume: number;
   /** The board's colours (plan board-themes). */
   theme: ThemeId;

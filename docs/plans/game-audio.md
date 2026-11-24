@@ -96,6 +96,7 @@ Manual (the user): every cue is audible and reads right; the enemy's shots pan l
   `aimDir`.
 - R8 The 30 m cut: the farthest enemy in a 36 m arena is ≈ 51 m away diagonally; beyond 30 m the gain would be
   ≤ 0.07 anyway, so the cut is not heard as a drop.
+- R10 (implementation) The countdown input is `match.countdownLeft(now)` (made public), not `view.duelHud.countdownMs`: the HUD view carries only the countdown's text.
 - R9 Slice 7 is split: 7a unlock, volume, clicks; 7b effects and own shots; 7c per-frame observation and listener.
 
 ## Edge cases

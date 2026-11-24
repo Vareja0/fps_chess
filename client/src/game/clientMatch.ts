@@ -128,8 +128,9 @@ export class ClientMatch {
   /**
    * Duel countdown left at `now` (ms, ≤ 0 once over), from the latest duel
    * state; null when that state had none, is paused or is not a duel (D8).
+   * Also the sound director's countdown input (plan game-audio D11).
    */
-  private countdownLeft(now: number): number | null {
+  countdownLeft(now: number): number | null {
     const s = this.shown;
     if (!s || s.phase.type !== "duel" || s.phase.waiting_for !== null || s.phase.countdown_ms <= 0) return null;
     return s.phase.countdown_ms - (now - s.at);
