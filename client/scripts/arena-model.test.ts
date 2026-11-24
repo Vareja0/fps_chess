@@ -200,10 +200,18 @@ describe.each(LAYOUTS)("%s: the shipped model fits its generated boxes", (name) 
 });
 
 describe("compose: ramp placements become ramps (plan ramps D9)", () => {
+  test("a layout without two spawns is refused (plan map-pool D5)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "nospawn-"));
+    const file = join(dir, "n.layout.json");
+    writeFileSync(file, JSON.stringify({ name: "n", floor: { piece: "Piso_Xadrez_4m", from: [-2, -2], to: [2, 2], tile: 4, top: 0 }, pieces: [], bounds: [] }));
+    expect(() => execFileSync("node", [path("./compose-arena.mjs"), file, join(dir, "a.glb"), join(dir, "b.json")], { stdio: "pipe" })).toThrow(/spawns/);
+  });
+
   test("a ramp's rise follows its rotation; its top is the layout's, its bottom the floor", () => {
     const dir = mkdtempSync(join(tmpdir(), "ramps-"));
     const layout = {
       name: "t",
+      spawns: [[0, 0, -1], [0, 0, 1]],
       floor: { piece: "Piso_Xadrez_4m", from: [-2, -2], to: [2, 2], tile: 4, top: 0 },
       pieces: [0, 90, 180, 270].map((rot, i) => ({
         piece: "Rampa_Pedra_4m",

@@ -320,19 +320,14 @@ mod tests {
     /// Every arena built from the kit: the pool and the retired crypt and
     /// courtyard (plan map-pool D7).
     fn kit_arenas() -> Vec<Arena> {
-        vec![
-            crypt(),
-            courtyard(),
-            crucible(),
-            crossroads(),
-            monolith(),
-            split(),
-        ]
+        let mut all = pool();
+        all.extend([crypt(), courtyard()]);
+        all
     }
 
     /// The four maps of the map pool (plan map-pool).
     fn small_maps() -> Vec<Arena> {
-        vec![crucible(), crossroads(), monolith(), split()]
+        pool()
     }
 
     #[test]

@@ -18,6 +18,7 @@ if (!layoutPath || !outGlb || !outBoxes) {
   process.exit(1);
 }
 const layout = JSON.parse(readFileSync(layoutPath, "utf8"));
+if (!Array.isArray(layout.spawns) || layout.spawns.length !== 2) throw new Error(`${layoutPath}: "spawns" must list two feet positions (plan map-pool D5)`);
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const doc = new Document();
 doc.createBuffer();
