@@ -20,6 +20,9 @@ export const EFFECTS = {
   tracerHeavy: 0xff5a3a,
   tracerShotgun: 0xfff0c0,
   tracerInk: 0x2a1a12,
+  /** A shot mark: a dark centre in a light chipped rim (plan bullet-effects D6, D11). */
+  markCentre: 0x1a1418,
+  markRim: 0xd8cfc0,
   /** Muzzle flash layers, outside in (plan gunfire-effects D1): orange-red, yellow, white-hot. */
   flash: 0xff6a3a,
   flashMid: 0xffd23a,

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import type { Vec3, WeaponKind } from "../net/protocol";
-import { BUMP, DUST_MS, Effects, FLASH_RADIUS, FOOT_SIDE, INK_MARGIN, RING_RADIUS, TRACER_LOOK, type FlashSource } from "./effects";
+import { BUMP, DUST_MS, Effects, FLASH_RADIUS, FOOT_SIDE, INK_MARGIN, MARK_SIZE, RING_RADIUS, TRACER_LOOK, type FlashSource } from "./effects";
 import { EFFECTS } from "./palette";
 
 /** mulberry32: a small seeded generator, uniform in [0, 1). */
@@ -476,5 +476,78 @@ describe("Effects walk dust (plan walk-dust D2–D5)", () => {
       fx.update(1000 + k, cam);
     }
     expect(descendants(fx.group)).toBe(fresh);
+  });
+});
+
+describe("delayed impacts and shot marks (plan bullet-effects D3, D6, N2)", () => {
+  const visibleNamed = (fx: Effects, name: string) => {
+    const out: THREE.Object3D[] = [];
+    fx.group.traverse((o) => o.name === name && o.visible && out.push(o));
+    return out;
+  };
+  const at: Vec3 = [2, 1, -5];
+  const dir: Vec3 = [1, 0, 0];
+  const wall = { kind: "box" as const, normal: [-1, 0, 0] as Vec3 };
+  const cam = cameraAt([0, 2, 2]);
+
+  test("E3: an impact waits for its tracer; then a shot mark lies flush on the surface, 5 mm off it", () => {
+    const fx = effects();
+    fx.impact(at, dir, { type: "world" }, "pistol", 0, { delayMs: 250, surface: wall });
+    fx.update(249, cam);
+    expect(visibleNamed(fx, "spark")).toHaveLength(0);
+    expect(visibleNamed(fx, "mark")).toHaveLength(0);
+    fx.update(251, cam);
+    expect(visibleNamed(fx, "spark")).toHaveLength(6);
+    const [mark] = visibleNamed(fx, "mark");
+    expect(mark.position.distanceTo(new THREE.Vector3(2 - 0.005, 1, -5))).toBeLessThan(1e-9);
+    const facing = new THREE.Vector3(0, 0, 1).applyQuaternion(mark.quaternion);
+    expect(facing.distanceTo(new THREE.Vector3(-1, 0, 0))).toBeLessThan(1e-6);
+    expect(mark.scale.x).toBeCloseTo(MARK_SIZE.pistol, 9);
+  });
+
+  test("E6: no mark without a surface or on a body; a shotgun pellet's is smaller", () => {
+    const fx = effects();
+    fx.impact(at, dir, { type: "world" }, "pistol", 0, { delayMs: 0, surface: null });
+    fx.impact(at, dir, { type: "body", color: 0x6e2a3a }, "pistol", 0, { delayMs: 0, surface: wall });
+    fx.update(1, cam);
+    expect(visibleNamed(fx, "mark")).toHaveLength(0);
+    fx.impact(at, dir, { type: "world" }, "shotgun", 2, { delayMs: 0, surface: wall });
+    fx.update(3, cam);
+    expect(visibleNamed(fx, "mark")[0].scale.x).toBeCloseTo(MARK_SIZE.shotgun, 9);
+    expect(MARK_SIZE.shotgun).toBeLessThan(MARK_SIZE.pistol);
+  });
+
+  test("E6: a mark holds 5 s, fades out by 6 s; the 65th reuses the oldest; clear() hides all", () => {
+    const fx = effects();
+    fx.impact(at, dir, { type: "world" }, "pistol", 0, { delayMs: 0, surface: wall });
+    fx.update(1, cam);
+    const [first] = visibleNamed(fx, "mark");
+    const opacity = (m: THREE.Object3D) => ((m.children[0] as THREE.Mesh).material as THREE.Material).opacity;
+    fx.update(4900, cam);
+    expect(opacity(first)).toBe(1);
+    fx.update(5500, cam);
+    expect(opacity(first)).toBeGreaterThan(0);
+    expect(opacity(first)).toBeLessThan(1);
+    fx.update(6000, cam);
+    expect(first.visible).toBe(false);
+
+    const many = effects();
+    for (let k = 0; k < 64; k++) many.impact(at, dir, { type: "world" }, "pistol", k, { delayMs: 0, surface: wall });
+    many.update(100, cam);
+    expect(visibleNamed(many, "mark")).toHaveLength(64);
+    many.impact([0, 0, 0], dir, { type: "world" }, "pistol", 100, { delayMs: 0, surface: wall });
+    many.update(101, cam);
+    expect(visibleNamed(many, "mark")).toHaveLength(64);
+    many.clear();
+    expect(visibleNamed(many, "mark")).toHaveLength(0);
+  });
+
+  test("N2: a pending impact is not taken back by the pool before older ones", () => {
+    const fx = effects();
+    fx.impact(at, dir, { type: "world" }, "pistol", 0, { delayMs: 300, surface: wall }); // pending until 300
+    for (let k = 0; k < 63; k++) fx.impact(at, dir, { type: "world" }, "pistol", 1 + k, { delayMs: 0, surface: wall });
+    fx.impact(at, dir, { type: "world" }, "pistol", 100, { delayMs: 0, surface: wall }); // 65th: takes the oldest shown one
+    fx.update(301, cam);
+    expect(visibleNamed(fx, "mark")).toHaveLength(64); // the pending one still came
   });
 });

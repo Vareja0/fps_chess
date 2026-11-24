@@ -9,6 +9,7 @@ import { noOutline } from "./meshes";
 import { EFFECTS, PALETTE } from "./palette";
 import { toonMaterial } from "./toon";
 import { streakAt, TRACER_SPEED } from "./streak";
+import type { Surface } from "../game/arena";
 
 /** The bang's bumps: radius `1 + BUMP · sin(n·θ + φ)` (D1). */
 export const BUMP = 0.1;
@@ -177,6 +178,16 @@ export const TRACER_LOOK: Record<WeaponKind, { length: number; width: number; ti
   heavy: { length: 2.5, width: 0.05, tint: EFFECTS.tracerHeavy },
   shotgun: { length: 0.6, width: 0.02, tint: EFFECTS.tracerShotgun },
 };
+/** A shot mark's diameter by gun, m (plan bullet-effects D6). */
+export const MARK_SIZE: Record<WeaponKind, number> = { pistol: 0.08, smg: 0.08, assault_rifle: 0.08, heavy: 0.08, shotgun: 0.06 };
+/** A mark lies this far off its surface, m. */
+const MARK_LIFT = 0.005;
+const MARK_POOL = 64;
+/** A mark is fully there until `MARK_HOLD_MS`, then fades out by `MARK_MS`. */
+const MARK_HOLD_MS = 5000;
+const MARK_MS = 6000;
+/** The centre disc as a fraction of the mark. */
+const MARK_CENTRE = 0.62;
 /** The ink strip behind a tracer, as a multiple of its width (D2). */
 const TRACER_INK = 1.6;
 const TRACER_POOL = 48;
@@ -214,6 +225,15 @@ const RING_OUT = 1.2;
 const RING_RISE = 0.1;
 const LANDING_HARD = 8;
 
+/** When an impact starts and what it landed on (bullet-effects D3, D5, D6). */
+export interface ImpactOptions {
+  /** Wait this long first (the tracer's flight), ms. */
+  delayMs?: number;
+  /** The arena surface it hit; null or absent: no shot mark. */
+  surface?: Surface | null;
+}
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+
 /** What an impact struck: the arena (sparks and smoke) or a duelist (sparks in its colour; D9). */
 export type ImpactOn = { type: "world" } | { type: "body"; color: number };
 
@@ -244,6 +264,22 @@ function starGeometry(): THREE.BufferGeometry {
 const STAR = starGeometry();
 const STAR_INK = starGeometry().scale(SPARK_INK, SPARK_INK, 1);
 const PUFF_GEOMETRY = new THREE.IcosahedronGeometry(1, 1);
+/** A shot mark of diameter 1 facing +z: a centre disc inside a chipped rim (eight notches). */
+const MARK_CENTRE_GEOMETRY = new THREE.CircleGeometry(MARK_CENTRE / 2, 16);
+const MARK_RIM_GEOMETRY = (() => {
+  const g = new THREE.RingGeometry(MARK_CENTRE / 2, 0.5, 16, 1);
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const [x, y] = [pos.getX(i), pos.getY(i)];
+    const r = Math.hypot(x, y);
+    if (r > MARK_CENTRE / 2 + 1e-6) {
+      const a = Math.atan2(y, x);
+      const k = 1 - 0.18 * Math.max(0, Math.cos(8 * a)); // notched outer edge
+      pos.setXY(i, x * k, y * k);
+    }
+  }
+  return g;
+})();
 
 /** One spark material per colour, shared. */
 const sparkMaterials = new Map<number, THREE.MeshBasicMaterial>();
@@ -267,6 +303,9 @@ interface Tracer extends Timed {
   length: number;
   /** This gun's tracer length and width (D2). */
   look: { length: number; width: number };
+}
+interface Mark extends Timed {
+  materials: THREE.MeshBasicMaterial[];
 }
 interface Spark extends Timed {
   face: THREE.Mesh;
@@ -298,13 +337,23 @@ function kickScale(age: number, popMs: number, lifeMs: number): number {
   return (1 + DUST_SWELL) * (1 - v * v * (3 - 2 * v));
 }
 
-/** A free item at `now` (never used, or past its life), else the oldest live one (D12). */
-function take<T extends Timed>(pool: T[], now: number): T {
+/**
+ * A free item at `now` (never used, or past its life), else the oldest live one (D12), set to start at `start`
+ * (later than `now` for an impact waiting for its tracer: hidden until then, and the newest, so not taken back
+ * before older ones; bullet-effects N2).
+ */
+function take<T extends Timed>(pool: T[], now: number, start = now): T {
   const f = pool.find((x) => !x.live || now - x.start >= x.lifeMs) ?? pool.reduce((a, b) => (b.start < a.start ? b : a));
-  f.start = now;
+  f.start = start;
   f.live = true;
-  f.obj.visible = true;
+  f.obj.visible = start <= now;
   return f;
+}
+
+/** A live item that has not started yet stays hidden; true once it shows (bullet-effects N2). */
+function started(x: Timed, now: number): boolean {
+  x.obj.visible = now >= x.start;
+  return x.obj.visible;
 }
 
 /** Hide an item past its life; true while it is still showing. */
@@ -345,6 +394,7 @@ export class Effects {
   private tracers: Tracer[] = [];
   private sparks: Spark[] = [];
   private puffs: Puff[] = [];
+  private marks: Mark[] = [];
   /** Which foot the next footstep puff is beside: 1 or −1. */
   private foot = 1;
 
@@ -386,6 +436,17 @@ export class Effects {
       const obj = hidden(new THREE.Group().add(layer(new THREE.Mesh(STAR_INK, MATERIALS.ink), "ink"), face), "spark");
       this.sparks.push({ obj, face, start: -Infinity, live: false, lifeMs: IMPACT_MS, from: new THREE.Vector3(), vel: new THREE.Vector3() });
     }
+    for (let i = 0; i < MARK_POOL; i++) {
+      // Own materials per mark, made once: each fades on its own.
+      const flat = (color: number) => noOutline(new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+      const centre = flat(EFFECTS.markCentre);
+      const rim = flat(EFFECTS.markRim);
+      const obj = hidden(
+        new THREE.Group().add(layer(new THREE.Mesh(MARK_CENTRE_GEOMETRY, centre), "outer"), layer(new THREE.Mesh(MARK_RIM_GEOMETRY, rim), "ink")),
+        "mark",
+      );
+      this.marks.push({ obj, start: -Infinity, live: false, lifeMs: MARK_MS, materials: [centre, rim] });
+    }
     for (let i = 0; i < PUFF_POOL; i++) {
       const obj = hidden(new THREE.Mesh(PUFF_GEOMETRY, toonMaterial(EFFECTS.smoke)), "puff");
       this.puffs.push({ obj, start: -Infinity, live: false, lifeMs: IMPACT_MS, radius: 0, from: new THREE.Vector3(), drift: new THREE.Vector3(), growMs: PUFF_GROW_MS, kick: false });
@@ -409,8 +470,13 @@ export class Effects {
     return t.obj;
   }
 
-  /** Sparks, and smoke on the arena, where a shot ended (D9–D11). */
-  impact(at: Vec3, dir: Vec3, on: ImpactOn, weapon: WeaponKind, now: number): void {
+  /**
+   * Sparks, and smoke on the arena, where a shot ended (D9–D11); with `opts`, starting `delayMs` later (when its
+   * tracer arrives) and leaving a shot mark on `surface` (bullet-effects D3, D6).
+   */
+  impact(at: Vec3, dir: Vec3, on: ImpactOn, weapon: WeaponKind, now: number, opts: ImpactOptions = {}): void {
+    const start = now + Math.max(0, opts.delayMs ?? 0);
+    if (on.type === "world" && opts.surface) this.mark(at, opts.surface.normal, MARK_SIZE[weapon], now, start);
     const point = new THREE.Vector3(...at);
     const back = new THREE.Vector3(...dir).normalize().negate();
     // Two axes square to `back`, for the cone.
@@ -418,7 +484,7 @@ export class Effects {
     const v = new THREE.Vector3().crossVectors(back, u);
     const material = sparkMaterial(on.type === "body" ? on.color : EFFECTS.spark);
     for (let i = 0; i < SPARKS[weapon]; i++) {
-      const s = take(this.sparks, now);
+      const s = take(this.sparks, now, start);
       s.face.material = material;
       const cosA = 1 - this.rand() * (1 - Math.cos(SPARK_CONE));
       const sinA = Math.sqrt(1 - cosA * cosA);
@@ -438,7 +504,7 @@ export class Effects {
     for (let i = 0; i < count; i++) {
       const radius = PUFF_RADIUS[0] + this.rand() * (PUFF_RADIUS[1] - PUFF_RADIUS[0]);
       const at = this.near(point, PUFF_SPREAD);
-      this.puff(at, radius, new THREE.Vector3(), PUFF_GROW_MS, IMPACT_MS, EFFECTS.smoke, now, false);
+      this.puff(at, radius, new THREE.Vector3(), PUFF_GROW_MS, IMPACT_MS, EFFECTS.smoke, now, false, start);
     }
   }
 
@@ -484,8 +550,9 @@ export class Effects {
     color: number,
     now: number,
     kick = false,
+    start = now,
   ): void {
-    const p = take(this.puffs, now);
+    const p = take(this.puffs, now, start);
     p.obj.material = toonMaterial(color);
     p.radius = radius;
     p.from.copy(at);
@@ -497,13 +564,24 @@ export class Effects {
     p.obj.scale.setScalar(radius * 0.4);
   }
 
+  /** A shot mark of `size` at `at` on a surface facing `normal`, from `start` (bullet-effects D6). */
+  private mark(at: Vec3, normal: Vec3, size: number, now: number, start: number): void {
+    const m = take(this.marks, now, start);
+    const n = tmp.dir.set(...normal).normalize();
+    m.obj.position.set(...at).addScaledVector(n, MARK_LIFT);
+    m.obj.quaternion.setFromUnitVectors(Z_AXIS, n);
+    m.obj.rotateZ(this.rand() * 2 * Math.PI);
+    m.obj.scale.setScalar(size);
+    for (const mat of m.materials) mat.opacity = 1;
+  }
+
   /** Hide every effect (leaving a duel). */
   clear(): void {
     for (const f of this.flashes) {
       f.live = false;
       f.root.visible = false;
     }
-    for (const x of [...this.tracers, ...this.sparks, ...this.puffs]) {
+    for (const x of [...this.tracers, ...this.sparks, ...this.puffs, ...this.marks]) {
       x.live = false;
       x.obj.visible = false;
     }
@@ -566,15 +644,20 @@ export class Effects {
       t.obj.scale.set(s.head - s.tail, t.look.width, 1);
     }
     for (const s of this.sparks) {
-      if (!alive(s, now)) continue;
+      if (!alive(s, now) || !started(s, now)) continue;
       const sec = Math.max(0, now - s.start) / 1000;
       s.obj.position.copy(s.from).addScaledVector(s.vel, sec);
       s.obj.position.y -= 0.5 * GRAVITY * sec * sec;
       s.obj.lookAt(cam);
       s.obj.scale.setScalar(SPARK_SIZE * (1 - (sec * 1000) / IMPACT_MS));
     }
+    for (const m of this.marks) {
+      if (!alive(m, now) || !started(m, now)) continue;
+      const fade = Math.min(1, Math.max(0, (now - m.start - MARK_HOLD_MS) / (MARK_MS - MARK_HOLD_MS)));
+      for (const mat of m.materials) mat.opacity = 1 - fade;
+    }
     for (const p of this.puffs) {
-      if (!alive(p, now)) continue;
+      if (!alive(p, now) || !started(p, now)) continue;
       const age = Math.max(0, now - p.start);
       if (p.kick) {
         // Dust: the drift slows to a stop over the life; pop in, then shrink away to nothing.

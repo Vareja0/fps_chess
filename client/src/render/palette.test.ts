@@ -56,10 +56,10 @@ describe("dark look (issue #32)", () => {
 describe("gunfire effects (plan gunfire-effects M2)", () => {
   test("the flash, tracer, spark and smoke colours read on the arena floor and walls", () => {
     expect(Object.keys(EFFECTS).sort()).toEqual(
-      ["dust", "flash", "flashCore", "flashMid", "smoke", "spark", "tracerHeavy", "tracerInk", "tracerPistol", "tracerRifle", "tracerShotgun", "tracerSmg"].sort(),
+      ["dust", "flash", "flashCore", "flashMid", "markCentre", "markRim", "smoke", "spark", "tracerHeavy", "tracerInk", "tracerPistol", "tracerRifle", "tracerShotgun", "tracerSmg"].sort(),
     );
     for (const [name, color] of Object.entries(EFFECTS)) {
-      if (name.endsWith("Ink")) continue; // ink edges: the fill carries the contrast (plan bullet-effects D11)
+      if (name.endsWith("Ink") || name.startsWith("mark")) continue; // ink edges: the fill carries the contrast; marks: below (plan bullet-effects D11)
       const min = name === "smoke" || name === "dust" ? 15 : 30; // smoke and dust are muted clouds
       for (const under of [CRYPT.world.floor, CRYPT.world.wall]) {
         expect(deltaE(color, under), name).toBeGreaterThanOrEqual(min);
@@ -78,6 +78,14 @@ describe("walk dust (plan walk-dust W8)", () => {
 describe("shot effect colours read on every theme's arena (plan bullet-effects D11, C1)", () => {
   /** The smallest ΔE of `color` against a theme's arena floor, walls and cover. */
   const worst = (color: number) => Math.min(...THEMES.flatMap((t) => [t.world.floor, t.world.wall, t.world.cover].map((w) => deltaE(color, w))));
+
+  test("C1: a shot mark's centre or rim stands out", () => {
+    for (const t of THEMES) {
+      for (const under of [t.world.floor, t.world.wall, t.world.cover]) {
+        expect(Math.max(deltaE(EFFECTS.markCentre, under), deltaE(EFFECTS.markRim, under)), t.id).toBeGreaterThanOrEqual(15);
+      }
+    }
+  });
 
   test("C1: every tracer tint", () => {
     for (const [w, look] of Object.entries(TRACER_LOOK)) expect(worst(look.tint), w).toBeGreaterThanOrEqual(15);
