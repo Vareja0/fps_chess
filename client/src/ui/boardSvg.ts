@@ -2,6 +2,7 @@
 // (`boardPreview.ts`). DOM only; checked by eye (M1).
 import { boardPreview, PREVIEW_VIEWBOX, type PreviewPiece } from "./boardPreview";
 import { cssHex, type BoardTheme } from "../render/theme";
+import { headPath } from "./pieceHeads";
 
 const SVG = "http://www.w3.org/2000/svg";
 /** An SVG element with attributes. */
@@ -44,15 +45,7 @@ function pieceSvg(p: PreviewPiece, fill: string): SVGGElement {
     svgEl("ellipse", { cy: -h + 10, rx: p.kind === "pawn" ? 7 : 9, ry: 3 }),
   );
   const top = -h + 10;
-  const head: Record<PreviewPiece["kind"], string> = {
-    pawn: `M-7 ${top - 6}a7 8 0 1 0 14 0a7 8 0 1 0 -14 0Z`,
-    rook: `M-9 ${top}V${top - 13}h4v4h3v-4h4v4h3v-4h4V${top}Z`,
-    knight: `M-7 ${top}L-9 ${top - 12}L0 ${top - 14}L4 ${top - 22}L8 ${top - 18}L6 ${top - 8}L8 ${top}Z`,
-    bishop: `M-7 ${top}Q-9 ${top - 12} 0 ${top - 20}Q9 ${top - 12} 7 ${top}Z`,
-    queen: `M-8 ${top}L-10 ${top - 13}L-4 ${top - 7}L0 ${top - 17}L4 ${top - 7}L10 ${top - 13}L8 ${top}Z`,
-    king: `M-7 ${top}L-9 ${top - 12}H9L7 ${top}Z M-1.5 ${top - 12}V${top - 22}H1.5V${top - 12}Z M-5 ${top - 19}H5V${top - 16}H-5Z`,
-  };
-  body.append(svgEl("path", { d: head[p.kind] }));
+  body.append(svgEl("path", { d: headPath(p.kind, top, p.facing) }));
   g.append(body);
   return g;
 }
