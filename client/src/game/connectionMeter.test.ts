@@ -120,6 +120,17 @@ describe("streak breaks and re-arm (M8, M10, M11)", () => {
     expect(m.read(30_000).warning).toBeNull();
   });
 
+  test("M8c: a poor reading (here a stall) breaks a good streak; the re-arm count starts again", () => {
+    const m = warnedThenGood();
+    play(m, 20, every(9000, 10_000));
+    expect(m.read(13_000)).toMatchObject({ tier: "poor", text: "— ms" });
+    play(m, 20, [13_500, 14_000]);
+    expect(m.read(13_500).tier).toBe("good");
+    const seen = play(m, 300, every(15_000, 40_000));
+    expect(m.read(17_000).tier).toBe("poor");
+    expect(seen).toEqual([]);
+  });
+
   test("M10: a fair reading breaks a poor streak; the count starts again", () => {
     const m = new ConnectionMeter();
     const seen = play(m, 200, every(0, 2000));
