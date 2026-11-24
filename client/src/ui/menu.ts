@@ -466,12 +466,17 @@ export class Menu {
 
 /** One `<li>`: badge, opponent (+ guest tag), rating change; reason, when. */
 function historyItem(row: HistoryRow): HTMLElement {
-  const who = span("who", `vs ${row.opponent}`);
-  if (row.guest) who.append(span("tag", "guest"));
   const li = document.createElement("li");
   li.className = row.tone;
-  li.append(span("badge", row.badge), who, span("rating", row.rating), span("reason", row.detail), span("when", row.when));
+  li.append(...rowSpans(row));
   return li;
+}
+
+/** A match row's spans: badge, opponent (+ guest tag), rating change, reason, when. */
+function rowSpans(row: HistoryRow): HTMLElement[] {
+  const who = span("who", `vs ${row.opponent}`);
+  if (row.guest) who.append(span("tag", "guest"));
+  return [span("badge", row.badge), who, span("rating", row.rating), span("reason", row.detail), span("when", row.when)];
 }
 
 const span = (cls: string, text: string) => {
@@ -483,15 +488,15 @@ const span = (cls: string, text: string) => {
 
 /** A History `<li>`: the row as a button and, while open, the region with its duels or their status (D1, D5). */
 function historyMatchItem(row: HistoryRow, id: string, index: number, detail: Half<MatchDetail> | null): HTMLElement {
-  const li = historyItem(row);
   const button = document.createElement("button");
   button.type = "button";
   button.className = "row";
   button.setAttribute("aria-expanded", String(detail !== null));
-  button.append(...li.childNodes);
+  button.append(...rowSpans(row));
+  const li = document.createElement("li");
+  li.className = `${row.tone} match`;
   li.dataset.id = id;
-  li.classList.add("match");
-  li.replaceChildren(button);
+  li.append(button);
   if (detail === null) return li;
   const region = document.createElement("div");
   region.id = `duels-${index}`;
@@ -500,13 +505,13 @@ function historyMatchItem(row: HistoryRow, id: string, index: number, detail: Ha
   region.setAttribute("aria-label", "Duels");
   button.setAttribute("aria-controls", region.id);
   const status = openMatchText(detail);
-  if (status !== null || detail.state !== "ok") region.append(span("m-note", status ?? ""));
-  else {
+  if (status !== null) region.append(span("m-note", status));
+  else if (detail.state === "ok") {
     const list = document.createElement("ol");
     for (const d of duelRows(detail.value)) {
       const item = document.createElement("li");
       item.className = d.tone;
-      item.append(span("title", d.title), span("outcome", `${d.outcome} — ${d.reason}`), span("matchup", d.matchup), span("stats", d.you), span("stats", d.them));
+      item.append(span("title", d.title), span("outcome", d.outcome), span("why", d.reason), span("matchup", d.matchup), span("stats", d.you), span("stats", d.them));
       list.append(item);
     }
     region.append(list);

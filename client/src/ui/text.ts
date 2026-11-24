@@ -377,7 +377,7 @@ export function duelNotation(duel: DuelEntry): string {
   const attacker = duel.role === "attacker" ? duel.you.piece : duel.opponent.piece;
   const { from, to, promotion } = duel.move;
   const by = attacker === "pawn" ? FILES[from.file] : PIECE_LETTER[attacker];
-  const promoted = promotion === null ? "" : `=${PIECE_LETTER[promotion] || "P"}`;
+  const promoted = promotion === null ? "" : `=${PIECE_LETTER[promotion]}`;
   return `${by}x${FILES[to.file]}${to.rank + 1}${promoted}`;
 }
 
