@@ -1,6 +1,7 @@
 // The kit arenas in every board theme (plan board-themes D15b, D17, W7): the
 // shipped models' authored colours, tinted per theme, never make a duel body
 // harder to see than Crypt (today's look) does, capped at ΔE 25.
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { NodeIO } from "@gltf-transform/core";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
@@ -10,12 +11,17 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { deltaE } from "../src/render/palette";
 import { kitColor, THEMES, themeById } from "../src/render/theme";
 
-const ARENAS = ["crucible", "crossroads", "monolith", "split", "crypt", "courtyard"];
+/** The shipped kit arenas: the pool (plan render-performance D5). */
+const ARENAS: string[] = JSON.parse(readFileSync(new URL("../assets-src/arenas/pool.json", import.meta.url), "utf8"));
 const kit = new Set<number>();
 
 beforeAll(async () => {
   await MeshoptDecoder.ready;
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ "meshopt.decoder": MeshoptDecoder });
+
+test("P3: the pool's kit arenas still bring many authored colours (plan render-performance)", () => {
+  expect(kit.size).toBeGreaterThan(10);
+});
   for (const name of ARENAS) {
     const doc = await io.read(fileURLToPath(new URL(`../public/models/arenas/${name}.glb`, import.meta.url)));
     for (const m of doc.getRoot().listMaterials()) {

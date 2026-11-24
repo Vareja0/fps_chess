@@ -138,7 +138,10 @@ test("every kit arena has a layout (plans arena-pool, map-pool)", () => {
   expect([...LAYOUTS].sort()).toEqual(["courtyard", "crossroads", "crucible", "crypt", "monolith", "split"]);
 });
 
-describe.each(LAYOUTS)("%s: the shipped model fits its generated boxes", (name) => {
+/** The shipped kit arenas: the pool (plan render-performance D5). */
+const POOL: string[] = JSON.parse(readFileSync(path("../assets-src/arenas/pool.json"), "utf8"));
+
+describe.each(POOL)("%s: the shipped model fits its generated boxes", (name) => {
   const layout = JSON.parse(readFileSync(path(`../assets-src/arenas/${name}.layout.json`), "utf8"));
   const generated = JSON.parse(readFileSync(path(`../../shared/arenas/${name}.json`), "utf8"));
   const arenaBoxes: Box[] = generated.boxes;

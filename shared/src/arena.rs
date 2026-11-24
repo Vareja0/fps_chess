@@ -164,6 +164,16 @@ pub fn pool() -> Vec<Arena> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn s1_the_pool_is_the_list_of_shipped_arenas() {
+        // The client ships and prefetches the arenas in this list (plan
+        // render-performance D5); it must be the pool the server picks from.
+        let listed: Vec<String> =
+            serde_json::from_str(include_str!("../../client/assets-src/arenas/pool.json")).unwrap();
+        let pool: Vec<String> = pool().into_iter().map(|a| a.name).collect();
+        assert_eq!(pool, listed);
+    }
+
     /// The plan's test ramp: x -1..1, z -2..2, rising to 0.9 at z = -2.
     fn test_ramp() -> Ramp {
         Ramp {
