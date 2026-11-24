@@ -1,19 +1,13 @@
 // Entry point: the adapter between the browser and `ClientMatch`. It wires
-// network, input, prediction, interpolation, scene and HUD, applies the
+// network, input, the duel's `FirstPerson` state, scene and HUD, applies the
 // match's effects and draws its view each frame.
 import { Connection } from "./net/connection";
-import { type Aabb, type Color, type EntityState, type Ramp, type ChessMove, type Square, type Vec3, type WeaponKind } from "./net/protocol";
+import { type Color, type EntityState, type ChessMove, type Square } from "./net/protocol";
 import { Controls } from "./input/controls";
-import { Predictor } from "./game/prediction";
-import { Interpolator } from "./game/interpolation";
 import { ClientMatch, type Effect } from "./game/clientMatch";
-import { ownTracerLength, surfaceAt } from "./game/arena";
-import { arrivalMs } from "./render/streak";
-import { aimDir, cameraSpaceToWorld, EYE_HEIGHT, shotgunPattern } from "./game/aim";
 import { advance } from "./game/fixedStep";
-import { abilityFromWire, frameFor, traitFor, type Trait } from "./game/movement";
-import { BodyFeel } from "./game/bodyFeel";
-import { CameraFeel } from "./game/cameraFeel";
+import { abilityFromWire, frameFor } from "./game/movement";
+import { FirstPerson, impactTiming } from "./game/firstPerson";
 import { diffMoves } from "./game/boardDiff";
 import { kingSquare } from "./game/board";
 import {
@@ -53,14 +47,12 @@ const container = document.getElementById("app")!;
 const scene = new GameScene(container);
 const controls = new Controls(scene.renderer.domElement);
 const hud = new Hud();
-const predictor = new Predictor();
-const interp = new Interpolator();
 const conn = new Connection();
-
-/** First-person bob, landing dip, strafe roll and FOV kick (cosmetic). */
-const cameraFeel = new CameraFeel();
-/** The own body's motion, only for its landing dust (plan walk-dust D6). */
-const ownFeet = new BodyFeel();
+/**
+ * The current duel's own-player state (plan first-person): set by `enterDuel`, dropped when the duel ends or the game
+ * resets. "In a duel" is still `match.myId !== undefined` (a dropped socket clears it; this object waits for the rejoin).
+ */
+let duel: FirstPerson | null = null;
 /** The match as this client sees it (pure; tested in clientMatch.test.ts). */
 const match = new ClientMatch();
 
@@ -283,7 +275,6 @@ function run(command: Command): void {
       resetBoardInput();
       hud.reset();
       scene.clearBoard();
-      myTrait = null;
       leaveFirstPerson();
       current = null;
       refreshHighlights();
@@ -398,12 +389,10 @@ conn.onMessage((msg) => {
       return;
     case "snapshot": {
       serverTick = msg.tick;
-      interp.push(msg.entities, msg.tick);
       const me = msg.entities.find((e) => e.id === match.myId);
-      if (me) {
-        const server = { pos: me.pos, vel: me.vel, onGround: me.on_ground, ability: abilityFromWire(me.ability) };
-        predictor.reconcile(server, msg.ack_input_seq);
-      }
+      const server = me ? { pos: me.pos, vel: me.vel, onGround: me.on_ground, ability: abilityFromWire(me.ability) } : null;
+      // With no duel (a stray snapshot after it ended) nothing is drawn (plan first-person D6).
+      duel?.snapshot(msg.entities, msg.tick, server, msg.ack_input_seq);
       break;
     }
     case "pong":
@@ -441,29 +430,20 @@ function apply(effect: Effect): void {
       hud.setOverlayText(effect.prompt);
       scene.setDuelOpponent(effect.opponent);
       scene.setWeapon(effect.weapon);
-      myWeapon = effect.weapon;
       scene.setArena(effect.arena);
-      predictor.setArena(effect.arena.boxes, effect.arena.ramps);
-      myTrait = traitFor(effect.myPiece);
-      predictor.setTrait(myTrait);
-      duelBoxes = effect.arena.boxes;
-      duelRamps = effect.arena.ramps;
+      // A fresh duel state: nothing carries over from the last duel (plan first-person D3).
+      duel = new FirstPerson({ arena: effect.arena, weapon: effect.weapon, myPiece: effect.myPiece, spawnPos: effect.spawnPos });
       scene.enterFirstPerson();
       hud.setCrosshair(true);
-      predictor.reset(effect.spawnPos);
-      cameraFeel.reset();
-      ownFeet.reset();
-      interp.clear();
       controls.yaw = effect.spawnYaw;
       controls.pitch = 0;
       updateOverlay();
       break;
     case "resumed":
       // Inputs sent before the pause were dropped by the server.
-      predictor.dropPending();
+      duel?.resumed();
       break;
     case "leaveDuel":
-      myTrait = null;
       leaveFirstPerson();
       break;
     case "outcome":
@@ -488,9 +468,10 @@ function apply(effect: Effect): void {
     case "impact": {
       // It lands when its tracer gets there (plan bullet-effects D3): an enemy's tracer starts now; mine started at
       // fire time, about a round trip ago (N1). Its surface comes from the arena (D5).
-      const arrival = arrivalMs(effect.length);
-      const delayMs = effect.mine ? Math.max(0, arrival - rttMs) : arrival;
-      const surface = effect.on.type === "world" ? surfaceAt(effect.origin, effect.dir, effect.length, duelBoxes, duelRamps) : null;
+      // After the duel ended, an empty arena, as before (plan first-person R2).
+      const { origin, dir, length, mine } = effect;
+      const shot = { origin, dir, length, mine, onWorld: effect.on.type === "world" };
+      const { delayMs, surface } = duel ? duel.impact(shot, rttMs) : impactTiming(shot, rttMs, [], []);
       scene.impact(
         effect.at,
         effect.dir,
@@ -516,17 +497,17 @@ function playFrameSounds(now: number, alpha: number, view: ReturnType<ClientMatc
   const inDuel = match.myId !== undefined;
   const mine = view.cards && match.mySide ? view.cards[match.mySide] : null;
   const enemy = inDuel ? entities.find((e) => e.id !== match.myId && e.kind.type === "player") : undefined;
-  const st = predictor.state;
-  const feet = predictor.drawn(alpha);
-  if (inDuel) audio.setListener([feet[0], feet[1] + EYE_HEIGHT + lastFeel.offsetY, feet[2]], controls.yaw, controls.pitch);
+  const own = inDuel ? duel : null;
+  const st = own?.motion;
+  if (own) audio.setListener(own.eye(alpha), controls.yaw, controls.pitch);
   const requests = director.frame({
     nowMs: now,
     checked: view.cards ? (view.cards.white.checked ? "white" : view.cards.black.checked ? "black" : null) : undefined,
     lowTime: mine ? mine.lowTime : undefined,
     countdownMs: match.countdownLeft(now),
     reloadProgress: hud ? hud.weapon.reloadProgress : null,
-    trait: myTrait,
-    own: inDuel ? { feet, onGround: st.onGround, vy: st.vel[1], cooldown: st.ability.cooldown } : null,
+    trait: duel?.trait ?? null,
+    own: own && st ? { feet: own.drawn(alpha), onGround: st.onGround, vy: st.vel[1], cooldown: st.ability.cooldown } : null,
     enemy: enemy ? { feet: enemy.pos, onGround: enemy.on_ground } : null,
   });
   audio.playAll(requests);
@@ -534,13 +515,7 @@ function playFrameSounds(now: number, alpha: number, view: ReturnType<ClientMatc
 
 /** Back to the board view: stop inputs, drop duel bodies, free the mouse. */
 function leaveFirstPerson(): void {
-  predictor.dropPending();
-  cameraFeel.reset();
-  ownFeet.reset();
-  lastFeel = { offsetY: 0, roll: 0, fovDelta: 0 };
-  interp.clear();
-  duelBoxes = [];
-  duelRamps = [];
+  duel = null; // its prediction, feel, interpolation, arena, weapon and trait go with it (plan first-person D3)
   scene.sync([]);
   scene.leaveFirstPerson();
   hud.setCrosshair(false);
@@ -554,18 +529,6 @@ let acc = 0;
 let last = performance.now();
 /** Draw buttons last shown (re-applied only on change). */
 let shownButtons: DrawButtons | null = null;
-/** The duel arena's walls and cover: own tracers end at the first of them (arena D5). */
-let duelBoxes: readonly Aabb[] = [];
-/** The duel arena's ramps: own tracers stop at them too (plan ramps D7). */
-let duelRamps: readonly Ramp[] = [];
-/** Own shots fired in this frame's ticks, drawn after the tick loop. */
-const fired: { yaw: number; pitch: number }[] = [];
-/** The previous frame's camera feel: the fire-effects block runs before it is recomputed (plan muzzle D4). */
-let lastFeel = { offsetY: 0, roll: 0, fovDelta: 0 };
-/** Our gun in the current duel (its tracers' look, plan bullet-effects D2). */
-let myWeapon: WeaponKind = "pistol";
-/** Our piece's trait in the current duel (plan traits D12); null outside one. */
-let myTrait: Trait | null = null;
 
 function frame(now: number): void {
   const frameStart = last;
@@ -575,7 +538,7 @@ function frame(now: number): void {
   // What the player sees this frame; inputs sampled this frame report its
   // tick for lag compensation (plan lag-compensation D4). A stall can emit
   // several inputs per frame; they share the frame's view tick.
-  const seen = interp.sample(now);
+  const seen = duel?.seen(now) ?? { entities: [], tick: 0 };
   for (let t = 0; t < frameStep.ticks; t++) {
     // Every running-duel tick sends a frame, so physics never stalls (movement-feel D11).
     const kind = frameFor({
@@ -587,51 +550,37 @@ function frame(now: number): void {
     });
     if (kind === "none") {
       controls.dropPresses(); // R / Space pressed while frozen are forgotten
-      predictor.hold();
+      duel?.hold();
     } else {
       const input = kind === "real" ? controls.sample() : controls.neutral();
-      predictor.apply(input);
-      if (match.pull(input.fire, input.reload)) fired.push({ yaw: input.yaw, pitch: input.pitch });
+      // In a duel (myId set) `duel` exists: enterDuel comes with the id (plan first-person D6).
+      duel?.apply(input, match.pull(input.fire, input.reload));
       conn.send({ type: "input", ...input, view_tick: seen.tick });
     }
   }
 
-  const shotsThisFrame = fired.length;
-  if (fired.length > 0) {
+  const shotsThisFrame = duel?.pending ?? 0;
+  if (duel && shotsThisFrame > 0) {
     // Effects start at the muzzle (plan muzzle D3): kick first, so this
     // shot's kick is in the muzzle and matches where the gun is drawn. The
     // frame's rAF timestamp drives both, exactly as render() decays the kick.
     scene.kick(now);
-    const p = predictor.drawn(frameStep.alpha);
-    const eye: Vec3 = [p[0], p[1] + EYE_HEIGHT + lastFeel.offsetY, p[2]];
-    const off = cameraSpaceToWorld(controls.yaw, controls.pitch, lastFeel.roll, scene.muzzleCameraSpace(now));
-    const muzzle: Vec3 = [eye[0] + off[0], eye[1] + off[1], eye[2] + off[2]];
+    const shots = duel.shots(frameStep.alpha, controls.yaw, controls.pitch, scene.muzzleCameraSpace(now))!;
     scene.muzzleFlash(now);
-    // `fired` holds one entry per shot fired this frame (one per input frame the gun went off): one casing each, a
-    // shotgun's pellets sharing theirs (bullet-effects D9).
-    for (let k = 0; k < fired.length; k++) scene.casing(now);
-    for (const { yaw, pitch } of fired) {
-      // The direction is the aim from the eye, so the tracer converges on the
-      // crosshair; its length ends at the first wall, cover or the floor (arena D5).
-      // The shotgun shows its pellets along the server's fixed pattern (plan bullet-effects D4).
-      const dirs = myWeapon === "shotgun" ? shotgunPattern(yaw, pitch) : [aimDir(yaw, pitch)];
-      for (const dir of dirs) scene.tracer(muzzle, dir, ownTracerLength(muzzle, dir, duelBoxes, duelRamps), myWeapon);
-    }
-    fired.length = 0;
+    // One casing per shot fired this frame, a shotgun's pellets sharing theirs (bullet-effects D9).
+    for (let k = 0; k < shots.count; k++) scene.casing(now);
+    for (const t of shots.tracers) scene.tracer(shots.muzzle, t.dir, t.length, duel.weapon);
   }
 
   // Frozen while paused; capped after a stall so the bob and the bodies'
   // animation don't jump (plan body-animation D9).
   const feelDt = match.paused ? 0 : Math.min(100, now - frameStart);
   scene.sync(seen.entities, match.myId, feelDt, now);
-  if (match.myId !== undefined) {
-    const feel = cameraFeel.update(predictor.state, controls.yaw, feelDt);
-    lastFeel = feel;
-    const drawn = predictor.drawn(frameStep.alpha);
-    scene.setView(drawn, controls.yaw, controls.pitch, feel);
+  if (match.myId !== undefined && duel) {
+    const { feet, feel, landing } = duel.frame(frameStep.alpha, controls.yaw, feelDt);
+    scene.setView(feet, controls.yaw, controls.pitch, feel);
     // Own landings ring the feet with dust; own footsteps are off-screen (plan walk-dust D6).
-    ownFeet.update(drawn, controls.yaw, predictor.state.onGround, feelDt);
-    if (ownFeet.lastLanding !== null) scene.landing(drawn, ownFeet.lastLanding, now);
+    if (landing !== null) scene.landing(feet, landing, now);
   }
   // Behind a full page (the hub, matchmaking, the splash) nothing of the game shows: skip the draw (player-hub D20).
   const view = match.view(now);
@@ -642,7 +591,7 @@ function frame(now: number): void {
   hud.setStatus(view.status ?? "");
   hud.setCards(view.cards);
   hud.setDuelHud(view.duelHud);
-  hud.setTrait(view.duelHud && myTrait ? traitHud(myTrait, predictor.state.ability) : null);
+  hud.setTrait(view.duelHud && duel ? traitHud(duel.trait, duel.motion.ability) : null);
   if (view.buttons !== shownButtons) hud.setButtons((shownButtons = view.buttons));
   hud.setStats({ tick: serverTick, rtt: `${rttMs.toFixed(0)}ms`, connected: conn.open ? "yes" : "no" });
   menu.tick(Date.now()); // the flow's clock (client-flow D3)

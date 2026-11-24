@@ -70,5 +70,5 @@ main.ts has no test (adapter); checked by `npm run build` and by eye: a duel pla
 
 1. `FirstPerson` with construction, prediction and snapshots (F1, F2 partly, F8, F9).
 2. Own shots (`pending`, `shots`), the feel/frame/eye, and `impact`/`impactTiming` (F2 rest, F3–F7, F10).
-3. `main.ts`, in three builds (R8): (a) enter/leave/reset/snapshot/resumed wiring; (b) the tick loop and the shots block; (c) the frame/sound/HUD blocks, then delete the moved variables. `npm run build` + `npm test` after each; check by eye at the end.
+3. `main.ts`, in three builds (R8): (a) enter/leave/reset/snapshot/resumed wiring; (b) the tick loop and the shots block; (c) the frame/sound/HUD blocks, then delete the moved variables. `npm run build` + `npm test` after each; check by eye at the end. Done as one edit instead: the three parts share the moved variables, so a part-switched main.ts would hold the duel state twice; typecheck, `npm test` and `npm run build` after it.
 4. Docs.
