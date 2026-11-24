@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { fetchHistory, parseHistory, type HistoryEntry } from "./history";
+import { fetchHistory, fetchMatchDetail, parseHistory, parseMatchDetail, type DuelEntry, type HistoryEntry, type MatchDetail } from "./history";
 
 const entry: HistoryEntry = {
   id: "00000000-0000-0000-0000-000000000009",
@@ -101,5 +101,103 @@ describe("fetchHistory (plan history-screen N2)", () => {
       throw new TypeError("fetch failed");
     }) as unknown as typeof fetch;
     expect(await fetchHistory("tok", offline)).toEqual(error("Can't reach the server"));
+  });
+});
+
+const knightTakesPawn: DuelEntry = {
+  order: 1,
+  move: { from: { file: 1, rank: 3 }, to: { file: 3, rank: 4 }, promotion: null },
+  arena: "crucible",
+  role: "attacker",
+  won: true,
+  reason: "eliminated",
+  duration_ms: 42500,
+  you: { piece: "knight", health: 100, shots: 12, hits: 8 },
+  opponent: { piece: "pawn", health: 0, shots: 10, hits: 3 },
+};
+const promotion: DuelEntry = {
+  order: 2,
+  move: { from: { file: 4, rank: 6 }, to: { file: 3, rank: 7 }, promotion: "queen" },
+  arena: "monolith",
+  role: "defender",
+  won: false,
+  reason: "timeout",
+  duration_ms: 60000,
+  you: { piece: "rook", health: 40, shots: 0, hits: 0 },
+  opponent: { piece: "pawn", health: 70, shots: 5, hits: 2 },
+};
+const detail: MatchDetail = { ...entry, duels: [knightTakesPawn, promotion] };
+/** As the server sends it: each duelist also carries `damage` (plan history-duels D6). */
+const wire = (d: DuelEntry) => ({
+  ...d,
+  you: { ...d.you, damage: 100 - d.opponent.health },
+  opponent: { ...d.opponent, damage: 100 - d.you.health },
+});
+const body = { ...entry, duels: [wire(knightTakesPawn), wire(promotion)] };
+
+describe("parseMatchDetail (plan history-duels N1-N3)", () => {
+  test("N1: the documented body parses, duels in order, damage not kept", () => {
+    expect(parseMatchDetail(body)).toEqual(detail);
+  });
+
+  test("N2: no duels, and a missing or odd damage still parses", () => {
+    expect(parseMatchDetail({ ...entry, duels: [] })).toEqual({ ...entry, duels: [] });
+    const odd = { ...wire(knightTakesPawn), you: { ...knightTakesPawn.you, damage: "x" } };
+    expect(parseMatchDetail({ ...entry, duels: [knightTakesPawn, odd] })).toEqual({ ...entry, duels: [knightTakesPawn, knightTakesPawn] });
+  });
+
+  test("N3: any malformed field rejects the whole body", () => {
+    const d = knightTakesPawn;
+    const bad: unknown[] = [
+      { ...entry },
+      { ...entry, duels: "x" },
+      { ...entry, color: "red", duels: [d] },
+      { ...entry, duels: [{ ...d, order: 0 }] },
+      { ...entry, duels: [{ ...d, order: 1.5 }] },
+      { ...entry, duels: [{ ...d, move: { ...d.move, to: { file: 8, rank: 4 } } }] },
+      { ...entry, duels: [{ ...d, move: { ...d.move, from: { file: 1, rank: -1 } } }] },
+      { ...entry, duels: [{ ...d, move: { ...d.move, promotion: "emperor" } }] },
+      { ...entry, duels: [{ ...d, move: null }] },
+      { ...entry, duels: [{ ...d, arena: 3 }] },
+      { ...entry, duels: [{ ...d, role: "bystander" }] },
+      { ...entry, duels: [{ ...d, won: "yes" }] },
+      { ...entry, duels: [{ ...d, reason: "draw" }] },
+      { ...entry, duels: [{ ...d, duration_ms: -1 }] },
+      { ...entry, duels: [{ ...d, you: { ...d.you, piece: "emperor" } }] },
+      { ...entry, duels: [{ ...d, opponent: { ...d.opponent, hits: -1 } }] },
+      { ...entry, duels: [{ ...d, you: { ...d.you, health: 1.5 } }] },
+      { ...entry, duels: [d, null] },
+      null,
+    ];
+    for (const b of bad) expect(parseMatchDetail(b), JSON.stringify(b)).toBeNull();
+  });
+});
+
+describe("fetchMatchDetail (plan history-duels N4)", () => {
+  test("asks for the match by id with the session token", async () => {
+    const { impl, calls } = fakeFetch(200, JSON.stringify(body));
+    expect(await fetchMatchDetail("tok", "m 1/2", impl)).toEqual({ ok: true, detail });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe("/api/me/matches/m%201%2F2");
+    expect(calls[0].init.method ?? "GET").toBe("GET");
+    expect(new Headers(calls[0].init.headers).get("authorization")).toBe("Bearer tok");
+  });
+
+  test("401 is an expired login", async () => {
+    expect(await fetchMatchDetail("tok", "m1", fakeFetch(401, null).impl)).toEqual({ ok: false, expired: true });
+  });
+
+  test("errors map to what the player reads", async () => {
+    const error = (text: string) => ({ ok: false, expired: false, error: text });
+    const get = (status: number, raw: string | null) => fetchMatchDetail("tok", "m1", fakeFetch(status, raw).impl);
+    expect(await get(404, JSON.stringify({ error: "match not found" }))).toEqual(error("Match not found"));
+    expect(await get(503, null)).toEqual(error("Match history is unavailable"));
+    expect(await get(500, null)).toEqual(error("Something went wrong"));
+    expect(await get(200, "not json")).toEqual(error("Something went wrong"));
+    expect(await get(200, JSON.stringify({ ...entry, duels: [{}] }))).toEqual(error("Something went wrong"));
+    const offline = (async () => {
+      throw new TypeError("fetch failed");
+    }) as unknown as typeof fetch;
+    expect(await fetchMatchDetail("tok", "m1", offline)).toEqual(error("Can't reach the server"));
   });
 });
