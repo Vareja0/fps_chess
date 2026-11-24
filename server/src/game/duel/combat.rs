@@ -1064,6 +1064,8 @@ mod tests {
 
     #[test]
     fn h2_the_hitbox_turns_with_the_duelist() {
+        // At PI/2 an ellipse looks the same turned either way: h2b pins
+        // the direction.
         assert!(!knight_hit(PI / 2.0, true));
         assert!(knight_hit(PI / 2.0, false));
     }
@@ -1087,21 +1089,22 @@ mod tests {
             rx: 0.1,
             rz: 1.0,
         }];
-        let yaw = PI / 4.0;
-        // three.js draws the model with `rotation.y = yaw`, which takes a
-        // model point (x, z) to world (x cos + z sin, -x sin + z cos).
-        let world = |x: f32, z: f32| {
+        // Diagonal turns, where the two directions differ, in every quadrant.
+        for yaw in [PI / 4.0, 3.0 * PI / 4.0, -PI / 4.0, -3.0 * PI / 4.0] {
+            // three.js draws the model with `rotation.y = yaw`, which takes a
+            // model point (x, z) to world (x cos + z sin, -x sin + z cos).
             let (s, c) = yaw.sin_cos();
-            (x * c + z * s, -x * s + z * c)
-        };
-        let down = [0.0, -1.0, 0.0];
-        let hit_at =
-            |(x, z): (f32, f32)| hit_distance([x, 3.0, z], down, [0.0; 3], yaw, &long).is_some();
-        // 0.8 m ahead along its facing: inside. Mirrored across world z (what
-        // a turn the other way would put there): outside.
-        let ahead = world(0.0, -0.8);
-        assert!(hit_at(ahead), "{ahead:?}");
-        assert!(!hit_at((-ahead.0, ahead.1)));
+            let world = |x: f32, z: f32| (x * c + z * s, -x * s + z * c);
+            // Straight down from 3 m, well above the body.
+            let hit_at = |(x, z): (f32, f32)| {
+                hit_distance([x, 3.0, z], [0.0, -1.0, 0.0], [0.0; 3], yaw, &long).is_some()
+            };
+            // 0.8 m ahead along its facing: inside. Mirrored across world z
+            // (where a turn the other way would put it): outside.
+            let ahead = world(0.0, -0.8);
+            assert!(hit_at(ahead), "{yaw} {ahead:?}");
+            assert!(!hit_at((-ahead.0, ahead.1)), "{yaw}");
+        }
     }
 
     #[test]
