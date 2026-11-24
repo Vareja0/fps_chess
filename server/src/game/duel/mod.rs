@@ -27,6 +27,7 @@ mod components;
 
 pub use combat::Outcome;
 use combat::{Combat, Fired, Placed};
+use shared::pose::Pose;
 
 /// A duel's time limit (capture-duel D6), counted from the end of its countdown.
 pub const DUEL_TIME_LIMIT: Duration = Duration::from_secs(60);
@@ -365,6 +366,7 @@ impl Duel {
                 bodies[i] = Placed {
                     feet: t.motion.pos,
                     yaw: t.yaw,
+                    pose: Pose::default(),
                 };
             }
         }

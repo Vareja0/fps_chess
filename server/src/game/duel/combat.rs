@@ -10,6 +10,7 @@ use shared::{
     arena::{Aabb, Ramp},
     chess::PieceKind,
     hitbox::{hitbox, Segment},
+    pose::Pose,
     protocol::{DuelEndReason, DuelRole},
     ticks,
     weapons::{self, WeaponKind, WeaponStats},
@@ -87,6 +88,8 @@ pub struct Fired {
 pub struct Placed {
     pub feet: [f32; 3],
     pub yaw: f32,
+    /// Its **Body pose** (hop, lean, squash): the hitbox takes it (plan hitbox-pose D4).
+    pub pose: Pose,
 }
 
 /// What a client may know about a duelist.
@@ -255,7 +258,8 @@ impl Combat {
                 for dir in dirs {
                     // What the shot meets first: cover, the floor, or the target.
                     let blocked = obstacle_distance(origin, dir, boxes, ramps);
-                    let to_target = hit_distance(f.feet, dir, at.feet, at.yaw, hitboxes[target]);
+                    let to_target =
+                        hit_distance(f.feet, dir, at.feet, at.yaw, at.pose, hitboxes[target]);
                     let hit = to_target.is_some_and(|t| blocked.is_none_or(|b| t < b));
                     let length = match (hit, to_target, blocked) {
                         (true, Some(t), _) => t,
@@ -408,7 +412,7 @@ pub const UNIFORM_HITBOX: [Segment; 1] = [Segment {
 /// Ignores cover.
 #[cfg(test)]
 pub fn hits(from: [f32; 3], d: [f32; 3], target: [f32; 3]) -> bool {
-    hit_distance(from, d, target, 0.0, &UNIFORM_HITBOX).is_some()
+    hit_distance(from, d, target, 0.0, Pose::default(), &UNIFORM_HITBOX).is_some()
 }
 
 /// How far a shot travels before it can reach anything (plan arena D5).
@@ -476,13 +480,14 @@ pub fn ray_box(origin: [f32; 3], d: [f32; 3], b: &Aabb) -> Option<f32> {
 
 /// Distance along the shot from the shooter's eye to the target's hitbox
 /// (`shared::hitbox`: stacked elliptical cylinders shaped like its piece,
-/// turned by its `target_yaw` like the drawn model), if it hits; infinite
-/// range, ignores cover.
+/// turned by its `target_yaw` and posed by its `pose` like the drawn model),
+/// if it hits; infinite range, ignores cover.
 pub fn hit_distance(
     from: [f32; 3],
     d: [f32; 3],
     target: [f32; 3],
     target_yaw: f32,
+    pose: Pose,
     segments: &[Segment],
 ) -> Option<f32> {
     let finite = |v: &[f32]| v.iter().all(|x| x.is_finite());
@@ -500,6 +505,20 @@ pub fn hit_distance(
         from[2] - target[2],
     );
     let d = body(d[0], d[1], d[2]);
+    // Into the posed model frame (plan hitbox-pose D4): the drawing lifts the
+    // model by the hop, turns it by three.js `rotation.set(-forward, 0,
+    // -right)` (R = Rx(-forward) Rz(-right)) and scales it, so b = T + R S m;
+    // here m = S^-1 R^T (b - T), and R^T = Rz(right) Rx(forward).
+    let (sf, cf) = pose.forward_rad().sin_cos();
+    let (sr, cr) = pose.right_rad().sin_cos();
+    let (sxz, sy) = (pose.scale_xz(), pose.scale_y());
+    let model = |[x, y, z]: [f32; 3]| {
+        let (y, z) = (y * cf - z * sf, y * sf + z * cf);
+        let (x, y) = (x * cr - y * sr, x * sr + y * cr);
+        [x / sxz, y / sy, z / sxz]
+    };
+    let o = model([o[0], o[1] - pose.offset_y(), o[2]]);
+    let d = model(d);
     segments
         .iter()
         .filter_map(|s| cylinder_entry(o, d, s))
@@ -579,6 +598,8 @@ mod tests {
         /// faces its aim instead, so tests that turn a target set this and
         /// never aim with it.
         yaw: [f32; 2],
+        /// Each duelist's body pose this tick.
+        pose: [Pose; 2],
     }
 
     impl Sim {
@@ -596,6 +617,7 @@ mod tests {
                 held: [None, None],
                 reload: [false; 2],
                 yaw: [0.0; 2],
+                pose: [Pose::default(); 2],
             }
         }
 
@@ -622,6 +644,7 @@ mod tests {
             let bodies = [0, 1].map(|i| Placed {
                 feet: pos[i],
                 yaw: self.held[i].as_ref().map_or(self.yaw[i], |f| f.yaw),
+                pose: self.pose[i],
             });
             let frames: [Vec<Fired>; 2] = [0, 1].map(|i| {
                 self.held[i]
@@ -651,7 +674,10 @@ mod tests {
 
     /// Both duelists standing at `feet`, facing yaw 0.
     fn still(feet: [[f32; 3]; 2]) -> [Placed; 2] {
-        feet.map(|feet| Placed { feet, yaw: 0.0 })
+        feet.map(|feet| Placed {
+            feet,
+            ..Placed::default()
+        })
     }
 
     /// `frame` as combat sees it, applied with its shooter at `feet`.
@@ -767,6 +793,112 @@ mod tests {
             turning_knight_hit(1, 10, &yaw, 15),
             "a future view: the present"
         );
+    }
+
+    /// Does a level shot at `height`, travelling along `d` ([1,0,0] or
+    /// [0,0,1]) on the line through `at` (x, z), hit a uniform body at the
+    /// origin facing `yaw` in `pose`?
+    fn posed_hit(height: f32, at: (f32, f32), d: [f32; 3], yaw: f32, pose: Pose) -> bool {
+        let from = [at.0 - 5.0 * d[0], height - EYE_HEIGHT, at.1 - 5.0 * d[2]];
+        hit_distance(from, d, [0.0; 3], yaw, pose, &UNIFORM_HITBOX).is_some()
+    }
+
+    const LEAN_FORWARD: Pose = Pose {
+        hop: 0,
+        forward: 127,
+        right: 0,
+        squash: 0,
+    };
+    const LEAN_RIGHT: Pose = Pose {
+        hop: 0,
+        forward: 0,
+        right: 127,
+        squash: 0,
+    };
+
+    #[test]
+    fn hp2_a_leaning_body_is_hit_where_it_is_drawn() {
+        // three.js draws model (0, y, 0) at Rx(-10deg)(0, y, 0) = (0, y cos, -y sin):
+        // at 1.5 m (below the tilted top cap) the axis is at z = -1.5 tan 10deg =
+        // -0.264. A shot on z = -0.55 is 0.28 m from it in the model frame
+        // (inside the 0.4 m body); upright it passes 0.55 m off. On z = +0.35:
+        // upright inside, leaning 0.6 m off.
+        let rest = Pose::default();
+        let across = [1.0, 0.0, 0.0];
+        assert!(posed_hit(1.5, (0.0, -0.55), across, 0.0, LEAN_FORWARD));
+        assert!(!posed_hit(1.5, (0.0, -0.55), across, 0.0, rest));
+        assert!(posed_hit(1.5, (0.0, 0.35), across, 0.0, rest));
+        assert!(!posed_hit(1.5, (0.0, 0.35), across, 0.0, LEAN_FORWARD));
+    }
+
+    #[test]
+    fn hp3_a_sideways_lean_turns_with_the_facing() {
+        // Rz(-10deg)(0, y, 0) = (y sin, y cos, 0): the top tips to +x at yaw 0;
+        // turned by yaw PI/2 (three.js Ry), its right is -z.
+        let along_z = [0.0, 0.0, 1.0];
+        assert!(posed_hit(1.5, (0.55, 0.0), along_z, 0.0, LEAN_RIGHT));
+        assert!(!posed_hit(1.5, (0.55, 0.0), along_z, 0.0, Pose::default()));
+        let across = [1.0, 0.0, 0.0];
+        assert!(posed_hit(1.5, (0.0, -0.55), across, PI / 2.0, LEAN_RIGHT));
+        assert!(!posed_hit(1.5, (0.0, 0.55), across, PI / 2.0, LEAN_RIGHT));
+    }
+
+    #[test]
+    fn hp4_a_hopping_body_is_lifted() {
+        let hop = Pose {
+            hop: 255,
+            ..Pose::default()
+        };
+        let across = [1.0, 0.0, 0.0];
+        assert!(
+            posed_hit(1.85, (0.0, 0.0), across, 0.0, hop),
+            "inside the lifted top"
+        );
+        assert!(!posed_hit(1.85, (0.0, 0.0), across, 0.0, Pose::default()));
+        assert!(
+            !posed_hit(0.05, (0.0, 0.0), across, 0.0, hop),
+            "under the lifted feet"
+        );
+        assert!(posed_hit(0.05, (0.0, 0.0), across, 0.0, Pose::default()));
+    }
+
+    #[test]
+    fn hp5_a_squashed_body_is_shorter() {
+        let squashed = Pose {
+            squash: -127,
+            ..Pose::default()
+        };
+        let across = [1.0, 0.0, 0.0];
+        // 1.8 * 0.88 = 1.584 m tall.
+        assert!(!posed_hit(1.7, (0.0, 0.0), across, 0.0, squashed));
+        assert!(posed_hit(1.7, (0.0, 0.0), across, 0.0, Pose::default()));
+    }
+
+    #[test]
+    fn hp6_a_shot_meets_the_target_posed_as_the_shooter_saw_it() {
+        // A pawn 3 m away, 0.45 m beside the aim line at 1.5 m (its head, 0.31 m
+        // wide): leaning 10deg towards the line its axis there moves 0.26 m over
+        // (1.5 tan 10deg), so the shot is inside; upright it passes outside.
+        let lean = |t: u64| if t >= 10 { LEAN_RIGHT } else { Pose::default() };
+        let hit = |view_tick: u64| {
+            let (shooter, target) = ([-0.45, 0.0, 17.0], [0.0, 0.0, 20.0]);
+            let mut d = Sim::seeded(Pawn, Pawn, 7);
+            d.yaw[1] = PI; // facing the shooter: its right is -x
+            for t in 1..10 {
+                d.pose[1] = lean(t);
+                d.tick(t, shooter, target, &[], &[]);
+            }
+            d.pose[1] = lean(10);
+            let pitch = -((EYE_HEIGHT - 1.5) / 3.0).atan();
+            d.aim(
+                DuelRole::Attacker,
+                &frame_at(PI, pitch, true, view_tick),
+                false,
+            );
+            d.tick(10, shooter, target, &[], &[]).shots[0].hit
+        };
+        assert!(hit(10), "leaning towards the line now");
+        assert!(!hit(7), "upright then");
     }
 
     #[test]
@@ -1027,10 +1159,25 @@ mod tests {
 
     #[test]
     fn hit_distance_measures_to_the_front_of_the_body() {
-        let d = hit_distance(WHITE, aim_dir(PI, 0.0), BLACK, 0.0, &UNIFORM_HITBOX).expect("hit");
+        let d = hit_distance(
+            WHITE,
+            aim_dir(PI, 0.0),
+            BLACK,
+            0.0,
+            Pose::default(),
+            &UNIFORM_HITBOX,
+        )
+        .expect("hit");
         assert!((d - 39.6).abs() < 1e-3, "{d}");
         assert_eq!(
-            hit_distance(WHITE, aim_dir(0.0, 0.0), BLACK, 0.0, &UNIFORM_HITBOX),
+            hit_distance(
+                WHITE,
+                aim_dir(0.0, 0.0),
+                BLACK,
+                0.0,
+                Pose::default(),
+                &UNIFORM_HITBOX
+            ),
             None
         );
     }
@@ -1050,7 +1197,7 @@ mod tests {
         } else {
             (eye_at_head(0.4, 5.0), [0.0, 0.0, -1.0])
         };
-        hit_distance(from, d, [0.0; 3], yaw, hitbox(Knight)).is_some()
+        hit_distance(from, d, [0.0; 3], yaw, Pose::default(), hitbox(Knight)).is_some()
     }
 
     #[test]
@@ -1074,7 +1221,9 @@ mod tests {
     fn h3_a_round_hitbox_ignores_yaw() {
         let from = eye_at_head(5.0, 0.1);
         let d = [-1.0, 0.0, 0.0];
-        let at = |yaw| hit_distance(from, d, [0.0; 3], yaw, &UNIFORM_HITBOX).expect("hit");
+        let at = |yaw| {
+            hit_distance(from, d, [0.0; 3], yaw, Pose::default(), &UNIFORM_HITBOX).expect("hit")
+        };
         for yaw in [1.0, 2.5] {
             assert!((at(yaw) - at(0.0)).abs() < 1e-5, "{yaw}");
         }
@@ -1097,7 +1246,15 @@ mod tests {
             let world = |x: f32, z: f32| (x * c + z * s, -x * s + z * c);
             // Straight down from 3 m, well above the body.
             let hit_at = |(x, z): (f32, f32)| {
-                hit_distance([x, 3.0, z], [0.0, -1.0, 0.0], [0.0; 3], yaw, &long).is_some()
+                hit_distance(
+                    [x, 3.0, z],
+                    [0.0, -1.0, 0.0],
+                    [0.0; 3],
+                    yaw,
+                    Pose::default(),
+                    &long,
+                )
+                .is_some()
             };
             // 0.8 m ahead along its facing: inside. Mirrored across world z
             // (where a turn the other way would put it): outside.
@@ -1112,7 +1269,14 @@ mod tests {
         let from = eye_at_head(5.0, 0.5);
         for yaw in [0.0, 1.0, 2.5] {
             assert_eq!(
-                hit_distance(from, [-1.0, 0.0, 0.0], [0.0; 3], yaw, &UNIFORM_HITBOX),
+                hit_distance(
+                    from,
+                    [-1.0, 0.0, 0.0],
+                    [0.0; 3],
+                    yaw,
+                    Pose::default(),
+                    &UNIFORM_HITBOX
+                ),
                 None
             );
         }
@@ -1123,7 +1287,10 @@ mod tests {
         let from = eye_at_head(5.0, 0.0);
         let d = [-1.0, 0.0, 0.0];
         for yaw in [f32::NAN, f32::INFINITY] {
-            assert_eq!(hit_distance(from, d, [0.0; 3], yaw, &UNIFORM_HITBOX), None);
+            assert_eq!(
+                hit_distance(from, d, [0.0; 3], yaw, Pose::default(), &UNIFORM_HITBOX),
+                None
+            );
         }
     }
 
@@ -1132,8 +1299,8 @@ mod tests {
         let down = [0.0, -1.0, 0.0];
         let above = |x, z| [x, 3.0, z];
         let h = hitbox(Knight);
-        assert!(hit_distance(above(0.0, -0.5), down, [0.0; 3], 0.0, h).is_some());
-        assert!(hit_distance(above(0.5, 0.0), down, [0.0; 3], 0.0, h).is_none());
+        assert!(hit_distance(above(0.0, -0.5), down, [0.0; 3], 0.0, Pose::default(), h).is_some());
+        assert!(hit_distance(above(0.5, 0.0), down, [0.0; 3], 0.0, Pose::default(), h).is_none());
     }
 
     #[test]
