@@ -125,6 +125,13 @@ pub fn courtyard() -> Arena {
         .expect("shared/arenas/courtyard.json is a valid arena")
 }
 
+/// Crucible (plan map-pool): 18 × 18 m, corner spawns, a corridor along
+/// each spawn's side, a platform on each flank. Generated like the crypt.
+pub fn crucible() -> Arena {
+    serde_json::from_str(include_str!("../arenas/crucible.json"))
+        .expect("shared/arenas/crucible.json is a valid arena")
+}
+
 /// The arena pool (plan arena-pool D4): the arenas a duel may be fought in;
 /// the match draws one per duel.
 pub fn pool() -> Vec<Arena> {
@@ -291,7 +298,25 @@ mod tests {
     /// Every arena built from the kit: the pool and the retired crypt and
     /// courtyard (plan map-pool D7).
     fn kit_arenas() -> Vec<Arena> {
-        vec![crypt(), courtyard()]
+        vec![crypt(), courtyard(), crucible()]
+    }
+
+    /// The maps of the user's map pool (plan map-pool), as built so far.
+    fn small_maps() -> Vec<Arena> {
+        vec![crucible()]
+    }
+
+    #[test]
+    fn a4_each_new_map_is_an_18_by_18_m_room() {
+        for arena in small_maps() {
+            let r = room(&arena);
+            assert_eq!(
+                (r.west, r.east, r.south, r.north),
+                (-9.0, 9.0, -9.0, 9.0),
+                "{}",
+                arena.name
+            );
+        }
     }
 
     /// The room inside an arena's invisible 30 m bounds (their inner faces).

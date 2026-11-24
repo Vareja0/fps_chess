@@ -47,9 +47,13 @@ for (let k = 0; room.north - k * dz >= room.south - 1e-6; k++) {
   let line = "";
   for (let c = 0; room.west + c * dx <= room.east + 1e-6; c++) {
     const x = room.west + c * dx;
-    // Sample the point and two offsets, so thin pieces still show. The sampling is one-sided, so a
+    // Sample the point and offsets, so thin pieces still show. A large room samples one side only, so a
     // point-symmetric layout prints slightly asymmetric (a piece and its mirror can land a column apart).
-    const hit = (s) => s.find((b) => inside(b, x, z) || inside(b, x + off, z) || inside(b, x, z + off));
+    // A small room samples both sides, so the walls on all four edges show.
+    const probes = small
+      ? [[0, 0], [off, 0], [-off, 0], [0, off], [0, -off]]
+      : [[0, 0], [off, 0], [0, off]];
+    const hit = (s) => s.find((b) => probes.some(([px, pz]) => inside(b, x + px, z + pz)));
     let ch = " ";
     const box = hit(boxes);
     if (box) ch = glyph(box);

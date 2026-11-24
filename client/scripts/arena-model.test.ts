@@ -134,8 +134,8 @@ const LAYOUTS = readdirSync(path("../assets-src/arenas"))
   .filter((f) => f.endsWith(".layout.json"))
   .map((f) => f.replace(".layout.json", ""));
 
-test("both pooled arenas have a layout (plan arena-pool)", () => {
-  expect([...LAYOUTS].sort()).toEqual(["courtyard", "crypt"]);
+test("every kit arena has a layout (plans arena-pool, map-pool)", () => {
+  expect([...LAYOUTS].sort()).toEqual(["courtyard", "crucible", "crypt"]);
 });
 
 describe.each(LAYOUTS)("%s: the shipped model fits its generated boxes", (name) => {
@@ -246,6 +246,19 @@ describe("arena-map.mjs (plan crypt-layout D8)", () => {
     expect(rows[4].slice(5)[20]).toBe("S");
     expect(rows[24].slice(5)[20]).toBe("S");
     for (const glyph of ["P", "/"]) expect(rows.join("\n")).toContain(glyph);
+  });
+
+  test("draws crucible in 0.5 m cells: 37 × 37, walls on the outer rows, both spawns (plan map-pool M3)", () => {
+    const out = execFileSync("node", [path("./arena-map.mjs"), path("../../shared/arenas/crucible.json")], { encoding: "utf8" });
+    const cells = out
+      .split("\n")
+      .filter((l) => /^\s*-?\d/.test(l))
+      .map((r) => r.slice(6));
+    expect(cells).toHaveLength(37);
+    for (const r of cells) expect(r).toHaveLength(37);
+    for (const r of [cells[0], cells[36]]) expect(r).toMatch(/^#{37}$/);
+    const { spawns } = JSON.parse(readFileSync(path("../../shared/arenas/crucible.json"), "utf8"));
+    for (const [x, , z] of spawns) expect(cells[Math.round((9 - z) * 2)][Math.round((x + 9) * 2)]).toBe("S");
   });
 
   test("draws a small room in 0.5 m cells, the spawns where the arena puts them (plan map-pool D9)", () => {
