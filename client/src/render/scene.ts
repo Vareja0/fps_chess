@@ -42,6 +42,7 @@ import { toonify } from "./toon";
 import { loadArenaModel } from "./arenaModel";
 import { Effects, type ImpactOn, type ImpactOptions } from "./effects";
 import { hitboxFor, hitboxOutline } from "./hitboxOutline";
+import { renderQuality } from "./quality";
 
 /** `?hitboxes` in the page URL draws the opponent's hitbox (plan tighter-hitboxes D9). */
 const SHOW_HITBOXES = typeof location !== "undefined" && new URLSearchParams(location.search).has("hitboxes");
@@ -88,7 +89,9 @@ interface Slide {
 }
 
 export class GameScene {
-  readonly renderer = new THREE.WebGLRenderer({ antialias: true });
+  /** Sized for the screen at startup (plan render-performance D3). */
+  private readonly quality = renderQuality(devicePixelRatio);
+  readonly renderer = new THREE.WebGLRenderer({ antialias: this.quality.antialias });
   /** Draws dark outlines around every mesh whose material allows it (D7). */
   private outline = new OutlineEffect(this.renderer, {
     defaultThickness: 0.005,
@@ -146,7 +149,7 @@ export class GameScene {
 
   constructor(container: HTMLElement) {
     this.loadChessSet();
-    this.renderer.setPixelRatio(devicePixelRatio);
+    this.renderer.setPixelRatio(this.quality.pixelRatio);
     container.appendChild(this.renderer.domElement);
     this.camera.rotation.order = "YXZ";
 
