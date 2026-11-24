@@ -169,6 +169,7 @@ describe("buildArena (plan arena D7)", () => {
   // A north wall and one cover block, as the placeholder arena has them.
   const arena: Arena = {
     name: "test",
+    spawns: [[0, 0, -20], [0, 0, 20]],
     boxes: [
       { min: [-21, 0, 28], max: [21, 4, 29] },
       { min: [11, 0, 15], max: [13, 1.2, 17] },
@@ -282,7 +283,7 @@ describe("arena model (plan arena-model D7, D9, D10)", () => {
       disposeBlockout(root);
       return count;
     };
-    expect(disposed(buildArena({ name: "t", boxes: [{ min: [0, 0, 0], max: [1, 1, 1] }], ramps: [] }, CRYPT))).toBeGreaterThanOrEqual(2);
+    expect(disposed(buildArena({ name: "t", spawns: [[0, 0, -20], [0, 0, 20]], boxes: [{ min: [0, 0, 0], max: [1, 1, 1] }], ramps: [] }, CRYPT))).toBeGreaterThanOrEqual(2);
     expect(disposed(buildArenaModel(loaded(), CRYPT))).toBe(0);
   });
 });
@@ -505,7 +506,7 @@ describe("the 3D world in a theme (plan board-themes W3–W6)", () => {
   const classic = themeById("classic");
 
   test("W3 the blockout's floor, walls and cover in the theme's colours", () => {
-    const arena: Arena = { name: "t", boxes: [{ min: [-21, 0, 28], max: [21, 4, 29] }, { min: [11, 0, -1], max: [13, 1.2, 1] }], ramps: [] };
+    const arena: Arena = { name: "t", spawns: [[0, 0, -20], [0, 0, 20]], boxes: [{ min: [-21, 0, 28], max: [21, 4, 29] }, { min: [11, 0, -1], max: [13, 1.2, 1] }], ramps: [] };
     const mats = new Set<THREE.Material>();
     buildArena(arena, green).traverse((n) => n instanceof THREE.Mesh && mats.add(n.material as THREE.Material));
     expect(mats).toEqual(new Set([toonMaterial(0x706c65), toonMaterial(0x7a766f), toonMaterial(0xa5a098)]));

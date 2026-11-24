@@ -34,6 +34,8 @@ export interface Ramp {
 
 export interface Arena {
   name: string;
+  /** The two spawns' feet, [White's, Black's] (plan map-pool D5); the duel's own spawn comes as `spawn_pos`. */
+  spawns: [Vec3, Vec3];
   boxes: Aabb[];
   ramps: Ramp[];
 }

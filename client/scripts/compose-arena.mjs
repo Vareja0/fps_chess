@@ -4,7 +4,8 @@
 // multiple of 90°). Each placement becomes a root node `solid_NN` (layout
 // order) sharing its piece's meshes, and one axis-aligned box from the
 // piece's bounds (or, with `ramp: { top }`, one ramp: plan ramps D9); `bounds` add invisible boxes; floor tiles are baked into
-// one `floor` node (top at `floor.top`), visual only.
+// one `floor` node (top at `floor.top`), visual only. The layout's `spawns`
+// ([White's, Black's] feet, plan map-pool D5) are copied into the boxes file.
 // Usage: node scripts/compose-arena.mjs <layout.json> <out.glb> <boxes.json>
 import { readFileSync, writeFileSync } from "node:fs";
 import { Document, NodeIO, getBounds } from "@gltf-transform/core";
@@ -160,5 +161,5 @@ for (const r of ramps) {
 for (const s of doc.getRoot().listScenes()) if (s !== scene) s.dispose();
 await doc.transform(prune(), unpartition());
 await io.write(outGlb, doc);
-writeFileSync(outBoxes, JSON.stringify({ name: layout.name, boxes, ramps }, null, 2) + "\n");
+writeFileSync(outBoxes, JSON.stringify({ name: layout.name, spawns: layout.spawns, boxes, ramps }, null, 2) + "\n");
 console.log(`arena ${layout.name}: ${layout.pieces.length} solids, ${boxes.length} boxes, ${ramps.length} ramps -> ${outGlb}, ${outBoxes}`);

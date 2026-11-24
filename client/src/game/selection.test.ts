@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { Board, ChessMove, Piece, PieceKind, Square, WeaponView } from "../net/protocol";
+import type { Board, ChessMove, Piece, PieceKind, Square, Vec3, WeaponView } from "../net/protocol";
 import { choosePromotion, click, escape, stateChanged, targets, type Ctx } from "./selection";
 import { promotionOptions } from "./promotion";
 
@@ -123,7 +123,7 @@ describe("stateChanged", () => {
       entity_id: 1,
       spawn_pos: [0, 0, 0] as [number, number, number],
       spawn_yaw: 0,
-      arena: { name: "placeholder", boxes: [], ramps: [] },
+      arena: { name: "placeholder", spawns: [[0, 0, -20], [0, 0, 20]] as [Vec3, Vec3], boxes: [], ramps: [] },
       time_left_ms: 60_000,
       countdown_ms: 0,
       waiting_for: null,
@@ -141,7 +141,7 @@ describe("stateChanged", () => {
       entity_id: 1,
       spawn_pos: [0, 0, 0] as [number, number, number],
       spawn_yaw: 0,
-      arena: { name: "placeholder", boxes: [], ramps: [] },
+      arena: { name: "placeholder", spawns: [[0, 0, -20], [0, 0, 20]] as [Vec3, Vec3], boxes: [], ramps: [] },
       time_left_ms: 60_000,
       countdown_ms: 0,
       waiting_for: null,

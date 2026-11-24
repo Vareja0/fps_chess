@@ -26,7 +26,7 @@ function duelPhase(over: Partial<Extract<PhaseView, { type: "duel" }>> = {}): Ph
     type: "duel",
     attacker: { color: "white", kind: "bishop" },
     defender: { color: "black", kind: "pawn" },
-    arena: { name: "placeholder", boxes: [], ramps: [] },
+    arena: { name: "placeholder", spawns: [[0, 0, -20], [0, 0, 20]], boxes: [], ramps: [] },
     entity_id: 1,
     spawn_pos: [0, 0, -20],
     spawn_yaw: Math.PI,
@@ -108,7 +108,7 @@ describe("ClientMatch", () => {
       opponent: { color: "black", kind: "pawn" },
       myPiece: "bishop",
       prompt: "Click to fight — your bishop vs their pawn",
-      arena: { name: "placeholder", boxes: [], ramps: [] },
+      arena: { name: "placeholder", spawns: [[0, 0, -20], [0, 0, 20]], boxes: [], ramps: [] },
     });
     expect(m.myId).toBe(1);
     expect(m.view(0).status).toBe("");

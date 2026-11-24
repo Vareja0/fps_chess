@@ -1,6 +1,18 @@
 {
  "name": "crypt",
  "_comment": "Arena layout (plan crypt-arena): kit pieces from client/assets-src placed at pos (feet, metres) with a Y rotation in degrees (multiples of 90). Each placement is one collision box from its bounds; 'floor' tiles are visual only; 'bounds' are invisible collision boxes that keep duelists (a knight on a platform) inside. Point-symmetric: (x, z) -> (-x, -z) with rot + 180. A piece with 'ramp': { top } is a walkable ramp (plan ramps D3, D9), not a box.",
+ "spawns": [
+  [
+   0.0,
+   0.0,
+   -20.0
+  ],
+  [
+   0.0,
+   0.0,
+   20.0
+  ]
+ ],
  "floor": {
   "piece": "Piso_Xadrez_4m",
   "from": [

@@ -74,6 +74,8 @@ impl Ramp {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Arena {
     pub name: String,
+    /// The two **Spawn**s' feet positions, [White's, Black's] (plan map-pool D5).
+    pub spawns: [[f32; 3]; 2],
     pub boxes: Vec<Aabb>,
     #[serde(default)]
     pub ramps: Vec<Ramp>,
@@ -102,6 +104,7 @@ pub fn placeholder() -> Arena {
     }
     Arena {
         name: "placeholder".into(),
+        spawns: [[0.0, 0.0, -20.0], [0.0, 0.0, 20.0]],
         boxes,
         ramps: Vec::new(),
     }
@@ -157,18 +160,44 @@ mod tests {
         assert!((x.surface(1.0, 1.0) - 0.25).abs() < 1e-6);
     }
 
+    const SPAWNS: &str = r#""spawns":[[0.0,0.0,-20.0],[0.0,0.0,20.0]]"#;
+
     #[test]
     fn an_arena_without_ramps_parses_and_ramps_round_trip() {
-        let a: Arena = serde_json::from_str(r#"{"name":"a","boxes":[]}"#).unwrap();
+        let a: Arena =
+            serde_json::from_str(&format!(r#"{{"name":"a",{SPAWNS},"boxes":[]}}"#)).unwrap();
         assert!(a.ramps.is_empty());
         let with = Arena {
             name: "b".into(),
+            spawns: [[0.0, 0.0, -20.0], [0.0, 0.0, 20.0]],
             boxes: vec![],
             ramps: vec![test_ramp()],
         };
         let json = serde_json::to_string(&with).unwrap();
         assert!(json.contains(r#""rise":"neg_z""#), "{json}");
         assert_eq!(serde_json::from_str::<Arena>(&json).unwrap(), with);
+    }
+
+    // ---- spawns (plan map-pool D5, A3, A5) ----
+
+    #[test]
+    fn an_arena_without_spawns_does_not_parse() {
+        assert!(serde_json::from_str::<Arena>(r#"{"name":"a","boxes":[]}"#).is_err());
+        let a: Arena =
+            serde_json::from_str(&format!(r#"{{"name":"a",{SPAWNS},"boxes":[]}}"#)).unwrap();
+        assert_eq!(a.spawns, [[0.0, 0.0, -20.0], [0.0, 0.0, 20.0]]);
+    }
+
+    #[test]
+    fn the_crypt_courtyard_and_placeholder_keep_their_spawns_at_z_minus_and_plus_20() {
+        for arena in [crypt(), courtyard(), placeholder()] {
+            assert_eq!(
+                arena.spawns,
+                [[0.0, 0.0, -20.0], [0.0, 0.0, 20.0]],
+                "{}",
+                arena.name
+            );
+        }
     }
 
     /// Does the segment from `a` to `b` pass through `bx`?

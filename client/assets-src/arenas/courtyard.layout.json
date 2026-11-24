@@ -1,6 +1,18 @@
 {
   "name": "courtyard",
   "_comment": "The courtyard (plan arena-pool D3): the crypt's perimeter (pieces 0-49) with an open interior; every interior piece has its point mirror.",
+  "spawns": [
+    [
+      0.0,
+      0.0,
+      -20.0
+    ],
+    [
+      0.0,
+      0.0,
+      20.0
+    ]
+  ],
   "floor": {
     "piece": "Piso_Xadrez_4m",
     "from": [
