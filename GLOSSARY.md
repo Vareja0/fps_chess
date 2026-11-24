@@ -95,10 +95,13 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Game over screen**: the screen after the match ends: the result, the duel tally, and Play again / Main menu. _Avoid:_ end screen, result screen.
 - **Muzzle**: the point at the barrel end of the first-person weapon where the client's own shot effects (tracer, muzzle flash) start. _Avoid:_ barrel tip.
 - **Muzzle flash**: the round, inked cartoon "bang" drawn at the muzzle when a gun fires, once per trigger pull (a shotgun's pellets share one), held for three drawings, with the muzzle light.
-- **Tracer**: the flat line drawn along a shot, from the muzzle to where the shot ended; it shrinks away in a moment.
+- **Tracer**: the short inked streak that flies along a shot from the muzzle to where the shot ended, sized and tinted by the gun; one per pellet for a shotgun.
 - **Dust**: the cartoon smoke balls kicked up at a duelist's feet: small white puffs kicked back from the opponent's feet as it walks, one per step, and a ring when anyone lands hard; cosmetic. _Avoid:_ smoke (that is the gunsmoke of an **Impact**).
 - **Sound cue**: a named sound the game plays for one kind of event (a gunshot, a footstep, a check, a button press); it is played centred, or from a point in the arena when it comes from the opponent. _Avoid:_ SFX, sample (cues are synthesised, not recorded).
-- **Impact**: the sparks (and smoke, on walls and floor) drawn where a shot ended against the arena or the opponent; cosmetic. _Avoid:_ hit (a **Hit** is a shot that struck a duelist and dealt damage).
+- **Impact**: what is drawn where a shot ended, when its tracer gets there: on the arena, sparks with stone chips and smoke (cover and walls) or a dirt kick (the floor), and a **Shot mark**; on the opponent, a **Hit burst**. Cosmetic. _Avoid:_ hit (a **Hit** is a shot that struck a duelist and dealt damage).
+- **Shot mark**: the small dark inked hole a shot leaves on the arena where it ended; it fades after a few seconds. _Avoid:_ bullet hole, decal.
+- **Hit burst**: the inked star in the opponent's piece colour, with a white flash of their body, drawn where a shot struck them. _Avoid:_ blood, hit marker (that is the crosshair's own hit confirmation).
+- **Casing**: the brass shell the own gun throws out per trigger pull in first person; it bounces on the floor and fades. Cosmetic.
 - **Debug stats**: the readout of tick, round-trip time and connection state; hidden by default, F3 toggles it. _Avoid:_ debug block, net graph.
 
 ## Networking
