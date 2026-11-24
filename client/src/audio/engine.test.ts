@@ -42,8 +42,14 @@ class FakeNode {
   positionX = new FakeParam();
   positionY = new FakeParam();
   positionZ = new FakeParam();
-  start() {}
-  stop() {}
+  started: number | null = null;
+  stopped: number | null = null;
+  start(t: number) {
+    this.started = t;
+  }
+  stop(t: number) {
+    this.stopped = t;
+  }
 }
 class FakeContext {
   nodes: FakeNode[] = [];
@@ -97,6 +103,25 @@ function engine(): { e: AudioEngine; ctx: () => FakeContext | null } {
 const sources = (c: FakeContext) => c.nodes.filter((n) => n.kind === "osc" || n.kind === "noise");
 /** Does `n` reach `target` through its connections? */
 const reaches = (n: FakeNode, target: FakeNode): boolean => n === target || n.out.some((o) => reaches(o, target));
+
+/** A context like older browsers': listener and panner positions only through setPosition/setOrientation. */
+class LegacyContext extends FakeContext {
+  calls: string[] = [];
+  constructor() {
+    super();
+    const calls = this.calls;
+    this.listener = {
+      setPosition: (...a: number[]) => calls.push(`listener.setPosition ${a.join(",")}`),
+      setOrientation: (...a: number[]) => calls.push(`listener.setOrientation ${a.map((v) => Math.round(v * 1e6) / 1e6 + 0).join(",")}`),
+    } as unknown as FakeContext["listener"];
+  }
+  createPanner() {
+    const p = super.createPanner();
+    (p as unknown as Record<string, unknown>).positionX = undefined;
+    (p as unknown as Record<string, unknown>).setPosition = (...a: number[]) => this.calls.push(`panner.setPosition ${a.join(",")}`);
+    return p;
+  }
+}
 
 describe("AudioEngine (plan game-audio D3-D5, D14)", () => {
   test("E1: nothing plays before the first gesture unlocks the context", () => {
@@ -155,5 +180,33 @@ describe("AudioEngine (plan game-audio D3-D5, D14)", () => {
     expect([l.upX.value, l.upY.value, l.upZ.value].map((v) => Math.round(v * 1e6) / 1e6 + 0)).toEqual([0, 1, 0]);
     e.setListener([0, 0, 0], Math.PI / 2, 0);
     expect([l.forwardX.value, l.forwardZ.value].map((v) => Math.round(v * 1e6) / 1e6 + 0)).toEqual([-1, 0]);
+  });
+
+  test("E6: browsers without the position params get setPosition/setOrientation instead of a crash", () => {
+    let made: LegacyContext | null = null;
+    const e = new AudioEngine(() => (made = new LegacyContext()) as unknown as AudioContextLike);
+    e.unlock();
+    e.setListener([1, 2, 3], 0, 0);
+    e.play("gunshot:pistol", [0, 2, -10]);
+    expect(made!.calls).toEqual(["listener.setPosition 1,2,3", "listener.setOrientation 0,0,-1,0,1,0", "panner.setPosition 0,2,-10"]);
+  });
+
+  test("E7: every source starts and stops after its envelope; the volume applies before and after unlock", () => {
+    const { e, ctx } = engine();
+    e.setVolume(50); // before unlock
+    e.unlock();
+    const c = ctx()!;
+    const master = c.nodes.find((n) => n.kind === "gain" && n.out.includes(c.destination))!;
+    expect(master.gain.value).toBeCloseTo(0.25);
+    e.setVolume(100);
+    expect(master.gain.value).toBeCloseTo(1);
+    e.play("reload");
+    const made = sources(c);
+    expect(made.length).toBe(RECIPES.reload.length);
+    for (const [i, s] of made.entries()) {
+      const l = RECIPES.reload[i];
+      expect(s.started).toBeCloseTo((l.delayMs ?? 0) / 1000);
+      expect(s.stopped).toBeGreaterThan(((l.delayMs ?? 0) + l.attackMs + l.decayMs) / 1000);
+    }
   });
 });

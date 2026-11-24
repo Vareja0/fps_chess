@@ -5,7 +5,7 @@
 // through an HRTF panner placed in the arena, heard from the camera.
 import type { Vec3 } from "../net/protocol";
 import { aimDir } from "../game/aim";
-import { RECIPES, layerLengthMs, type Cue, type Layer } from "./cues";
+import { RECIPES, type Cue, type Layer } from "./cues";
 import { masterGain } from "./volume";
 
 /** The part of `AudioContext` the engine uses (a fake stands in for tests). */
@@ -66,6 +66,12 @@ export class AudioEngine {
     if (!l) return;
     const f = aimDir(yaw, pitch);
     const u = aimDir(yaw, pitch + Math.PI / 2);
+    if (!l.positionX) {
+      // Browsers without the listener's AudioParams (older Firefox, Safari).
+      l.setPosition(eye[0], eye[1], eye[2]);
+      l.setOrientation(f[0], f[1], f[2], u[0], u[1], u[2]);
+      return;
+    }
     l.positionX.value = eye[0];
     l.positionY.value = eye[1];
     l.positionZ.value = eye[2];
@@ -89,13 +95,20 @@ export class AudioEngine {
       p.distanceModel = "inverse";
       p.refDistance = 2;
       p.rolloffFactor = 1;
-      p.positionX.value = at[0];
-      p.positionY.value = at[1];
-      p.positionZ.value = at[2];
+      if (p.positionX) {
+        p.positionX.value = at[0];
+        p.positionY.value = at[1];
+        p.positionZ.value = at[2];
+      } else p.setPosition(at[0], at[1], at[2]); // browsers without the panner's AudioParams
       p.connect(master);
       out = p;
     }
     for (const layer of RECIPES[cue]) this.layer(ctx, layer, out);
+  }
+
+  /** Play each request (a director's output). */
+  playAll(requests: readonly { cue: Cue; at?: Vec3 }[]): void {
+    for (const r of requests) this.play(r.cue, r.at);
   }
 
   private layer(ctx: AudioContextLike, l: Layer, out: AudioNode): void {
@@ -127,6 +140,6 @@ export class AudioEngine {
       source = n;
     }
     source.start(t0);
-    source.stop(t0 + layerLengthMs({ ...l, delayMs: 0 }) / 1000 + 0.05);
+    source.stop(end + 0.05);
   }
 }

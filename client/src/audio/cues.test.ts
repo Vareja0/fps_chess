@@ -44,7 +44,12 @@ describe("sound cue recipes (plan game-audio D1, D2)", () => {
       expect(r.length, cue).toBeLessThanOrEqual(3);
       const longest = Math.max(...r.map(layerLengthMs));
       expect(longest, cue).toBeLessThanOrEqual(cue.startsWith("gunshot:") ? 600 : 1500);
-      for (const l of r) expect(l.gain, cue).toBeGreaterThan(0);
+      // An exponential ramp cannot start or end at 0, and a zero attack would skip the peak (engine envelopes).
+      for (const l of r) {
+        expect(l.gain, cue).toBeGreaterThan(0);
+        expect(l.attackMs, cue).toBeGreaterThan(0);
+        expect(Math.min(l.source.from, l.source.to), cue).toBeGreaterThan(0);
+      }
     }
   });
 

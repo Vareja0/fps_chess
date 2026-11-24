@@ -170,16 +170,18 @@ hud.setCrosshair(false);
 // ---- sound (plan game-audio): the director decides which cues, the engine plays them ----
 const audio = new AudioEngine(() => new AudioContext());
 const director = new SoundDirector();
-// The first gesture anywhere unlocks audio (browser autoplay rules, D5); registered before the button clicks (R5).
-for (const type of ["pointerdown", "keydown", "touchend"] as const) document.addEventListener(type, () => audio.unlock(), { capture: true });
-// Every button clicks (D12).
-document.addEventListener(
-  "pointerdown",
-  (e) => {
-    if ((e.target as Element | null)?.closest?.("button")) audio.play("click");
-  },
-  { capture: true },
-);
+// Any gesture unlocks audio (browser autoplay rules, D5), then a press on a button clicks (D12); the very first
+// gesture's click may be lost while the context starts (accepted, R5).
+for (const type of ["pointerdown", "keydown", "touchend"] as const) {
+  document.addEventListener(
+    type,
+    (e) => {
+      audio.unlock();
+      if (type === "pointerdown" && (e.target as Element | null)?.closest?.("button")) audio.play("click");
+    },
+    { capture: true },
+  );
+}
 
 // ---- settings (plan interface D5): stored locally, applied live ----
 const settingsStorage = keyStorage(() => localStorage, SETTINGS_KEY);
@@ -417,7 +419,7 @@ conn.onMessage((msg) => {
 
 /** Do what the match asks for. */
 function apply(effect: Effect): void {
-  for (const r of director.effects([effect])) audio.play(r.cue, r.at);
+  audio.playAll(director.effects([effect]));
   switch (effect.type) {
     case "matchStarted":
       // The splash, the rejoin token and the board view are the flow's (client-flow D13).
@@ -501,7 +503,7 @@ function apply(effect: Effect): void {
 /** This frame's sound cues (plan game-audio R2): own shots, then the per-frame edges; the listener follows the eye. */
 function playFrameSounds(now: number, alpha: number, view: ReturnType<ClientMatch["view"]>, entities: readonly EntityState[], shots: number): void {
   const hud = view.duelHud;
-  if (hud && shots > 0) for (const r of director.ownShots(shots, hud.weapon.kind)) audio.play(r.cue, r.at);
+  if (hud && shots > 0) audio.playAll(director.ownShots(shots, hud.weapon.kind));
   const inDuel = match.myId !== undefined;
   const mine = view.cards && match.mySide ? view.cards[match.mySide] : null;
   const enemy = inDuel ? entities.find((e) => e.id !== match.myId && e.kind.type === "player") : undefined;
@@ -518,7 +520,7 @@ function playFrameSounds(now: number, alpha: number, view: ReturnType<ClientMatc
     own: inDuel ? { feet, onGround: st.onGround, vy: st.vel[1], cooldown: st.ability.cooldown } : null,
     enemy: enemy ? { feet: enemy.pos, onGround: enemy.on_ground } : null,
   });
-  for (const r of requests) audio.play(r.cue, r.at);
+  audio.playAll(requests);
 }
 
 /** Back to the board view: stop inputs, drop duel bodies, free the mouse. */

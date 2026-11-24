@@ -45,7 +45,6 @@ const REASON_TEXT: Record<ResultReason, string> = {
   draw_agreement: "agreement",
 };
 
-/** "You win — checkmate" / "You lose — time" / "Draw — stalemate". */
 /** A finished match from my side (plan game-audio R6). */
 export type MatchResult = "won" | "lost" | "drawn";
 
@@ -54,6 +53,7 @@ export function resultFor(result: GameResult, mySide: Color | undefined): MatchR
   return result.winner === mySide ? "won" : "lost";
 }
 
+/** "You win — checkmate" / "You lose — time" / "Draw — stalemate". */
 export function resultText(result: GameResult, mySide: Color | undefined): string {
   const why = REASON_TEXT[result.reason];
   const head = { won: "You win", lost: "You lose", drawn: "Draw" }[resultFor(result, mySide)];
