@@ -18,17 +18,29 @@ export function rttTier(ms: number): ConnectionTier {
 }
 
 const SAMPLES = 5;
+/** No pong for this long is a stall (D5). */
+const STALL_MS = 3000;
 const BARS: Record<ConnectionTier, 1 | 2 | 3> = { good: 3, fair: 2, poor: 1 };
 
 export class ConnectionMeter {
   private samples: number[] = [];
+  /** The last pong, or the reset when none came since (D5). */
+  private heardAt = 0;
 
-  pong(rttMs: number, _now: number): void {
-    this.samples.push(rttMs);
-    if (this.samples.length > SAMPLES) this.samples.shift();
+  /** A new match or a rejoin (D4): no samples, the stall clock from `now`. */
+  reset(now: number): void {
+    this.samples = [];
+    this.heardAt = now;
   }
 
-  read(_now: number): ConnectionReading {
+  pong(rttMs: number, now: number): void {
+    this.samples.push(rttMs);
+    if (this.samples.length > SAMPLES) this.samples.shift();
+    this.heardAt = now;
+  }
+
+  read(now: number): ConnectionReading {
+    if (now - this.heardAt >= STALL_MS) return { tier: "poor", bars: 1, text: "— ms", warning: null };
     const ms = median(this.samples);
     if (ms === null) return { tier: null, bars: 0, text: "— ms", warning: null };
     const tier = rttTier(ms);

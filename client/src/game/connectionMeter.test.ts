@@ -36,3 +36,27 @@ describe("tiers and median (plan connection-indicator M1–M5)", () => {
     expect(fed([180]).read(0)).toMatchObject({ tier: "poor", bars: 1, text: "180 ms" });
   });
 });
+
+describe("stall and reset (M6, M11)", () => {
+  test("M6: no pong for 3 s is a stall, shown as poor; a pong ends it", () => {
+    const silent = new ConnectionMeter();
+    silent.reset(0);
+    expect(silent.read(2999).tier).toBeNull();
+    expect(silent.read(3000)).toEqual({ tier: "poor", bars: 1, text: "— ms", warning: null });
+
+    const m = new ConnectionMeter();
+    m.reset(0);
+    m.pong(40, 1000);
+    expect(m.read(3999).tier).toBe("good");
+    expect(m.read(4000)).toMatchObject({ tier: "poor", text: "— ms" });
+    m.pong(100, 4500);
+    expect(m.read(4500)).toMatchObject({ tier: "good", text: "70 ms" });
+  });
+
+  test("M11: reset forgets the samples and restarts the stall clock", () => {
+    const m = fed([200, 200, 200]);
+    m.reset(10_000);
+    expect(m.read(12_999)).toEqual({ tier: null, bars: 0, text: "— ms", warning: null });
+    expect(m.read(13_000).tier).toBe("poor");
+  });
+});
