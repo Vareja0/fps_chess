@@ -112,7 +112,7 @@ function boxEntry(origin: Vec3, dir: Vec3, b: Aabb): { t: number; normal: Vec3 }
     if (enter > best) [best, axis] = [enter, i];
   }
   const normal: Vec3 = [0, 0, 0];
-  if (axis >= 0) normal[axis] = -Math.sign(dir[axis]);
+  if (axis >= 0) normal[axis] = -Math.sign(dir[axis]) || 0;
   return { t, normal };
 }
 
@@ -142,22 +142,20 @@ function rampEntry(origin: Vec3, dir: Vec3, r: Ramp): { t: number; normal: Vec3 
  * none is there (a shot at full range, or over the walls).
  */
 export function surfaceAt(origin: Vec3, dir: Vec3, length: number, boxes: readonly Aabb[], ramps: readonly Ramp[]): Surface | null {
-  let found: (Surface & { gap: number }) | null = null;
-  const consider = (kind: Surface["kind"], t: number | null, normal: Vec3) => {
-    if (t === null) return;
-    const gap = Math.abs(t - length);
-    if (gap <= ON_SURFACE && (found === null || gap < found.gap)) found = { kind, normal, gap };
-  };
-  if (dir[1] < 0) consider("floor", origin[1] / -dir[1], [0, 1, 0]);
+  const candidates: { kind: Surface["kind"]; t: number; normal: Vec3 }[] = [];
+  if (dir[1] < 0) candidates.push({ kind: "floor", t: origin[1] / -dir[1], normal: [0, 1, 0] });
   for (const b of boxes) {
     const e = boxEntry(origin, dir, b);
-    if (e) consider("box", e.t, e.normal);
+    if (e) candidates.push({ kind: "box", ...e });
   }
   for (const r of ramps) {
     const e = rampEntry(origin, dir, r);
-    if (e) consider("ramp", e.t, e.normal);
+    if (e) candidates.push({ kind: "ramp", ...e });
   }
-  if (found === null) return null;
-  const { kind, normal } = found as Surface & { gap: number };
-  return { kind, normal: normal.map((v) => v + 0) as Vec3 };
+  let best: (typeof candidates)[number] | null = null;
+  for (const c of candidates) {
+    const gap = Math.abs(c.t - length);
+    if (gap <= ON_SURFACE && (best === null || gap < Math.abs(best.t - length))) best = c;
+  }
+  return best && { kind: best.kind, normal: best.normal };
 }

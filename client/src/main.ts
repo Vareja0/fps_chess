@@ -607,7 +607,9 @@ function frame(now: number): void {
     const off = cameraSpaceToWorld(controls.yaw, controls.pitch, lastFeel.roll, scene.muzzleCameraSpace(now));
     const muzzle: Vec3 = [eye[0] + off[0], eye[1] + off[1], eye[2] + off[2]];
     scene.muzzleFlash(now);
-    for (let k = 0; k < fired.length; k++) scene.casing(now); // one per trigger pull, pellets share it (bullet-effects D9)
+    // `fired` holds one entry per shot fired this frame (one per input frame the gun went off): one casing each, a
+    // shotgun's pellets sharing theirs (bullet-effects D9).
+    for (let k = 0; k < fired.length; k++) scene.casing(now);
     for (const { yaw, pitch } of fired) {
       // The direction is the aim from the eye, so the tracer converges on the
       // crosshair; its length ends at the first wall, cover or the floor (arena D5).

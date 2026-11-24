@@ -357,6 +357,15 @@ describe("Effects impacts (plan gunfire-effects D9–D11)", () => {
     expect(visibleNamed(fx, "burst")).toHaveLength(0);
   });
 
+  test("E5: two body hits in flight flash at each arrival; a later-scheduled one does not cancel an earlier one", () => {
+    const fx = effects();
+    fx.impact(at, dir, { type: "body", color: 0x6e2a3a }, "pistol", 0, { delayMs: 100 });
+    fx.impact(at, dir, { type: "body", color: 0x6e2a3a }, "pistol", 10, { delayMs: 300 }); // lands later
+    expect(fx.bodyFlashing(120)).toBe(true); // the first still flashes
+    expect(fx.bodyFlashing(250)).toBe(false);
+    expect(fx.bodyFlashing(320)).toBe(true); // and the second
+  });
+
   test("E5: a delayed body hit flashes only once its tracer arrives", () => {
     const fx = effects();
     fx.impact(at, dir, { type: "body", color: 0x6e2a3a }, "pistol", 0, { delayMs: 100 });

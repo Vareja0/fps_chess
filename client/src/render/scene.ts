@@ -136,9 +136,6 @@ export class GameScene {
   private muzzleLocal: Vec3 = [0, 0, -0.1];
   /** Fitted, toon-coloured gun models by weapon, loaded once. */
   private guns = new Map<WeaponKind, Promise<THREE.Object3D | null>>();
-  /** The body flash last applied, and to how many bodies (plan bullet-effects D8). */
-  private bodyFlashed = false;
-  private flashedBodies = 0;
   /** The piece the opponent duels as; its body is drawn as that piece. */
   private opponent: Piece = { color: "white", kind: "pawn" };
 
@@ -558,10 +555,11 @@ export class GameScene {
     this.effects.update(now, this.camera);
     // The opponent's body flashes white on a hit (plan bullet-effects D8); only on a change, or a body built since.
     const flashing = this.effects.bodyFlashing(now);
-    if (flashing !== this.bodyFlashed || (flashing && this.meshes.size !== this.flashedBodies)) {
-      for (const body of this.meshes.values()) flashMeshes(body, flashing, BODY_FLASH_WHITE);
-      this.bodyFlashed = flashing;
-      this.flashedBodies = this.meshes.size;
+    for (const body of this.meshes.values()) {
+      // Only bodies whose state differs (a body rebuilt mid-flash starts unflashed).
+      if (body.userData.flashed === flashing) continue;
+      flashMeshes(body, flashing, BODY_FLASH_WHITE);
+      body.userData.flashed = flashing;
     }
     this.outline.render(this.scene, this.camera);
   }

@@ -462,8 +462,8 @@ export class Effects {
   private chips: Chip[] = [];
   private bursts: Burst[] = [];
   private casings: Casing[] = [];
-  /** When the latest body flash starts (bullet-effects D8). */
-  private flashAt = -Infinity;
+  /** When each body flash in flight or showing starts (bullet-effects D8): hits land at their own times. */
+  private flashStarts: number[] = [];
   /** Which foot the next footstep puff is beside: 1 or −1. */
   private foot = 1;
 
@@ -571,7 +571,9 @@ export class Effects {
       b.face.material = sparkMaterial(on.color);
       b.obj.position.set(...at);
       b.obj.scale.setScalar(0);
-      this.flashAt = start;
+      // Forget flashes already over, keep the rest: an earlier pending hit still flashes.
+      this.flashStarts = this.flashStarts.filter((t) => now - t < BODY_FLASH_MS);
+      this.flashStarts.push(start);
       return;
     }
     if (opts.surface) this.mark(at, opts.surface.normal, MARK_SIZE[weapon], now, start);
@@ -720,7 +722,7 @@ export class Effects {
 
   /** The opponent's body is flashing white at `now` (bullet-effects D8). */
   bodyFlashing(now: number): boolean {
-    return now >= this.flashAt && now - this.flashAt < BODY_FLASH_MS;
+    return this.flashStarts.some((t) => now >= t && now - t < BODY_FLASH_MS);
   }
 
   /** Hide every effect (leaving a duel). */
@@ -729,7 +731,7 @@ export class Effects {
       f.live = false;
       f.root.visible = false;
     }
-    this.flashAt = -Infinity;
+    this.flashStarts.length = 0;
     for (const x of [...this.tracers, ...this.sparks, ...this.puffs, ...this.marks, ...this.chips, ...this.bursts, ...this.casings]) {
       x.live = false;
       x.obj.visible = false;
