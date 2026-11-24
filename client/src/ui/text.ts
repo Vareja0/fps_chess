@@ -14,7 +14,7 @@ import type {
   WeaponKind,
 } from "../net/protocol";
 import type { Half } from "../game/clientFlow";
-import type { HistoryEntry } from "../net/history";
+import type { DuelEntry, DuelistEntry, HistoryEntry, MatchDetail } from "../net/history";
 import type { Profile } from "../net/profile";
 
 const PIECE_GLYPH: Record<PieceKind, string> = {
@@ -367,4 +367,63 @@ export function homeTiles(stats: Half<Profile>, cached: AccountSummary): { ratin
     played: String(cached.matches_played),
     note: stats.state === "error" ? stats.text : "",
   };
+}
+
+const PIECE_LETTER: Record<PieceKind, string> = { king: "K", queen: "Q", rook: "R", bishop: "B", knight: "N", pawn: "" };
+const FILES = "abcdefgh";
+
+/** Short capture notation (plan history-duels D2): `Nxd5`, a pawn `exd5`, a promotion `exd8=Q`; no board, so no disambiguation. */
+export function duelNotation(duel: DuelEntry): string {
+  const attacker = duel.role === "attacker" ? duel.you.piece : duel.opponent.piece;
+  const { from, to, promotion } = duel.move;
+  const by = attacker === "pawn" ? FILES[from.file] : PIECE_LETTER[attacker];
+  const promoted = promotion === null ? "" : `=${PIECE_LETTER[promotion] || "P"}`;
+  return `${by}x${FILES[to.file]}${to.rank + 1}${promoted}`;
+}
+
+/** One duel of an open match on the History screen (plan history-duels D3, D9). */
+export interface DuelRow {
+  title: string;
+  tone: "win" | "loss";
+  outcome: "Won" | "Lost";
+  reason: string;
+  matchup: string;
+  you: string;
+  them: string;
+}
+
+/** The open match's status line (D5): `null` when there are duels to list. */
+export function openMatchText(half: Half<MatchDetail>): string | null {
+  if (half.state === "loading") return "Loading…";
+  if (half.state === "error") return half.text;
+  return half.value.duels.length === 0 ? "No duels in this match" : null;
+}
+
+/** The duels of a match, in the server's order (D3). */
+export function duelRows(detail: MatchDetail): DuelRow[] {
+  return detail.duels.map((d) => {
+    const arena = d.arena === "" ? "" : ` · ${d.arena[0].toUpperCase()}${d.arena.slice(1)}`;
+    const reason = d.reason === "abandoned" ? (d.won ? "opponent didn't return" : "you didn't return") : DUEL_REASON_TEXT[d.reason];
+    return {
+      title: `${d.order}. ${duelNotation(d)}${arena}`,
+      tone: d.won ? "win" : "loss",
+      outcome: d.won ? "Won" : "Lost",
+      reason,
+      matchup: `Your ${d.you.piece} (${d.role}) vs their ${d.opponent.piece} · ${fightTime(d.duration_ms)}`,
+      you: duelistLine("You", d.you),
+      them: duelistLine("Them", d.opponent),
+    };
+  });
+}
+
+/** `m:ss`, seconds floored; minutes may pass 59 (D3). */
+function fightTime(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+/** `You 100 HP · 8/12 hits (67%)`; **Accuracy** is a dash with no shots (D3). */
+function duelistLine(who: string, d: DuelistEntry): string {
+  const accuracy = d.shots === 0 ? "—" : `${Math.round((100 * d.hits) / d.shots)}%`;
+  return `${who} ${d.health} HP · ${d.hits}/${d.shots} hits (${accuracy})`;
 }

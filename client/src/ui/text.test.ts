@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { DuelEndReason, DuelRole, GameResult, PieceKind, ResultReason, WeaponKind } from "../net/protocol";
-import { accountRecordText, homeTiles, ratingText, historyRow, memberSinceText, opponentAwayText, playedText, winRateText, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, traitHud, traitName, weaponName } from "./text";
-import type { HistoryEntry } from "../net/history";
+import { duelNotation, duelRows, openMatchText, accountRecordText, homeTiles, ratingText, historyRow, memberSinceText, opponentAwayText, playedText, winRateText, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, traitHud, traitName, weaponName } from "./text";
+import type { DuelEntry, HistoryEntry, MatchDetail } from "../net/history";
 import { DASH_COOLDOWN, readyAbility, type AbilityState } from "../game/movement";
 
 const r = (winner: GameResult["winner"], reason: ResultReason): GameResult => ({ winner, reason });
@@ -363,4 +363,116 @@ describe("opponent away (plan reconnect D8)", () => {
 test("C1: ratingText marks a provisional rating with \"?\" (plan glicko-ratings D6)", () => {
   expect(ratingText(1234, true)).toBe("1234?");
   expect(ratingText(1234, false)).toBe("1234");
+});
+
+describe("duel detail (plan history-duels D2, D3, D9)", () => {
+  const sq = (name: string) => ({ file: name.charCodeAt(0) - 97, rank: Number(name[1]) - 1 });
+  const duel = (over: Partial<DuelEntry> = {}): DuelEntry => ({
+    order: 1,
+    move: { from: sq("b4"), to: sq("d5"), promotion: null },
+    arena: "crucible",
+    role: "attacker",
+    won: true,
+    reason: "eliminated",
+    duration_ms: 42500,
+    you: { piece: "knight", health: 100, shots: 12, hits: 8 },
+    opponent: { piece: "pawn", health: 0, shots: 10, hits: 3 },
+    ...over,
+  });
+  const detail = (duels: DuelEntry[]): MatchDetail => ({
+    id: "m1",
+    color: "white",
+    opponent: { name: "trinity", account: true },
+    result: "win",
+    reason: "checkmate",
+    rating_before: null,
+    rating_after: null,
+    started_at: "2026-11-21T14:00:00Z",
+    finished_at: "2026-11-21T14:30:05Z",
+    time_control: "3+2",
+    duels,
+  });
+  const move = (from: string, to: string, promotion: PieceKind | null = null) => ({ from: sq(from), to: sq(to), promotion });
+
+  test("T1: short capture notation from the attacker's piece", () => {
+    expect(duelNotation(duel())).toBe("Nxd5");
+    const attacking = (piece: PieceKind, m = move("b4", "d5")) => duelNotation(duel({ move: m, you: { ...duel().you, piece } }));
+    expect(attacking("king")).toBe("Kxd5");
+    expect(attacking("queen")).toBe("Qxd5");
+    expect(attacking("rook")).toBe("Rxd5");
+    expect(attacking("bishop")).toBe("Bxd5");
+    expect(attacking("pawn", move("e4", "d5"))).toBe("exd5");
+    expect(attacking("pawn", move("e5", "d6"))).toBe("exd6");
+    expect(attacking("pawn", move("e7", "d8", "queen"))).toBe("exd8=Q");
+    expect(attacking("pawn", move("e7", "d8", "knight"))).toBe("exd8=N");
+    // A defender's duel: the attacker is the opponent.
+    const defended = duel({ role: "defender", you: { ...duel().you, piece: "pawn" }, opponent: { ...duel().opponent, piece: "bishop" } });
+    expect(duelNotation(defended)).toBe("Bxd5");
+  });
+
+  test("T2: a won attacker duel by elimination", () => {
+    expect(duelRows(detail([duel()]))).toEqual([
+      {
+        title: "1. Nxd5 · Crucible",
+        tone: "win",
+        outcome: "Won",
+        reason: "eliminated",
+        matchup: "Your knight (attacker) vs their pawn · 0:42",
+        you: "You 100 HP · 8/12 hits (67%)",
+        them: "Them 0 HP · 3/10 hits (30%)",
+      },
+    ]);
+  });
+
+  test("T3: a lost defender duel, and a timeout tie won by the defender", () => {
+    const lost = duel({ role: "defender", won: false, you: { ...duel().you, piece: "pawn" }, opponent: { ...duel().opponent, piece: "knight" } });
+    const [row] = duelRows(detail([lost]));
+    expect([row.matchup, row.tone, row.outcome]).toEqual(["Your pawn (defender) vs their knight · 0:42", "loss", "Lost"]);
+    const tie = duel({ role: "defender", won: true, reason: "timeout", duration_ms: 60000, you: { piece: "pawn", health: 40, shots: 3, hits: 1 }, opponent: { piece: "knight", health: 40, shots: 3, hits: 2 } });
+    const [t] = duelRows(detail([tie]));
+    expect([t.outcome, t.reason, t.tone]).toEqual(["Won", "time up", "win"]);
+  });
+
+  test("T4: reasons from the player's side", () => {
+    const reason = (r: DuelEndReason, won: boolean) => duelRows(detail([duel({ reason: r, won })]))[0].reason;
+    expect(reason("timeout", false)).toBe("time up");
+    expect(reason("eliminated", false)).toBe("eliminated");
+    expect(reason("abandoned", true)).toBe("opponent didn't return");
+    expect(reason("abandoned", false)).toBe("you didn't return");
+  });
+
+  test("T5: accuracy as a whole percent, a dash with no shots", () => {
+    const you = (shots: number, hits: number) => duelRows(detail([duel({ you: { piece: "knight", health: 100, shots, hits } })]))[0].you;
+    expect(you(0, 0)).toBe("You 100 HP · 0/0 hits (—)");
+    expect(you(3, 1)).toBe("You 100 HP · 1/3 hits (33%)");
+    expect(you(3, 2)).toBe("You 100 HP · 2/3 hits (67%)");
+  });
+
+  test("T6: fight time as m:ss, seconds floored, no hours", () => {
+    const time = (ms: number) => duelRows(detail([duel({ duration_ms: ms })]))[0].matchup.split(" · ")[1];
+    expect(time(3_600_000)).toBe("60:00");
+    expect(time(60000)).toBe("1:00");
+    expect(time(999)).toBe("0:00");
+    expect(time(0)).toBe("0:00");
+    expect(time(125_000)).toBe("2:05");
+  });
+
+  test("T7: the arena label, retired ones included; none drops the separator", () => {
+    const title = (arena: string) => duelRows(detail([duel({ arena })]))[0].title;
+    expect(title("monolith")).toBe("1. Nxd5 · Monolith");
+    expect(title("crypt")).toBe("1. Nxd5 · Crypt");
+    expect(title("")).toBe("1. Nxd5");
+  });
+
+  test("T8: the server's order and numbering are kept", () => {
+    const rows = duelRows(detail([duel({ order: 1 }), duel({ order: 2, arena: "split" })]));
+    expect(rows.map((r) => r.title)).toEqual(["1. Nxd5 · Crucible", "2. Nxd5 · Split"]);
+  });
+
+  test("T9: the open match's status line", () => {
+    expect(openMatchText({ state: "loading" })).toBe("Loading…");
+    expect(openMatchText({ state: "error", text: "Match not found" })).toBe("Match not found");
+    expect(openMatchText({ state: "ok", value: detail([]) })).toBe("No duels in this match");
+    expect(openMatchText({ state: "ok", value: detail([duel()]) })).toBeNull();
+  });
 });
