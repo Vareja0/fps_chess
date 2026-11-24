@@ -8,7 +8,7 @@ import type { Vec3, WeaponKind } from "../net/protocol";
 import { noOutline } from "./meshes";
 import { EFFECTS, PALETTE } from "./palette";
 import { toonMaterial } from "./toon";
-import { streakAt, TRACER_SPEED } from "./streak";
+import { casingAt, streakAt, TRACER_SPEED } from "./streak";
 import type { Surface } from "../game/arena";
 
 /** The bang's bumps: radius `1 + BUMP · sin(n·θ + φ)` (D1). */
@@ -196,6 +196,13 @@ const BURST_POP_MS = 40;
 const BURST_MS = 150;
 const BURST_POOL = 8;
 const BODY_FLASH_MS = 80;
+/** Casings (D9): size (m), life and fade (ms), tumble (rad/s), pool. */
+const CASING_RADIUS = 0.006;
+const CASING_LENGTH = 0.035;
+const CASING_MS = 1500;
+const CASING_FADE_MS = 300;
+const CASING_SPIN = 14;
+const CASING_POOL = 16;
 /** A mark lies this far off its surface, m. */
 const MARK_LIFT = 0.005;
 const MARK_POOL = 64;
@@ -299,6 +306,9 @@ const BURST = (() => {
 })();
 const BURST_INK = BURST.clone().scale(SPARK_INK, SPARK_INK, 1);
 const BURST_RIM_MATERIAL = basic(EFFECTS.flashCore);
+/** A casing: a small brass cylinder, and a slightly larger dark shell behind it as its ink. */
+const CASING = new THREE.CylinderGeometry(CASING_RADIUS, CASING_RADIUS, CASING_LENGTH, 8);
+const CASING_INK = new THREE.CylinderGeometry(CASING_RADIUS * 1.6, CASING_RADIUS * 1.6, CASING_LENGTH * 1.15, 8);
 /** A stone chip: a flat, uneven triangle of size ~1, and its ink outline. */
 const SHARD = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([0, 0.6, 0, -0.5, -0.35, 0, 0.45, -0.45, 0], 3));
 const SHARD_INK = SHARD.clone().scale(SPARK_INK, SPARK_INK, 1);
@@ -342,6 +352,12 @@ interface Tracer extends Timed {
   length: number;
   /** This gun's tracer length and width (D2). */
   look: { length: number; width: number };
+}
+interface Casing extends Timed {
+  from: [number, number, number];
+  vel: [number, number, number];
+  spin: THREE.Vector3;
+  materials: THREE.MeshBasicMaterial[];
 }
 interface Burst extends Timed {
   face: THREE.Mesh;
@@ -445,6 +461,7 @@ export class Effects {
   private marks: Mark[] = [];
   private chips: Chip[] = [];
   private bursts: Burst[] = [];
+  private casings: Casing[] = [];
   /** When the latest body flash starts (bullet-effects D8). */
   private flashAt = -Infinity;
   /** Which foot the next footstep puff is beside: 1 or −1. */
@@ -487,6 +504,13 @@ export class Effects {
       face.name = "face";
       const obj = hidden(new THREE.Group().add(layer(new THREE.Mesh(STAR_INK, MATERIALS.ink), "ink"), face), "spark");
       this.sparks.push({ obj, face, start: -Infinity, live: false, lifeMs: IMPACT_MS, from: new THREE.Vector3(), vel: new THREE.Vector3() });
+    }
+    for (let i = 0; i < CASING_POOL; i++) {
+      // Own materials per casing, made once: each fades on its own.
+      const ink = noOutline(new THREE.MeshBasicMaterial({ color: EFFECTS.tracerInk, side: THREE.BackSide, transparent: true }));
+      const brass = noOutline(new THREE.MeshBasicMaterial({ color: EFFECTS.casing, transparent: true }));
+      const obj = hidden(new THREE.Group().add(new THREE.Mesh(CASING_INK, ink), new THREE.Mesh(CASING, brass)), "casing");
+      this.casings.push({ obj, start: -Infinity, live: false, lifeMs: CASING_MS, from: [0, 0, 0], vel: [0, 0, 0], spin: new THREE.Vector3(), materials: [ink, brass] });
     }
     for (let i = 0; i < BURST_POOL; i++) {
       const face = layer(new THREE.Mesh(BURST, sparkMaterial(EFFECTS.spark)), "outer");
@@ -683,6 +707,17 @@ export class Effects {
     for (const mat of m.materials) mat.opacity = 1;
   }
 
+  /** A spent casing thrown from `from` at `vel` (m/s), world space (bullet-effects D9); returns it (tests). */
+  casing(from: Vec3, vel: Vec3, now: number): THREE.Object3D {
+    const c = take(this.casings, now);
+    c.from = [from[0], from[1], from[2]];
+    c.vel = [vel[0], vel[1], vel[2]];
+    c.spin.set(this.rand() * 2 - 1, this.rand() * 2 - 1, this.rand() * 2 - 1).normalize().multiplyScalar(CASING_SPIN);
+    c.obj.position.set(...from);
+    for (const m of c.materials) m.opacity = 1;
+    return c.obj;
+  }
+
   /** The opponent's body is flashing white at `now` (bullet-effects D8). */
   bodyFlashing(now: number): boolean {
     return now >= this.flashAt && now - this.flashAt < BODY_FLASH_MS;
@@ -695,7 +730,7 @@ export class Effects {
       f.root.visible = false;
     }
     this.flashAt = -Infinity;
-    for (const x of [...this.tracers, ...this.sparks, ...this.puffs, ...this.marks, ...this.chips, ...this.bursts]) {
+    for (const x of [...this.tracers, ...this.sparks, ...this.puffs, ...this.marks, ...this.chips, ...this.bursts, ...this.casings]) {
       x.live = false;
       x.obj.visible = false;
     }
@@ -764,6 +799,15 @@ export class Effects {
       s.obj.position.y -= 0.5 * GRAVITY * sec * sec;
       s.obj.lookAt(cam);
       s.obj.scale.setScalar(SPARK_SIZE * (1 - (sec * 1000) / IMPACT_MS));
+    }
+    for (const c of this.casings) {
+      if (!alive(c, now)) continue;
+      const sec = (now - c.start) / 1000;
+      c.obj.position.set(...casingAt(sec, c.from, c.vel));
+      // Tumbling while it flies; lying still once it has landed for good.
+      if (c.obj.position.y > 0 || sec < 0.1) c.obj.rotation.set(c.spin.x * sec, c.spin.y * sec, c.spin.z * sec);
+      const fade = Math.min(1, Math.max(0, (now - c.start - (CASING_MS - CASING_FADE_MS)) / CASING_FADE_MS));
+      for (const m of c.materials) m.opacity = 1 - fade;
     }
     for (const b of this.bursts) {
       if (!alive(b, now) || !started(b, now)) continue;

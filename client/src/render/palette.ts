@@ -26,6 +26,8 @@ export const EFFECTS = {
   /** Stone chips off cover and walls, and the dirt a floor hit kicks up (plan bullet-effects D7). */
   chip: 0xdcd5c8,
   dirt: 0xd9c9a3,
+  /** The own gun's spent casings (plan bullet-effects D9). */
+  casing: 0xd4a23a,
   /** Muzzle flash layers, outside in (plan gunfire-effects D1): orange-red, yellow, white-hot. */
   flash: 0xff6a3a,
   flashMid: 0xffd23a,

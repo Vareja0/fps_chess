@@ -74,7 +74,8 @@ describe("Effects flash shape (plan gunfire-effects D1)", () => {
     const order = ["ink", "outer", "mid", "core"].map((n) => mesh(flash, n));
     for (let k = 1; k < order.length; k++) expect(order[k].renderOrder).toBeGreaterThan(order[k - 1].renderOrder);
     const layered: THREE.Mesh[] = [];
-    fx.group.traverse((o) => o instanceof THREE.Mesh && o.name !== "puff" && layered.push(o));
+    // Puffs and casings are solid 3D, drawn with depth (plan bullet-effects D9); the rest are flat layers.
+    fx.group.traverse((o) => o instanceof THREE.Mesh && o.name !== "puff" && o.parent?.name !== "casing" && layered.push(o));
     for (const m of layered) {
       expect((m.material as THREE.Material).depthWrite).toBe(false);
       expect(m.renderOrder).toBeGreaterThan(0);
@@ -602,5 +603,38 @@ describe("chips and dirt (plan bullet-effects D7, N4)", () => {
     expect(puffs).toHaveLength(1);
     expect(((puffs[0] as THREE.Mesh).material as THREE.MeshToonMaterial).color.getHex()).toBe(EFFECTS.dirt);
     expect(visibleNamed(fx, "spark").length).toBeGreaterThan(0);
+  });
+});
+
+describe("casings (plan bullet-effects D9)", () => {
+  const visibleNamed = (fx: Effects, name: string) => {
+    const out: THREE.Object3D[] = [];
+    fx.group.traverse((o) => o.name === name && o.visible && out.push(o));
+    return out;
+  };
+  const cam = cameraAt([0, 2, 2]);
+
+  test("E7: a casing follows its path, fades over its last 300 ms, and is gone at 1.5 s", () => {
+    const fx = effects();
+    const c = fx.casing([0, 1.5, 0], [2, 1.5, 0], 0);
+    fx.update(100, cam);
+    expect(c.visible).toBe(true);
+    expect(c.position.x).toBeCloseTo(0.2, 6);
+    const opacity = () => ((c.children[1] as THREE.Mesh).material as THREE.Material).opacity;
+    fx.update(1100, cam);
+    expect(opacity()).toBe(1);
+    fx.update(1350, cam);
+    expect(opacity()).toBeLessThan(1);
+    fx.update(1500, cam);
+    expect(c.visible).toBe(false);
+  });
+
+  test("E7: at most 16 at once, the oldest reused; clear() hides them", () => {
+    const fx = effects();
+    for (let k = 0; k < 17; k++) fx.casing([0, 1.5, 0], [2, 1.5, 0], k);
+    fx.update(20, cam);
+    expect(visibleNamed(fx, "casing")).toHaveLength(16);
+    fx.clear();
+    expect(visibleNamed(fx, "casing")).toHaveLength(0);
   });
 });

@@ -507,6 +507,21 @@ export class GameScene {
     });
   }
 
+  /**
+   * A spent casing out of the own gun (plan bullet-effects D9, N3): from just
+   * above and behind the muzzle, thrown right and up in camera space (±20 %),
+   * turned into the world with the current camera.
+   */
+  casing(now = performance.now()): void {
+    const m = this.muzzleCameraSpace(now);
+    const at = new THREE.Vector3(m[0] - 0.05, m[1] + 0.02, m[2] + 0.12);
+    this.camera.updateMatrixWorld();
+    this.camera.localToWorld(at);
+    const jitter = () => 0.8 + 0.4 * Math.random();
+    const vel = new THREE.Vector3(2.0 * jitter(), 1.5 * jitter(), 0).applyQuaternion(this.camera.getWorldQuaternion(new THREE.Quaternion()));
+    this.effects.casing([at.x, at.y, at.z], [vel.x, vel.y, vel.z], now);
+  }
+
   /** The muzzle in camera space: where the weapon sits, plus the barrel end and the kick (plan muzzle D4). */
   muzzleCameraSpace(now = performance.now()): Vec3 {
     const kick = kickOffset(now - this.lastKick);
