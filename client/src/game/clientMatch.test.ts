@@ -63,7 +63,7 @@ function state(
 }
 
 function player(id: number, health: number, ammo = 8): EntityState {
-  return { id, kind: { type: "player", name: `p${id}`, health, ammo, reloading: false }, pos: [0, 0, id], vel: [0, 0, 0], on_ground: true, ability: { cooldown: 0, active: 0, dir: [0, 0], air_jump_used: false, held: false }, yaw: 0 };
+  return { id, kind: { type: "player", name: `p${id}`, health, ammo, reloading: false }, pos: [0, 0, id], vel: [0, 0, 0], on_ground: true, ability: { cooldown: 0, active: 0, dir: [0, 0], air_jump_used: false, held: false }, yaw: 0, pose: { hop: 0, forward: 0, right: 0, squash: 0 } };
 }
 
 function snapshot(entities: EntityState[], shots: ShotEvent[] = []): ServerMessage {

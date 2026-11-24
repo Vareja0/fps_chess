@@ -6,7 +6,7 @@ import type { EntityState, InputFrame, ServerMessage, ShotEvent } from "./protoc
 
 type Snapshot = Extract<ServerMessage, { type: "snapshot" }>;
 
-const VERSION = 1;
+const VERSION = 2;
 const KIND_SNAPSHOT = 1;
 const KIND_INPUT = 2;
 const ENTITY_PLAYER = 0;
@@ -48,6 +48,8 @@ export function decodeSnapshot(buf: ArrayBuffer): Snapshot | null {
       const pos = r.vec3();
       const vel = r.vec3();
       const yaw = r.f32();
+      // The body pose, quantized (plan hitbox-pose D6).
+      const pose = { hop: r.u8(), forward: r.i8(), right: r.i8(), squash: r.i8() };
       const cooldown = r.u16();
       const active = r.u8();
       const dir: [number, number] = [r.f32(), r.f32()];
@@ -65,6 +67,7 @@ export function decodeSnapshot(buf: ArrayBuffer): Snapshot | null {
           held: (flags & HELD) !== 0,
         },
         yaw,
+        pose,
       });
     }
     const shots: ShotEvent[] = [];
@@ -154,6 +157,8 @@ export function encodeSnapshot(m: Snapshot): ArrayBuffer {
         (e.ability.held ? HELD : 0),
     );
     for (const v of [...e.pos, ...e.vel, e.yaw]) w.f32(v);
+    w.u8(e.pose.hop);
+    for (const v of [e.pose.forward, e.pose.right, e.pose.squash]) w.i8(v);
     w.u16(e.ability.cooldown);
     w.u8(e.ability.active);
     for (const v of e.ability.dir) w.f32(v);
@@ -200,6 +205,9 @@ class Reader {
   u8(): number {
     return this.view.getUint8(this.step(1));
   }
+  i8(): number {
+    return this.view.getInt8(this.step(1));
+  }
   u16(): number {
     return this.view.getUint16(this.step(2), true);
   }
@@ -231,6 +239,9 @@ class Writer {
   private scratch = new DataView(new ArrayBuffer(4));
 
   u8(v: number): void {
+    this.out.push(v & 0xff);
+  }
+  i8(v: number): void {
     this.out.push(v & 0xff);
   }
   u16(v: number): void {

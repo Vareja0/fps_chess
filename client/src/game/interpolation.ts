@@ -154,6 +154,13 @@ export class Interpolator {
           ea.pos[2] + (eb.pos[2] - ea.pos[2]) * alpha,
         ],
         yaw: lerpAngle(ea.yaw, eb.yaw, alpha),
+        // Blended like the position (plan hitbox-pose D7).
+        pose: {
+          hop: ea.pose.hop + (eb.pose.hop - ea.pose.hop) * alpha,
+          forward: ea.pose.forward + (eb.pose.forward - ea.pose.forward) * alpha,
+          right: ea.pose.right + (eb.pose.right - ea.pose.right) * alpha,
+          squash: ea.pose.squash + (eb.pose.squash - ea.pose.squash) * alpha,
+        },
       });
     }
     return { entities: out, tick };

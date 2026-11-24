@@ -13,6 +13,7 @@ const entity = (id: number, x: number): EntityState => ({
   on_ground: true,
   ability: { cooldown: 0, active: 0, dir: [0, 0], air_jump_used: false, held: false },
   yaw: 0,
+  pose: { hop: 0, forward: 0, right: 0, squash: 0 },
 });
 
 /** The tick at `sec` seconds: the tests count in time (plan tick-60 D4). */
@@ -253,4 +254,15 @@ describe("Interpolator review guards", () => {
     expect(resumed.x).toBeGreaterThan(behind - 1);
     expect(resumed.x).toBeLessThan(behind + 1);
   });
+});
+
+test("C2: the body pose is blended between snapshots like the position (plan hitbox-pose D7)", () => {
+  const i = new Interpolator();
+  const posed = (x: number, hop: number, forward: number): EntityState => ({ ...entity(1, x), pose: { hop, forward, right: 0, squash: -10 } });
+  i.push([posed(0, 0, 0)], 10, onTime(10));
+  i.push([posed(3, 200, 100)], 13, onTime(13));
+  const halfway = i.sample(onTime(11.5) + 100).entities[0];
+  expect(halfway.pos[0]).toBeCloseTo(1.5, 6);
+  const { hop, forward, right, squash } = halfway.pose;
+  expect([hop, forward, right, squash].map((v) => +v.toFixed(6))).toEqual([100, 50, 0, -10]);
 });

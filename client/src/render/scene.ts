@@ -11,6 +11,7 @@ import { squareKey } from "../game/board";
 import { SQUARE_SIZE } from "../net/protocol";
 import { EYE_HEIGHT } from "../game/aim";
 import { BodyFeel } from "../game/bodyFeel";
+import { bodyPose } from "../game/pose";
 import { loadModel } from "../assets/loader";
 import {
   buildArena,
@@ -446,7 +447,10 @@ export class GameScene {
       mesh.rotation.y = e.yaw;
       let feel = this.feels.get(e.id);
       if (!feel) this.feels.set(e.id, (feel = new BodyFeel()));
-      applyBodyPose(mesh, feel.update(e.pos, e.yaw, e.on_ground, dtMs));
+      // The server's body pose, which the hitbox takes too (plan hitbox-pose D7);
+      // the feel only finds the dust's footsteps and landings.
+      feel.update(e.pos, e.yaw, e.on_ground, dtMs);
+      applyBodyPose(mesh, bodyPose(e.pose));
       // Dust at its feet: each hop's touchdown and hard landings (plan walk-dust D6).
       if (feel.lastStep) this.effects.footstep(e.pos, feel.lastStep, now);
       if (feel.lastLanding !== null) this.effects.landing(e.pos, feel.lastLanding, now);
@@ -630,9 +634,9 @@ export class GameScene {
   private meshFor(_e: EntityState): THREE.Object3D {
     const { kind, color } = this.opponent;
     const body = duelBody(this.pieceTemplates?.get(`${kind}_${color}`) ?? null, kind, color, this.theme);
-    // On the outer group, which is placed and turned like the server's
-    // hitbox, not on the pose group the body animation leans and hops.
-    if (SHOW_HITBOXES) body.add(hitboxLines(kind));
+    // In the pose group: the hitbox leans, hops and squashes with the piece
+    // (plan hitbox-pose D7).
+    if (SHOW_HITBOXES) (body.userData.pose as THREE.Object3D).add(hitboxLines(kind));
     return body;
   }
 }

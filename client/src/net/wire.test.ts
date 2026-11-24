@@ -43,7 +43,8 @@ describe("wire codec rejects malformed frames (T2)", () => {
     return new Uint8Array(b).buffer;
   };
   test.each([
-    ["version 2", (b: number[]) => (b[0] = 2)],
+    ["version 3", (b: number[]) => (b[0] = 3)],
+    ["version 1 (no body pose)", (b: number[]) => (b[0] = 1)],
     ["kind 3", (b: number[]) => (b[1] = 3)],
     ["short", (b: number[]) => b.pop()],
     ["extra byte", (b: number[]) => b.push(0)],
@@ -63,7 +64,7 @@ describe("wire codec rejects malformed frames (T2)", () => {
       b[i] = v;
       return b.buffer;
     };
-    expect(decodeInput(patched(0, 2))).toBeNull();
+    expect(decodeInput(patched(0, 3))).toBeNull();
     expect(decodeInput(patched(22, 0x10))).toBeNull();
     expect(decodeInput(input.slice(0, 26).buffer)).toBeNull();
     expect(decodeSnapshot(input.buffer)).toBeNull(); // an input is no snapshot

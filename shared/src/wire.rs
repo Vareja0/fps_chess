@@ -19,7 +19,7 @@ pub enum WireError {
 }
 
 /// First byte of every binary frame.
-pub const VERSION: u8 = 1;
+pub const VERSION: u8 = 2;
 /// Second byte: what the frame holds.
 const KIND_SNAPSHOT: u8 = 1;
 const KIND_INPUT: u8 = 2;
@@ -76,6 +76,11 @@ pub fn encode_snapshot(msg: &ServerMessage) -> Result<Vec<u8>, WireError> {
         w.f32s(&e.pos);
         w.f32s(&e.vel);
         w.f32(e.yaw);
+        // The body pose, quantized (plan hitbox-pose D6).
+        w.u8(e.pose.hop);
+        w.i8(e.pose.forward);
+        w.i8(e.pose.right);
+        w.i8(e.pose.squash);
         w.u16(e.ability.cooldown);
         w.u8(e.ability.active);
         w.f32s(&e.ability.dir);
@@ -114,6 +119,12 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<ServerMessage, WireError> {
             let pos = r.f32s()?;
             let vel = r.f32s()?;
             let yaw = r.f32()?;
+            let pose = crate::pose::Pose {
+                hop: r.u8()?,
+                forward: r.i8()?,
+                right: r.i8()?,
+                squash: r.i8()?,
+            };
             let ability = AbilityState {
                 cooldown: r.u16()?,
                 active: r.u8()?,
@@ -134,7 +145,7 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<ServerMessage, WireError> {
                 on_ground: flags & ON_GROUND != 0,
                 ability,
                 yaw,
-                pose: crate::pose::Pose::default(),
+                pose,
             })
         })
         .collect::<Result<_, _>>()?;
@@ -220,6 +231,9 @@ impl Writer {
     fn u8(&mut self, v: u8) {
         self.0.push(v);
     }
+    fn i8(&mut self, v: i8) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
     fn u16(&mut self, v: u16) {
         self.0.extend_from_slice(&v.to_le_bytes());
     }
@@ -261,6 +275,9 @@ impl<'a> Reader<'a> {
     }
     fn u8(&mut self) -> Result<u8, WireError> {
         Ok(self.array::<1>()?[0])
+    }
+    fn i8(&mut self) -> Result<i8, WireError> {
+        Ok(i8::from_le_bytes(self.array()?))
     }
     fn u16(&mut self) -> Result<u16, WireError> {
         Ok(u16::from_le_bytes(self.array()?))
@@ -358,7 +375,9 @@ mod tests {
             decode_snapshot(&b)
         };
         assert_eq!(decode_snapshot(&[]), Err(WireError::Malformed), "empty");
-        assert_eq!(bad(&|b| b[0] = 2), Err(WireError::Malformed), "version 2");
+        assert_eq!(bad(&|b| b[0] = 3), Err(WireError::Malformed), "version 3");
+        // Version 1 had no body pose (plan hitbox-pose D6).
+        assert_eq!(bad(&|b| b[0] = 1), Err(WireError::Malformed), "version 1");
         assert_eq!(bad(&|b| b[1] = 3), Err(WireError::Malformed), "kind 3");
         assert_eq!(
             bad(&|b| {
@@ -392,11 +411,11 @@ mod tests {
             "short input"
         );
         let mut v2 = input.clone();
-        v2[0] = 2;
+        v2[0] = 3;
         assert_eq!(
             decode_input(&v2),
             Err(WireError::Malformed),
-            "input version 2"
+            "input version 3"
         );
         let mut flag4 = input.clone();
         flag4[22] = 0x10;
@@ -531,7 +550,8 @@ mod tests {
             vec![player(1, "alice", 100), player(2, "bob", 100)],
             vec![],
         );
-        assert!(encode_snapshot(&msg).unwrap().len() <= 130);
+        // + 4 pose bytes per entity (plan hitbox-pose D6).
+        assert!(encode_snapshot(&msg).unwrap().len() <= 138);
         assert_eq!(
             encode_input(&InputFrame::neutral(1, 0.0, 0.0))
                 .unwrap()

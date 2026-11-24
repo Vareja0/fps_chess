@@ -33,6 +33,7 @@ const entity = (id: number, pos: Vec3): EntityState => ({
   on_ground: true,
   ability: { cooldown: 0, active: 0, dir: [0, 0], air_jump_used: false, held: false },
   yaw: 0,
+  pose: { hop: 0, forward: 0, right: 0, squash: 0 },
 });
 
 const motion = (pos: Vec3): MotionState => ({ pos, vel: [0, 0, 0], onGround: true, ability: readyAbility() });

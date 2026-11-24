@@ -132,6 +132,14 @@ export interface ShotEvent {
   length: number;
 }
 
+/** Mirror of `shared::pose::Pose`: hop 0..255, leans and squash -127..127 (fractional once interpolated). */
+export interface PoseWire {
+  hop: number;
+  forward: number;
+  right: number;
+  squash: number;
+}
+
 export interface EntityState {
   id: NetId;
   kind: EntityKind;
@@ -143,6 +151,8 @@ export interface EntityState {
    * `ammo`/`reloading`, arrive as defaults (plan hide-enemy-state D1). */
   ability: AbilityWire;
   yaw: number;
+  /** Its **Body pose**, quantized (mirror of `shared::pose::Pose`; plan hitbox-pose D6): drawn, and the hitbox takes it. */
+  pose: PoseWire;
 }
 
 /** Mirror of `shared::movement::AbilityState` on the wire. */
