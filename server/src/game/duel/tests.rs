@@ -1052,3 +1052,73 @@ fn s7c_a_duelist_who_drops_in_the_countdown_and_never_returns_abandons() {
         })
     ));
 }
+
+// ---- spawns from the arena (plan map-pool D5, S1, S2) ----
+
+/// The unit vector a yaw looks along on the floor: (-sin, -cos).
+fn forward(yaw: f32) -> [f32; 2] {
+    [-yaw.sin(), -yaw.cos()]
+}
+
+#[test]
+fn s1_a_spawn_faces_the_other_spawn() {
+    let cases: [([f32; 3], [f32; 3]); 4] = [
+        ([0.0, 0.0, -20.0], [0.0, 0.0, 20.0]),
+        ([0.0, 0.0, 20.0], [0.0, 0.0, -20.0]),
+        ([-7.2, 0.0, 0.0], [7.2, 0.0, 0.0]),
+        ([-6.5, 0.0, -6.5], [6.5, 0.0, 6.5]),
+    ];
+    for (from, to) in cases {
+        let (dx, dz) = (to[0] - from[0], to[2] - from[2]);
+        let len = (dx * dx + dz * dz).sqrt();
+        let f = forward(spawn_yaw(from, to));
+        assert!(
+            (f[0] - dx / len).abs() < 1e-5 && (f[1] - dz / len).abs() < 1e-5,
+            "{from:?} -> {to:?} looks along {f:?}"
+        );
+    }
+}
+
+#[test]
+fn s2_duelists_start_at_the_arenas_spawns_facing_each_other_and_a_rejoin_repeats_them() {
+    let t0 = Instant::now();
+    let mut arena = shared::arena::crypt();
+    arena.spawns = [[-6.5, 0.0, -6.5], [6.5, 0.0, 6.5]];
+    let duel = Duel::start(
+        piece(Color::White, PieceKind::Pawn),
+        piece(Color::Black, PieceKind::Pawn),
+        [
+            Entrant {
+                side: Color::White,
+                name: "alice".into(),
+                net_id: 1,
+                ack: 0,
+            },
+            Entrant {
+                side: Color::Black,
+                name: "bob".into(),
+                net_id: 2,
+                ack: 0,
+            },
+        ],
+        arena,
+        t0,
+    );
+    let d = std::f32::consts::FRAC_1_SQRT_2;
+    for (side, at, look) in [
+        (Color::White, [-6.5, 0.0, -6.5], [d, d]),
+        (Color::Black, [6.5, 0.0, 6.5], [-d, -d]),
+    ] {
+        for when in [t0, t0 + secs(5)] {
+            let v = duel.view(side, when);
+            assert_eq!(v.spawn_pos, at, "{side:?}");
+            let f = forward(v.spawn_yaw);
+            assert!((f[0] - look[0]).abs() < 1e-5 && (f[1] - look[1]).abs() < 1e-5);
+        }
+    }
+    let id = |side| duel.view(side, t0).entity_id;
+    let entities = duel.entities();
+    let pos = |nid: u64| entities.iter().find(|e| e.id == nid).unwrap().pos;
+    assert_eq!(pos(id(Color::White)), [-6.5, 0.0, -6.5]);
+    assert_eq!(pos(id(Color::Black)), [6.5, 0.0, 6.5]);
+}

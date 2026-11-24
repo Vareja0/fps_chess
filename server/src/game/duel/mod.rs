@@ -5,7 +5,7 @@
 //! keeps seats, delivery, chess clocks and the board.
 //! Plans: docs/plans/capture-duel.md, docs/plans/weapons.md.
 
-use std::{collections::VecDeque, f32::consts::PI};
+use std::collections::VecDeque;
 
 use shared::{
     arena::Arena,
@@ -44,10 +44,6 @@ pub(crate) const MAX_PENDING_INPUTS: usize = ticks(1067) as usize;
 /// changes.
 pub(crate) const INPUT_BUDGET_CAP: u8 = ticks(267) as u8;
 const _: () = assert!(ticks(267) <= u8::MAX as u32);
-
-/// White starts at -z facing +z (yaw PI), black at +z facing -z (yaw 0).
-const WHITE_SPAWN: ([f32; 3], f32) = ([0.0, 0.0, -20.0], PI);
-const BLACK_SPAWN: ([f32; 3], f32) = ([0.0, 0.0, 20.0], 0.0);
 
 /// A player entering the duel.
 pub struct Entrant {
@@ -153,7 +149,7 @@ impl Duel {
                 DuelRole::Attacker => attacker,
                 DuelRole::Defender => defender,
             };
-            let (pos, yaw) = spawn(e.side);
+            let (pos, yaw) = spawn(&arena, e.side);
             let entity = world.spawn((
                 NetId(e.net_id),
                 Transform {
@@ -405,7 +401,7 @@ impl Duel {
 
     /// The duel as `side` sees it at `now`.
     pub fn view(&self, side: Color, now: Instant) -> DuelView {
-        let (spawn_pos, spawn_yaw) = spawn(side);
+        let (spawn_pos, spawn_yaw) = spawn(&self.arena, side);
         let me = role_of(side, &self.attacker);
         DuelView {
             arena: self.arena.clone(),
@@ -486,11 +482,20 @@ fn role_of(side: Color, attacker: &Piece) -> DuelRole {
     }
 }
 
-fn spawn(side: Color) -> ([f32; 3], f32) {
+/// `side`'s **Spawn** in `arena` (White's first), facing the other one
+/// (plan map-pool D5).
+fn spawn(arena: &Arena, side: Color) -> ([f32; 3], f32) {
+    let [white, black] = arena.spawns;
     match side {
-        Color::White => WHITE_SPAWN,
-        Color::Black => BLACK_SPAWN,
+        Color::White => (white, spawn_yaw(white, black)),
+        Color::Black => (black, spawn_yaw(black, white)),
     }
+}
+
+/// The yaw at `from` that looks at `to`: a yaw looks along (-sin, -cos) on
+/// the floor. `+ 0.0` turns a -0 into 0, so straight up +z is PI, not -PI.
+fn spawn_yaw(from: [f32; 3], to: [f32; 3]) -> f32 {
+    (-(to[0] - from[0]) + 0.0).atan2(-(to[2] - from[2]) + 0.0)
 }
 
 /// Apply one seat's queued inputs, in order, one movement step each, at most
