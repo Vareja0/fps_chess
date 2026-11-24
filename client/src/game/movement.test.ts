@@ -689,9 +689,9 @@ describe("a duelist against a wall stays flush (plan wall-flicker M6)", () => {
   for (const name of KIT) {
     test(`${name}: standing, pushing in and sliding along every face, from the server's f32 position`, () => {
       const { arena, tested, total } = faces(name);
-      // A sanity floor on coverage: a face starting inside a neighbour is skipped, and Split's decks (adjoining
-      // platforms against the perimeter) leave ≈ 29 % of its faces testable (plan map-pool).
-      expect(tested.length).toBeGreaterThan(total / 4);
+      // A sanity floor on coverage: a face starting inside a neighbour is skipped, and Split's decks (grids of
+      // overlapping platforms against the perimeter) leave ≈ 21 % of its faces testable (plan map-pool).
+      expect(tested.length).toBeGreaterThan(total / 5);
       const failures: string[] = [];
       for (const face of tested) {
         const into = face.normal === 0 ? toward(-face.out, 0) : toward(0, -face.out);

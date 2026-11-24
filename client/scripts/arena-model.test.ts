@@ -256,20 +256,20 @@ describe("arena-map.mjs (plan crypt-layout D8)", () => {
     for (const glyph of ["P", "/"]) expect(rows.join("\n")).toContain(glyph);
   });
 
-  test("draws crucible in 0.5 m cells: 37 × 37, walls on the outer rows, both spawns (plan map-pool M3)", () => {
+  test("draws crucible in 1 m cells: 37 × 37, walls on the outer rows, both spawns (plan map-pool M3)", () => {
     const out = execFileSync("node", [path("./arena-map.mjs"), path("../../shared/arenas/crucible.json")], { encoding: "utf8" });
     const cells = out
       .split("\n")
       .filter((l) => /^\s*-?\d/.test(l))
-      .map((r) => r.slice(6));
+      .map((r) => r.slice(5));
     expect(cells).toHaveLength(37);
     for (const r of cells) expect(r).toHaveLength(37);
     for (const r of [cells[0], cells[36]]) expect(r).toMatch(/^#{37}$/);
     const { spawns } = JSON.parse(readFileSync(path("../../shared/arenas/crucible.json"), "utf8"));
-    for (const [x, , z] of spawns) expect(cells[Math.round((9 - z) * 2)][Math.round((x + 9) * 2)]).toBe("S");
+    for (const [x, , z] of spawns) expect(cells[Math.round(18 - z)][Math.round(x + 18)]).toBe("S");
   });
 
-  test("draws a small room in 0.5 m cells, the spawns where the arena puts them (plan map-pool D9)", () => {
+  test("draws a room up to 40 m in 1 m cells, the spawns where the arena puts them (plan map-pool D9)", () => {
     const dir = mkdtempSync(join(tmpdir(), "small-"));
     const file = join(dir, "small.json");
     const bound = (min: number[], max: number[]) => ({ min, max });
@@ -277,26 +277,27 @@ describe("arena-map.mjs (plan crypt-layout D8)", () => {
       file,
       JSON.stringify({
         name: "small",
-        spawns: [[-6.5, 0, -6.5], [6.5, 0, 6.5]],
+        spawns: [[-13, 0, -13], [13, 0, 13]],
         boxes: [
           { min: [-1, 0, -1], max: [1, 3, 1] },
-          bound([-10, 0, 9], [10, 30, 10]),
-          bound([-10, 0, -10], [10, 30, -9]),
-          bound([9, 0, -10], [10, 30, 10]),
-          bound([-10, 0, -10], [-9, 30, 10]),
+          bound([-19, 0, 18], [19, 30, 19]),
+          bound([-19, 0, -19], [19, 30, -18]),
+          bound([18, 0, -19], [19, 30, 19]),
+          bound([-19, 0, -19], [-18, 30, 19]),
         ],
         ramps: [],
       }),
     );
     const out = execFileSync("node", [path("./arena-map.mjs"), file], { encoding: "utf8" });
     const rows = out.split("\n").filter((l) => /^\s*-?\d/.test(l));
-    expect(rows).toHaveLength(37); // z 9 .. -9 every 0.5 m, both edges
-    const cells = rows.map((r) => r.slice(6));
+    expect(rows).toHaveLength(37); // z 18 .. -18 every 1 m, both edges
+    const cells = rows.map((r) => r.slice(5));
     for (const r of cells) expect(r).toHaveLength(37);
-    // Row k is z = 9 - k / 2, column c is x = -9 + c / 2.
-    expect(cells[31][5]).toBe("S"); // (-6.5, -6.5)
-    expect(cells[5][31]).toBe("S"); // (6.5, 6.5)
+    // Row k is z = 18 - k, column c is x = -18 + c.
+    expect(cells[31][5]).toBe("S"); // (-13, -13)
+    expect(cells[5][31]).toBe("S"); // (13, 13)
     expect(cells[18][18]).toBe("#"); // the centre block
     expect(cells[18][10]).toBe(" ");
   });
+
 });

@@ -27,205 +27,200 @@ crypt and the courtyard in the **arena pool**. Each arena declares its own two *
 | # | Decision |
 | --- | --- |
 | D1 | **Pool** (Q1): `pool()` returns `[crucible(), crossroads(), monolith(), split()]`, in that order. `crypt()` and `courtyard()` stay as functions and files, outside the pool. The selection rule (plan arena-pool D1/D6: random, never the previous arena) is unchanged. In test builds the match's default pool stays `vec![crypt()]`. |
-| D2 | **Size** (Q2): as drawn, 18 × 18 m. The room is x, z ∈ [−9, 9]. The drawing's north is +z and east is +x; drawing pixel (px, py) maps to x = (px − 348) / 25, z = (380 − py) / 25. |
+| D2 | **Size** (Q2, revised after the first build: "the maps are too small"): the drawing scaled 2×, 36 × 36 m. The room is x, z ∈ [−18, 18]. The drawing's north is +z and east is +x; drawing pixel (px, py) maps to x = 2 (px − 348) / 25, z = 2 (380 − py) / 25. Kit pieces keep their size: a long drawn wall, deck or platform becomes a run of pieces covering its scaled rectangle (brick walls, or high covers for runs under 3.2 m; platforms in an evenly spaced, overlapping grid); a crate, pillar or statue is one piece at its scaled centre. The first build (as drawn, 18 × 18 m) is in this branch's history. |
 | D3 | **Kit only** (Q3, Q10). Drawing elements map to kit pieces: full walls → `Parede_Tijolo_Game` (2.9 m tall, overlapping for lengths between 4 m multiples); short wall stubs and containers → `Cobertura_Alta_2m` (2.38 m); crates → `Cobertura_Baixa_2m` (1.06 m); pillars → `Pilar_Gotico_4m`; bastions and the monolith → `Estatua_Torre`; catwalks, decks and the central platform → `Plataforma_Elevada_4m` (0.9 m; drawn +1.5 m / +1.0 m become 0.9 m); ramps → `Rampa_Pedra_4m` `{top: 0.9}`. Pieces are moved from the drawing as needed (aim: ≤ 1 m, not tested) to fit the kit; the guards (D7) are the acceptance test. Pieces may sit at y = 0.9 on a platform (the monolith, the Split deck crates); `compose-arena.mjs` already honours `pos[1]`. |
 | D4 | **Flat floor** (Q4): the Crucible pit and the Crossroads trench are open floor; the Crossroads bridge is dropped. **No pickups** (Q5): the power-up spots are open floor (Monolith: its statue sits on the platform). |
 | D5 | **Spawns** (Q6, Q8): `Arena` gains `spawns: [[f32; 3]; 2]` = [White's, Black's] (drawing spawn A = White, spawn B = Black). It is required in JSON. Each layout file has a `spawns` array that `compose-arena.mjs` copies into the generated arena JSON (key order `name, spawns, boxes, ramps`). The crypt and courtyard layouts get `[[0,0,-20],[0,0,20]]`, and `placeholder()` gets the same in code (its fixture is regenerated). The server's `spawn(side)` becomes `spawn(arena, side)`: the position is `arena.spawns[side]` and the yaw faces the other spawn, `spawn_yaw(from, to) = atan2(-(to.x − from.x), -(to.z − from.z))`. The forward vector is (−sin yaw, −cos yaw). For the crypt this gives ±π for White (which ±π depends on the sign of zero; the two are the same facing) and 0 for Black. Tests compare forward vectors. The implementation also normalises −0 (`-dx + 0.0`), so the crypt still gets exactly π for White and its existing test stays bit-exact. `WHITE_SPAWN`/`BLACK_SPAWN` are removed. Both call sites change: `Duel::start` (`duel/mod.rs` ≈ l.156) and the rejoin view (≈ l.408, which reads `self.arena`). The client mirror is `Arena.spawns: [Vec3, Vec3]` in `client/src/net/protocol.ts`, which the client does not otherwise use. |
 | D6 | **Names** (Q9): `crucible`, `crossroads`, `monolith`, `split`. Files: `client/assets-src/arenas/<name>.layout.json`, `shared/arenas/<name>.json`, `client/public/models/arenas/<name>.glb`. Each name is stored as-is in `duels.arena`. |
 | D7 | **Guards** (Q7): the arena tests derive the room from the four 30 m bounds (their inner faces) instead of ±20 / ±28. That covers `perimeter()` (within 0.5 m of the room edge), enclosure, the reachability grid (0.25 m over the room) and the start and end cells (the arena's spawns). They loop over every arena built from the kit (`kit_arenas()` test helper = `pool()` + crypt + courtyard): point symmetry (boxes, ramps, spawns), enclosure (one 30 m bound per side covering it), spawns clear of every box, spawns ≥ 8 m apart, reachability from both spawns with no sealed pockets, no slivers in (0.05, 0.8) m, and ramps flush onto platforms with their mirrors. The spawn line-of-sight check stays only for the crypt and the courtyard. That the new maps' spawns need not see each other is a design decision (Q7): Crucible, Crossroads and Split draw walls in front of their spawns, and Monolith puts the monolith between them. So no shot can land at the duel's start. The duel countdown (#45) already allows only aiming then. Crypt L2–L4, the simplicity test and courtyard C1–C3 are unchanged. |
 | D8 | **Perimeter** (shared by the four layouts, pieces 0–23): brick walls rot 0 at z = ±9.35 and rot 90 at x = ±9.35 (each mirrored, rot + 180), centred at −7, −3.5, 0, 3.5, 7 along the side; gothic pillars at the four corners (±9.3, ±9.3). Bounds: 30 m tall boxes x, z ∈ [9, 10] per side, spanning [−10, 10]. Floor: `Piso_Xadrez_4m` from (−10, −10) to (10, 10). |
-| D9 | **Map tool** (`client/scripts/arena-map.mjs`): the room comes from the bounds' inner faces. One rule: a room whose larger side is ≤ 20 m prints 0.5 m columns and rows (37 × 37 for 18 × 18 m), and any larger room prints as today (1 m columns, 2 m rows: the crypt's 29 rows × 41 columns, unchanged). `S` is placed at the arena's `spawns`, not at (0, ±20). |
+| D9 | **Map tool** (`client/scripts/arena-map.mjs`): the room comes from the bounds' inner faces. One rule: a room whose larger side is ≤ 40 m prints 1 m columns and rows (37 × 37 for 36 × 36 m), sampling both sides of each cell so all four walls show; any larger room prints as today (1 m columns, 2 m rows: the crypt's 29 rows × 41 columns, unchanged). `S` is placed at the arena's `spawns`, not at (0, ±20). |
 | D10 | **Docs**: `docs/game-design.md` Arena section describes the four maps and the per-arena spawns, and keeps the crypt and courtyard as retired. `CLAUDE.md` + `AGENTS.md` current-code line ("the **arena pool** (Crucible, Crossroads, Monolith, Split …)"). `client/assets-src/CREDITS.md` arena kit line lists the new layouts. This plan gets the final map-tool output. |
 
 ## The maps
 
-Interior pieces as planned (two dropped, see below), NW/one-side half (each also placed at its point mirror (−x, −z), rot + 180; `pos` = (x, z), rot 0
-unless stated):
+Laid out at 2× by a one-off generator (not kept: it read the drawings outside the repository) from the drawing
+pages' shapes: per drawing element, walls (`w…`, `core-…`) → runs, crates (`c…`, `crate-…`) → low covers,
+containers (`cont-…`) → runs of high covers, bastions → rook statues, pillars → gothic pillars, decks and platforms →
+platform grids; only elements in one half are placed, each with its point mirror; spawns are the drawing's spawn A
+rounded to 1 m (White) and its mirror (Black). The layout files are now the source. Hand additions and removals:
 
-- **Crucible**: spawns (−6.7, 7.2) / (6.7, −7.2). Spawn-room south wall W (−7, 5.5); ~~east jamb HC rot 90 (−4, 8.2)~~ (dropped);
-  north corridor walls W (−1.4, 6.6), W (2.2, 6.6); containers HC (0.9, 4.9), HC rot 90 (4.4, 4.6); crates LC (−4.4, 3.4),
-  (1.6, 3.0), (−3, −0.4); pillar (−2.6, 1.6); west catwalk PL (−7, −1) with its ramp RA rot 180 (−7, −5) rising north.
-- **Crossroads**: spawns (0, 7.4) / (0, −7.4). North divider W (−4.3, 5.9), (−2.75, 5.9), (2.75, 5.9), (4.3, 5.9), ends HC
-  (±8.2, 5.9) (doors at x ≈ ±6.9 and x = 0); lane walls W rot 90 (±4.1, 3.6); crates LC rot 90 (−6.6, 3), (6.6, 3.4), LC
-  (±1.8, 3.4); container HC (−2, 1.6).
-- **Monolith**: spawns (−7.2, 0) / (7.2, 0). Alcove walls W (−7, ±1.9), gate pillar (−5, 0); bastions ST (±5.7, 5.7); ring
-  pillars (±3.4, 3.8); central PL (0, 0) with ST on it at y 0.9 (self-mirrored: placed once); north ramp RA (0, 4.03) rising
-  south onto it; crates LC (−2.6, 5.6), ~~LC rot 90 (−3.6, 1.3)~~ (dropped).
-- **Split**: spawns (−6.5, −6.5) / (6.5, 6.5). Spawn wall HC (−8.2, −4.1), (−4.8, −4.1) with a door; NW deck PL (−7, 7),
-  (−3, 7), (−7, 3) and its ramp RA rot 180 (−3.9, 2.97) rising north; crates on the deck LC (−7, 7) and (−2.6, 6.2) at y 0.9;
-  core wall W (0, 2) and core pillars (±1.6, 1.2); container HC (−2, −4.6).
-
-Final maps (the map tool, 0.5 m cells, north up). Changes from the draft list above, made to pass the guards: Crucible lost the spawn-room jamb (HC (−4, 8.2) sealed the north corridor's west end behind a 0.45 m gap); Monolith lost the crate pair LC rot 90 (∓3.6, ±1.3) (a 0.52 m sliver against the gate pillar).
+- **Crucible**: each catwalk is three platforms against the side wall with a ramp at each end (in from the corridor,
+  out to the other side). Dropped: the spawn-room jamb (`wA-right`), which sealed the north corridor's west end.
+- **Monolith**: the 3 × 3 central platform carries a rook statue and two pillars; a ramp on each side. The crate by
+  each alcove (`c3`) moved to (∓10, ±6.2), clear of the alcove's stub wall.
+- **Split**: one ramp per deck, (∓7.92, ±5.92) rising onto the long deck; the deck crates sit on it (y 0.9).
+- **Crossroads**: as drawn.
 
 CRUCIBLE (`node client/scripts/arena-map.mjs shared/arenas/crucible.json`)
 
 ```
-  9.0 #####################################
-  8.5 #                                   #
-  8.0 #                                   #
-  7.5 #                                   #
-  7.0 #    S      ###############   ///// #
-  6.5 #          ################   ///// #
-  6.0 #########                     ///// #
-  5.5 #########          ooo    oo  ///// #
-  5.0 #########         oooo    ooo ///// #
-  4.5 #                 oooo    ooo ///// #
-  4.0 #       ____              ooo ///// #
-  3.5 #      _____        ____      ///// #
-  3.0 #      _____       _____    PPPPPPPP#
-  2.5 #                   ____    PPPPPPPP#
-  2.0 #           ###             PPPPPPPP#
-  1.5 #           ###             PPPPPPPP#
-  1.0 #PPPPPPPP   ##        _____ PPPPPPPP#
-  0.5 #PPPPPPPP             _____ PPPPPPPP#
-  0.0 #PPPPPPPP _____       _____ PPPPPPPP#
- -0.5 #PPPPPPPP _____             PPPPPPPP#
- -1.0 #PPPPPPPP _____        ##   PPPPPPPP#
- -1.5 #PPPPPPPP             ###           #
- -2.0 #PPPPPPPP             ###           #
- -2.5 #PPPPPPPP    ____                   #
- -3.0 #PPPPPPPP    _____       _____      #
- -3.5 # /////      ____        _____      #
- -4.0 # ///// ooo              ____       #
- -4.5 # ///// ooo    oooo                 #
- -5.0 # ///// ooo    oooo         #########
- -5.5 # /////  oo    ooo          #########
- -6.0 # /////                     #########
- -6.5 # /////   ################          #
- -7.0 # /////   ###############      S    #
- -7.5 #                                   #
- -8.0 #                                   #
- -8.5 #                                   #
- -9.0 #####################################
+  18 #####################################
+  17 #                                   #
+  16 #                                   #
+  15 #                                   #
+  14 #    S     ####################     #
+  13 #          ####################     #
+  12 #                ooooooo            #
+  11 #######           ooooo    oo       #
+  10 #######                    oo       #
+   9 #///  #                    oo       #
+   8 #///  #                    oo    // #
+   7 #///  #  __          __          ///#
+   6 #///  #  __          __          ///#
+   5 #PPPP #                          ///#
+   4 #PPPP #    ooo                  PPPP#
+   3 #PPPP #    oo                   PPPP#
+   2 #PPPP #                       # PPPP#
+   1 #PPPP #                ___    # PPPP#
+   0 #PPPP #    __           __    # PPPP#
+  -1 #PPPP #    ___                # PPPP#
+  -2 #PPPP #                       # PPPP#
+  -3 #PPPP                   oo    # PPPP#
+  -4 #PPPP                  ooo    # PPPP#
+  -5 #///                          # PPPP#
+  -6 #///          __          __  #  ///#
+  -7 #///          __          __  #  ///#
+  -8 # //    oo                    #  ///#
+  -9 #       oo                    #  ///#
+ -10 #       oo                    #######
+ -11 #       oo    ooooo           #######
+ -12 #            ooooooo                #
+ -13 #     ####################          #
+ -14 #     ####################     S    #
+ -15 #                                   #
+ -16 #                                   #
+ -17 #                                   #
+ -18 #####################################
      # wall/full cover  o 2-2.85 m  = 1.2-2 m  _ low  P platform  / ramp  S spawn
 ```
 
 CROSSROADS (`node client/scripts/arena-map.mjs shared/arenas/crossroads.json`)
 
 ```
-  9.0 #####################################
-  8.5 #                                   #
-  8.0 #                                   #
-  7.5 #                 S                 #
-  7.0 #                                   #
-  6.5 #ooo  ###########   ###########  ooo#
-  6.0 #ooo ############# ############# ooo#
-  5.5 #ooo  ###########   ###########  ooo#
-  5.0 #        ###              ##        #
-  4.5 #        ###              ##   __   #
-  4.0 #   ___  ### ____   ____  ##  ___   #
-  3.5 #   ___  ###______ ______ ##  ___   #
-  3.0 #   ___  ###______ ______ ##  ___   #
-  2.5 #   ___  ###              ##  ___   #
-  2.0 #   ___  ###ooooo         ##        #
-  1.5 #         # ooooo         #         #
-  1.0 #            ooo                    #
-  0.5 #                                   #
-  0.0 #                                   #
- -0.5 #                                   #
- -1.0 #                    ooo            #
- -1.5 #         #         ooooo #         #
- -2.0 #        ##         ooooo###  ___   #
- -2.5 #   ___  ##              ###  ___   #
- -3.0 #   ___  ## ______ ______###  ___   #
- -3.5 #   ___  ## ______ ______###  ___   #
- -4.0 #   ___  ##  ____   ____ ###  ___   #
- -4.5 #   __   ##              ###        #
- -5.0 #        ##              ###        #
- -5.5 #ooo  ###########   ###########  ooo#
- -6.0 #ooo ############# ############# ooo#
- -6.5 #ooo  ###########   ###########  ooo#
- -7.0 #                                   #
- -7.5 #                 S                 #
- -8.0 #                                   #
- -8.5 #                                   #
- -9.0 #####################################
+  18 #####################################
+  17 #                                   #
+  16 #                                   #
+  15 #                 S                 #
+  14 #                                   #
+  13 #                                   #
+  12 #ooo ############# ############# ooo#
+  11 #oo   ###########   ###########   oo#
+  10 #        ##               ##        #
+   9 #        ##               ##        #
+   8 #        ##               ##        #
+   7 #        ##  ___     ___  ## ___    #
+   6 #    ___ ##   __     __   ##  __    #
+   5 #        ##               ##        #
+   4 #        ## oooo          ##        #
+   3 #        ## oooo          ##        #
+   2 #        ##               ##        #
+   1 #                                   #
+   0 #                                   #
+  -1 #                                   #
+  -2 #        ##               ##        #
+  -3 #        ##          oooo ##        #
+  -4 #        ##          oooo ##        #
+  -5 #        ##               ##        #
+  -6 #    __  ##   __     __   ## ___    #
+  -7 #    ___ ##  ___     ___  ##        #
+  -8 #        ##               ##        #
+  -9 #        ##               ##        #
+ -10 #        ##               ##        #
+ -11 #oo   ###########   ###########   oo#
+ -12 #ooo ############# ############# ooo#
+ -13 #                                   #
+ -14 #                                   #
+ -15 #                 S                 #
+ -16 #                                   #
+ -17 #                                   #
+ -18 #####################################
      # wall/full cover  o 2-2.85 m  = 1.2-2 m  _ low  P platform  / ramp  S spawn
 ```
 
 MONOLITH (`node client/scripts/arena-map.mjs shared/arenas/monolith.json`)
 
 ```
-  9.0 #####################################
-  8.5 #                                   #
-  8.0 #                                   #
-  7.5 #                                   #
-  7.0 #                                   #
-  6.5 #     ###                   ###     #
-  6.0 #    ####  _____/////       ####    #
-  5.5 #    ####  _____/////       ####    #
-  5.0 #    ####  ____ /////       ####    #
-  4.5 #          ##   /////   ##          #
-  4.0 #         ###   /////   ###         #
-  3.5 #         ###   /////   ###         #
-  3.0 #               /////               #
-  2.5 #########       /////               #
-  2.0 #########     PPPPPPPPP     #########
-  1.5 #########     PPPPPPPPP     #########
-  1.0 #             PPPPPPPPP             #
-  0.5 #       #     PPPPPPPPP     #       #
-  0.0 #   S  ###    PPPPPPPPP    ###  S   #
- -0.5 #       #     PPPPPPPPP     #       #
- -1.0 #             PPPPPPPPP             #
- -1.5 #########     PPPPPPPPP     #########
- -2.0 #########     PPPPPPPPP     #########
- -2.5 #               /////       #########
- -3.0 #               /////               #
- -3.5 #         ###   /////   ###         #
- -4.0 #         ###   /////   ###         #
- -4.5 #          ##   /////   ##          #
- -5.0 #    ####       ///// ____  ####    #
- -5.5 #    ####       /////_____  ####    #
- -6.0 #    ####       /////_____  ####    #
- -6.5 #     ###                   ###     #
- -7.0 #                                   #
- -7.5 #                                   #
- -8.0 #                                   #
- -8.5 #                                   #
- -9.0 #####################################
+  18 #####################################
+  17 #                                   #
+  16 #                                   #
+  15 #                                   #
+  14 #                                   #
+  13 #                                   #
+  12 #     ##                     ##     #
+  11 #     ##                     ##     #
+  10 #            ___                    #
+   9 #                ///                #
+   8 #          ##    ///    ##          #
+   7 #      ___ #     ///     #          #
+   6 #      ___       ///                #
+   5 #            PPPPPPPPPPP            #
+   4 ########o    PPPPPPPPPPP    o########
+   3 #######oo    PPPPPPPPPPP    oo#######
+   2 #       o    PPPPPPPPPPP    o       #
+   1 #       o////PPPPPPPPPPP////o       #
+   0 #   S  oo////PPPPPPPPPPP////oo  S   #
+  -1 #       o////PPPPPPPPPPP////o       #
+  -2 #       o    PPPPPPPPPPP    o       #
+  -3 #######oo    PPPPPPPPPPP    oo#######
+  -4 ########o    PPPPPPPPPPP    o########
+  -5 #            PPPPPPPPPPP            #
+  -6 #                ///       ___      #
+  -7 #          #     ///     # ___      #
+  -8 #          ##    ///    ##          #
+  -9 #                ///                #
+ -10 #                    ___            #
+ -11 #     ##                     ##     #
+ -12 #     ##                     ##     #
+ -13 #                                   #
+ -14 #                                   #
+ -15 #                                   #
+ -16 #                                   #
+ -17 #                                   #
+ -18 #####################################
      # wall/full cover  o 2-2.85 m  = 1.2-2 m  _ low  P platform  / ramp  S spawn
 ```
 
 SPLIT (`node client/scripts/arena-map.mjs shared/arenas/split.json`)
 
 ```
-  9.0 #####################################
-  8.5 #PPPPPPPPPPPPPPPP                   #
-  8.0 #PPPPPPPPPPPPPPPP                   #
-  7.5 #PPPPPPPPPPPPPPPP                   #
-  7.0 #PPPPPPPPPPPPPPPP                   #
-  6.5 #PPPPPPPPPPPPPPPP              S    #
-  6.0 #PPPPPPPPPPPPPPPP                   #
-  5.5 #PPPPPPPPPPPPPPPP                   #
-  5.0 #PPPPPPPPPPPPPPPP   ooooo           #
-  4.5 #PPPPPPPP////       ooooo oooo   ooo#
-  4.0 #PPPPPPPP////        ooo  oooo   ooo#
-  3.5 #PPPPPPPP////             oooo   ooo#
-  3.0 #PPPPPPPP////                       #
-  2.5 #PPPPPPPP//// #########             #
-  2.0 #PPPPPPPP//// #########             #
-  1.5 #PPPPPPPP//// #########             #
-  1.0 #PPPPPPPP//// ###   ###             #
-  0.5 #             ##     ##             #
-  0.0 #                                   #
- -0.5 #             ##     ##             #
- -1.0 #             ###   ### ////PPPPPPPP#
- -1.5 #             ######### ////PPPPPPPP#
- -2.0 #             ######### ////PPPPPPPP#
- -2.5 #             ######### ////PPPPPPPP#
- -3.0 #                       ////PPPPPPPP#
- -3.5 #ooo   oooo             ////PPPPPPPP#
- -4.0 #ooo   oooo  ooo        ////PPPPPPPP#
- -4.5 #ooo   oooo ooooo       ////PPPPPPPP#
- -5.0 #           ooooo   PPPPPPPPPPPPPPPP#
- -5.5 #                   PPPPPPPPPPPPPPPP#
- -6.0 #                   PPPPPPPPPPPPPPPP#
- -6.5 #    S              PPPPPPPPPPPPPPPP#
- -7.0 #                   PPPPPPPPPPPPPPPP#
- -7.5 #                   PPPPPPPPPPPPPPPP#
- -8.0 #                   PPPPPPPPPPPPPPPP#
- -8.5 #                   PPPPPPPPPPPPPPPP#
- -9.0 #####################################
+  18 #####################################
+  17 #PPPPPPPPPPPPPPPP                   #
+  16 #PPPPPPPPPPPPPPPP                   #
+  15 #PPPPPPPPPPPPPPPP                   #
+  14 #PPPPPPPPPPPPPPPP                   #
+  13 #PPPPPPPPPPPPPPPP              S    #
+  12 #PPPPPPPPPPPPPPPP                   #
+  11 #PPPPPPPPPPPPPPPP                   #
+  10 #PPPPPPPPPPPPPPPP    ooooo          #
+   9 #PPPPPPPPPPPPPPPP    oooo  oo  ######
+   8 #PPPPPPPPPPPPPPPP         ooo  ######
+   7 #PPPPPPPP///                        #
+   6 #PPPPPPPP///                        #
+   5 #PPPPPPPP///                        #
+   4 #PPPPPPPP///                        #
+   3 #PPPPPPPP      o#####o              #
+   2 #PPPPPPPP      o#####o       PPPPPPP#
+   1 #PPPPPPPP      oo   oo      PPPPPPPP#
+   0 #PPPPPPPP      o     o      PPPPPPPP#
+  -1 #PPPPPPPP      oo   oo      PPPPPPPP#
+  -2 #PPPPPPP       o#####o      PPPPPPPP#
+  -3 #              o#####o      PPPPPPPP#
+  -4 #                        ///PPPPPPPP#
+  -5 #                        ///PPPPPPPP#
+  -6 #                        ///PPPPPPPP#
+  -7 #                        ///PPPPPPPP#
+  -8 ######  ooo         PPPPPPPPPPPPPPPP#
+  -9 ######  oo  oooo    PPPPPPPPPPPPPPPP#
+ -10 #          ooooo    PPPPPPPPPPPPPPPP#
+ -11 #                   PPPPPPPPPPPPPPPP#
+ -12 #                   PPPPPPPPPPPPPPPP#
+ -13 #    S              PPPPPPPPPPPPPPPP#
+ -14 #                   PPPPPPPPPPPPPPPP#
+ -15 #                   PPPPPPPPPPPPPPPP#
+ -16 #                   PPPPPPPPPPPPPPPP#
+ -17 #                   PPPPPPPPPPPPPPPP#
+ -18 #####################################
      # wall/full cover  o 2-2.85 m  = 1.2-2 m  _ low  P platform  / ramp  S spawn
 ```
 
@@ -237,7 +232,8 @@ SPLIT (`node client/scripts/arena-map.mjs shared/arenas/split.json`)
   derived from bounds) this is green before the new maps exist. Each new map then passes them.
 - A3: every arena's `spawns` are point mirrors of each other ((x, z) ↔ (−x, −z)) and are ≥ 8 m apart. The crypt and the
   courtyard have `[[0,0,-20],[0,0,20]]` and still see each other.
-- A4: each new map is 18 × 18 m: its bounds' inner faces are at ±9.
+- A4: each new map is 36 × 36 m: its bounds' inner faces are at ±18.
+- A6 (with the 2× runs): the no-sliver guard counts a gap between two boxes only when no third box standing on the floor fills the slot between them (the middle piece of an overlapping run).
 - A5: Arena JSON without `spawns` fails to parse (required). The protocol golden-JSON test (`shared/src/protocol.rs` ≈ l.653–680) includes `"spawns"`. Fixtures that change: `shared/arenas/{placeholder,crypt,courtyard}.json` (regenerated), that golden test, and any client test fixture building an `Arena` (TypeScript's typecheck finds them).
 
 `server/src/game/duel/…`:
@@ -257,7 +253,7 @@ Client (`client/scripts/…`, Vitest):
 - M2: `models.test.ts` ships `arenas/{crucible,crossroads,monolith,split}.glb`. `kit-tint.test.ts` checks the four pooled
   arenas plus the crypt and the courtyard.
 - M3: `arena-map.mjs` on the crypt prints as today (29 rows, `S` on rows ±20, column x = 0). On `crucible.json` it
-  prints 37 rows of 37 columns, with `#` on the first and last rows and `S` at both spawns' row and column.
+  prints 37 rows of 37 columns (1 m cells), with `#` on the first and last rows and `S` at both spawns' row and column.
 - M4: `npm run build` typechecks with `Arena.spawns`.
 
 Manual (the user, after merge): duels in each map, and each spawn faces the opponent.

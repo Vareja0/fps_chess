@@ -1,14 +1,14 @@
 {
   "name": "monolith",
-  "_comment": "Monolith (plan map-pool): west/east spawn alcoves, a central platform with a statue on top and ramps north and south, corner bastions; perimeter = pieces 0-23; every interior piece has its point mirror.",
+  "_comment": "Monolith (plan map-pool): laid out from the owner's top-down drawing scaled 2x to 36 x 36 m; long walls, decks and the central platform are runs of kit pieces; perimeter = pieces 0-39; every interior piece has its point mirror.",
   "spawns": [
     [
-      -7.2,
+      -14.0,
       0.0,
       0.0
     ],
     [
-      7.2,
+      14.0,
       0.0,
       0.0
     ]
@@ -16,12 +16,12 @@
   "floor": {
     "piece": "Piso_Xadrez_4m",
     "from": [
-      -10,
-      -10
+      -20.0,
+      -20.0
     ],
     "to": [
-      10,
-      10
+      20.0,
+      20.0
     ],
     "tile": 4,
     "top": 0
@@ -30,36 +30,72 @@
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        -7.0,
+        -15.955,
         0.0,
-        9.35
+        18.35
       ],
       "rot": 0
     },
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        7.0,
+        15.955,
         0.0,
-        -9.35
+        -18.35
       ],
       "rot": 180
     },
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        -3.5,
+        -11.9663,
         0.0,
-        9.35
+        18.35
       ],
       "rot": 0
     },
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        3.5,
+        11.9663,
         0.0,
-        -9.35
+        -18.35
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -7.9775,
+        0.0,
+        18.35
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        7.9775,
+        0.0,
+        -18.35
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -3.9887,
+        0.0,
+        18.35
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        3.9887,
+        0.0,
+        -18.35
       ],
       "rot": 180
     },
@@ -68,7 +104,7 @@
       "pos": [
         0.0,
         0.0,
-        9.35
+        18.35
       ],
       "rot": 0
     },
@@ -77,86 +113,158 @@
       "pos": [
         0.0,
         0.0,
-        -9.35
+        -18.35
       ],
       "rot": 180
     },
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        3.5,
+        3.9888,
         0.0,
-        9.35
+        18.35
       ],
       "rot": 0
     },
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        -3.5,
+        -3.9888,
         0.0,
-        -9.35
+        -18.35
       ],
       "rot": 180
     },
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        7.0,
+        7.9775,
         0.0,
-        9.35
+        18.35
       ],
       "rot": 0
     },
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        -7.0,
+        -7.9775,
         0.0,
-        -9.35
+        -18.35
       ],
       "rot": 180
     },
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        9.35,
+        11.9663,
         0.0,
-        -7.0
+        18.35
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -11.9663,
+        0.0,
+        -18.35
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        15.955,
+        0.0,
+        18.35
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -15.955,
+        0.0,
+        -18.35
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        18.35,
+        0.0,
+        -15.955
       ],
       "rot": 90
     },
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        -9.35,
+        -18.35,
         0.0,
-        7.0
+        15.955
       ],
       "rot": 270
     },
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        9.35,
+        18.35,
         0.0,
-        -3.5
+        -11.9663
       ],
       "rot": 90
     },
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        -9.35,
+        -18.35,
         0.0,
-        3.5
+        11.9663
       ],
       "rot": 270
     },
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        9.35,
+        18.35,
+        0.0,
+        -7.9775
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -18.35,
+        0.0,
+        7.9775
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        18.35,
+        0.0,
+        -3.9887
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -18.35,
+        0.0,
+        3.9887
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        18.35,
         0.0,
         0.0
       ],
@@ -165,7 +273,7 @@
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        -9.35,
+        -18.35,
         0.0,
         0.0
       ],
@@ -174,200 +282,344 @@
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        9.35,
+        18.35,
         0.0,
-        3.5
+        3.9888
       ],
       "rot": 90
     },
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        -9.35,
+        -18.35,
         0.0,
-        -3.5
+        -3.9888
       ],
       "rot": 270
     },
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        9.35,
+        18.35,
         0.0,
-        7.0
+        7.9775
       ],
       "rot": 90
     },
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        -9.35,
+        -18.35,
         0.0,
-        -7.0
+        -7.9775
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        18.35,
+        0.0,
+        11.9663
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -18.35,
+        0.0,
+        -11.9663
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        18.35,
+        0.0,
+        15.955
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -18.35,
+        0.0,
+        -15.955
       ],
       "rot": 270
     },
     {
       "piece": "Pilar_Gotico_4m",
       "pos": [
-        9.3,
+        18.3,
         0.0,
-        9.3
+        18.3
       ],
       "rot": 0
     },
     {
       "piece": "Pilar_Gotico_4m",
       "pos": [
-        -9.3,
+        -18.3,
         0.0,
-        -9.3
+        -18.3
       ],
       "rot": 180
     },
     {
       "piece": "Pilar_Gotico_4m",
       "pos": [
-        -9.3,
+        -18.3,
         0.0,
-        9.3
+        18.3
       ],
       "rot": 0
     },
     {
       "piece": "Pilar_Gotico_4m",
       "pos": [
-        9.3,
+        18.3,
         0.0,
-        -9.3
+        -18.3
       ],
       "rot": 180
     },
     {
+      "piece": "Cobertura_Alta_2m",
+      "pos": [
+        -10.08,
+        0.0,
+        3.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Cobertura_Alta_2m",
+      "pos": [
+        10.08,
+        0.0,
+        -3.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Cobertura_Alta_2m",
+      "pos": [
+        -10.08,
+        0.0,
+        0.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Cobertura_Alta_2m",
+      "pos": [
+        10.08,
+        0.0,
+        0.0
+      ],
+      "rot": 270
+    },
+    {
+      "piece": "Cobertura_Alta_2m",
+      "pos": [
+        10.08,
+        0.0,
+        3.0
+      ],
+      "rot": 90
+    },
+    {
+      "piece": "Cobertura_Alta_2m",
+      "pos": [
+        -10.08,
+        0.0,
+        -3.0
+      ],
+      "rot": 270
+    },
+    {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        -7.0,
+        -15.475,
         0.0,
-        1.9
+        3.36
       ],
       "rot": 0
     },
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        7.0,
+        15.475,
         0.0,
-        -1.9
+        -3.36
       ],
       "rot": 180
     },
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        -7.0,
+        -11.885,
         0.0,
-        -1.9
+        3.36
       ],
       "rot": 0
     },
     {
       "piece": "Parede_Tijolo_Game",
       "pos": [
-        7.0,
+        11.885,
         0.0,
-        1.9
+        -3.36
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        11.885,
+        0.0,
+        3.36
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -11.885,
+        0.0,
+        -3.36
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        15.475,
+        0.0,
+        3.36
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Parede_Tijolo_Game",
+      "pos": [
+        -15.475,
+        0.0,
+        -3.36
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Estatua_Torre",
+      "pos": [
+        -11.4,
+        0.0,
+        11.4
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Estatua_Torre",
+      "pos": [
+        11.4,
+        0.0,
+        -11.4
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Estatua_Torre",
+      "pos": [
+        11.4,
+        0.0,
+        11.4
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Estatua_Torre",
+      "pos": [
+        -11.4,
+        0.0,
+        -11.4
       ],
       "rot": 180
     },
     {
       "piece": "Pilar_Gotico_4m",
       "pos": [
-        -5.0,
+        -6.8,
+        0.0,
+        7.6
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        6.8,
+        0.0,
+        -7.6
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        6.8,
+        0.0,
+        7.6
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        -6.8,
+        0.0,
+        -7.6
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Plataforma_Elevada_4m",
+      "pos": [
+        -3.17,
+        0.0,
+        -3.17
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Plataforma_Elevada_4m",
+      "pos": [
+        -3.17,
         0.0,
         0.0
       ],
       "rot": 0
     },
     {
-      "piece": "Pilar_Gotico_4m",
+      "piece": "Plataforma_Elevada_4m",
       "pos": [
-        5.0,
+        -3.17,
         0.0,
-        0.0
-      ],
-      "rot": 180
-    },
-    {
-      "piece": "Estatua_Torre",
-      "pos": [
-        -5.7,
-        0.0,
-        5.7
+        3.17
       ],
       "rot": 0
     },
     {
-      "piece": "Estatua_Torre",
+      "piece": "Plataforma_Elevada_4m",
       "pos": [
-        5.7,
         0.0,
-        -5.7
-      ],
-      "rot": 180
-    },
-    {
-      "piece": "Estatua_Torre",
-      "pos": [
-        5.7,
         0.0,
-        5.7
+        -3.17
       ],
       "rot": 0
-    },
-    {
-      "piece": "Estatua_Torre",
-      "pos": [
-        -5.7,
-        0.0,
-        -5.7
-      ],
-      "rot": 180
-    },
-    {
-      "piece": "Pilar_Gotico_4m",
-      "pos": [
-        -3.4,
-        0.0,
-        3.8
-      ],
-      "rot": 0
-    },
-    {
-      "piece": "Pilar_Gotico_4m",
-      "pos": [
-        3.4,
-        0.0,
-        -3.8
-      ],
-      "rot": 180
-    },
-    {
-      "piece": "Pilar_Gotico_4m",
-      "pos": [
-        3.4,
-        0.0,
-        3.8
-      ],
-      "rot": 0
-    },
-    {
-      "piece": "Pilar_Gotico_4m",
-      "pos": [
-        -3.4,
-        0.0,
-        -3.8
-      ],
-      "rot": 180
     },
     {
       "piece": "Plataforma_Elevada_4m",
@@ -379,6 +631,60 @@
       "rot": 0
     },
     {
+      "piece": "Plataforma_Elevada_4m",
+      "pos": [
+        0.0,
+        0.0,
+        3.17
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Plataforma_Elevada_4m",
+      "pos": [
+        3.17,
+        0.0,
+        -3.17
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Plataforma_Elevada_4m",
+      "pos": [
+        3.17,
+        0.0,
+        0.0
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Plataforma_Elevada_4m",
+      "pos": [
+        3.17,
+        0.0,
+        3.17
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Cobertura_Baixa_2m",
+      "pos": [
+        -4.4,
+        0.0,
+        10.0
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Cobertura_Baixa_2m",
+      "pos": [
+        4.4,
+        0.0,
+        -10.0
+      ],
+      "rot": 180
+    },
+    {
       "piece": "Estatua_Torre",
       "pos": [
         0.0,
@@ -388,11 +694,47 @@
       "rot": 0
     },
     {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        -2.6,
+        0.9,
+        2.6
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        2.6,
+        0.9,
+        -2.6
+      ],
+      "rot": 180
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        2.6,
+        0.9,
+        2.6
+      ],
+      "rot": 0
+    },
+    {
+      "piece": "Pilar_Gotico_4m",
+      "pos": [
+        -2.6,
+        0.9,
+        -2.6
+      ],
+      "rot": 180
+    },
+    {
       "piece": "Rampa_Pedra_4m",
       "pos": [
         0.0,
         0.0,
-        4.03
+        7.2
       ],
       "rot": 0,
       "ramp": {
@@ -404,7 +746,7 @@
       "pos": [
         0.0,
         0.0,
-        -4.03
+        -7.2
       ],
       "rot": 180,
       "ramp": {
@@ -412,20 +754,44 @@
       }
     },
     {
+      "piece": "Rampa_Pedra_4m",
+      "pos": [
+        -7.2,
+        0.0,
+        0.0
+      ],
+      "rot": 270,
+      "ramp": {
+        "top": 0.9
+      }
+    },
+    {
+      "piece": "Rampa_Pedra_4m",
+      "pos": [
+        7.2,
+        0.0,
+        0.0
+      ],
+      "rot": 90,
+      "ramp": {
+        "top": 0.9
+      }
+    },
+    {
       "piece": "Cobertura_Baixa_2m",
       "pos": [
-        -2.6,
+        -10.0,
         0.0,
-        5.6
+        6.2
       ],
       "rot": 0
     },
     {
       "piece": "Cobertura_Baixa_2m",
       "pos": [
-        2.6,
+        10.0,
         0.0,
-        -5.6
+        -6.2
       ],
       "rot": 180
     }
@@ -433,50 +799,50 @@
   "bounds": [
     {
       "min": [
-        -10,
+        -19.0,
         0,
-        9
+        18.0
       ],
       "max": [
-        10,
+        19.0,
         30,
-        10
+        19.0
       ]
     },
     {
       "min": [
-        -10,
+        -19.0,
         0,
-        -10
+        -19.0
       ],
       "max": [
-        10,
+        19.0,
         30,
-        -9
+        -18.0
       ]
     },
     {
       "min": [
-        9,
+        18.0,
         0,
-        -10
+        -19.0
       ],
       "max": [
-        10,
+        19.0,
         30,
-        10
+        19.0
       ]
     },
     {
       "min": [
-        -10,
+        -19.0,
         0,
-        -10
+        -19.0
       ],
       "max": [
-        -9,
+        -18.0,
         30,
-        10
+        19.0
       ]
     }
   ]

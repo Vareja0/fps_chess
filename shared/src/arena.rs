@@ -125,28 +125,28 @@ pub fn courtyard() -> Arena {
         .expect("shared/arenas/courtyard.json is a valid arena")
 }
 
-/// Crucible (plan map-pool): 18 × 18 m, corner spawns, a corridor along
+/// Crucible (plan map-pool): 36 × 36 m, corner spawns, a corridor along
 /// each spawn's side, a platform on each flank. Generated like the crypt.
 pub fn crucible() -> Arena {
     serde_json::from_str(include_str!("../arenas/crucible.json"))
         .expect("shared/arenas/crucible.json is a valid arena")
 }
 
-/// Crossroads (plan map-pool): 18 × 18 m, north and south spawns behind a
+/// Crossroads (plan map-pool): 36 × 36 m, north and south spawns behind a
 /// divider with three doors, three lanes, an open centre band.
 pub fn crossroads() -> Arena {
     serde_json::from_str(include_str!("../arenas/crossroads.json"))
         .expect("shared/arenas/crossroads.json is a valid arena")
 }
 
-/// Monolith (plan map-pool): 18 × 18 m, west and east spawn alcoves, a
+/// Monolith (plan map-pool): 36 × 36 m, west and east spawn alcoves, a
 /// central platform crowned by a statue with a ramp north and south.
 pub fn monolith() -> Arena {
     serde_json::from_str(include_str!("../arenas/monolith.json"))
         .expect("shared/arenas/monolith.json is a valid arena")
 }
 
-/// Split (plan map-pool): 18 × 18 m, diagonal corner spawns, a raised
+/// Split (plan map-pool): 36 × 36 m, diagonal corner spawns, a raised
 /// L-shaped deck with one ramp on each side, a walled core.
 pub fn split() -> Arena {
     serde_json::from_str(include_str!("../arenas/split.json"))
@@ -331,12 +331,12 @@ mod tests {
     }
 
     #[test]
-    fn a4_each_new_map_is_an_18_by_18_m_room() {
+    fn a4_each_new_map_is_a_36_by_36_m_room() {
         for arena in small_maps() {
             let r = room(&arena);
             assert_eq!(
                 (r.west, r.east, r.south, r.north),
-                (-9.0, 9.0, -9.0, 9.0),
+                (-18.0, 18.0, -18.0, 18.0),
                 "{}",
                 arena.name
             );
@@ -724,8 +724,31 @@ mod tests {
                             continue;
                         }
                         let gap = (b.min[along] - a.max[along]).max(a.min[along] - b.max[along]);
+                        if !(gap > 0.05 && gap < 0.8) {
+                            continue;
+                        }
+                        // The slot between them, on the floor plan. A third box filling it (the middle piece of
+                        // an overlapping run of kit pieces, plan map-pool) leaves no sliver.
+                        let (lo, hi) = if b.min[along] >= a.max[along] {
+                            (a.max[along], b.min[along])
+                        } else {
+                            (b.max[along], a.min[along])
+                        };
+                        let (c0, c1) = (
+                            a.min[across].max(b.min[across]),
+                            a.max[across].min(b.max[across]),
+                        );
+                        let filled = boxes.iter().any(|o| {
+                            o != a
+                                && o != b
+                                && o.min[1] <= 0.0
+                                && o.min[along] <= lo
+                                && o.max[along] >= hi
+                                && o.min[across] <= c0
+                                && o.max[across] >= c1
+                        });
                         assert!(
-                            !(gap > 0.05 && gap < 0.8),
+                            filled,
                             "{}: a {gap} m sliver between {a:?} and {b:?}",
                             arena.name
                         );

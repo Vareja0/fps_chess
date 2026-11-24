@@ -1,7 +1,7 @@
 // Print a top-down ASCII map of an arena's collision (plan crypt-layout D8):
 // north (+z) at the top, over the room inside the invisible bounds. A large
 // room prints one character per 1 m in x and 2 m in z; a room whose larger
-// side is at most 20 m prints one per 0.5 m both ways (plan map-pool D9).
+// side is at most 40 m prints one per 1 m both ways (plan map-pool D9).
 // `#` >= 2.85 m, `o` 2-2.85 m, `=` 1.2-2 m, `_` < 1.2 m, `P` platform
 // (a 4 m box at most 1 m tall), `/` ramp, `S` spawn, space = open floor.
 // Usage: node scripts/arena-map.mjs <arena.json>
@@ -36,9 +36,9 @@ const room = {
   south: Math.min(...tall.map((b) => b.max[2])),
   north: Math.max(...tall.map((b) => b.min[2])),
 };
-const small = Math.max(room.east - room.west, room.north - room.south) <= 20;
-const [dx, dz, off] = small ? [0.5, 0.5, 0.25] : [1, 2, 0.5];
-const label = (z) => (small ? z.toFixed(1).padStart(5) : String(z).padStart(4));
+const small = Math.max(room.east - room.west, room.north - room.south) <= 40;
+const [dx, dz, off] = small ? [1, 1, 0.5] : [1, 2, 0.5];
+const label = (z) => String(z).padStart(4);
 const spawns = arena.spawns ?? [];
 
 const rows = [];

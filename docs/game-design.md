@@ -167,19 +167,19 @@ Dashes and charges slide along walls and end when fully blocked; momentum after 
 - **Spawns per arena** (plan [map-pool](plans/map-pool.md) D5): each arena lists its two spawns, White's and
   Black's, point mirrors of each other and at least 8 m apart; each duelist starts at its side's spawn facing the
   other. In the new maps the spawns need not see each other (the duel countdown allows only aiming anyway).
-- **The four pooled maps** (plan [map-pool](plans/map-pool.md), from the project owner's top-down drawings): each an
-  18 × 18 m room built from the modular kit (brick-wall perimeter, gothic corner pillars, chess-tile floor),
+- **The four pooled maps** (plan [map-pool](plans/map-pool.md), from the project owner's top-down drawings): each a
+  36 × 36 m room (the drawing scaled 2×) built from the modular kit (brick-wall perimeter, gothic corner pillars, chess-tile floor),
   point-symmetric, with invisible 30 m bounds; the drawings' raised levels are the kit's 0.9 m platforms, their
   sunken pit and trench are flat floor, and their power-up spots are open floor (no pickups).
-  - **Crucible**: corner spawns (NW / SE); a corridor along each spawn's side wall, a flank platform per side
-    with a ramp, containers, crates and a pillar around an open centre.
+  - **Crucible**: corner spawns (NW / SE); a corridor along each spawn's side wall, a raised catwalk (three
+    platforms) along each flank wall with a ramp at each end, containers, crates and a pillar around an open centre.
   - **Crossroads**: north / south spawns behind a divider wall with three doors; three lanes split by walls;
     crates and a container per side; an open band across the middle.
-  - **Monolith**: west / east spawns in alcoves with a pillar between two gates; a central 0.9 m platform with
-    a rook statue on it and a ramp north and south; rook-statue bastions in the corners, four ring pillars, two
+  - **Monolith**: west / east spawns in alcoves with short stub walls and gates; a central 0.9 m platform with
+    a rook statue and two pillars on it and a ramp on each side; rook-statue bastions, four ring pillars,
     crates.
   - **Split**: diagonal corner spawns (SW / NE), each behind a wall with a door; an L-shaped raised deck per
-    side (three platforms, one ramp, crates on top); a walled core in the middle open to west and east.
+    side (a grid of platforms, one ramp, crates on top); a walled core in the middle open to west and east.
   Layouts: `client/assets-src/arenas/<name>.layout.json` → `shared/arenas/<name>.json`.
 - **Placeholder arena** (built, #9): a 40 × 56 m room enclosed by 4 m walls, with point-symmetric cover —
   two full-height pillars, two mid walls (tall cover) and four low covers (chest height, too high to jump
