@@ -8,6 +8,7 @@ pub mod arena;
 pub mod chess;
 pub mod hitbox;
 pub mod movement;
+pub mod pose;
 pub mod protocol;
 pub mod time_control;
 pub mod weapons;
