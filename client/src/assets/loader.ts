@@ -5,17 +5,12 @@
 // overwrite a loaded node's position/scale; wrap it in a Group instead.
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { cached } from "./cache";
 
 const BASE = ((import.meta.env.VITE_ASSETS_URL as string | undefined) ?? "/models").replace(/\/$/, "");
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-const cache = new Map<string, Promise<GLTF>>();
-
-/** Load (once) a glTF by path relative to the asset base, e.g. "pieces/knight.glb". */
-export function loadModel(path: string): Promise<GLTF> {
-  let p = cache.get(path);
-  if (!p) {
-    p = loader.loadAsync(`${BASE}/${path}`);
-    cache.set(path, p);
-  }
-  return p;
-}
+/**
+ * Load (once) a glTF by path relative to the asset base, e.g. "pieces/knight.glb".
+ * A failed load is retried on the next call (plan render-performance D6).
+ */
+export const loadModel: (path: string) => Promise<GLTF> = cached((path: string) => loader.loadAsync(`${BASE}/${path}`));
