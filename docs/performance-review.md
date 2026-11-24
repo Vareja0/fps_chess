@@ -1,5 +1,10 @@
 # Performance review (2026-11-24)
 
+> **Done in #57** (plan [render-performance](plans/render-performance.md)): #7 (arenas merged by material on the
+> client: 552–650 draw calls per pass → 13), #1 (pixel ratio capped at 2, no MSAA at DPR ≥ 2), #3 (`vendor-three`
+> chunk; its hash changes only when three.js or the set of three exports the app uses changes), #2 (pool arenas
+> prefetched when a match starts; failed loads retried), #5 (only `pool.json`'s arenas ship). #4, #6, #8 left as is.
+
 Read-only review of the hot paths: the server's 60 Hz tick and snapshot fan-out, and the client's frame loop, render,
 HUD, loading and bundle. Findings are from reading the code, not from profiling a live match. Ranked by likely impact.
 
