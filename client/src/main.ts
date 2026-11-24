@@ -8,7 +8,7 @@ import { Predictor } from "./game/prediction";
 import { Interpolator } from "./game/interpolation";
 import { ClientMatch, type Effect } from "./game/clientMatch";
 import { ownTracerLength } from "./game/arena";
-import { aimDir, cameraSpaceToWorld, EYE_HEIGHT } from "./game/aim";
+import { aimDir, cameraSpaceToWorld, EYE_HEIGHT, shotgunPattern } from "./game/aim";
 import { advance } from "./game/fixedStep";
 import { abilityFromWire, frameFor, traitFor, type Trait } from "./game/movement";
 import { BodyFeel } from "./game/bodyFeel";
@@ -602,8 +602,9 @@ function frame(now: number): void {
     for (const { yaw, pitch } of fired) {
       // The direction is the aim from the eye, so the tracer converges on the
       // crosshair; its length ends at the first wall, cover or the floor (arena D5).
-      const dir = aimDir(yaw, pitch);
-      scene.tracer(muzzle, dir, ownTracerLength(muzzle, dir, duelBoxes, duelRamps), myWeapon);
+      // The shotgun shows its pellets along the server's fixed pattern (plan bullet-effects D4).
+      const dirs = myWeapon === "shotgun" ? shotgunPattern(yaw, pitch) : [aimDir(yaw, pitch)];
+      for (const dir of dirs) scene.tracer(muzzle, dir, ownTracerLength(muzzle, dir, duelBoxes, duelRamps), myWeapon);
     }
     fired.length = 0;
   }
