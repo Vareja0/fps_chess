@@ -3,11 +3,11 @@
 // Profile and History, plus the splash and rejoining cards. DOM only: it
 // renders the flow's view (plan client-flow D20) and turns clicks into flow
 // events. Text is always set with textContent (names are user-supplied).
-import type { FlowEvent, FlowView, Half, Screen } from "../game/clientFlow";
+import type { FlowEvent, FlowView, Half, OpenMatch, Screen } from "../game/clientFlow";
 import { validateName } from "../game/name";
 import { DEFAULT_SETTINGS, type Settings } from "../game/settings";
 import { chipText, TIME_CONTROLS, type Category } from "../game/timeControl";
-import type { HistoryEntry } from "../net/history";
+import type { HistoryEntry, MatchDetail } from "../net/history";
 import type { Profile } from "../net/profile";
 import type { AccountSummary } from "../net/protocol";
 import { boardSvg } from "./boardSvg";
@@ -16,10 +16,12 @@ import { graphLine, ratingPoints } from "./graph";
 import { coversGame, header, loginFocus, page, type HeaderItem } from "./hub";
 import {
   accountRecordText,
+  duelRows,
   elapsedText,
   historyRow,
   homeTiles,
   memberSinceText,
+  openMatchText,
   playedText,
   ratingText,
   winRateText,
@@ -106,6 +108,11 @@ export class Menu {
 
   constructor(private h: MenuHandlers) {
     const go = (page: PageId) => () => h.dispatch({ type: "openPage", page });
+    // A History row opens or closes its match's duels (plan history-duels D1).
+    this.historyList.addEventListener("click", (e) => {
+      const id = (e.target as Element).closest("button.row")?.closest("li")?.dataset.id;
+      if (id) h.dispatch({ type: "toggleMatch", id });
+    });
     this.nameInput.addEventListener("input", () => this.refreshPlay());
     this.play.addEventListener("click", () => {
       if (this.last?.account) return h.dispatch({ type: "play", name: "" });
@@ -177,7 +184,7 @@ export class Menu {
       if (!last || last.profile.profile !== view.profile.profile || last.account !== view.account) this.renderProfile(view.profile.profile, view.account);
       if (!last || last.profile.graph !== view.profile.graph) this.renderGraph(view.profile.graph);
     }
-    if (!last || last.history !== view.history) this.renderList(view.history, this.historyList, this.historyStatus);
+    if (!last || last.history !== view.history || last.historyOpen !== view.historyOpen) this.renderHistory(view.history, view.historyOpen);
     this.mmControl.textContent = view.searching;
     // A new search starts at 0:00, not at the last search's time.
     if (view.queuedAt !== null && last?.queuedAt !== view.queuedAt) this.mmTime.textContent = elapsedText(0);
@@ -384,11 +391,25 @@ export class Menu {
     if (half.state === "ok") {
       const rows: HistoryRow[] = half.value.map((m) => historyRow(m));
       status.textContent = rows.length === 0 ? "No matches yet" : "";
-      list.replaceChildren(...rows.map(historyItem));
+      list.replaceChildren(...rows.map((r) => historyItem(r)));
       return;
     }
     list.replaceChildren();
     status.textContent = half.state === "loading" ? "Loading…" : half.text;
+  }
+
+  /** The History screen: its rows as buttons, the open match's duels under its row; focus stays on the row (plan history-duels D1). */
+  private renderHistory(half: Half<HistoryEntry[]>, open: OpenMatch): void {
+    if (half.state !== "ok") return this.renderList(half, this.historyList, this.historyStatus);
+    const focused = document.activeElement?.closest<HTMLElement>("#history-list li")?.dataset.id;
+    this.historyStatus.textContent = half.value.length === 0 ? "No matches yet" : "";
+    this.historyList.replaceChildren(
+      ...half.value.map((m, i) => historyMatchItem(historyRow(m), m.id, i, open?.id === m.id ? open.detail : null)),
+    );
+    if (focused === undefined) return;
+    for (const li of this.historyList.children) {
+      if ((li as HTMLElement).dataset.id === focused) li.querySelector<HTMLButtonElement>("button.row")?.focus({ preventScroll: true });
+    }
   }
 
   /** The Profile page: the cache's fields while loading (and on error, with the reason), else the fresh profile (D7, D10, D11). */
@@ -445,17 +466,52 @@ export class Menu {
 
 /** One `<li>`: badge, opponent (+ guest tag), rating change; reason, when. */
 function historyItem(row: HistoryRow): HTMLElement {
-  const span = (cls: string, text: string) => {
-    const el = document.createElement("span");
-    el.className = cls;
-    el.textContent = text;
-    return el;
-  };
   const who = span("who", `vs ${row.opponent}`);
   if (row.guest) who.append(span("tag", "guest"));
   const li = document.createElement("li");
   li.className = row.tone;
   li.append(span("badge", row.badge), who, span("rating", row.rating), span("reason", row.detail), span("when", row.when));
+  return li;
+}
+
+const span = (cls: string, text: string) => {
+  const el = document.createElement("span");
+  el.className = cls;
+  el.textContent = text;
+  return el;
+};
+
+/** A History `<li>`: the row as a button and, while open, the region with its duels or their status (D1, D5). */
+function historyMatchItem(row: HistoryRow, id: string, index: number, detail: Half<MatchDetail> | null): HTMLElement {
+  const li = historyItem(row);
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "row";
+  button.setAttribute("aria-expanded", String(detail !== null));
+  button.append(...li.childNodes);
+  li.dataset.id = id;
+  li.classList.add("match");
+  li.replaceChildren(button);
+  if (detail === null) return li;
+  const region = document.createElement("div");
+  region.id = `duels-${index}`;
+  region.className = "duels";
+  region.setAttribute("role", "region");
+  region.setAttribute("aria-label", "Duels");
+  button.setAttribute("aria-controls", region.id);
+  const status = openMatchText(detail);
+  if (status !== null || detail.state !== "ok") region.append(span("m-note", status ?? ""));
+  else {
+    const list = document.createElement("ol");
+    for (const d of duelRows(detail.value)) {
+      const item = document.createElement("li");
+      item.className = d.tone;
+      item.append(span("title", d.title), span("outcome", `${d.outcome} — ${d.reason}`), span("matchup", d.matchup), span("stats", d.you), span("stats", d.them));
+      list.append(item);
+    }
+    region.append(list);
+  }
+  li.append(region);
   return li;
 }
 
