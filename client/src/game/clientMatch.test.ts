@@ -195,7 +195,7 @@ describe("ClientMatch", () => {
     const theirs: ShotEvent = { shooter: 2, origin: [0, 1.7, 20], dir: [0, 0, -1], hit: null, damage: 0, length: 100 };
     const fx = m.receive(snapshot([player(1, 100), player(2, 92)], [mine, mine, theirs]), 0);
     expect(fx.filter((e) => e.type === "hitMarker")).toHaveLength(1);
-    expect(fx).toContainEqual({ type: "enemyShot", origin: [0, 1.7, 20], dir: [0, 0, -1], length: 100 });
+    expect(fx).toContainEqual({ type: "enemyShot", origin: [0, 1.7, 20], dir: [0, 0, -1], length: 100, weapon: "pistol" });
   });
 
   test("an enemy shot's tracer uses the server's length, hits included", () => {
@@ -206,6 +206,7 @@ describe("ClientMatch", () => {
       origin: [0, 1.7, 20],
       dir: [0, 0, -1],
       length: 39.6,
+      weapon: "pistol",
     });
   });
 
@@ -235,14 +236,24 @@ describe("ClientMatch", () => {
       expect(ofType(fx, "enemyFlash")).toEqual([{ type: "enemyFlash", origin: [0, 1.7, 20], dir: [0, 0, -1], weapon: "shotgun" }]);
       const impacts = ofType(fx, "impact");
       expect(impacts).toHaveLength(8);
-      expect(impacts[0]).toEqual({ type: "impact", at: [0, 1.7, 8], dir: [0, 0, -1], weapon: "shotgun", on: { type: "world" } });
+      expect(impacts[0]).toEqual({
+        type: "impact",
+        at: [0, 1.7, 8],
+        dir: [0, 0, -1],
+        weapon: "shotgun",
+        on: { type: "world" },
+        origin: [0, 1.7, 20],
+        length: 12,
+        mine: false,
+      });
+      expect(ofType(fx, "enemyShot")[0].weapon).toBe("shotgun");
     });
 
     test("my hit on the opponent: a body impact in their colour, no enemy tracer or flash, the hit marker", () => {
       const mine = pellet({ shooter: 1, origin: [0, 1.7, -20], dir: [0, 0, 1], hit: 2, damage: 15, length: 39.6 });
       const fx = duel().receive(snapshot([player(1, 100), player(2, 85)], [mine]), 0);
       expect(ofType(fx, "impact")).toEqual([
-        { type: "impact", at: [0, 1.7, 19.6], dir: [0, 0, 1], weapon: "pistol", on: { type: "body", side: "black" } },
+        { type: "impact", at: [0, 1.7, 19.6], dir: [0, 0, 1], weapon: "pistol", on: { type: "body", side: "black" }, origin: [0, 1.7, -20], length: 39.6, mine: true },
       ]);
       expect(ofType(fx, "enemyShot")).toHaveLength(0);
       expect(ofType(fx, "enemyFlash")).toHaveLength(0);
@@ -280,7 +291,7 @@ describe("ClientMatch", () => {
         0,
       );
       expect(ofType(fx, "impact")).toEqual([
-        { type: "impact", at: [0, 1.7, -8], dir: [0, 0, 1], weapon: "pistol", on: { type: "world" } },
+        { type: "impact", at: [0, 1.7, -8], dir: [0, 0, 1], weapon: "pistol", on: { type: "world" }, origin: [0, 1.7, -20], length: 12, mine: true },
       ]);
     });
 

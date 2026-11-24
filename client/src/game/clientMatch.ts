@@ -72,11 +72,22 @@ export type Effect =
   | { type: "damage"; strength: number }
   | { type: "hitMarker" }
   /** An enemy shot's tracer, as long as the server says it flew (plan arena D5). */
-  | { type: "enemyShot"; origin: Vec3; dir: Vec3; length: number }
+  | { type: "enemyShot"; origin: Vec3; dir: Vec3; length: number; weapon: WeaponKind }
   /** The enemy's muzzle flash: once per snapshot, at its first shot (plan gunfire-effects D15). */
   | { type: "enemyFlash"; origin: Vec3; dir: Vec3; weapon: WeaponKind }
   /** Where a shot ended on the arena or the opponent (D9); `weapon` is the shooter's. */
-  | { type: "impact"; at: Vec3; dir: Vec3; weapon: WeaponKind; on: { type: "world" } | { type: "body"; side: Color } }
+  | {
+      type: "impact";
+      at: Vec3;
+      dir: Vec3;
+      weapon: WeaponKind;
+      on: { type: "world" } | { type: "body"; side: Color };
+      /** The server shot's start and length, for the impact's arrival time and surface (plan bullet-effects D3, D5). */
+      origin: Vec3;
+      length: number;
+      /** The shot was mine (its tracer started at fire time). */
+      mine: boolean;
+    }
   | { type: "toast"; text: string }
   | { type: "gameOver"; text: string; record: { won: number; lost: number }; result: MatchResult }
   /** A duel of mine ended (plan game-audio D7). */
@@ -367,7 +378,7 @@ export class ClientMatch {
       if (mine) {
         iHit ||= s.hit !== null; // own tracers were drawn when fired
       } else {
-        fx.push({ type: "enemyShot", origin: s.origin, dir: s.dir, length: s.length });
+        fx.push({ type: "enemyShot", origin: s.origin, dir: s.dir, length: s.length, weapon: gun?.theirs ?? "pistol" });
         if (gun && !flashed) {
           fx.push({ type: "enemyFlash", origin: s.origin, dir: s.dir, weapon: gun.theirs });
           flashed = true;
@@ -382,6 +393,9 @@ export class ClientMatch {
         dir: s.dir,
         weapon: mine ? gun.mine : gun.theirs,
         on: s.hit === null ? { type: "world" } : { type: "body", side: gun.theirSide },
+        origin: s.origin,
+        length: s.length,
+        mine,
       });
     }
     if (iHit) fx.push({ type: "hitMarker" });
