@@ -43,6 +43,7 @@ import {
 import { authenticate, logout, parseAuth, type Auth } from "./net/auth";
 import { fetchHistory, fetchMatchDetail } from "./net/history";
 import { ConnectionMeter } from "./game/connectionMeter";
+import { changePassword, deleteAccount, logoutAll } from "./net/account";
 import { fetchProfile } from "./net/profile";
 
 const container = document.getElementById("app")!;
@@ -266,6 +267,18 @@ function run(command: Command): void {
     case "logoutRequest":
       void logout(command.token);
       break;
+    case "account": {
+      // Plan account-settings D12: the call, then its answer back to the flow.
+      const { token, action } = command;
+      const call =
+        action.kind === "password"
+          ? changePassword(token, action.current, action.next)
+          : action.kind === "logoutAll"
+            ? logoutAll(token)
+            : deleteAccount(token, action.password);
+      void call.then((result) => dispatch({ type: "accountAnswered", token, kind: action.kind, result }));
+      break;
+    }
     case "matchInfo":
       match.setName(command.name);
       hud.setTimeControl(command.control);
