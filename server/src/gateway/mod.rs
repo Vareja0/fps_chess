@@ -18,6 +18,7 @@ use crate::AppState;
 mod account;
 mod auth;
 mod history;
+mod leaderboard;
 mod me;
 mod session;
 
@@ -62,6 +63,7 @@ pub fn router(state: Arc<AppState>, static_dir: Option<PathBuf>) -> Router {
         .merge(account::routes())
         .merge(auth::routes())
         .merge(history::routes())
+        .merge(leaderboard::routes())
         .merge(me::routes());
     if let Some(dir) = static_dir {
         app = app.fallback_service(ServeDir::new(dir));
