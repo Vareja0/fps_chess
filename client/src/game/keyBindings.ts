@@ -52,3 +52,79 @@ export function loadKeys(raw: unknown): KeyBindings {
 export function sameKeys(a: Readonly<KeyBindings>, b: Readonly<KeyBindings>): boolean {
   return ACTIONS.every((action) => a[action] === b[action]);
 }
+
+/** `action` on `code` (D4): a clash swaps the two; a refused key is refused. Never mutates `keys`. */
+export function rebind(keys: Readonly<KeyBindings>, action: Action, code: string): KeyBindings | "refused" {
+  if (isRefused(code)) return "refused";
+  const next = { ...keys };
+  const holder = ACTIONS.find((a) => keys[a] === code);
+  if (holder !== undefined && holder !== action) next[holder] = keys[action];
+  next[action] = code;
+  return next;
+}
+
+export type ArmResult =
+  | { kind: "cancelled" }
+  | { kind: "refused" }
+  | { kind: "bound"; keys: KeyBindings }
+  | { kind: "swapped"; keys: KeyBindings; with: Action };
+
+/** The key pressed while `action`'s button is armed (D4): Escape cancels before anything else. */
+export function armKey(keys: Readonly<KeyBindings>, action: Action, code: string): ArmResult {
+  if (code === "Escape") return { kind: "cancelled" };
+  const next = rebind(keys, action, code);
+  if (next === "refused") return { kind: "refused" };
+  const holder = ACTIONS.find((a) => a !== action && keys[a] === code);
+  return holder === undefined ? { kind: "bound", keys: next } : { kind: "swapped", keys: next, with: holder };
+}
+
+/** Codes whose label may come from the player's layout (D3): letters, digits, punctuation. */
+const LAYOUT_CODES = /^(Key[A-Z]|Digit\d|Backquote|Minus|Equal|BracketLeft|BracketRight|Backslash|IntlBackslash|Semicolon|Quote|Comma|Period|Slash)$/;
+
+const NAMED: Record<string, string> = {
+  Space: "Space",
+  ShiftLeft: "Left Shift",
+  ShiftRight: "Right Shift",
+  ArrowUp: "↑",
+  ArrowDown: "↓",
+  ArrowLeft: "←",
+  ArrowRight: "→",
+  Backquote: "`",
+  Minus: "-",
+  Equal: "=",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Backslash: "\\",
+  Semicolon: ";",
+  Quote: "'",
+  Comma: ",",
+  Period: ".",
+  Slash: "/",
+  Enter: "Enter",
+  Backspace: "Backspace",
+  CapsLock: "Caps Lock",
+  Insert: "Insert",
+  Delete: "Delete",
+  Home: "Home",
+  End: "End",
+  PageUp: "Page Up",
+  PageDown: "Page Down",
+};
+
+/** A key's name as shown (D3): the layout's character where it applies, else the table, else the code. */
+export function keyLabel(code: string, layout?: ReadonlyMap<string, string>): string {
+  const printed = LAYOUT_CODES.test(code) ? layout?.get(code) : undefined;
+  if (printed !== undefined && [...printed].length === 1 && printed.trim() !== "") return printed.toUpperCase();
+  const letter = /^Key([A-Z])$/.exec(code) ?? /^Digit(\d)$/.exec(code);
+  if (letter) return letter[1];
+  const numpad = /^Numpad(\d)$/.exec(code);
+  if (numpad) return `Num ${numpad[1]}`;
+  return NAMED[code] ?? code;
+}
+
+/** The duel HUD's trait chip (D3): the label uppercased, Shift kept short. */
+export function traitChipLabel(code: string, layout?: ReadonlyMap<string, string>): string {
+  if (code === "ShiftLeft") return "SHIFT";
+  if (code === "ShiftRight") return "R SHIFT";
+  return keyLabel(code, layout).toUpperCase();
+}
