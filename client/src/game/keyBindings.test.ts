@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ACTIONS, DEFAULT_KEYS, armKey, isRefused, keyLabel, loadKeys, rebind, sameKeys, traitChipLabel } from "./keyBindings";
+import { ACTIONS, DEFAULT_KEYS, armKey, heldInput, isRefused, keyLabel, loadKeys, pressedAction, rebind, sameKeys, traitChipLabel } from "./keyBindings";
 
 const defaults = { forward: "KeyW", back: "KeyS", left: "KeyA", right: "KeyD", jump: "Space", trait: "ShiftLeft", reload: "KeyR" };
 
@@ -69,5 +69,27 @@ describe("rebind, arm and labels (K4, K4b, K5)", () => {
 
   test("K5: the duel HUD's trait chip stays narrow", () => {
     expect(["ShiftLeft", "ShiftRight", "KeyE", "CapsLock"].map((c) => traitChipLabel(c))).toEqual(["SHIFT", "R SHIFT", "E", "CAPS LOCK"]);
+  });
+});
+
+describe("held keys and presses (K6, K7)", () => {
+  const held = (codes: string[], keys = DEFAULT_KEYS) => heldInput(new Set(codes), keys);
+
+  test("K6: movement and the held trait from the bound keys", () => {
+    expect(held(["KeyW", "KeyD"])).toEqual({ move_x: 1, move_z: 1, ability: false });
+    expect(held(["KeyW", "KeyS"]).move_z).toBe(0);
+    expect(held(["KeyA"]).move_x).toBe(-1);
+    expect(held(["KeyA", "KeyD"]).move_x).toBe(0);
+    expect(held(["ShiftLeft"]).ability).toBe(true);
+    expect(held(["ShiftRight"]).ability).toBe(false);
+    const zqsd = { ...DEFAULT_KEYS, forward: "KeyZ" };
+    expect(held(["KeyW"], zqsd).move_z).toBe(0);
+    expect(held(["KeyZ"], zqsd).move_z).toBe(1);
+  });
+
+  test("K7: presses of the latched actions", () => {
+    expect(["Space", "ShiftLeft", "KeyR", "KeyW"].map((c) => pressedAction(c, DEFAULT_KEYS))).toEqual(["jump", "trait", "reload", null]);
+    const keys = { ...DEFAULT_KEYS, reload: "KeyE" };
+    expect([pressedAction("KeyE", keys), pressedAction("KeyR", keys)]).toEqual(["reload", null]);
   });
 });

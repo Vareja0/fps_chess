@@ -128,3 +128,15 @@ export function traitChipLabel(code: string, layout?: ReadonlyMap<string, string
   if (code === "ShiftRight") return "R SHIFT";
   return keyLabel(code, layout).toUpperCase();
 }
+
+/** The held part of an input frame from the keys down (D9). */
+export function heldInput(down: ReadonlySet<string>, keys: Readonly<KeyBindings>): { move_x: number; move_z: number; ability: boolean } {
+  const k = (action: Action) => (down.has(keys[action]) ? 1 : 0);
+  return { move_x: k("right") - k("left"), move_z: k("forward") - k("back"), ability: down.has(keys.trait) };
+}
+
+/** The latched action a key press starts, if any (D9). */
+export function pressedAction(code: string, keys: Readonly<KeyBindings>): "jump" | "trait" | "reload" | null {
+  for (const action of ["jump", "trait", "reload"] as const) if (keys[action] === code) return action;
+  return null;
+}
