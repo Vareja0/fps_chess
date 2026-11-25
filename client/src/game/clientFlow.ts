@@ -375,14 +375,14 @@ export class ClientFlow {
    * menu with the note; elsewhere the logout is all. `leave` = tell the
    * server to drop a join it accepted (not for its own `auth_failed`).
    */
-  private expired(leave: boolean): void {
+  private expired(leave: boolean, note = EXPIRED_NOTE): void {
     this.setAuth(null);
     const accountPage = this.stage === "menu" && (this.screen === "menu" || this.screen === "profile" || this.screen === "history");
     if (this.stage === "queued") {
       if (leave && this.joinSent) this.send({ type: "leave_queue" });
       this.dropQueue();
     } else if (!accountPage) return;
-    this.enterMenu(true, EXPIRED_NOTE);
+    this.enterMenu(true, note);
   }
 
   private openPage(page: "menu" | "profile" | "history" | "howto" | "settings"): void {
@@ -467,6 +467,8 @@ export class ClientFlow {
       return;
     }
     if (kind === "password") this.accountForm = { busy: false, error: "", done: "Password changed" };
+    // Every token is gone: logged out like an expired login, with its own note (D5, D6).
+    else this.expired(true, kind === "delete" ? "Account deleted" : "Logged out everywhere");
   }
 
   /**

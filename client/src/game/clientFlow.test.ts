@@ -798,4 +798,36 @@ describe("account settings (plan account-settings D12)", () => {
     run(f, 0, { type: "openPage", page: "menu" }, { type: "openPage", page: "profile" });
     expect(f.view().accountForm).toEqual({ busy: false, error: "", done: "" });
   });
+  test("C5: logged out everywhere or deleted: the guest menu with its note, wherever the answer lands", () => {
+    for (const [kind, note] of [["logoutAll", "Logged out everywhere"], ["delete", "Account deleted"]] as const) {
+      const f = onProfile();
+      run(f, 0, act(kind === "delete" ? { kind, password: "oldpass12" } : { kind }));
+      expect(run(f, 0, answered(kind, { ok: true }))).toEqual([{ type: "persist", key: "auth", value: null }]);
+      expect([f.view().account, f.view().screen, f.view().note]).toEqual([null, "menu", note]);
+    }
+
+    // Pressed on Profile, then queued with the join sent: leave the queue too.
+    const queued = booted({ auth: NEO }, true);
+    run(queued, 0, { type: "openPage", page: "profile" }, act({ kind: "logoutAll" }), { type: "openPage", page: "menu" }, { type: "play", name: "" });
+    expect(queued.view().stage).toBe("queued");
+    expect(run(queued, 0, answered("logoutAll", { ok: true }))).toEqual([
+      { type: "persist", key: "auth", value: null },
+      { type: "send", msg: { type: "leave_queue" } },
+    ]);
+    expect([queued.view().stage, queued.view().note]).toEqual(["menu", "Logged out everywhere"]);
+
+    // On Settings: only the logout.
+    const settings = onProfile();
+    run(settings, 0, act({ kind: "logoutAll" }), { type: "openPage", page: "settings" });
+    run(settings, 0, answered("logoutAll", { ok: true }));
+    expect([settings.view().account, settings.view().screen]).toEqual([null, "settings"]);
+
+    // In a match: only the logout; the match goes on.
+    const playing = booted({ auth: NEO }, true);
+    run(playing, 0, { type: "openPage", page: "profile" }, act({ kind: "delete", password: "oldpass12" }), { type: "openPage", page: "menu" }, { type: "play", name: "" });
+    run(playing, 0, { type: "matchStarted", side: "white", opponentName: "trinity", rejoinToken: "rj", timeControl: "10+0" }, { type: "duelEntered" });
+    expect(playing.view().stage).toBe("inMatch");
+    expect(run(playing, 0, answered("delete", { ok: true }))).toEqual([{ type: "persist", key: "auth", value: null }]);
+    expect([playing.view().stage, playing.view().account]).toEqual(["inMatch", null]);
+  });
 });
