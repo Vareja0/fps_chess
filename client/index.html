@@ -403,6 +403,7 @@
             <button type="button" data-item="play">Play</button>
             <button type="button" data-item="profile">Profile</button>
             <button type="button" data-item="history">History</button>
+            <button type="button" data-item="leaderboard">Leaderboard</button>
             <button type="button" data-item="howto">How to play</button>
             <button type="button" data-item="settings">Settings</button>
           </nav>
@@ -514,6 +515,21 @@
               <p>In a duel: WASD moves, mouse aims, click fires, R reloads, Space jumps, Shift uses your piece's trait.</p>
               <button id="howto-back" type="button" class="m-btn">Back to play<svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></button>
             </div>
+          </section>
+        </div>
+        <div id="leaderboard" class="m-section hidden">
+          <div class="m-title">
+            <p class="m-eyebrow">A DIFFERENT KIND OF CHESS</p>
+            <h1>The best players.</h1>
+            <p class="m-sub">Ranked by rating; provisional ratings are not ranked.</p>
+          </div>
+          <section class="m-card m-page-card m-narrow">
+            <div id="lb-status" class="m-note"></div>
+            <div id="lb-head" class="lb-row lb-head hidden" aria-hidden="true"><span>#</span><span>Player</span><span>Rating</span><span>Played</span><span>Win rate</span></div>
+            <ol id="lb-list" class="lb-list"></ol>
+            <div id="lb-gap" class="lb-gap hidden" aria-hidden="true">…</div>
+            <ol id="lb-tail" class="lb-list"></ol>
+            <div id="lb-note" class="m-note"></div>
           </section>
         </div>
         <div id="history" class="m-section hidden">

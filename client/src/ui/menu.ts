@@ -8,6 +8,7 @@ import { validateName } from "../game/name";
 import { DEFAULT_SETTINGS, type Settings } from "../game/settings";
 import { chipText, TIME_CONTROLS, type Category } from "../game/timeControl";
 import type { HistoryEntry, MatchDetail } from "../net/history";
+import type { Leaderboard } from "../net/leaderboard";
 import type { Profile } from "../net/profile";
 import type { AccountSummary } from "../net/protocol";
 import { boardSvg } from "./boardSvg";
@@ -19,6 +20,8 @@ import {
   duelRows,
   elapsedText,
   historyRow,
+  leaderboardView,
+  type LeaderboardRow,
   homeTiles,
   memberSinceText,
   openMatchText,
@@ -50,7 +53,7 @@ export class Menu {
   /** The menu shell (plan menu-redesign D1b): Header, one page section, footer. */
   private root = byId("m-root");
   /** The page sections inside the shell. */
-  private sections = ["menu", "profile", "howto", "history", "settings"].map(byId);
+  private sections = ["menu", "profile", "howto", "history", "leaderboard", "settings"].map(byId);
   /** Screens drawn as overlays outside the shell: the splash and rejoining cards (plan menu-redesign D6). */
   private overlays = ["splash", "rejoining"].map(byId);
   private readyIdle = byId("ready-idle");
@@ -111,6 +114,13 @@ export class Menu {
   private loginPass = byId("login-pass") as HTMLInputElement;
   private loginError = byId("login-error");
   private historyStatus = byId("history-status");
+  /** The **Leaderboard** page (plan leaderboard D6). */
+  private lbStatus = byId("lb-status");
+  private lbHead = byId("lb-head");
+  private lbList = byId("lb-list");
+  private lbGap = byId("lb-gap");
+  private lbTail = byId("lb-tail");
+  private lbNote = byId("lb-note");
   private historyList = byId("history-list");
   /** Header Log in asked for the login field; the next render focuses it if it shows (D17). */
   private loginPending = false;
@@ -215,6 +225,7 @@ export class Menu {
       if (!last || last.profile.profile !== view.profile.profile || last.account !== view.account) this.renderProfile(view.profile.profile, view.account);
       if (!last || last.profile.graph !== view.profile.graph) this.renderGraph(view.profile.graph);
     }
+    if (!last || last.leaderboard !== view.leaderboard) this.renderLeaderboard(view.leaderboard);
     if (!last || last.accountForm !== view.accountForm || last.screen !== view.screen) this.renderAccountForm(view, last);
     if (!last || last.history !== view.history || last.historyOpen !== view.historyOpen) this.renderHistory(view.history, view.historyOpen);
     this.mmControl.textContent = view.searching;
@@ -451,6 +462,18 @@ export class Menu {
     this.acctDeleteBtn.textContent = "Delete account";
   }
 
+  /** The Leaderboard (D6): loading or its error, else the rows, the own row below them, and the lines. */
+  private renderLeaderboard(half: Half<Leaderboard>): void {
+    const ok = half.state === "ok";
+    const view = ok ? leaderboardView(half.value) : null;
+    this.lbList.replaceChildren(...(view?.rows ?? []).map(leaderboardItem));
+    this.lbTail.replaceChildren(...(view?.tail ? [leaderboardItem(view.tail)] : []));
+    this.lbHead.classList.toggle("hidden", !view || view.rows.length === 0);
+    this.lbGap.classList.toggle("hidden", !view?.tail);
+    this.lbStatus.textContent = half.state === "loading" ? "Loading…" : half.state === "error" ? half.text : view!.empty;
+    this.lbNote.textContent = view?.note ?? "";
+  }
+
   /** The History screen: its rows as buttons, the open match's duels under its row; focus stays on the row (plan history-duels D1). */
   private renderHistory(half: Half<HistoryEntry[]>, open: OpenMatch): void {
     if (half.state !== "ok") return this.renderList(half, this.historyList, this.historyStatus);
@@ -538,6 +561,15 @@ const span = (cls: string, text: string) => {
   el.textContent = text;
   return el;
 };
+
+/** One Leaderboard `<li>`: rank, name, rating, played, win rate; the own row marked. */
+function leaderboardItem(row: LeaderboardRow): HTMLElement {
+  const li = document.createElement("li");
+  li.className = row.mine ? "lb-row mine" : "lb-row";
+  if (row.mine) li.setAttribute("aria-current", "true");
+  li.append(span("rank", row.rank), span("name", row.name), span("rating", row.rating), span("played", row.played), span("win", row.winRate));
+  return li;
+}
 
 /** A History `<li>`: the row as a button and, while open, the region with its duels or their status (D1, D5). */
 function historyMatchItem(row: HistoryRow, id: string, index: number, detail: Half<MatchDetail> | null): HTMLElement {
