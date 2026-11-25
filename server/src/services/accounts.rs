@@ -63,6 +63,23 @@ pub enum CreateError {
 /// Why `AccountStore::verify_login` refused: `WrongCredentials` is one
 /// variant on purpose — unknown user and bad password are
 /// indistinguishable (401). `Unavailable` is a store failure (503).
+/// Why a password change was refused (plan account-settings D9), checked in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasswordChangeError {
+    NoAccount,
+    WrongPassword,
+    InvalidPassword,
+    Unavailable,
+}
+
+/// Why an **Account deletion** was refused (plan account-settings D9), checked in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeleteError {
+    NoAccount,
+    WrongPassword,
+    Unavailable,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoginError {
     WrongCredentials,
@@ -160,6 +177,15 @@ pub trait AccountStore: Send + Sync {
     /// Account `id`'s profile; `None` only when there is no such account
     /// (a missing progress row reads as fresh progress, D5).
     async fn profile(&self, id: Uuid) -> Result<Option<AccountProfile>, ProfileUnavailable>;
+    /// Replace account `id`'s password after verifying `current` (D3).
+    async fn change_password(
+        &self,
+        id: Uuid,
+        current: &str,
+        new: &str,
+    ) -> Result<(), PasswordChangeError>;
+    /// Delete account `id` after verifying `password` (D6); progress goes with it.
+    async fn delete(&self, id: Uuid, password: &str) -> Result<(), DeleteError>;
 }
 
 /// Default stats for a fresh account (`progress` defaults, 0001).
@@ -180,6 +206,15 @@ pub struct PgAccountStore {
 impl PgAccountStore {
     pub fn new(pool: sqlx::PgPool) -> Self {
         Self { pool }
+    }
+
+    /// Account `id`'s password hash, `None` when there is no such account.
+    async fn password_hash(&self, id: Uuid) -> Result<Option<String>, sqlx::Error> {
+        sqlx::query_scalar("SELECT password_hash FROM accounts WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await
+            .inspect_err(|e| tracing::error!(error = %e, "password hash lookup failed"))
     }
 }
 
@@ -291,6 +326,72 @@ impl AccountStore for PgAccountStore {
                 ),
             },
         ))
+    }
+
+    async fn change_password(
+        &self,
+        id: Uuid,
+        current: &str,
+        new: &str,
+    ) -> Result<(), PasswordChangeError> {
+        let Some(old) = self
+            .password_hash(id)
+            .await
+            .map_err(|_| PasswordChangeError::Unavailable)?
+        else {
+            return Err(PasswordChangeError::NoAccount);
+        };
+        if current.chars().count() > 128 || !verify_blocking(current, Some(old.clone())).await {
+            return Err(PasswordChangeError::WrongPassword);
+        }
+        check_password(new).map_err(|_| PasswordChangeError::InvalidPassword)?;
+        let hash = hash_blocking(new)
+            .await
+            .ok_or(PasswordChangeError::Unavailable)?;
+        // Only over the hash just verified: a concurrent change wins (D9).
+        let done = sqlx::query(
+            "UPDATE accounts SET password_hash = $3 WHERE id = $1 AND password_hash = $2",
+        )
+        .bind(id)
+        .bind(&old)
+        .bind(&hash)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "password update failed");
+            PasswordChangeError::Unavailable
+        })?;
+        if done.rows_affected() == 0 {
+            return Err(PasswordChangeError::WrongPassword);
+        }
+        Ok(())
+    }
+
+    async fn delete(&self, id: Uuid, password: &str) -> Result<(), DeleteError> {
+        let Some(old) = self
+            .password_hash(id)
+            .await
+            .map_err(|_| DeleteError::Unavailable)?
+        else {
+            return Err(DeleteError::NoAccount);
+        };
+        if password.chars().count() > 128 || !verify_blocking(password, Some(old.clone())).await {
+            return Err(DeleteError::WrongPassword);
+        }
+        // Progress cascades; matches keep their names (ON DELETE SET NULL).
+        let done = sqlx::query("DELETE FROM accounts WHERE id = $1 AND password_hash = $2")
+            .bind(id)
+            .bind(&old)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| {
+                tracing::error!(error = %e, "account delete failed");
+                DeleteError::Unavailable
+            })?;
+        if done.rows_affected() == 0 {
+            return Err(DeleteError::WrongPassword);
+        }
+        Ok(())
     }
 
     async fn profile(&self, id: Uuid) -> Result<Option<AccountProfile>, ProfileUnavailable> {
@@ -453,6 +554,37 @@ impl AccountStore for MemoryAccountStore {
             .find(|(account, _, _)| account.id == id)
             .map(|(_, _, profile)| profile.clone()))
     }
+
+    async fn change_password(
+        &self,
+        id: Uuid,
+        current: &str,
+        new: &str,
+    ) -> Result<(), PasswordChangeError> {
+        let mut accounts = self.accounts.lock().expect("memory accounts poisoned");
+        let Some((_, hash, _)) = accounts.values_mut().find(|(a, _, _)| a.id == id) else {
+            return Err(PasswordChangeError::NoAccount);
+        };
+        if !verify_password(current, hash) {
+            return Err(PasswordChangeError::WrongPassword);
+        }
+        check_password(new).map_err(|_| PasswordChangeError::InvalidPassword)?;
+        *hash = hash_password(new).map_err(|_| PasswordChangeError::Unavailable)?;
+        Ok(())
+    }
+
+    async fn delete(&self, id: Uuid, password: &str) -> Result<(), DeleteError> {
+        let mut accounts = self.accounts.lock().expect("memory accounts poisoned");
+        let Some((key, (_, hash, _))) = accounts.iter().find(|(_, (a, _, _))| a.id == id) else {
+            return Err(DeleteError::NoAccount);
+        };
+        if !verify_password(password, hash) {
+            return Err(DeleteError::WrongPassword);
+        }
+        let key = key.clone();
+        accounts.remove(&key);
+        Ok(())
+    }
 }
 
 /// An `AccountStore` whose every call fails, as a broken PostgreSQL would.
@@ -472,6 +604,14 @@ impl AccountStore for FailingAccountStore {
         _: &str,
     ) -> Result<(Account, AccountSummary), LoginError> {
         Err(LoginError::Unavailable)
+    }
+
+    async fn change_password(&self, _: Uuid, _: &str, _: &str) -> Result<(), PasswordChangeError> {
+        Err(PasswordChangeError::Unavailable)
+    }
+
+    async fn delete(&self, _: Uuid, _: &str) -> Result<(), DeleteError> {
+        Err(DeleteError::Unavailable)
     }
 
     async fn profile(&self, _: Uuid) -> Result<Option<AccountProfile>, ProfileUnavailable> {
@@ -562,5 +702,81 @@ mod tests {
         assert!(verify_password("correct horse", &hash));
         assert!(!verify_password("wrong", &hash));
         assert_ne!(hash_password("correct horse").unwrap(), hash);
+    }
+
+    /// A memory store with neo (password `hunter2hunter2`) and its id.
+    async fn with_neo() -> (MemoryAccountStore, Uuid) {
+        let store = MemoryAccountStore::new();
+        let (account, _) = store.create("Neo", "hunter2hunter2").await.unwrap();
+        (store, account.id)
+    }
+
+    /// A1 (plan account-settings): the new password logs in, the old one no longer.
+    #[tokio::test]
+    async fn changing_the_password() {
+        let (store, id) = with_neo().await;
+        store
+            .change_password(id, "hunter2hunter2", "newpass12")
+            .await
+            .unwrap();
+        assert_eq!(
+            store.verify_login("neo", "hunter2hunter2").await.err(),
+            Some(LoginError::WrongCredentials)
+        );
+        assert!(store.verify_login("neo", "newpass12").await.is_ok());
+        // The same password again is allowed (D3).
+        store
+            .change_password(id, "newpass12", "newpass12")
+            .await
+            .unwrap();
+    }
+
+    /// A2: wrong current first, then the new password's rule, unknown account.
+    #[tokio::test]
+    async fn a_password_change_is_refused() {
+        let (store, id) = with_neo().await;
+        let change =
+            |current: &'static str, new: &'static str| store.change_password(id, current, new);
+        assert_eq!(
+            change("wrong-pass", "newpass12").await,
+            Err(PasswordChangeError::WrongPassword)
+        );
+        assert_eq!(
+            change("hunter2hunter2", "short").await,
+            Err(PasswordChangeError::InvalidPassword)
+        );
+        assert_eq!(
+            change("wrong-pass", "short").await,
+            Err(PasswordChangeError::WrongPassword)
+        );
+        assert!(
+            store.verify_login("neo", "hunter2hunter2").await.is_ok(),
+            "unchanged"
+        );
+        assert_eq!(
+            store
+                .change_password(Uuid::from_u128(9), "hunter2hunter2", "newpass12")
+                .await,
+            Err(PasswordChangeError::NoAccount)
+        );
+    }
+
+    /// A3: a deleted account is gone and its name is free; a wrong password keeps it.
+    #[tokio::test]
+    async fn deleting_an_account() {
+        let (store, id) = with_neo().await;
+        assert_eq!(
+            store.delete(id, "wrong-pass").await,
+            Err(DeleteError::WrongPassword)
+        );
+        assert!(store.profile(id).await.unwrap().is_some());
+        assert_eq!(
+            store.delete(Uuid::from_u128(9), "hunter2hunter2").await,
+            Err(DeleteError::NoAccount)
+        );
+        store.delete(id, "hunter2hunter2").await.unwrap();
+        assert_eq!(store.profile(id).await.unwrap(), None);
+        assert!(store.verify_login("neo", "hunter2hunter2").await.is_err());
+        assert!(store.create("NEO", "otherpass1").await.is_ok());
     }
 }
