@@ -169,6 +169,55 @@ impl SessionStore for RedisSessionStore {
 }
 
 impl RedisSessionStore {
+    /// Index every existing `session:*` token under its account (plan
+    /// account-settings D4): tokens from before the index existed. Idempotent;
+    /// returns how many were indexed. Run once at startup, before serving.
+    pub async fn index_existing(&self) -> Result<usize, SessionUnavailable> {
+        let mut conn = self.conn.clone();
+        let fail = |e: redis::RedisError| {
+            tracing::error!(error = %e, "failed to index existing session tokens");
+            SessionUnavailable
+        };
+        let mut cursor: u64 = 0;
+        let mut indexed = 0;
+        loop {
+            let (next, keys): (u64, Vec<String>) = redis::cmd("SCAN")
+                .arg(cursor)
+                .arg("MATCH")
+                .arg("session:*")
+                .arg("COUNT")
+                .arg(100)
+                .query_async(&mut conn)
+                .await
+                .map_err(fail)?;
+            for k in keys {
+                let Some(token) = k.strip_prefix("session:") else {
+                    continue;
+                };
+                let value: Option<String> = conn.get(&k).await.map_err(fail)?;
+                let Some(payload) =
+                    value.and_then(|v| serde_json::from_str::<SessionPayload>(&v).ok())
+                else {
+                    continue;
+                };
+                let set = set_key(payload.account_id);
+                let result: redis::RedisResult<()> = redis::pipe()
+                    .sadd(&set, token)
+                    .ignore()
+                    .expire(&set, SESSION_TTL.as_secs() as i64)
+                    .ignore()
+                    .query_async(&mut conn)
+                    .await;
+                result.map_err(fail)?;
+                indexed += 1;
+            }
+            if next == 0 {
+                return Ok(indexed);
+            }
+            cursor = next;
+        }
+    }
+
     /// The account's tokens whose `session:` key still exists; the gone ones
     /// are removed from the set (D4).
     async fn live_members(&self, account: Uuid) -> Result<Vec<String>, SessionUnavailable> {

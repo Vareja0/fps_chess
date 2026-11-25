@@ -36,6 +36,19 @@ async fn main() -> anyhow::Result<()> {
 
     let config = Config::from_env()?;
     let storage = storage::Storage::connect(&config).await?;
+    // Tokens from before the per-account index (plan account-settings D4),
+    // indexed before any request is served; a failure is logged, not fatal.
+    let sessions = match storage.redis.clone() {
+        Some(conn) => {
+            let store = services::session_tokens::RedisSessionStore::new(conn);
+            match store.index_existing().await {
+                Ok(n) => tracing::info!(indexed = n, "session tokens indexed"),
+                Err(_) => tracing::warn!("session tokens only partly indexed"),
+            }
+            Some(Arc::new(store) as Arc<dyn services::session_tokens::SessionStore>)
+        }
+        None => None,
+    };
     let state = Arc::new(AppState {
         matchmaker: Matchmaker::new(storage.clone()),
         accounts: storage.db.clone().map(|pool| {
@@ -46,10 +59,7 @@ async fn main() -> anyhow::Result<()> {
             Arc::new(services::history::PgMatchHistoryStore::new(pool))
                 as Arc<dyn services::history::MatchHistoryStore>
         }),
-        sessions: storage.redis.clone().map(|conn| {
-            Arc::new(services::session_tokens::RedisSessionStore::new(conn))
-                as Arc<dyn services::session_tokens::SessionStore>
-        }),
+        sessions,
         storage,
     });
 
