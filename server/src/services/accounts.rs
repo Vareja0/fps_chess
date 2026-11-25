@@ -8,7 +8,10 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use shared::protocol::AccountSummary;
 
-use crate::services::progress::{provisional_now, Stored};
+use crate::services::{
+    leaderboard::Standing,
+    progress::{provisional_now, Stored},
+};
 use uuid::Uuid;
 
 /// A registered player.
@@ -186,6 +189,9 @@ pub trait AccountStore: Send + Sync {
     ) -> Result<(), PasswordChangeError>;
     /// Delete account `id` after verifying `password` (D6); progress goes with it.
     async fn delete(&self, id: Uuid, password: &str) -> Result<(), DeleteError>;
+    /// Every account that may be ranked (plan leaderboard D7): a superset of
+    /// the established ones, for `leaderboard::rank`.
+    async fn standings(&self) -> Result<Vec<Standing>, ProfileUnavailable>;
 }
 
 /// Default stats for a fresh account (`progress` defaults, 0001).
@@ -394,6 +400,46 @@ impl AccountStore for PgAccountStore {
         Ok(())
     }
 
+    async fn standings(&self) -> Result<Vec<Standing>, ProfileUnavailable> {
+        // Aging only widens the deviation, so the stored one at or under the
+        // threshold is a superset of the established accounts (D7). A
+        // deliberate full scan: cache the ranking if it ever matters.
+        #[allow(clippy::type_complexity)]
+        let rows: Vec<(Uuid, String, i32, i32, i32, f64, f64, Option<DateTime<Utc>>)> =
+            sqlx::query_as(
+                "SELECT a.id, a.username, p.rating, p.matches_played, p.matches_won, \
+             p.rating_deviation, p.volatility, p.last_rated_at \
+             FROM accounts a JOIN progress p ON p.account_id = a.id \
+             WHERE p.rating_deviation <= $1",
+            )
+            .bind(crate::services::rating::PROVISIONAL_ABOVE)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| {
+                tracing::error!(error = %e, "leaderboard read failed");
+                ProfileUnavailable
+            })?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(id, username, rating, played, won, deviation, volatility, last_rated_at)| {
+                    Standing {
+                        account_id: id,
+                        username,
+                        matches_played: played.max(0) as u32,
+                        matches_won: won.max(0) as u32,
+                        stored: Stored {
+                            rating,
+                            deviation,
+                            volatility,
+                            last_rated_at,
+                        },
+                    }
+                },
+            )
+            .collect())
+    }
+
     async fn profile(&self, id: Uuid) -> Result<Option<AccountProfile>, ProfileUnavailable> {
         let row: Option<ProfileRow> = sqlx::query_as(
             "SELECT a.username, a.created_at, \
@@ -573,6 +619,26 @@ impl AccountStore for MemoryAccountStore {
         Ok(())
     }
 
+    async fn standings(&self) -> Result<Vec<Standing>, ProfileUnavailable> {
+        let accounts = self.accounts.lock().expect("memory accounts poisoned");
+        Ok(accounts
+            .values()
+            .map(|(account, _, p)| Standing {
+                account_id: account.id,
+                username: p.username.clone(),
+                matches_played: p.matches_played,
+                matches_won: p.matches_won,
+                // Memory keeps only the provisional flag: a deviation either side of it (D9).
+                stored: Stored {
+                    rating: p.rating,
+                    deviation: if p.provisional { 350.0 } else { 50.0 },
+                    volatility: crate::services::rating::FRESH.volatility,
+                    last_rated_at: None,
+                },
+            })
+            .collect())
+    }
+
     async fn delete(&self, id: Uuid, password: &str) -> Result<(), DeleteError> {
         let mut accounts = self.accounts.lock().expect("memory accounts poisoned");
         let Some((key, (_, hash, _))) = accounts.iter().find(|(_, (a, _, _))| a.id == id) else {
@@ -608,6 +674,10 @@ impl AccountStore for FailingAccountStore {
 
     async fn change_password(&self, _: Uuid, _: &str, _: &str) -> Result<(), PasswordChangeError> {
         Err(PasswordChangeError::Unavailable)
+    }
+
+    async fn standings(&self) -> Result<Vec<Standing>, ProfileUnavailable> {
+        Err(ProfileUnavailable)
     }
 
     async fn delete(&self, _: Uuid, _: &str) -> Result<(), DeleteError> {

@@ -13,7 +13,7 @@ const MAX_ITERATIONS: usize = 100;
 /// The widest a **Rating deviation** gets (fresh, guests, long inactivity).
 pub const MAX_DEVIATION: f64 = 350.0;
 /// Above this the rating is a **Provisional rating** (D6).
-const PROVISIONAL_ABOVE: f64 = 110.0;
+pub const PROVISIONAL_ABOVE: f64 = 110.0;
 
 /// An account's (or a guest's) rating, **Rating deviation** and volatility.
 #[derive(Debug, Clone, Copy, PartialEq)]
