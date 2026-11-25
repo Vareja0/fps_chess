@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ClientFlow, type Command, type FlowEvent, type Stored } from "./clientFlow";
+import { ClientFlow, type AccountAction, type Command, type FlowEvent, type Stored } from "./clientFlow";
 import type { Auth } from "../net/auth";
 
 // Plan client-flow: every behaviour through dispatch / view.
@@ -723,5 +723,31 @@ describe("duel detail on History (plan history-duels D4a, D8)", () => {
     expect(f.view().historyOpen).toEqual({ id: "m1", detail: { state: "loading" } });
     run(f, 0, { type: "answered", request: req, result: { ok: true, detail: detail("m1") } });
     expect(f.view().historyOpen).toEqual({ id: "m1", detail: { state: "ok", value: detail("m1") } });
+  });
+});
+
+describe("account settings (plan account-settings D12)", () => {
+  /** Logged in on the Profile page. */
+  function onProfile(): ClientFlow {
+    const f = booted({ auth: NEO });
+    run(f, 0, { type: "openPage", page: "profile" });
+    return f;
+  }
+  const act = (action: AccountAction): FlowEvent => ({ type: "accountAction", action });
+  const accountCommands = (cmds: Command[]) => cmds.filter((c) => c.type === "account");
+
+  test("C3: checks before sending", () => {
+    const cases: [AccountAction, string][] = [
+      [{ kind: "password", current: "", next: "newpass12", repeat: "newpass12" }, "Enter your password"],
+      [{ kind: "delete", password: "" }, "Enter your password"],
+      [{ kind: "password", current: "oldpass12", next: "newpass12", repeat: "newpass13" }, "Passwords don't match"],
+      [{ kind: "password", current: "oldpass12", next: "newpass", repeat: "newpass" }, "Password must be 8-128 characters"],
+      [{ kind: "password", current: "oldpass12", next: "x".repeat(129), repeat: "x".repeat(129) }, "Password must be 8-128 characters"],
+    ];
+    for (const [action, error] of cases) {
+      const f = onProfile();
+      expect(accountCommands(run(f, 0, act(action))), JSON.stringify(action)).toEqual([]);
+      expect(f.view().accountForm).toEqual({ busy: false, error, done: "" });
+    }
   });
 });

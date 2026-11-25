@@ -32,6 +32,29 @@ export type FetchRequest =
   /** One History match's duels (plan history-duels D4). */
   | { page: "history"; half: "detail"; what: "detail"; id: string; token: string; seq: number };
 
+/** An account settings action from the Profile page (plan account-settings D12). */
+export type AccountAction =
+  | { kind: "password"; current: string; next: string; repeat: string }
+  | { kind: "logoutAll" }
+  | { kind: "delete"; password: string };
+
+/** The Profile page's account settings form: in flight, its error, or what it did (D12). */
+export interface AccountForm {
+  busy: boolean;
+  error: string;
+  done: string;
+}
+
+/** Why `action` is not sent, or null (D12): an empty password, then the new one's checks (D3). */
+export function accountActionError(action: AccountAction): string | null {
+  if (action.kind === "logoutAll") return null;
+  if ((action.kind === "password" ? action.current : action.password) === "") return "Enter your password";
+  if (action.kind === "delete") return null;
+  if (action.next !== action.repeat) return "Passwords don't match";
+  const length = [...action.next].length;
+  return length < 8 || length > 128 ? "Password must be 8-128 characters" : null;
+}
+
 /** The History match shown open and its detail (plan history-duels D8). */
 export type OpenMatch = { id: string; detail: Half<MatchDetail> } | null;
 
@@ -47,6 +70,7 @@ export interface FlowView {
   profile: { profile: Half<Profile>; graph: Half<HistoryEntry[]> };
   history: Half<HistoryEntry[]>;
   historyOpen: OpenMatch;
+  accountForm: AccountForm;
   queuedAt: number | null;
   searching: string;
   splash: string;
@@ -66,6 +90,7 @@ export type FlowEvent =
   | { type: "openPage"; page: "menu" | "profile" | "history" | "howto" | "settings" }
   | { type: "answered"; request: FetchRequest; result: HistoryResult | ProfileResult | MatchDetailResult }
   | { type: "toggleMatch"; id: string }
+  | { type: "accountAction"; action: AccountAction }
   | { type: "playAgain" }
   | { type: "mainMenu" }
   | { type: "socketOpen" }
@@ -95,6 +120,7 @@ export type Command =
   | { type: "endMatch" };
 
 const LOADING = { state: "loading" } as const;
+const IDLE_FORM: AccountForm = { busy: false, error: "", done: "" };
 
 export class ClientFlow {
   private stage: Stage = "menu";
@@ -124,6 +150,7 @@ export class ClientFlow {
   private openId: string | null = null;
   private openError: Half<MatchDetail> | null = null;
   private historyOpen: OpenMatch = null;
+  private accountForm: AccountForm = IDLE_FORM;
   private out: Command[] = [];
 
   constructor(stored: Stored, suggestName: () => string = () => `player-${Math.floor(Math.random() * 1000)}`) {
@@ -208,6 +235,9 @@ export class ClientFlow {
       case "toggleMatch":
         this.toggleMatch(event.id);
         break;
+      case "accountAction":
+        this.accountAction(event.action);
+        break;
       case "matchStarted":
         // From the menu too: a Cancel racing the pairing loses, the join was accepted (code review).
         if (this.stage === "queued" || this.stage === "rejoining" || this.stage === "menu") this.matchStarted(event, now);
@@ -259,6 +289,7 @@ export class ClientFlow {
       profile: this.profile,
       history: this.history,
       historyOpen: this.historyOpen,
+      accountForm: this.accountForm,
       queuedAt: this.stage === "queued" ? this.queuedAt : null,
       searching: timeControlLabel(this.timeControl),
       splash: this.splash,
@@ -406,6 +437,12 @@ export class ClientFlow {
         break;
     }
     if (result.ok && (request.half === "stats" || request.half === "profile")) this.cacheProfile(profile());
+  }
+
+  /** An account settings action (D12): checked here, else sent. */
+  private accountAction(action: AccountAction): void {
+    const error = accountActionError(action);
+    if (error !== null) this.accountForm = { busy: false, error, done: "" };
   }
 
   /**
