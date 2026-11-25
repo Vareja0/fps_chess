@@ -140,3 +140,18 @@ export function pressedAction(code: string, keys: Readonly<KeyBindings>): "jump"
   for (const action of ["jump", "trait", "reload"] as const) if (keys[action] === code) return action;
   return null;
 }
+
+const ACTION_NAMES: Record<Action, string> = {
+  forward: "Move forward",
+  back: "Move back",
+  left: "Move left",
+  right: "Move right",
+  jump: "Jump",
+  trait: "Trait",
+  reload: "Reload",
+};
+
+/** An action's name in the Controls list (D9). */
+export function actionName(action: Action): string {
+  return ACTION_NAMES[action];
+}

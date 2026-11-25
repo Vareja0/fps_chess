@@ -316,6 +316,13 @@
       .m-howto-rules h2 { font-size: 16px; }
       .m-howto-rules .m-btn { margin-top: 20px; display: inline-flex; align-items: center; gap: 10px; }
       .m-settings { margin-top: 28px; display: flex; flex-direction: column; gap: 24px; }
+      /* Controls (plan key-bindings D4): one row per duel action, its key on a button. */
+      .m-controls { display: flex; flex-direction: column; gap: 8px; }
+      .m-controls-head { display: flex; justify-content: space-between; align-items: center; }
+      .m-controls-list { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; font: 600 14px var(--m-font); }
+      .m-controls-list button { min-width: 120px; min-height: 40px; padding: 0 12px; border: 1px solid var(--m-line); border-radius: 8px; background: var(--m-card-2); color: var(--m-text); font: 800 14px var(--m-font); }
+      .m-controls-list button[aria-pressed="true"] { border-color: var(--m-accent); color: var(--m-accent); }
+      .m-controls .m-note { text-align: left; }
       .m-range { display: flex; flex-direction: column; gap: 4px; font: 700 14px var(--m-font); }
       .m-range .row { display: flex; justify-content: space-between; }
       .m-range .val { color: var(--gold); }
@@ -620,6 +627,11 @@
               <label class="m-range" for="set-vol"><span class="row">Volume<span id="set-vol-val" class="val"></span></span>
                 <input id="set-vol" type="range" min="0" max="100" step="1" />
               </label>
+              <div class="m-controls" role="group" aria-labelledby="set-controls-label">
+                <div class="m-controls-head"><span class="m-themes-label" id="set-controls-label">Controls</span><button id="controls-reset" type="button" class="m-link">Reset controls</button></div>
+                <div id="set-controls" class="m-controls-list"></div>
+                <div id="controls-note" class="m-note" role="status"></div>
+              </div>
               <div class="m-settings-foot">
                 <button id="settings-restore" type="button" class="m-link">Restore defaults</button>
                 <button id="settings-back" type="button" class="m-btn">Done</button>

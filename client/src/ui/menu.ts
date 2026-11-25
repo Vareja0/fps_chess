@@ -6,7 +6,7 @@
 import type { FlowEvent, FlowView, Half, OpenMatch, Screen } from "../game/clientFlow";
 import { validateName } from "../game/name";
 import { DEFAULT_SETTINGS, defaultSettings, type Settings } from "../game/settings";
-import { DEFAULT_KEYS, type KeyBindings } from "../game/keyBindings";
+import { ACTIONS, DEFAULT_KEYS, actionName, armKey, keyLabel, type Action, type KeyBindings } from "../game/keyBindings";
 import { chipText, TIME_CONTROLS, type Category } from "../game/timeControl";
 import type { HistoryEntry, MatchDetail } from "../net/history";
 import type { Leaderboard } from "../net/leaderboard";
@@ -131,6 +131,12 @@ export class Menu {
   private theme: ThemeId = DEFAULT_THEME_ID;
   /** The **Key binding**s shown and kept with the other settings (plan key-bindings D4, D6). */
   private bindings: KeyBindings = { ...DEFAULT_KEYS };
+  /** The player's keyboard layout, once the browser reports it (plan key-bindings D3). */
+  private layout: ReadonlyMap<string, string> | undefined;
+  private controlButtons = new Map<Action, HTMLButtonElement>();
+  private controlsNote = byId("controls-note");
+  /** The action whose button waits for a key, and how to stop waiting (D4). */
+  private armed: { action: Action; stop: () => void } | null = null;
   /** The view last rendered: parts that did not change are not rewritten (D20). */
   private last: FlowView | null = null;
 
@@ -192,10 +198,16 @@ export class Menu {
     byId("settings-back").addEventListener("click", go("menu"));
     // Restore defaults: setting inputs from code fires no input event, so apply it here (D7).
     byId("settings-restore").addEventListener("click", () => {
+      this.disarm();
       this.fillSettings(DEFAULT_SETTINGS);
       h.onSettings(defaultSettings());
     });
     this.buildThemes();
+    this.buildControls();
+    byId("controls-reset").addEventListener("click", () => {
+      this.disarm();
+      this.setBindings({ ...DEFAULT_KEYS }, "");
+    });
     for (const input of [this.sens, this.fov, this.invert, this.vol]) {
       input.addEventListener("input", () => {
         this.updateSettingLabels();
@@ -236,6 +248,7 @@ export class Menu {
     if (view.queuedAt !== null && last?.queuedAt !== view.queuedAt) this.mmTime.textContent = elapsedText(0);
     this.splashText.textContent = view.splash;
     if (view.screen === "settings" && last?.screen !== "settings") this.fillSettings(this.h.onSettingsOpen());
+    if (view.screen !== "settings") this.disarm();
     if (!last || last.screen !== view.screen) this.showOnly(view.screen, last?.screen ?? null);
     const was = last ? header(last.screen, last.account) : null;
     const now = header(view.screen, view.account);
@@ -375,6 +388,101 @@ export class Menu {
     this.volVal.textContent = `${this.vol.value}%`;
   }
 
+  /** One row per duel action: its name and a button showing its key (plan key-bindings D4). */
+  private buildControls(): void {
+    const list = byId("set-controls");
+    for (const action of ACTIONS) {
+      const name = document.createElement("span");
+      name.textContent = actionName(action);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute("aria-pressed", "false");
+      button.addEventListener("click", () => (this.armed?.action === action ? this.disarm() : this.arm(action)));
+      this.controlButtons.set(action, button);
+      list.append(name, button);
+    }
+    this.drawControls();
+  }
+
+  /** The buttons as the bindings and the armed state say. */
+  private drawControls(): void {
+    for (const [action, button] of this.controlButtons) {
+      const armed = this.armed?.action === action;
+      button.textContent = armed ? "Press a key…" : keyLabel(this.bindings[action], this.layout);
+      button.setAttribute("aria-pressed", String(armed));
+      button.setAttribute("aria-label", `${actionName(action)}: ${button.textContent}`);
+      button.disabled = this.armed !== null && !armed;
+    }
+  }
+
+  /**
+   * Wait for `action`'s key (D4): while armed, a capture-phase listener takes
+   * the next key press (and its key-up) before the duel controls or any other
+   * handler; a click elsewhere or the window losing focus cancels.
+   */
+  private arm(action: Action): void {
+    this.disarm();
+    this.controlsNote.textContent = "";
+    let swallow: string | null = null;
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.repeat) return;
+      swallow = e.code;
+      const result = armKey(this.bindings, action, e.code);
+      if (result.kind === "refused") {
+        this.controlsNote.textContent = "That key can't be used";
+        return;
+      }
+      this.disarm();
+      if (result.kind === "cancelled") return;
+      this.setBindings(result.keys, result.kind === "swapped" ? `Swapped with ${actionName(result.with)}` : "");
+    };
+    // The key-up of the key just taken: never a click on the focused button, never seen by the game.
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code !== swallow) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      swallow = null;
+      if (this.armed === null) removeEventListener("keyup", onKeyUp, true);
+    };
+    const onPointer = (e: Event) => {
+      if (e.target !== this.controlButtons.get(action)) this.disarm();
+    };
+    const onBlur = () => this.disarm();
+    addEventListener("keydown", onKeyDown, true);
+    addEventListener("keyup", onKeyUp, true);
+    addEventListener("pointerdown", onPointer, true);
+    addEventListener("blur", onBlur);
+    this.armed = {
+      action,
+      stop: () => {
+        removeEventListener("keydown", onKeyDown, true);
+        removeEventListener("pointerdown", onPointer, true);
+        removeEventListener("blur", onBlur);
+        // The key-up listener stays until it has swallowed the key it took.
+        if (swallow === null) removeEventListener("keyup", onKeyUp, true);
+      },
+    };
+    this.drawControls();
+  }
+
+  private disarm(): void {
+    if (this.armed === null) return;
+    const { stop } = this.armed;
+    this.armed = null;
+    stop();
+    this.drawControls();
+  }
+
+  /** New bindings: shown, noted, applied and saved with the other settings (D4, D7). */
+  private setBindings(bindings: KeyBindings, note: string): void {
+    this.bindings = bindings;
+    this.controlsNote.textContent = note;
+    this.drawControls();
+    this.h.onSettings(this.readSettings());
+  }
+
   /** The settings form with the player's current values (D5). */
   private fillSettings(current: Settings): void {
     this.sens.value = String(current.sensitivity);
@@ -383,6 +491,7 @@ export class Menu {
     this.vol.value = String(current.volume);
     this.showTheme(current.theme);
     this.bindings = { ...current.bindings };
+    this.drawControls();
     this.updateSettingLabels();
   }
 

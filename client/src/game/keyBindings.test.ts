@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ACTIONS, DEFAULT_KEYS, armKey, heldInput, isRefused, keyLabel, loadKeys, pressedAction, rebind, sameKeys, traitChipLabel } from "./keyBindings";
+import { ACTIONS, DEFAULT_KEYS, actionName, armKey, heldInput, isRefused, keyLabel, loadKeys, pressedAction, rebind, sameKeys, traitChipLabel } from "./keyBindings";
 
 const defaults = { forward: "KeyW", back: "KeyS", left: "KeyA", right: "KeyD", jump: "Space", trait: "ShiftLeft", reload: "KeyR" };
 
@@ -7,6 +7,7 @@ describe("key bindings: defaults, refused, load (plan key-bindings K1-K3, K8)", 
   test("K1: the actions and their default keys", () => {
     expect(ACTIONS).toEqual(["forward", "back", "left", "right", "jump", "trait", "reload"]);
     expect(DEFAULT_KEYS).toEqual(defaults);
+    expect(ACTIONS.map(actionName)).toEqual(["Move forward", "Move back", "Move left", "Move right", "Jump", "Trait", "Reload"]);
   });
 
   test("K2: each stored action on its own; a duplicate resets all", () => {
