@@ -40,6 +40,11 @@ fn key(token: &str) -> String {
     format!("session:{token}")
 }
 
+/// The set of an account's tokens (plan account-settings D4).
+fn set_key(account: Uuid) -> String {
+    format!("account_sessions:{account}")
+}
+
 /// The session store could not save a token (Redis error, D1: a 500).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionUnavailable;
@@ -55,6 +60,10 @@ pub trait SessionStore: Send + Sync {
     async fn account_for_token(&self, token: &str) -> Option<SessionPayload>;
     /// Invalidate a token (logout); a missing token is a no-op.
     async fn delete(&self, token: &str);
+    /// **Log out everywhere** (plan account-settings D5): every token of the account.
+    async fn delete_all(&self, account: Uuid) -> Result<(), SessionUnavailable>;
+    /// Every token of the account but `keep` (a password change, D3).
+    async fn delete_others(&self, account: Uuid, keep: &str) -> Result<(), SessionUnavailable>;
 }
 
 pub struct RedisSessionStore {
@@ -76,12 +85,25 @@ impl SessionStore for RedisSessionStore {
             SessionUnavailable
         })?;
         let mut conn = self.conn.clone();
-        let result: redis::RedisResult<()> =
-            conn.set_ex(key(&token), json, SESSION_TTL.as_secs()).await;
+        let set = set_key(payload.account_id);
+        // The token and its index entry together or not at all (D4): a token
+        // missing from its set would survive log-out-everywhere.
+        let result: redis::RedisResult<()> = redis::pipe()
+            .atomic()
+            .set_ex(key(&token), json, SESSION_TTL.as_secs())
+            .ignore()
+            .sadd(&set, &token)
+            .ignore()
+            .expire(&set, SESSION_TTL.as_secs() as i64)
+            .ignore()
+            .query_async(&mut conn)
+            .await;
         result.map_err(|e| {
             tracing::error!(error = %e, "failed to store session token");
             SessionUnavailable
         })?;
+        // Keep the set to live tokens; a failure only leaves stale members.
+        let _ = self.live_members(payload.account_id).await;
         Ok(token)
     }
 
@@ -92,12 +114,84 @@ impl SessionStore for RedisSessionStore {
         // Sliding TTL: using the token renews it (D8). A failed refresh is
         // not fatal — the session just may expire sooner.
         let _: redis::RedisResult<()> = conn.expire(key(token), SESSION_TTL.as_secs() as i64).await;
+        // The set lives as long as its newest use, so a used token never outlives it (D4).
+        let payload: SessionPayload = payload;
+        let _: redis::RedisResult<()> = conn
+            .expire(set_key(payload.account_id), SESSION_TTL.as_secs() as i64)
+            .await;
         Some(payload)
     }
 
     async fn delete(&self, token: &str) {
         let mut conn = self.conn.clone();
+        // GET → SREM → DEL (D4); a missing payload means nothing to unindex.
+        let value: Option<String> = conn.get(key(token)).await.ok().flatten();
+        if let Some(payload) = value.and_then(|v| serde_json::from_str::<SessionPayload>(&v).ok()) {
+            let _: redis::RedisResult<()> = conn.srem(set_key(payload.account_id), token).await;
+        }
         let _: redis::RedisResult<()> = conn.del(key(token)).await;
+    }
+
+    async fn delete_all(&self, account: Uuid) -> Result<(), SessionUnavailable> {
+        let members = self.live_members(account).await?;
+        let mut conn = self.conn.clone();
+        let mut pipe = redis::pipe();
+        for token in &members {
+            pipe.del(key(token)).ignore();
+        }
+        // The set key last (D4).
+        pipe.del(set_key(account)).ignore();
+        let result: redis::RedisResult<()> = pipe.query_async(&mut conn).await;
+        result.map_err(|e| {
+            tracing::error!(error = %e, "failed to revoke session tokens");
+            SessionUnavailable
+        })
+    }
+
+    async fn delete_others(&self, account: Uuid, keep: &str) -> Result<(), SessionUnavailable> {
+        let members = self.live_members(account).await?;
+        let others: Vec<&String> = members.iter().filter(|t| *t != keep).collect();
+        if others.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.conn.clone();
+        let mut pipe = redis::pipe();
+        for token in &others {
+            pipe.del(key(token)).ignore();
+            pipe.srem(set_key(account), *token).ignore();
+        }
+        let result: redis::RedisResult<()> = pipe.query_async(&mut conn).await;
+        result.map_err(|e| {
+            tracing::error!(error = %e, "failed to revoke session tokens");
+            SessionUnavailable
+        })
+    }
+}
+
+impl RedisSessionStore {
+    /// The account's tokens whose `session:` key still exists; the gone ones
+    /// are removed from the set (D4).
+    async fn live_members(&self, account: Uuid) -> Result<Vec<String>, SessionUnavailable> {
+        let mut conn = self.conn.clone();
+        let fail = |e: redis::RedisError| {
+            tracing::error!(error = %e, "failed to read an account's session tokens");
+            SessionUnavailable
+        };
+        let members: Vec<String> = conn.smembers(set_key(account)).await.map_err(fail)?;
+        if members.is_empty() {
+            return Ok(members);
+        }
+        let mut pipe = redis::pipe();
+        for token in &members {
+            pipe.exists(key(token));
+        }
+        let alive: Vec<bool> = pipe.query_async(&mut conn).await.map_err(fail)?;
+        let (live, gone): (Vec<_>, Vec<_>) = members.into_iter().zip(alive).partition(|(_, a)| *a);
+        if !gone.is_empty() {
+            let gone: Vec<String> = gone.into_iter().map(|(t, _)| t).collect();
+            let _: redis::RedisResult<()> = conn.srem(set_key(account), gone).await;
+        }
+        Ok(live.into_iter().map(|(t, _)| t).collect())
     }
 }
 
@@ -105,6 +199,8 @@ impl SessionStore for RedisSessionStore {
 #[cfg(test)]
 pub struct MemorySessionStore {
     sessions: std::sync::Mutex<std::collections::HashMap<String, SessionPayload>>,
+    /// Makes `delete_all` / `delete_others` fail (plan account-settings E5).
+    pub fail_revocation: std::sync::atomic::AtomicBool,
 }
 
 #[cfg(test)]
@@ -112,6 +208,7 @@ impl MemorySessionStore {
     pub fn new() -> Self {
         Self {
             sessions: std::sync::Mutex::new(std::collections::HashMap::new()),
+            fail_revocation: std::sync::atomic::AtomicBool::new(false),
         }
     }
 }
@@ -141,6 +238,32 @@ impl SessionStore for MemorySessionStore {
             .lock()
             .expect("memory sessions poisoned")
             .remove(token);
+    }
+
+    async fn delete_all(&self, account: Uuid) -> Result<(), SessionUnavailable> {
+        self.revoke(account, None)
+    }
+
+    async fn delete_others(&self, account: Uuid, keep: &str) -> Result<(), SessionUnavailable> {
+        self.revoke(account, Some(keep))
+    }
+}
+
+#[cfg(test)]
+impl MemorySessionStore {
+    /// The account's tokens but `keep` removed (the payload's account is the index).
+    fn revoke(&self, account: Uuid, keep: Option<&str>) -> Result<(), SessionUnavailable> {
+        if self
+            .fail_revocation
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return Err(SessionUnavailable);
+        }
+        self.sessions
+            .lock()
+            .expect("memory sessions poisoned")
+            .retain(|token, p| p.account_id != account || Some(token.as_str()) == keep);
+        Ok(())
     }
 }
 
@@ -180,5 +303,61 @@ mod tests {
         assert_eq!(store.account_for_token(&token).await, Some(payload.clone()));
         store.delete(&token).await;
         assert_eq!(store.account_for_token(&token).await, None);
+    }
+
+    fn payload_for(account: uuid::Uuid) -> SessionPayload {
+        SessionPayload {
+            account_id: account,
+            username: "neo".into(),
+            summary: shared::protocol::AccountSummary {
+                username: "neo".into(),
+                matches_played: 0,
+                matches_won: 0,
+                rating: 1200,
+                provisional: true,
+            },
+        }
+    }
+
+    /// Two tokens for A, one for B (plan account-settings S1–S4).
+    async fn three_tokens() -> (MemorySessionStore, uuid::Uuid, [String; 3]) {
+        let store = MemorySessionStore::new();
+        let (a, b) = (uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(2));
+        let a1 = store.create(&payload_for(a)).await.unwrap();
+        let a2 = store.create(&payload_for(a)).await.unwrap();
+        let b1 = store.create(&payload_for(b)).await.unwrap();
+        (store, a, [a1, a2, b1])
+    }
+
+    /// S1: logging out everywhere revokes only that account's tokens.
+    #[tokio::test]
+    async fn delete_all_revokes_one_accounts_tokens() {
+        let (store, a, [a1, a2, b1]) = three_tokens().await;
+        store.delete_all(a).await.unwrap();
+        assert_eq!(store.account_for_token(&a1).await, None);
+        assert_eq!(store.account_for_token(&a2).await, None);
+        assert!(store.account_for_token(&b1).await.is_some());
+    }
+
+    /// S2: every other token goes; the kept one stays valid and is still revocable.
+    #[tokio::test]
+    async fn delete_others_keeps_the_callers_token() {
+        let (store, a, [a1, a2, b1]) = three_tokens().await;
+        store.delete_others(a, &a1).await.unwrap();
+        assert!(store.account_for_token(&a1).await.is_some());
+        assert_eq!(store.account_for_token(&a2).await, None);
+        assert!(store.account_for_token(&b1).await.is_some());
+        store.delete_all(a).await.unwrap();
+        assert_eq!(store.account_for_token(&a1).await, None);
+    }
+
+    /// S3, S4: a logged-out token is already gone; an account with none is fine.
+    #[tokio::test]
+    async fn delete_all_after_a_logout_and_with_no_tokens() {
+        let (store, a, [a1, a2, _]) = three_tokens().await;
+        store.delete(&a1).await;
+        store.delete_all(a).await.unwrap();
+        assert_eq!(store.account_for_token(&a2).await, None);
+        store.delete_all(uuid::Uuid::from_u128(9)).await.unwrap();
     }
 }

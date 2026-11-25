@@ -218,6 +218,19 @@ mod tests {
             None
         }
         async fn delete(&self, _: &str) {}
+        async fn delete_all(
+            &self,
+            _: uuid::Uuid,
+        ) -> Result<(), crate::services::session_tokens::SessionUnavailable> {
+            Err(crate::services::session_tokens::SessionUnavailable)
+        }
+        async fn delete_others(
+            &self,
+            _: uuid::Uuid,
+            _: &str,
+        ) -> Result<(), crate::services::session_tokens::SessionUnavailable> {
+            Err(crate::services::session_tokens::SessionUnavailable)
+        }
     }
 
     /// A token that was never stored is never handed out (review B1): 500.
