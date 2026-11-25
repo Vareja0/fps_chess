@@ -3,6 +3,7 @@
 // their late answers, the rejoin retries and the stored choices. Pure: time
 // comes in as `now`, everything it wants done goes out as commands; the
 // adapter (`main.ts`) owns the socket, fetch, timers, storage and DOM.
+import type { AccountActionResult } from "../net/account";
 import type { Auth, AuthResult } from "../net/auth";
 import type { HistoryEntry, HistoryResult, MatchDetail, MatchDetailResult } from "../net/history";
 import type { Profile, ProfileResult } from "../net/profile";
@@ -91,6 +92,7 @@ export type FlowEvent =
   | { type: "answered"; request: FetchRequest; result: HistoryResult | ProfileResult | MatchDetailResult }
   | { type: "toggleMatch"; id: string }
   | { type: "accountAction"; action: AccountAction }
+  | { type: "accountAnswered"; token: string; kind: AccountAction["kind"]; result: AccountActionResult }
   | { type: "playAgain" }
   | { type: "mainMenu" }
   | { type: "socketOpen" }
@@ -112,6 +114,7 @@ export type Command =
   | { type: "startTimer"; id: TimerId; at: number }
   | { type: "cancelTimer"; id: TimerId }
   | { type: "fetch"; request: FetchRequest }
+  | { type: "account"; token: string; action: AccountAction }
   | { type: "authenticate"; kind: "login" | "signup"; username: string; password: string }
   | { type: "logoutRequest"; token: string }
   | { type: "matchInfo"; name: string; control: string }
@@ -237,6 +240,9 @@ export class ClientFlow {
         break;
       case "accountAction":
         this.accountAction(event.action);
+        break;
+      case "accountAnswered":
+        this.accountAnswered(event.token, event.kind, event.result);
         break;
       case "matchStarted":
         // From the menu too: a Cancel racing the pairing loses, the join was accepted (code review).
@@ -395,6 +401,7 @@ export class ClientFlow {
       this.fetch({ page, half: "list", what: "history", token, seq });
     } else {
       this.profile = { profile: LOADING, graph: LOADING };
+      this.accountForm = IDLE_FORM;
       this.fetch({ page, half: "profile", what: "profile", token, seq });
       this.fetch({ page, half: "graph", what: "history", limit: 50, token, seq });
     }
@@ -441,8 +448,25 @@ export class ClientFlow {
 
   /** An account settings action (D12): checked here, else sent. */
   private accountAction(action: AccountAction): void {
+    if (!this.auth || this.stage !== "menu" || this.screen !== "profile" || this.accountForm.busy) return;
     const error = accountActionError(action);
-    if (error !== null) this.accountForm = { busy: false, error, done: "" };
+    if (error !== null) {
+      this.accountForm = { busy: false, error, done: "" };
+      return;
+    }
+    this.accountForm = { busy: true, error: "", done: "" };
+    this.out.push({ type: "account", token: this.auth.token, action });
+  }
+
+  /** Only the login that asked may act on an answer (D12). */
+  private accountAnswered(token: string, kind: AccountAction["kind"], result: AccountActionResult): void {
+    if (!this.auth || token !== this.auth.token) return;
+    if (!result.ok && result.expired) return this.expired(true);
+    if (!result.ok) {
+      this.accountForm = { busy: false, error: (result as { error: string }).error, done: "" };
+      return;
+    }
+    if (kind === "password") this.accountForm = { busy: false, error: "", done: "Password changed" };
   }
 
   /**

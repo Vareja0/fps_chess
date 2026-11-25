@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { ClientFlow, type AccountAction, type Command, type FlowEvent, type Stored } from "./clientFlow";
 import type { Auth } from "../net/auth";
+import type { AccountActionResult } from "../net/account";
 
 // Plan client-flow: every behaviour through dispatch / view.
 
@@ -749,5 +750,52 @@ describe("account settings (plan account-settings D12)", () => {
       expect(accountCommands(run(f, 0, act(action))), JSON.stringify(action)).toEqual([]);
       expect(f.view().accountForm).toEqual({ busy: false, error, done: "" });
     }
+  });
+  const PW: AccountAction = { kind: "password", current: "oldpass12", next: "newpass12", repeat: "newpass12" };
+  const answered = (kind: AccountAction["kind"], result: AccountActionResult, token = "tok-neo"): FlowEvent => ({ type: "accountAnswered", token, kind, result });
+
+  test("C2: an action on Profile sends one command and goes busy; ignored while busy or elsewhere", () => {
+    const f = onProfile();
+    expect(accountCommands(run(f, 0, act(PW)))).toEqual([{ type: "account", token: "tok-neo", action: PW }]);
+    expect(f.view().accountForm).toEqual({ busy: true, error: "", done: "" });
+    expect(accountCommands(run(f, 0, act({ kind: "logoutAll" })))).toEqual([]);
+
+    const home = booted({ auth: NEO });
+    expect(accountCommands(run(home, 0, act(PW)))).toEqual([]);
+    const guest = booted();
+    run(guest, 0, { type: "openPage", page: "profile" });
+    expect(accountCommands(run(guest, 0, act(PW)))).toEqual([]);
+  });
+
+  test("C4: a changed password says so and stays logged in", () => {
+    const f = onProfile();
+    run(f, 0, act(PW));
+    expect(run(f, 0, answered("password", { ok: true }))).toEqual([]);
+    expect(f.view().accountForm).toEqual({ busy: false, error: "", done: "Password changed" });
+    expect(f.view().account).toEqual(NEO.account);
+  });
+
+  test("C6: an expired login, an error, an answer for another login", () => {
+    const expired = onProfile();
+    run(expired, 0, act(PW));
+    expect(run(expired, 0, answered("password", EXPIRED))).toEqual([{ type: "persist", key: "auth", value: null }]);
+    expect([expired.view().account, expired.view().note, expired.view().screen]).toEqual([null, "Login expired — play as guest", "menu"]);
+
+    const failed = onProfile();
+    run(failed, 0, act(PW));
+    run(failed, 0, answered("password", { ok: false, expired: false, error: "Wrong password" }));
+    expect(failed.view().accountForm).toEqual({ busy: false, error: "Wrong password", done: "" });
+
+    const stale = onProfile();
+    run(stale, 0, act(PW));
+    expect(run(stale, 0, answered("logoutAll", { ok: true }, "tok-old"))).toEqual([]);
+    expect([stale.view().account, stale.view().accountForm.busy]).toEqual([NEO.account, true]);
+  });
+
+  test("C7: opening Profile again resets the form", () => {
+    const f = onProfile();
+    run(f, 0, act(PW), answered("password", { ok: true }));
+    run(f, 0, { type: "openPage", page: "menu" }, { type: "openPage", page: "profile" });
+    expect(f.view().accountForm).toEqual({ busy: false, error: "", done: "" });
   });
 });
