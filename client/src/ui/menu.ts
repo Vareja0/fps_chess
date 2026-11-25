@@ -41,10 +41,10 @@ export interface MenuHandlers {
   onSettings(settings: Settings): void;
 }
 
-type PageId = "menu" | "profile" | "history" | "howto" | "settings";
+type PageId = "menu" | "profile" | "history" | "leaderboard" | "howto" | "settings";
 
 /** The flow's page for a Header item (`play` is the flow's `menu`). */
-const PAGE_OF: Record<HeaderItem, PageId> = { play: "menu", profile: "profile", history: "history", howto: "howto", settings: "settings" };
+const PAGE_OF: Record<HeaderItem, PageId> = { play: "menu", profile: "profile", history: "history", leaderboard: "leaderboard", howto: "howto", settings: "settings" };
 
 export class Menu {
   /** The menu shell (plan menu-redesign D1b): Header, one page section, footer. */

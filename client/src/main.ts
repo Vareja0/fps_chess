@@ -44,6 +44,7 @@ import { authenticate, logout, parseAuth, type Auth } from "./net/auth";
 import { fetchHistory, fetchMatchDetail } from "./net/history";
 import { ConnectionMeter } from "./game/connectionMeter";
 import { changePassword, deleteAccount, logoutAll } from "./net/account";
+import { fetchLeaderboard } from "./net/leaderboard";
 import { fetchProfile } from "./net/profile";
 
 const container = document.getElementById("app")!;
@@ -322,7 +323,9 @@ function showConnection(now: number, inDuel: boolean): void {
 /** Ask the endpoint a hub fetch names and hand the answer back (D6). */
 async function answer(request: FetchRequest): Promise<void> {
   const result =
-    request.what === "detail"
+    request.what === "leaderboard"
+      ? await fetchLeaderboard(request.token)
+      : request.what === "detail"
       ? await fetchMatchDetail(request.token, request.id)
       : request.what === "profile"
         ? await fetchProfile(request.token)

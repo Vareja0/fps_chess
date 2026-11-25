@@ -16,8 +16,8 @@ describe("coversGame (plan player-hub P8)", () => {
 });
 
 const NEO: AccountSummary = { username: "neo", matches_played: 3, matches_won: 2, rating: 1210, provisional: false };
-const GUEST_ITEMS = ["play", "howto", "settings"];
-const ACCOUNT_ITEMS = ["play", "profile", "history", "howto", "settings"];
+const GUEST_ITEMS = ["play", "leaderboard", "howto", "settings"];
+const ACCOUNT_ITEMS = ["play", "profile", "history", "leaderboard", "howto", "settings"];
 const HIDDEN = { visible: false, items: [], current: null, locked: false };
 
 describe("header (plan menu-redesign D2)", () => {
@@ -72,5 +72,10 @@ describe("loginFocus (plan menu-redesign D17)", () => {
 
   test("L3: nothing pending: no focus", () => {
     expect(loginFocus(false, "menu", null)).toBe(false);
+  });
+  test("H1 (plan leaderboard): the Leaderboard for everyone, current on its page, a full page", () => {
+    expect(header("leaderboard", null)).toEqual({ visible: true, items: GUEST_ITEMS, current: "leaderboard", locked: false });
+    expect(header("leaderboard", NEO)).toEqual({ visible: true, items: ACCOUNT_ITEMS, current: "leaderboard", locked: false });
+    expect(coversGame("leaderboard")).toBe(true);
   });
 });

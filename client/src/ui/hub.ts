@@ -4,7 +4,7 @@ import type { Screen } from "../game/clientFlow";
 import type { AccountSummary } from "../net/protocol";
 
 /** Screens that are whole pages, like a chess site's: the board is never seen behind them (plan player-hub D20). */
-const FULL_PAGES: readonly string[] = ["menu", "profile", "history", "howto", "settings", "matchmaking", "splash"];
+const FULL_PAGES: readonly string[] = ["menu", "profile", "history", "leaderboard", "howto", "settings", "matchmaking", "splash"];
 
 /** Whether `screen` hides the game entirely, so the scene need not render. */
 export function coversGame(screen: string | null): boolean {
@@ -12,7 +12,7 @@ export function coversGame(screen: string | null): boolean {
 }
 
 /** A **Header** nav item; `play` is the page the flow calls `menu` (plan menu-redesign D2). */
-export type HeaderItem = "play" | "profile" | "history" | "howto" | "settings";
+export type HeaderItem = "play" | "profile" | "history" | "leaderboard" | "howto" | "settings";
 
 export interface HeaderView {
   visible: boolean;
@@ -22,8 +22,9 @@ export interface HeaderView {
   locked: boolean;
 }
 
-const GUEST_ITEMS: readonly HeaderItem[] = ["play", "howto", "settings"];
-const ACCOUNT_ITEMS: readonly HeaderItem[] = ["play", "profile", "history", "howto", "settings"];
+// The Leaderboard is public: guests see it too (plan leaderboard D6).
+const GUEST_ITEMS: readonly HeaderItem[] = ["play", "leaderboard", "howto", "settings"];
+const ACCOUNT_ITEMS: readonly HeaderItem[] = ["play", "profile", "history", "leaderboard", "howto", "settings"];
 
 /** The menu page a screen shows (the Play page for `menu` and searching), or `null` (no menu page). */
 export function page(screen: Screen): HeaderItem | null {
@@ -33,6 +34,7 @@ export function page(screen: Screen): HeaderItem | null {
       return "play";
     case "profile":
     case "history":
+    case "leaderboard":
     case "howto":
     case "settings":
       return screen;

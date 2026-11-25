@@ -6,6 +6,7 @@
 import type { AccountActionResult } from "../net/account";
 import type { Auth, AuthResult } from "../net/auth";
 import type { HistoryEntry, HistoryResult, MatchDetail, MatchDetailResult } from "../net/history";
+import type { Leaderboard, LeaderboardResult } from "../net/leaderboard";
 import type { Profile, ProfileResult } from "../net/profile";
 import type { AccountSummary, ClientMessage, Color } from "../net/protocol";
 import { rejoinFailedText, sideName } from "../ui/text";
@@ -13,9 +14,9 @@ import { validateName } from "./name";
 import { storedTimeControl, timeControlLabel } from "./timeControl";
 
 export type Stage = "menu" | "queued" | "splash" | "inMatch" | "rejoining" | "gameOver";
-export type Screen = "menu" | "profile" | "history" | "howto" | "settings" | "matchmaking" | "splash" | "rejoining" | null;
+export type Screen = "menu" | "profile" | "history" | "leaderboard" | "howto" | "settings" | "matchmaking" | "splash" | "rejoining" | null;
 export type Half<T> = { state: "loading" } | { state: "ok"; value: T } | { state: "error"; text: string };
-export type Page = "menu" | "profile" | "history";
+export type Page = "menu" | "profile" | "history" | "leaderboard";
 export type HalfName = "stats" | "recent" | "profile" | "graph" | "list";
 type Tally = { won: number; lost: number };
 
@@ -31,7 +32,9 @@ export interface Stored {
 export type FetchRequest =
   | { page: Page; half: HalfName; what: "profile" | "history"; limit?: number; token: string; seq: number }
   /** One History match's duels (plan history-duels D4). */
-  | { page: "history"; half: "detail"; what: "detail"; id: string; token: string; seq: number };
+  | { page: "history"; half: "detail"; what: "detail"; id: string; token: string; seq: number }
+  /** The public **Leaderboard**: a guest's token is `null` (plan leaderboard D10). */
+  | { page: "leaderboard"; half: "board"; what: "leaderboard"; token: string | null; seq: number };
 
 /** An account settings action from the Profile page (plan account-settings D12). */
 export type AccountAction =
@@ -71,6 +74,7 @@ export interface FlowView {
   profile: { profile: Half<Profile>; graph: Half<HistoryEntry[]> };
   history: Half<HistoryEntry[]>;
   historyOpen: OpenMatch;
+  leaderboard: Half<Leaderboard>;
   accountForm: AccountForm;
   queuedAt: number | null;
   searching: string;
@@ -88,8 +92,8 @@ export type FlowEvent =
   | { type: "auth"; kind: "login" | "signup"; username: string; password: string }
   | { type: "authAnswered"; result: AuthResult }
   | { type: "logout" }
-  | { type: "openPage"; page: "menu" | "profile" | "history" | "howto" | "settings" }
-  | { type: "answered"; request: FetchRequest; result: HistoryResult | ProfileResult | MatchDetailResult }
+  | { type: "openPage"; page: "menu" | "profile" | "history" | "leaderboard" | "howto" | "settings" }
+  | { type: "answered"; request: FetchRequest; result: HubResult }
   | { type: "toggleMatch"; id: string }
   | { type: "accountAction"; action: AccountAction }
   | { type: "accountAnswered"; token: string; kind: AccountAction["kind"]; result: AccountActionResult }
@@ -123,6 +127,7 @@ export type Command =
   | { type: "endMatch" };
 
 const LOADING = { state: "loading" } as const;
+type HubResult = HistoryResult | ProfileResult | MatchDetailResult | LeaderboardResult;
 const IDLE_FORM: AccountForm = { busy: false, error: "", done: "" };
 
 export class ClientFlow {
@@ -147,12 +152,13 @@ export class ClientFlow {
   private home: FlowView["home"] = { stats: LOADING, recent: LOADING };
   private profile: FlowView["profile"] = { profile: LOADING, graph: LOADING };
   private history: FlowView["history"] = LOADING;
-  private seq: { [p in Page]: number } = { menu: 0, profile: 0, history: 0 };
+  private seq: { [p in Page]: number } = { menu: 0, profile: 0, history: 0, leaderboard: 0 };
   /** History's match details this page visit: only in-flight (`loading`) and `ok` ones (plan history-duels D4a). */
   private details = new Map<string, Half<MatchDetail>>();
   private openId: string | null = null;
   private openError: Half<MatchDetail> | null = null;
   private historyOpen: OpenMatch = null;
+  private leaderboard: FlowView["leaderboard"] = LOADING;
   private accountForm: AccountForm = IDLE_FORM;
   private out: Command[] = [];
 
@@ -295,6 +301,7 @@ export class ClientFlow {
       profile: this.profile,
       history: this.history,
       historyOpen: this.historyOpen,
+      leaderboard: this.leaderboard,
       accountForm: this.accountForm,
       queuedAt: this.stage === "queued" ? this.queuedAt : null,
       searching: timeControlLabel(this.timeControl),
@@ -385,10 +392,18 @@ export class ClientFlow {
     this.enterMenu(true, note);
   }
 
-  private openPage(page: "menu" | "profile" | "history" | "howto" | "settings"): void {
+  private openPage(page: "menu" | "profile" | "history" | "leaderboard" | "howto" | "settings"): void {
     if (page === "menu") return this.enterMenu(false);
     if (page === "howto" || page === "settings") {
       this.screen = page;
+      return;
+    }
+    // Public: guests too, as the login or a guest (plan leaderboard D6, D10).
+    if (page === "leaderboard") {
+      this.screen = page;
+      this.leaderboard = LOADING;
+      const request: FetchRequest = { page, half: "board", what: "leaderboard", token: this.auth?.token ?? null, seq: ++this.seq.leaderboard };
+      this.out.push({ type: "fetch", request });
       return;
     }
     if (!this.auth) return;
@@ -411,10 +426,15 @@ export class ClientFlow {
    * A hub answer (D7): only the login that asked may act on it; it renders
    * only as its page's latest open while that page shows; a 401 logs out.
    */
-  private answered(request: FetchRequest, result: HistoryResult | ProfileResult | MatchDetailResult): void {
-    if (!this.auth || request.token !== this.auth.token) return;
+  private answered(request: FetchRequest, result: HubResult): void {
+    // Only the login (or the guest, `null`) that asked may act on it.
+    if (request.token !== (this.auth?.token ?? null)) return;
     const current = request.seq === this.seq[request.page] && this.stage === "menu" && this.screen === request.page;
-    if (!result.ok && result.expired) {
+    if (request.half === "board") {
+      if (current) this.leaderboard = result.ok ? { state: "ok", value: (result as { board: Leaderboard }).board } : { state: "error", text: (result as { error: string }).error };
+      return;
+    }
+    if (!result.ok && "expired" in result && result.expired) {
       if (current) {
         this.setAuth(null);
         this.enterMenu(true, EXPIRED_NOTE);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ClientFlow, type AccountAction, type Command, type FlowEvent, type Stored } from "./clientFlow";
+import { ClientFlow, type AccountAction, type Command, type FetchRequest, type FlowEvent, type Stored } from "./clientFlow";
 import type { Auth } from "../net/auth";
 import type { AccountActionResult } from "../net/account";
 
@@ -851,5 +851,59 @@ describe("account settings (plan account-settings D12)", () => {
     expect(playing.view().stage).toBe("inMatch");
     expect(run(playing, 0, answered("delete", { ok: true }))).toEqual([{ type: "persist", key: "auth", value: null }]);
     expect([playing.view().stage, playing.view().account]).toEqual(["inMatch", null]);
+  });
+});
+
+describe("leaderboard page (plan leaderboard F1, F2)", () => {
+  const BOARD = { entries: [{ rank: 1, username: "alice", rating: 1500, matches_played: 10, matches_won: 7 }], you: null };
+  const open: FlowEvent = { type: "openPage", page: "leaderboard" };
+  const ok = (request: FetchRequest): FlowEvent => ({ type: "answered", request, result: { ok: true, board: BOARD } });
+
+  test("F1: a guest opens it and gets the board", () => {
+    const f = booted();
+    const [req] = fetches(run(f, 0, open));
+    expect(req).toEqual({ page: "leaderboard", half: "board", what: "leaderboard", token: null, seq: 1 });
+    expect([f.view().screen, f.view().leaderboard]).toEqual(["leaderboard", { state: "loading" }]);
+    run(f, 0, ok(req));
+    expect(f.view().leaderboard).toEqual({ state: "ok", value: BOARD });
+  });
+
+  test("F1: an account fetches with its token; an error shows", () => {
+    const f = booted({ auth: NEO });
+    const [req] = fetches(run(f, 0, open));
+    expect(req).toEqual({ page: "leaderboard", half: "board", what: "leaderboard", token: "tok-neo", seq: 1 });
+    run(f, 0, { type: "answered", request: req, result: { ok: false, error: "Leaderboard is unavailable" } });
+    expect(f.view().leaderboard).toEqual({ state: "error", text: "Leaderboard is unavailable" });
+  });
+
+  test("F1: late answers are dropped (reopened, left, logged out, logged in)", () => {
+    const reopened = booted();
+    const [old] = fetches(run(reopened, 0, open));
+    run(reopened, 0, open, ok(old));
+    expect(reopened.view().leaderboard).toEqual({ state: "loading" });
+
+    const left = booted();
+    const [away] = fetches(run(left, 0, open));
+    run(left, 0, { type: "openPage", page: "howto" }, ok(away));
+    expect(left.view().leaderboard).toEqual({ state: "loading" });
+
+    const out = booted({ auth: NEO });
+    const [mine] = fetches(run(out, 0, open));
+    run(out, 0, { type: "logout" }, open);
+    run(out, 0, ok(mine));
+    expect(out.view().leaderboard).toEqual({ state: "loading" });
+
+    const loggedIn = booted();
+    const [guest] = fetches(run(loggedIn, 0, open));
+    run(loggedIn, 0, { type: "authAnswered", result: { ok: true, auth: NEO } }, open);
+    run(loggedIn, 0, { ...ok(guest), request: { ...guest, seq: 2 } } as FlowEvent);
+    expect(loggedIn.view().leaderboard).toEqual({ state: "loading" });
+  });
+
+  test("F2: ignored while queued or in a match", () => {
+    const f = booted({}, true);
+    run(f, 0, { type: "play", name: "neo" });
+    expect(fetches(run(f, 0, open))).toEqual([]);
+    expect(f.view().screen).not.toBe("leaderboard");
   });
 });
