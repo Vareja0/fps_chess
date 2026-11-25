@@ -5,7 +5,8 @@
 // events. Text is always set with textContent (names are user-supplied).
 import type { FlowEvent, FlowView, Half, OpenMatch, Screen } from "../game/clientFlow";
 import { validateName } from "../game/name";
-import { DEFAULT_SETTINGS, type Settings } from "../game/settings";
+import { DEFAULT_SETTINGS, defaultSettings, type Settings } from "../game/settings";
+import { DEFAULT_KEYS, type KeyBindings } from "../game/keyBindings";
 import { chipText, TIME_CONTROLS, type Category } from "../game/timeControl";
 import type { HistoryEntry, MatchDetail } from "../net/history";
 import type { Leaderboard } from "../net/leaderboard";
@@ -128,6 +129,8 @@ export class Menu {
   private boardFlipped = false;
   /** The **Board theme** shown and kept with the other settings (plan board-themes D8). */
   private theme: ThemeId = DEFAULT_THEME_ID;
+  /** The **Key binding**s shown and kept with the other settings (plan key-bindings D4, D6). */
+  private bindings: KeyBindings = { ...DEFAULT_KEYS };
   /** The view last rendered: parts that did not change are not rewritten (D20). */
   private last: FlowView | null = null;
 
@@ -190,7 +193,7 @@ export class Menu {
     // Restore defaults: setting inputs from code fires no input event, so apply it here (D7).
     byId("settings-restore").addEventListener("click", () => {
       this.fillSettings(DEFAULT_SETTINGS);
-      h.onSettings({ ...DEFAULT_SETTINGS });
+      h.onSettings(defaultSettings());
     });
     this.buildThemes();
     for (const input of [this.sens, this.fov, this.invert, this.vol]) {
@@ -362,6 +365,7 @@ export class Menu {
       volume: Number(this.vol.value),
       // A slider change never resets the stored theme (D8).
       theme: this.theme,
+      bindings: this.bindings,
     };
   }
 
@@ -378,6 +382,7 @@ export class Menu {
     this.invert.checked = current.invertY;
     this.vol.value = String(current.volume);
     this.showTheme(current.theme);
+    this.bindings = { ...current.bindings };
     this.updateSettingLabels();
   }
 

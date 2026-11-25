@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { DEFAULT_SETTINGS, loadSettings, serializeSettings } from "./settings";
+import { DEFAULT_KEYS } from "./keyBindings";
 
 describe("loadSettings", () => {
   test("missing or corrupt JSON yields the defaults", () => {
@@ -12,7 +13,7 @@ describe("loadSettings", () => {
     const loaded = loadSettings(
       JSON.stringify({ sensitivity: "high", invertY: "yes", fov: 90, volume: 10 }),
     );
-    expect(loaded).toEqual({ sensitivity: DEFAULT_SETTINGS.sensitivity, invertY: false, fov: 90, volume: 10, theme: "crypt" });
+    expect(loaded).toEqual({ sensitivity: DEFAULT_SETTINGS.sensitivity, invertY: false, fov: 90, volume: 10, theme: "crypt", bindings: DEFAULT_KEYS });
   });
 
   test("out-of-range numbers are clamped into range", () => {
@@ -22,11 +23,12 @@ describe("loadSettings", () => {
       fov: 60,
       volume: 0,
       theme: "crypt",
+      bindings: DEFAULT_KEYS,
     });
   });
 
   test("serialize and load round-trip", () => {
-    const settings = { sensitivity: 1.5, invertY: true, fov: 90, volume: 40, theme: "green" as const };
+    const settings = { sensitivity: 1.5, invertY: true, fov: 90, volume: 40, theme: "green" as const, bindings: { ...DEFAULT_KEYS, reload: "KeyE" } };
     expect(loadSettings(serializeSettings(settings))).toEqual(settings);
   });
 
@@ -35,5 +37,22 @@ describe("loadSettings", () => {
     expect(loadSettings('{"theme":"green"}').theme).toBe("green");
     for (const bad of ['"x"', "3", "null"]) expect(loadSettings(`{"theme":${bad},"fov":90}`)).toMatchObject({ theme: "crypt", fov: 90 });
     expect(loadSettings('{"fov":90}').theme).toBe("crypt");
+  });
+});
+
+describe("key bindings in the settings (plan key-bindings S1)", () => {
+  test("missing, null or bad JSON → default bindings, never the shared default object", () => {
+    for (const raw of [null, "not json", JSON.stringify({ fov: 90 })]) {
+      const loaded = loadSettings(raw);
+      expect(loaded.bindings, String(raw)).toEqual(DEFAULT_KEYS);
+      expect(loaded.bindings).not.toBe(DEFAULT_SETTINGS.bindings);
+    }
+    expect(loadSettings(JSON.stringify({ fov: 90 })).fov).toBe(90);
+  });
+
+  test("stored bindings are loaded per action and round-trip", () => {
+    const stored = loadSettings(JSON.stringify({ bindings: { forward: "KeyZ", jump: "Escape" } }));
+    expect(stored.bindings).toEqual({ ...DEFAULT_KEYS, forward: "KeyZ" });
+    expect(loadSettings(serializeSettings(stored)).bindings).toEqual(stored.bindings);
   });
 });
