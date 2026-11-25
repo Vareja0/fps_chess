@@ -213,6 +213,16 @@ pub fn history_sides(
     [side(0, white_name), side(1, black_name)]
 }
 
+/// `sides` with every account not in `existing` turned into a guest (plan
+/// account-settings D7): a player who deleted their account mid-match is
+/// rated and recorded as a guest; scores are kept.
+pub fn drop_deleted(sides: [Side; 2], existing: &std::collections::HashSet<Uuid>) -> [Side; 2] {
+    sides.map(|s| Side {
+        account: s.account.filter(|id| existing.contains(id)),
+        ..s
+    })
+}
+
 /// Record a finished match in PostgreSQL, in one transaction: both rows are
 /// read `FOR UPDATE` (so concurrent matches of one account serialise), then
 /// written back, then the match history row is inserted, then its duel rows
@@ -224,6 +234,20 @@ pub async fn record_result(db: &sqlx::PgPool, done: FinishedMatch) -> sqlx::Resu
         return Ok(());
     }
     let mut tx = db.begin().await?;
+    // Accounts deleted since the match began play on as guests; the rest are
+    // locked so a concurrent deletion waits for this write (account-settings D7).
+    let ids: Vec<Uuid> = sides.iter().filter_map(|s| s.account).collect();
+    let existing: std::collections::HashSet<Uuid> =
+        sqlx::query_scalar("SELECT id FROM accounts WHERE id = ANY($1) FOR KEY SHARE")
+            .bind(&ids)
+            .fetch_all(&mut *tx)
+            .await?
+            .into_iter()
+            .collect();
+    let sides = drop_deleted(sides, &existing);
+    if sides.iter().all(|s| s.account.is_none()) {
+        return tx.rollback().await;
+    }
     // `None` for a guest or a missing progress row (match-history D3).
     let mut before: [Option<Stored>; 2] = [None; 2];
     // Lock rows in account-id order, not colour order: two matches between
@@ -558,5 +582,35 @@ mod tests {
         let rows = updates(sides, rate(sides, [Some(Stored::fresh()), None], at(0)));
         assert_eq!(rows.len(), 1);
         assert!(rows[0].won && rows[0].rating > 1200);
+    }
+
+    /// P1 (plan account-settings D7): a side whose account is gone becomes a guest.
+    #[test]
+    fn deleted_accounts_play_on_as_guests() {
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let sides = [
+            Side {
+                account: Some(a),
+                score: 1.0,
+            },
+            Side {
+                account: Some(b),
+                score: 0.0,
+            },
+        ];
+        let guest = |score| Side {
+            account: None,
+            score,
+        };
+        let exists = |ids: &[Uuid]| {
+            ids.iter()
+                .copied()
+                .collect::<std::collections::HashSet<_>>()
+        };
+        assert_eq!(drop_deleted(sides, &exists(&[b])), [guest(1.0), sides[1]]);
+        assert_eq!(drop_deleted(sides, &exists(&[a, b])), sides);
+        assert_eq!(drop_deleted(sides, &exists(&[])), [guest(1.0), guest(0.0)]);
+        let with_guest = [guest(0.5), sides[1]];
+        assert_eq!(drop_deleted(with_guest, &exists(&[b])), with_guest);
     }
 }
