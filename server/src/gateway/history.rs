@@ -2,7 +2,7 @@
 //! `GET /api/me/matches` (plan match-history D5–D7, D15, D16) and
 //! `GET /api/me/matches/{id}` with its duels (plan duel-detail D3).
 
-use std::{num::IntErrorKind, sync::Arc};
+use std::sync::Arc;
 
 use axum::{
     extract::{rejection::QueryRejection, Path, Query, State},
@@ -63,15 +63,14 @@ async fn matches(
         Ok(found) => found,
         Err(reply) => return reply,
     };
-    let limit = match query {
-        Ok(Query(LimitQuery { limit: None })) => DEFAULT_LIMIT,
-        Ok(Query(LimitQuery { limit: Some(text) })) => match text.parse::<i64>() {
-            Ok(n) if n >= 1 => n.min(MAX_LIMIT),
-            // Too many digits for an i64 is still "above 50" (D5).
-            Err(e) if *e.kind() == IntErrorKind::PosOverflow => MAX_LIMIT,
-            _ => return error(StatusCode::BAD_REQUEST, BAD_LIMIT),
-        },
-        Err(_) => return error(StatusCode::BAD_REQUEST, BAD_LIMIT),
+    let parsed = match query {
+        Ok(Query(LimitQuery { limit })) => {
+            crate::gateway::parse_limit(limit.as_deref(), DEFAULT_LIMIT, MAX_LIMIT)
+        }
+        Err(_) => None,
+    };
+    let Some(limit) = parsed else {
+        return error(StatusCode::BAD_REQUEST, BAD_LIMIT);
     };
     match history.recent(account, limit).await {
         Ok(records) => {

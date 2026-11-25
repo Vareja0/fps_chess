@@ -41,6 +41,20 @@ pub async fn serve(tcp: TcpListener, app: Router) -> std::io::Result<()> {
 /// The server's routes. With `static_dir` (the built client, `STATIC_DIR`),
 /// every other path is served from it, so one process serves the game and
 /// its WebSocket on the same origin (the Docker image does this).
+/// A `?limit=` value (decoded): absent → `default`; a whole number ≥ 1
+/// clamped to `max`, one too big for `i64` → `max`; anything else → `None`
+/// (match-history D5, leaderboard D5).
+pub(crate) fn parse_limit(text: Option<&str>, default: i64, max: i64) -> Option<i64> {
+    let Some(text) = text else {
+        return Some(default);
+    };
+    match text.parse::<i64>() {
+        Ok(n) if n >= 1 => Some(n.min(max)),
+        Err(e) if *e.kind() == std::num::IntErrorKind::PosOverflow => Some(max),
+        _ => None,
+    }
+}
+
 pub fn router(state: Arc<AppState>, static_dir: Option<PathBuf>) -> Router {
     let mut app = Router::new()
         .route("/health", get(health))
