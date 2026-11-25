@@ -433,7 +433,7 @@ export class ClientFlow {
     if (request.token !== (this.auth?.token ?? null)) return;
     const current = request.seq === this.seq[request.page] && this.stage === "menu" && this.screen === request.page;
     if (request.half === "board") {
-      if (current) this.leaderboard = result.ok ? { state: "ok", value: (result as { board: Leaderboard }).board } : { state: "error", text: (result as { error: string }).error };
+      if (current) this.leaderboard = "board" in result ? { state: "ok", value: result.board } : { state: "error", text: (result as { error: string }).error };
       return;
     }
     if (!result.ok && "expired" in result && result.expired) {

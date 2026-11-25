@@ -887,10 +887,11 @@ describe("leaderboard page (plan leaderboard F1, F2)", () => {
     run(left, 0, { type: "openPage", page: "howto" }, ok(away));
     expect(left.view().leaderboard).toEqual({ state: "loading" });
 
+    // Same seq as the current fetch, old token: the token rule alone drops it.
     const out = booted({ auth: NEO });
     const [mine] = fetches(run(out, 0, open));
     run(out, 0, { type: "logout" }, open);
-    run(out, 0, ok(mine));
+    run(out, 0, ok({ ...mine, seq: 2 }));
     expect(out.view().leaderboard).toEqual({ state: "loading" });
 
     const loggedIn = booted();

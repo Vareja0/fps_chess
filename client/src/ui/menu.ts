@@ -464,13 +464,12 @@ export class Menu {
 
   /** The Leaderboard (D6): loading or its error, else the rows, the own row below them, and the lines. */
   private renderLeaderboard(half: Half<Leaderboard>): void {
-    const ok = half.state === "ok";
-    const view = ok ? leaderboardView(half.value) : null;
+    const view = half.state === "ok" ? leaderboardView(half.value) : null;
     this.lbList.replaceChildren(...(view?.rows ?? []).map(leaderboardItem));
     this.lbTail.replaceChildren(...(view?.tail ? [leaderboardItem(view.tail)] : []));
     this.lbHead.classList.toggle("hidden", !view || view.rows.length === 0);
     this.lbGap.classList.toggle("hidden", !view?.tail);
-    this.lbStatus.textContent = half.state === "loading" ? "Loading…" : half.state === "error" ? half.text : view!.empty;
+    this.lbStatus.textContent = half.state === "loading" ? "Loading…" : half.state === "error" ? half.text : (view?.empty ?? "");
     this.lbNote.textContent = view?.note ?? "";
   }
 

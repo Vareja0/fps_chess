@@ -404,39 +404,33 @@ impl AccountStore for PgAccountStore {
         // Aging only widens the deviation, so the stored one at or under the
         // threshold is a superset of the established accounts (D7). A
         // deliberate full scan: cache the ranking if it ever matters.
-        #[allow(clippy::type_complexity)]
-        let rows: Vec<(Uuid, String, i32, i32, i32, f64, f64, Option<DateTime<Utc>>)> =
-            sqlx::query_as(
-                "SELECT a.id, a.username, p.rating, p.matches_played, p.matches_won, \
+        let rows: Vec<StandingRow> = sqlx::query_as(
+            "SELECT a.id, a.username, p.rating, p.matches_played, p.matches_won, \
              p.rating_deviation, p.volatility, p.last_rated_at \
              FROM accounts a JOIN progress p ON p.account_id = a.id \
              WHERE p.rating_deviation <= $1",
-            )
-            .bind(crate::services::rating::PROVISIONAL_ABOVE)
-            .fetch_all(&self.pool)
-            .await
-            .map_err(|e| {
-                tracing::error!(error = %e, "leaderboard read failed");
-                ProfileUnavailable
-            })?;
+        )
+        .bind(crate::services::rating::PROVISIONAL_ABOVE)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "leaderboard read failed");
+            ProfileUnavailable
+        })?;
         Ok(rows
             .into_iter()
-            .map(
-                |(id, username, rating, played, won, deviation, volatility, last_rated_at)| {
-                    Standing {
-                        account_id: id,
-                        username,
-                        matches_played: played.max(0) as u32,
-                        matches_won: won.max(0) as u32,
-                        stored: Stored {
-                            rating,
-                            deviation,
-                            volatility,
-                            last_rated_at,
-                        },
-                    }
+            .map(|r| Standing {
+                account_id: r.id,
+                username: r.username,
+                matches_played: r.matches_played.max(0) as u32,
+                matches_won: r.matches_won.max(0) as u32,
+                stored: Stored {
+                    rating: r.rating,
+                    deviation: r.rating_deviation,
+                    volatility: r.volatility,
+                    last_rated_at: r.last_rated_at,
                 },
-            )
+            })
             .collect())
     }
 
@@ -480,6 +474,19 @@ impl AccountStore for PgAccountStore {
             ),
         }))
     }
+}
+
+/// One row of the leaderboard read (plan leaderboard D7).
+#[derive(sqlx::FromRow)]
+struct StandingRow {
+    id: Uuid,
+    username: String,
+    rating: i32,
+    matches_played: i32,
+    matches_won: i32,
+    rating_deviation: f64,
+    volatility: f64,
+    last_rated_at: Option<DateTime<Utc>>,
 }
 
 /// One profile row as selected (`COALESCE`d progress).
