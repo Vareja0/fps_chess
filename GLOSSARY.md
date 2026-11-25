@@ -69,6 +69,8 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Progress**: an **Account**'s persistent record: matches played, won and drawn, and its **Rating**.
 - **Record**: an **Account**'s wins, losses and draws, from its **Progress** (losses = played − won − drawn). _Avoid:_ score, stats.
 - **Win rate**: wins as a whole percentage of matches played; none while nothing has been played.
+- **Leaderboard**: the ranking of **Account**s by **Rating**, provisional ones left out. _Avoid:_ ladder, high scores.
+- **Rank**: an **Account**'s place on the **Leaderboard**; equal ratings share a rank (1, 2, 2, 4). _Avoid:_ position, place.
 - **Rating**: a number tracking an **Account**'s strength, updated after every match; new accounts start at 1200, and a **Guest** counts as rating 1200 whose strength is unknown. How much one match moves it depends on how sure the rating is (its **Rating deviation**). _Avoid:_ Elo (the old placeholder; ADR-0012 uses Glicko-2), MMR.
 - **Rating deviation**: how unsure an **Account**'s **Rating** is: high for new and long-inactive accounts (their rating moves a lot per match), shrinking as they play. _Avoid:_ RD (in prose), uncertainty, confidence.
 - **Provisional rating**: a **Rating** whose **Rating deviation** is still high (above 110): shown with a "?" after it. _Avoid:_ unranked, placement.
