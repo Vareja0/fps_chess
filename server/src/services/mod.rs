@@ -3,6 +3,7 @@
 pub mod accounts;
 pub mod auth;
 pub mod history;
+pub mod leaderboard;
 pub mod matchmaking;
 pub mod progress;
 pub mod rating;
