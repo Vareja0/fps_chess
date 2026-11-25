@@ -7,7 +7,7 @@ use axum::{
     extract::{rejection::JsonRejection, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::post,
+    routing::{delete, post},
     Json, Router,
 };
 use serde::Deserialize;
@@ -17,7 +17,7 @@ use uuid::Uuid;
 use crate::{
     gateway::auth::bearer,
     services::{
-        accounts::{AccountStore, PasswordChangeError},
+        accounts::{AccountStore, DeleteError, PasswordChangeError},
         session_tokens::SessionStore,
     },
     AppState,
@@ -27,6 +27,7 @@ pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/me/password", post(change_password))
         .route("/api/me/logout-all", post(logout_all))
+        .route("/api/me", delete(delete_account))
 }
 
 /// A route's answer: an error body, or none (a 204).
@@ -149,6 +150,38 @@ async fn logout_all(State(state): State<Arc<AppState>>, headers: HeaderMap) -> R
         Ok(()) => done(),
         Err(_) => unavailable(),
     }
+}
+
+#[derive(Deserialize)]
+struct Confirm {
+    password: String,
+}
+
+/// `DELETE /api/me` (D6): the account goes, then its tokens; a failed
+/// revocation is logged, the deletion stands.
+async fn delete_account(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: Result<Json<Confirm>, JsonRejection>,
+) -> Reply {
+    let me = match caller(&state, &headers).await {
+        Ok(me) => me,
+        Err(reply) => return reply,
+    };
+    let confirm = match parse(body) {
+        Ok(confirm) => confirm,
+        Err(reply) => return reply,
+    };
+    match me.accounts.delete(me.account, &confirm.password).await {
+        Ok(()) => {}
+        Err(DeleteError::NoAccount) => return not_logged_in(),
+        Err(DeleteError::WrongPassword) => return wrong_password(),
+        Err(DeleteError::Unavailable) => return unavailable(),
+    }
+    if me.sessions.delete_all(me.account).await.is_err() {
+        tracing::warn!(account = %me.account, "account deleted, its session tokens not all revoked");
+    }
+    done()
 }
 
 #[cfg(test)]
@@ -439,5 +472,127 @@ mod tests {
         neo.sessions.delete_others(neo.id, &neo.mine).await.unwrap();
         assert!(neo.valid(&neo.mine).await);
         assert!(!neo.valid(&neo.other).await);
+    }
+
+    const DELETE: &str = r#"{"password":"hunter2hunter2"}"#;
+
+    /// E3: the account and its tokens are gone; the name is free again.
+    #[tokio::test]
+    async fn deleting_the_account() {
+        let neo = neo().await;
+        let app = neo.app();
+        assert_eq!(
+            call(&app, "DELETE", "/api/me", Some(&neo.mine), Some(DELETE))
+                .await
+                .0,
+            StatusCode::NO_CONTENT
+        );
+        assert!(!neo.valid(&neo.mine).await && !neo.valid(&neo.other).await);
+        assert_eq!(neo.accounts.profile(neo.id).await.unwrap(), None);
+        let login = r#"{"username":"neo","password":"hunter2hunter2"}"#;
+        assert_eq!(
+            call(&app, "POST", "/api/auth/login", None, Some(login))
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            call(&app, "POST", "/api/auth/signup", None, Some(login))
+                .await
+                .0,
+            StatusCode::CREATED
+        );
+    }
+
+    /// E4 (delete): the same order as the other routes.
+    #[tokio::test]
+    async fn delete_refusals_in_order() {
+        let neo = neo().await;
+        let sessions: Arc<dyn SessionStore> = neo.sessions.clone();
+        assert_eq!(
+            call(
+                &app(None, Some(sessions)),
+                "DELETE",
+                "/api/me",
+                None,
+                Some(DELETE)
+            )
+            .await,
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                error("accounts are unavailable")
+            )
+        );
+        let app = neo.app();
+        assert_eq!(
+            call(&app, "DELETE", "/api/me", None, Some(DELETE)).await,
+            (StatusCode::UNAUTHORIZED, error("not logged in"))
+        );
+        let mine = Some(neo.mine.as_str());
+        for bad in ["not json", "{}"] {
+            let (status, body) = call(&app, "DELETE", "/api/me", mine, Some(bad)).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+            assert!(
+                body["error"].as_str().unwrap().starts_with("bad request: "),
+                "{body}"
+            );
+        }
+        assert_eq!(
+            call_raw(&app, "DELETE", "/api/me", mine, Some(DELETE), false)
+                .await
+                .0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            call(
+                &app,
+                "DELETE",
+                "/api/me",
+                mine,
+                Some(r#"{"password":"wrong-pass"}"#)
+            )
+            .await,
+            (StatusCode::FORBIDDEN, error("wrong password"))
+        );
+        assert!(neo.accounts.profile(neo.id).await.unwrap().is_some());
+        assert!(neo.valid(&neo.other).await);
+    }
+
+    /// E5 (delete): a failing account store touches no token; a failed revocation still deletes.
+    #[tokio::test]
+    async fn delete_store_failures() {
+        let neo = neo().await;
+        let failing = app(
+            Some(Arc::new(FailingAccountStore)),
+            Some(neo.sessions.clone()),
+        );
+        assert_eq!(
+            call(&failing, "DELETE", "/api/me", Some(&neo.mine), Some(DELETE)).await,
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                error("accounts are unavailable")
+            )
+        );
+        assert!(neo.valid(&neo.other).await);
+        neo.sessions.fail_revocation.store(true, Ordering::SeqCst);
+        let app = neo.app();
+        assert_eq!(
+            call(&app, "DELETE", "/api/me", Some(&neo.mine), Some(DELETE))
+                .await
+                .0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(neo.accounts.profile(neo.id).await.unwrap(), None);
+        // The leftover token is not logged in anywhere account-scoped (D6).
+        assert_eq!(
+            call(&app, "GET", "/api/me", Some(&neo.mine), None).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            call(&app, "POST", LOGOUT_ALL, Some(&neo.mine), None)
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
     }
 }
