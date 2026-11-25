@@ -906,4 +906,26 @@ describe("leaderboard page (plan leaderboard F1, F2)", () => {
     expect(fetches(run(f, 0, open))).toEqual([]);
     expect(f.view().screen).not.toBe("leaderboard");
   });
+  test("F2: a lost login on the page goes to the guest menu with its note", () => {
+    const notes: [string, (f: ClientFlow) => void][] = [
+      ["Login expired — play as guest", (f) => {
+        const [late] = fetches(run(f, 0, { type: "openPage", page: "history" }));
+        run(f, 0, open);
+        run(f, 0, { type: "answered", request: late, result: EXPIRED });
+      }],
+      ["Logged out everywhere", (f) => {
+        run(f, 0, { type: "openPage", page: "profile" }, { type: "accountAction", action: { kind: "logoutAll" } }, open);
+        run(f, 0, { type: "accountAnswered", token: "tok-neo", kind: "logoutAll", result: { ok: true } });
+      }],
+      ["Account deleted", (f) => {
+        run(f, 0, { type: "openPage", page: "profile" }, { type: "accountAction", action: { kind: "delete", password: "pw" } }, open);
+        run(f, 0, { type: "accountAnswered", token: "tok-neo", kind: "delete", result: { ok: true } });
+      }],
+    ];
+    for (const [note, lose] of notes) {
+      const f = booted({ auth: NEO });
+      lose(f);
+      expect([f.view().account, f.view().screen, f.view().note], note).toEqual([null, "menu", note]);
+    }
+  });
 });

@@ -384,7 +384,9 @@ export class ClientFlow {
    */
   private expired(leave: boolean, note = EXPIRED_NOTE): void {
     this.setAuth(null);
-    const accountPage = this.stage === "menu" && (this.screen === "menu" || this.screen === "profile" || this.screen === "history");
+    // The Leaderboard shows the login's own row, so it counts too (plan leaderboard D6).
+    const accountPage =
+      this.stage === "menu" && (this.screen === "menu" || this.screen === "profile" || this.screen === "history" || this.screen === "leaderboard");
     if (this.stage === "queued") {
       if (leave && this.joinSent) this.send({ type: "leave_queue" });
       this.dropQueue();
