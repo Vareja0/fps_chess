@@ -15,6 +15,7 @@ use tower_http::{cors::CorsLayer, services::ServeDir, trace::TraceLayer};
 
 use crate::AppState;
 
+mod account;
 mod auth;
 mod history;
 mod me;
@@ -44,6 +45,7 @@ pub fn router(state: Arc<AppState>, static_dir: Option<PathBuf>) -> Router {
     let mut app = Router::new()
         .route("/health", get(health))
         .route("/ws", get(ws_upgrade))
+        .merge(account::routes())
         .merge(auth::routes())
         .merge(history::routes())
         .merge(me::routes());
