@@ -148,7 +148,7 @@ Each piece has one movement ability in duels that echoes how it moves on the boa
 Health and base movement speed are the same for every piece; only the gun and the trait differ.
 Cooldowns, distances and speeds are _tuning_.
 
-Built (#14): the trait key is **Shift**; it runs in the shared movement step, so the server enforces cooldowns and
+Built (#14): the trait key (Left Shift by default, rebindable in Settings, #66); it runs in the shared movement step, so the server enforces cooldowns and
 the client predicts it. Numbers are _tuning_ (`shared/src/movement.rs`, plan [traits](plans/traits.md)).
 
 | Piece | Trait | Numbers |
@@ -156,7 +156,7 @@ the client predicts it. Numbers are _tuning_ (`shared/src/movement.rs`, plan [tr
 | Pawn | **Forward charge**: short burst of speed along the facing, forward only | 14 m/s for 0.5 s, 5 s cooldown |
 | Knight | **Double jump**: second jump in mid-air (Space), hops onto low cover | jump speed again, back on landing |
 | Bishop | **Diagonal dash**: quick dash along the facing-relative diagonal nearest your movement keys (none: forward-left) | 20 m/s for 0.2 s (4 m), 3 s cooldown |
-| Rook | **Sprint**: while Shift and forward are held, very fast; the run turns slowly (camera free) | 13 m/s, turns 90°/s, no cooldown |
+| Rook | **Sprint**: while the trait key and forward are held, very fast; the run turns slowly (camera free) | 13 m/s, turns 90°/s, no cooldown |
 | Queen | **Dash**: quick dash along your movement keys, any direction (none: forward) | 20 m/s for 0.2 s (4 m), 3 s cooldown |
 | King | **Blink**: short teleport along your movement keys (none: forward), stops before cover | 4 m (one square), 10 s cooldown |
 
