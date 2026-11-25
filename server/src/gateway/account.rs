@@ -463,7 +463,8 @@ mod tests {
         );
     }
 
-    /// S3 (plan): the plain logout unindexes its token too.
+    /// S3 (plan): the plain logout unindexes its token too. The memory store's
+    /// index is the payload itself; Redis's `SREM` in `delete` is checked by hand.
     #[tokio::test]
     async fn a_logged_out_token_is_out_of_the_index() {
         let neo = neo().await;

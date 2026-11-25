@@ -767,6 +767,28 @@ describe("account settings (plan account-settings D12)", () => {
     expect(accountCommands(run(guest, 0, act(PW)))).toEqual([]);
   });
 
+  test("C2b: ignored in a match or queued", () => {
+    const queued = booted({ auth: NEO }, true);
+    run(queued, 0, { type: "openPage", page: "profile" }, { type: "openPage", page: "menu" }, { type: "play", name: "" });
+    expect(queued.view().stage).toBe("queued");
+    expect(accountCommands(run(queued, 0, act(PW)))).toEqual([]);
+    run(queued, 0, { type: "matchStarted", side: "white", opponentName: "trinity", rejoinToken: "rj", timeControl: "10+0" }, { type: "duelEntered" });
+    expect(queued.view().stage).toBe("inMatch");
+    expect(accountCommands(run(queued, 0, act(PW)))).toEqual([]);
+  });
+
+  test("C6b: an answer when logged out is ignored; an ok password off Profile only sets the form", () => {
+    const out = onProfile();
+    run(out, 0, act({ kind: "logoutAll" }), { type: "logout" });
+    expect(run(out, 0, answered("logoutAll", { ok: true }))).toEqual([]);
+    expect([out.view().note, out.view().account]).toEqual(["", null]);
+
+    const away = onProfile();
+    run(away, 0, act(PW), { type: "openPage", page: "settings" });
+    expect(run(away, 0, answered("password", { ok: true }))).toEqual([]);
+    expect([away.view().screen, away.view().account, away.view().accountForm.done]).toEqual(["settings", NEO.account, "Password changed"]);
+  });
+
   test("C4: a changed password says so and stays logged in", () => {
     const f = onProfile();
     run(f, 0, act(PW));

@@ -40,12 +40,14 @@ describe("account actions over REST (plan account-settings C1, D11)", () => {
     for (const call of calls) {
       expect(await call(fakeFetch(401).impl)).toEqual({ ok: false, expired: true });
       expect(await call(fakeFetch(403).impl)).toEqual(error("Wrong password"));
-      expect(await call(fakeFetch(400).impl)).toEqual(error("Password must be 8-128 characters"));
       expect(await call(fakeFetch(503).impl)).toEqual(error("Accounts are unavailable"));
       expect(await call(fakeFetch(418).impl)).toEqual(error("Something went wrong"));
       expect(await call(offline)).toEqual(error("Can't reach the server"));
     }
     expect(await changePassword("tok", "a", "b", fakeFetch(500).impl)).toEqual(error("Password changed, but other devices could not be logged out"));
     expect(await logoutAll("tok", fakeFetch(500).impl)).toEqual(error("Something went wrong"));
+    // A 400 is the new password's length only on the password route (the client sends well-formed bodies).
+    expect(await changePassword("tok", "a", "b", fakeFetch(400).impl)).toEqual(error("Password must be 8-128 characters"));
+    expect(await deleteAccount("tok", "a", fakeFetch(400).impl)).toEqual(error("Something went wrong"));
   });
 });

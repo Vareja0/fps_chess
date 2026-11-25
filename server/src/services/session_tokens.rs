@@ -110,14 +110,17 @@ impl SessionStore for RedisSessionStore {
     async fn account_for_token(&self, token: &str) -> Option<SessionPayload> {
         let mut conn = self.conn.clone();
         let value: Option<String> = conn.get(key(token)).await.ok()?;
-        let payload = serde_json::from_str(&value?).ok()?;
+        let payload: SessionPayload = serde_json::from_str(&value?).ok()?;
         // Sliding TTL: using the token renews it (D8). A failed refresh is
         // not fatal — the session just may expire sooner.
-        let _: redis::RedisResult<()> = conn.expire(key(token), SESSION_TTL.as_secs() as i64).await;
         // The set lives as long as its newest use, so a used token never outlives it (D4).
-        let payload: SessionPayload = payload;
-        let _: redis::RedisResult<()> = conn
-            .expire(set_key(payload.account_id), SESSION_TTL.as_secs() as i64)
+        let ttl = SESSION_TTL.as_secs() as i64;
+        let _: redis::RedisResult<()> = redis::pipe()
+            .expire(key(token), ttl)
+            .ignore()
+            .expire(set_key(payload.account_id), ttl)
+            .ignore()
+            .query_async(&mut conn)
             .await;
         Some(payload)
     }

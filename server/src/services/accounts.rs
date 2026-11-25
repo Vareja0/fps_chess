@@ -60,9 +60,6 @@ pub enum CreateError {
     Unavailable,
 }
 
-/// Why `AccountStore::verify_login` refused: `WrongCredentials` is one
-/// variant on purpose — unknown user and bad password are
-/// indistinguishable (401). `Unavailable` is a store failure (503).
 /// Why a password change was refused (plan account-settings D9), checked in this order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PasswordChangeError {
@@ -80,6 +77,9 @@ pub enum DeleteError {
     Unavailable,
 }
 
+/// Why `AccountStore::verify_login` refused: `WrongCredentials` is one
+/// variant on purpose — unknown user and bad password are
+/// indistinguishable (401). `Unavailable` is a store failure (503).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoginError {
     WrongCredentials,

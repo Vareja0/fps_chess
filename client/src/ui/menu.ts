@@ -130,7 +130,8 @@ export class Menu {
     this.acctLogoutAll.addEventListener("click", () => h.dispatch({ type: "accountAction", action: { kind: "logoutAll" } }));
     this.acctDelete.addEventListener("submit", (e) => {
       e.preventDefault();
-      if (this.deleteTimer === undefined) {
+      // An empty password is refused at once, before arming (the flow says why).
+      if (this.deleteTimer === undefined && this.acctDeletePassword.value !== "") {
         this.acctDeleteBtn.textContent = "Confirm delete?";
         this.deleteTimer = window.setTimeout(() => this.disarmDelete(), DELETE_CONFIRM_MS);
         return;

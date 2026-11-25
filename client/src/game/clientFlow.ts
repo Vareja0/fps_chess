@@ -461,9 +461,9 @@ export class ClientFlow {
   /** Only the login that asked may act on an answer (D12). */
   private accountAnswered(token: string, kind: AccountAction["kind"], result: AccountActionResult): void {
     if (!this.auth || token !== this.auth.token) return;
-    if (!result.ok && result.expired) return this.expired(true);
     if (!result.ok) {
-      this.accountForm = { busy: false, error: (result as { error: string }).error, done: "" };
+      if (result.expired) return this.expired(true);
+      this.accountForm = { busy: false, error: result.error, done: "" };
       return;
     }
     if (kind === "password") this.accountForm = { busy: false, error: "", done: "Password changed" };
