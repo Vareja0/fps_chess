@@ -135,6 +135,8 @@ export class Menu {
   private layout: ReadonlyMap<string, string> | undefined;
   private controlButtons = new Map<Action, HTMLButtonElement>();
   private controlsNote = byId("controls-note");
+  /** Keys taken while armed whose key-up is still to come: swallowed too (D4). */
+  private swallowed = new Set<string>();
   /** The action whose button waits for a key, and how to stop waiting (D4). */
   private armed: { action: Action; stop: () => void } | null = null;
   /** The view last rendered: parts that did not change are not rewritten (D20). */
@@ -199,11 +201,23 @@ export class Menu {
     // Restore defaults: setting inputs from code fires no input event, so apply it here (D7).
     byId("settings-restore").addEventListener("click", () => {
       this.disarm();
+      this.controlsNote.textContent = "";
       this.fillSettings(DEFAULT_SETTINGS);
       h.onSettings(defaultSettings());
     });
     this.buildThemes();
     this.buildControls();
+    // One listener for the key-ups of keys taken while armed: never a click on the focused button, never seen by the game.
+    addEventListener(
+      "keyup",
+      (e) => {
+        if (!this.swallowed.delete(e.code)) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      },
+      true,
+    );
+    addEventListener("blur", () => this.swallowed.clear());
     byId("controls-reset").addEventListener("click", () => {
       this.disarm();
       this.setBindings({ ...DEFAULT_KEYS }, "");
@@ -378,7 +392,7 @@ export class Menu {
       volume: Number(this.vol.value),
       // A slider change never resets the stored theme (D8).
       theme: this.theme,
-      bindings: this.bindings,
+      bindings: { ...this.bindings },
     };
   }
 
@@ -430,12 +444,11 @@ export class Menu {
   private arm(action: Action): void {
     this.disarm();
     this.controlsNote.textContent = "";
-    let swallow: string | null = null;
     const onKeyDown = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopImmediatePropagation();
       if (e.repeat) return;
-      swallow = e.code;
+      this.swallowed.add(e.code);
       const result = armKey(this.bindings, action, e.code);
       if (result.kind === "refused") {
         this.controlsNote.textContent = "That key can't be used";
@@ -445,20 +458,11 @@ export class Menu {
       if (result.kind === "cancelled") return;
       this.setBindings(result.keys, result.kind === "swapped" ? `Swapped with ${actionName(result.with)}` : "");
     };
-    // The key-up of the key just taken: never a click on the focused button, never seen by the game.
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code !== swallow) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      swallow = null;
-      if (this.armed === null) removeEventListener("keyup", onKeyUp, true);
-    };
     const onPointer = (e: Event) => {
       if (e.target !== this.controlButtons.get(action)) this.disarm();
     };
     const onBlur = () => this.disarm();
     addEventListener("keydown", onKeyDown, true);
-    addEventListener("keyup", onKeyUp, true);
     addEventListener("pointerdown", onPointer, true);
     addEventListener("blur", onBlur);
     this.armed = {
@@ -467,8 +471,6 @@ export class Menu {
         removeEventListener("keydown", onKeyDown, true);
         removeEventListener("pointerdown", onPointer, true);
         removeEventListener("blur", onBlur);
-        // The key-up listener stays until it has swallowed the key it took.
-        if (swallow === null) removeEventListener("keyup", onKeyUp, true);
       },
     };
     this.drawControls();
