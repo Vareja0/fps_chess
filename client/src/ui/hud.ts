@@ -158,6 +158,11 @@ export class Hud {
     this.damage.style.opacity = "0";
   }
 
+  /** The duel HUD's trait key chip (plan key-bindings D3). */
+  setTraitKey(label: string): void {
+    byId("trait-key").textContent = label;
+  }
+
   /** The click overlay's text. */
   setOverlayText(text: string): void {
     this.overlay.textContent = text;

@@ -26,7 +26,7 @@ import { pieceColor } from "./render/meshes";
 import { applyUiVars, themeById } from "./render/theme";
 import { Hud } from "./ui/hud";
 import { Menu } from "./ui/menu";
-import { traitHud, type DrawButtons } from "./ui/text";
+import { howToPlayControls, overlayText, traitHud, type DrawButtons, type KeyLabels } from "./ui/text";
 import { loadSettings, serializeSettings, SETTINGS_KEY, type Settings } from "./game/settings";
 import { keyStorage } from "./game/keyStorage";
 import { AudioEngine } from "./audio/engine";
@@ -45,6 +45,7 @@ import { fetchHistory, fetchMatchDetail } from "./net/history";
 import { ConnectionMeter } from "./game/connectionMeter";
 import { changePassword, deleteAccount, logoutAll } from "./net/account";
 import { fetchLeaderboard } from "./net/leaderboard";
+import { ACTIONS, keyLabel, traitChipLabel } from "./game/keyBindings";
 import { fetchProfile } from "./net/profile";
 
 const container = document.getElementById("app")!;
@@ -197,6 +198,28 @@ function applySettings(next: Settings): void {
   scene.setTheme(theme);
   // The page's surface and brand colours follow the theme (plan board-themes D13).
   applyUiVars(document.documentElement.style, theme);
+  showKeyLabels();
+}
+
+// ---- key labels (plan key-bindings D3): the player's layout where the browser reports it ----
+let keyLayout: ReadonlyMap<string, string> | undefined;
+/** Set once the menu exists: the first settings are applied before it is built. */
+let menuBuilt = false;
+(navigator as Navigator & { keyboard?: { getLayoutMap?: () => Promise<ReadonlyMap<string, string>> } }).keyboard
+  ?.getLayoutMap?.()
+  .then((layout) => {
+    keyLayout = layout;
+    showKeyLabels();
+  })
+  .catch(() => {});
+
+/** Every place that names a key: the Controls list, How to play, the trait chip and, outside a duel, the overlay. */
+function showKeyLabels(): void {
+  const keys = settings.bindings;
+  const labels = Object.fromEntries(ACTIONS.map((a) => [a, keyLabel(keys[a], keyLayout)])) as KeyLabels;
+  hud.setTraitKey(traitChipLabel(keys.trait, keyLayout));
+  if (!duel) hud.setOverlayText(overlayText(labels));
+  if (menuBuilt) menu.setKeyLabels(keyLayout, howToPlayControls(labels));
 }
 applySettings(settings);
 
@@ -357,6 +380,8 @@ const menu = new Menu({
     settingsStorage.set(serializeSettings(next));
   },
 });
+menuBuilt = true;
+showKeyLabels();
 
 hud.onButtons({
   resign: () => conn.send({ type: "resign" }),

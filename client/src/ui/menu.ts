@@ -404,6 +404,13 @@ export class Menu {
     this.drawControls();
   }
 
+  /** The player's layout arrived or the keys changed: key names and How to play follow (D3). */
+  setKeyLabels(layout: ReadonlyMap<string, string> | undefined, howToPlay: string): void {
+    this.layout = layout;
+    byId("howto-controls").textContent = howToPlay;
+    this.drawControls();
+  }
+
   /** The buttons as the bindings and the armed state say. */
   private drawControls(): void {
     for (const [action, button] of this.controlButtons) {
