@@ -108,6 +108,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Shot mark**: the small dark inked hole a shot leaves on the arena where it ended; it fades after a few seconds. _Avoid:_ bullet hole, decal.
 - **Hit burst**: the inked star in the opponent's piece colour, with a white flash of their body, drawn where a shot struck them. _Avoid:_ blood, hit marker (that is the crosshair's own hit confirmation).
 - **Casing**: the brass shell the own gun throws out per trigger pull in first person; it bounces on the floor and fades. Cosmetic.
+- **Key binding**: the keyboard key a player chose for one duel action (move forward, back, left, right, jump, trait, reload); stored per browser. _Avoid:_ hotkey, shortcut.
 - **Debug stats**: the readout of tick, round-trip time and connection state; hidden by default, F3 toggles it. _Avoid:_ debug block, net graph.
 - **Connection indicator**: the in-match readout of the smoothed round-trip time, graded good, fair or poor, with a warning when it stays poor. _Avoid:_ net graph (that is the **Debug stats**), lag meter.
 
