@@ -29,6 +29,8 @@ import {
 } from "./text";
 
 const byId = (id: string) => document.getElementById(id)!;
+/** As Resign's confirm in `hud.ts` (`RESIGN_CONFIRM_MS`): the second click must come within 3 s (plan account-settings D1). */
+const DELETE_CONFIRM_MS = 3000;
 
 export interface MenuHandlers {
   /** Every menu action is a flow event. */
@@ -90,6 +92,19 @@ export class Menu {
   private profileRecord = byId("profile-record");
   private profileWinRate = byId("profile-winrate");
   private profileStatus = byId("profile-status");
+  /** Account settings (plan account-settings D1). */
+  private acctPassword = byId("acct-password") as HTMLFormElement;
+  private acctCurrent = byId("acct-current") as HTMLInputElement;
+  private acctNew = byId("acct-new") as HTMLInputElement;
+  private acctRepeat = byId("acct-repeat") as HTMLInputElement;
+  private acctLogoutAll = byId("acct-logout-all") as HTMLButtonElement;
+  private acctDelete = byId("acct-delete") as HTMLFormElement;
+  private acctDeletePassword = byId("acct-delete-password") as HTMLInputElement;
+  private acctDeleteBtn = byId("acct-delete-btn") as HTMLButtonElement;
+  private acctError = byId("acct-error");
+  private acctDone = byId("acct-done");
+  /** Delete needs a second click within DELETE_CONFIRM_MS (D1); local, like Resign's. */
+  private deleteTimer: number | undefined;
   private profileGraph = byId("profile-graph");
   private login = byId("menu-login") as HTMLFormElement;
   private loginUser = byId("login-user") as HTMLInputElement;
@@ -108,6 +123,21 @@ export class Menu {
 
   constructor(private h: MenuHandlers) {
     const go = (page: PageId) => () => h.dispatch({ type: "openPage", page });
+    this.acctPassword.addEventListener("submit", (e) => {
+      e.preventDefault();
+      h.dispatch({ type: "accountAction", action: { kind: "password", current: this.acctCurrent.value, next: this.acctNew.value, repeat: this.acctRepeat.value } });
+    });
+    this.acctLogoutAll.addEventListener("click", () => h.dispatch({ type: "accountAction", action: { kind: "logoutAll" } }));
+    this.acctDelete.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (this.deleteTimer === undefined) {
+        this.acctDeleteBtn.textContent = "Confirm delete?";
+        this.deleteTimer = window.setTimeout(() => this.disarmDelete(), DELETE_CONFIRM_MS);
+        return;
+      }
+      this.disarmDelete();
+      h.dispatch({ type: "accountAction", action: { kind: "delete", password: this.acctDeletePassword.value } });
+    });
     // A History row opens or closes its match's duels (plan history-duels D1).
     this.historyList.addEventListener("click", (e) => {
       const id = (e.target as Element).closest("button.row")?.closest("li")?.dataset.id;
@@ -184,6 +214,7 @@ export class Menu {
       if (!last || last.profile.profile !== view.profile.profile || last.account !== view.account) this.renderProfile(view.profile.profile, view.account);
       if (!last || last.profile.graph !== view.profile.graph) this.renderGraph(view.profile.graph);
     }
+    if (!last || last.accountForm !== view.accountForm || last.screen !== view.screen) this.renderAccountForm(view, last);
     if (!last || last.history !== view.history || last.historyOpen !== view.historyOpen) this.renderHistory(view.history, view.historyOpen);
     this.mmControl.textContent = view.searching;
     // A new search starts at 0:00, not at the last search's time.
@@ -396,6 +427,27 @@ export class Menu {
     }
     list.replaceChildren();
     status.textContent = half.state === "loading" ? "Loading…" : half.text;
+  }
+
+  /** Account settings (D1, D12): busy, error, done; fields cleared on success and on opening the page. */
+  private renderAccountForm(view: FlowView, last: FlowView | null): void {
+    const form = view.accountForm;
+    const opened = view.screen === "profile" && last?.screen !== "profile";
+    if (opened || (form.done !== "" && last?.accountForm.done !== form.done)) {
+      for (const input of [this.acctCurrent, this.acctNew, this.acctRepeat, this.acctDeletePassword]) input.value = "";
+    }
+    if (form.busy || view.screen !== "profile") this.disarmDelete();
+    for (const el of [...this.acctPassword.elements, ...this.acctDelete.elements, this.acctLogoutAll]) {
+      (el as HTMLInputElement | HTMLButtonElement).disabled = form.busy;
+    }
+    this.acctError.textContent = form.error;
+    this.acctDone.textContent = form.done;
+  }
+
+  private disarmDelete(): void {
+    clearTimeout(this.deleteTimer);
+    this.deleteTimer = undefined;
+    this.acctDeleteBtn.textContent = "Delete account";
   }
 
   /** The History screen: its rows as buttons, the open match's duels under its row; focus stays on the row (plan history-duels D1). */

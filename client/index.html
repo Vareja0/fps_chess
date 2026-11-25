@@ -253,6 +253,14 @@
       .m-login .m-error:empty { display: none; }
       .m-btn { min-height: 48px; padding: 0 18px; border: 0; border-radius: 8px; background: var(--m-accent); color: var(--m-accent-ink); font: 800 14px var(--m-font); }
       .m-screen .m-btn:hover:not(:disabled) { background: var(--m-accent-hi); color: var(--m-accent-ink); }
+      /* Account settings on the Profile page (plan account-settings D1). */
+      #account-settings { margin-top: 20px; display: flex; flex-direction: column; gap: 16px; }
+      #account-settings h2 { margin: 0; }
+      .m-acct-card { display: flex; flex-direction: column; gap: 10px; padding-top: 16px; border-top: 1px solid var(--m-line); }
+      .m-acct-card h3 { margin: 0; font: 800 16px var(--m-font); }
+      .m-acct-card .m-sub { margin: 0; }
+      .m-acct-card .m-btn { align-self: flex-start; }
+      .m-btn-danger { background: var(--danger); color: var(--m-text); }
       .m-btn-ghost { background: transparent; border: 1px solid var(--m-line); color: var(--m-text); }
       .m-screen .m-btn-ghost:hover:not(:disabled) { background: var(--m-card-2); color: #fff; border-color: var(--m-line); }
       /* Home (plan menu-redesign D3, D13): stat tiles and the last matches. */
@@ -535,6 +543,30 @@
             </div>
             <div id="profile-graph"></div>
             <div id="profile-status" class="m-note"></div>
+          </section>
+          <section id="account-settings" class="m-card m-page-card m-narrow" aria-labelledby="account-settings-title">
+            <h2 id="account-settings-title">Account settings</h2>
+            <form id="acct-password" class="m-acct-card">
+              <h3>Change password</h3>
+              <p class="m-sub">Your other devices will be logged out.</p>
+              <input id="acct-current" type="password" autocomplete="current-password" placeholder="Current password" aria-label="Current password" />
+              <input id="acct-new" type="password" autocomplete="new-password" placeholder="New password" aria-label="New password" />
+              <input id="acct-repeat" type="password" autocomplete="new-password" placeholder="Repeat new password" aria-label="Repeat new password" />
+              <button type="submit" class="m-btn">Change password</button>
+            </form>
+            <div class="m-acct-card">
+              <h3>Log out everywhere</h3>
+              <p class="m-sub">Ends every login of this account, this one too.</p>
+              <button id="acct-logout-all" type="button" class="m-btn m-btn-ghost">Log out everywhere</button>
+            </div>
+            <form id="acct-delete" class="m-acct-card">
+              <h3>Delete account</h3>
+              <p class="m-sub">Your rating and progress go for good. Past matches stay in your opponents' history under your name.</p>
+              <input id="acct-delete-password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password to delete the account" />
+              <button id="acct-delete-btn" type="submit" class="m-btn m-btn-danger">Delete account</button>
+            </form>
+            <div id="acct-error" class="m-error" role="alert"></div>
+            <div id="acct-done" class="m-note" role="status"></div>
           </section>
         </div>
         <div id="settings" class="m-section hidden">
