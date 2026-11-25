@@ -15,6 +15,7 @@ import type {
 } from "../net/protocol";
 import type { Half } from "../game/clientFlow";
 import type { DuelEntry, DuelistEntry, HistoryEntry, MatchDetail } from "../net/history";
+import type { Leaderboard, LeaderboardYou } from "../net/leaderboard";
 import type { Profile } from "../net/profile";
 
 const PIECE_GLYPH: Record<PieceKind, string> = {
@@ -426,4 +427,39 @@ function fightTime(ms: number): string {
 function duelistLine(who: string, d: DuelistEntry): string {
   const accuracy = d.shots === 0 ? "—" : `${Math.round((100 * d.hits) / d.shots)}%`;
   return `${who} ${d.health} HP · ${d.hits}/${d.shots} hits (${accuracy})`;
+}
+
+/** One **Leaderboard** row as shown (plan leaderboard D4, D6). */
+export interface LeaderboardRow {
+  rank: string;
+  name: string;
+  rating: string;
+  played: string;
+  winRate: string;
+  mine: boolean;
+}
+
+const NO_RANKED = "No ranked players yet";
+const PROVISIONAL_NOTE = "Your rating is provisional (?): play more matches to be ranked.";
+
+/** The Leaderboard page (D6): rows, the own row below them when ranked outside, and its two lines. */
+export function leaderboardView(board: Leaderboard): { rows: LeaderboardRow[]; tail: LeaderboardRow | null; empty: string; note: string } {
+  const you = board.you;
+  const row = (r: LeaderboardYou & { rank: number }): LeaderboardRow => ({
+    rank: `#${r.rank}`,
+    name: r.username,
+    rating: String(r.rating),
+    played: String(r.matches_played),
+    winRate: winRateText(r),
+    mine: you !== null && r.username === you.username,
+  });
+  const rows = board.entries.map(row);
+  const listed = rows.some((r) => r.mine);
+  const tail = you !== null && you.rank !== null && !listed ? row({ ...you, rank: you.rank }) : null;
+  return {
+    rows,
+    tail,
+    empty: board.entries.length === 0 ? NO_RANKED : "",
+    note: you !== null && you.rank === null ? PROVISIONAL_NOTE : "",
+  };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DuelEndReason, DuelRole, GameResult, PieceKind, ResultReason, WeaponKind } from "../net/protocol";
-import { duelNotation, duelRows, openMatchText, accountRecordText, homeTiles, ratingText, historyRow, memberSinceText, opponentAwayText, playedText, winRateText, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, traitHud, traitName, weaponName } from "./text";
+import { leaderboardView, duelNotation, duelRows, openMatchText, accountRecordText, homeTiles, ratingText, historyRow, memberSinceText, opponentAwayText, playedText, winRateText, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, traitHud, traitName, weaponName } from "./text";
 import type { DuelEntry, HistoryEntry, MatchDetail } from "../net/history";
 import { DASH_COOLDOWN, readyAbility, type AbilityState } from "../game/movement";
 
@@ -474,5 +474,39 @@ describe("duel detail (plan history-duels D2, D3, D9)", () => {
     expect(openMatchText({ state: "error", text: "Match not found" })).toBe("Match not found");
     expect(openMatchText({ state: "ok", value: detail([]) })).toBe("No duels in this match");
     expect(openMatchText({ state: "ok", value: detail([duel()]) })).toBeNull();
+  });
+});
+
+describe("leaderboardView (plan leaderboard T1)", () => {
+  const row = (rank: number, username: string, played = 10, won = 5) => ({ rank, username, rating: 1600 - rank, matches_played: played, matches_won: won });
+  const alice = row(1, "alice", 10, 3);
+  const bob = row(2, "bob");
+
+  test("rows, the own one marked, win rate with draws counted as played", () => {
+    const view = leaderboardView({ entries: [alice, bob], you: bob });
+    expect(view.rows).toEqual([
+      { rank: "#1", name: "alice", rating: "1599", played: "10", winRate: "30%", mine: false },
+      { rank: "#2", name: "bob", rating: "1598", played: "10", winRate: "50%", mine: true },
+    ]);
+    expect([view.tail, view.empty, view.note]).toEqual([null, "", ""]);
+  });
+
+  test("ranked outside the list: a tail row", () => {
+    const view = leaderboardView({ entries: [alice], you: row(7, "neo") });
+    expect(view.tail).toEqual({ rank: "#7", name: "neo", rating: "1593", played: "10", winRate: "50%", mine: true });
+  });
+
+  test("provisional: the note, no tail; empty: its line; both together", () => {
+    const provisional = { ...row(1, "neo", 2, 1), rank: null };
+    const view = leaderboardView({ entries: [alice], you: provisional });
+    expect([view.tail, view.note]).toEqual([null, "Your rating is provisional (?): play more matches to be ranked."]);
+    const both = leaderboardView({ entries: [], you: provisional });
+    expect([both.empty, both.note]).toEqual(["No ranked players yet", "Your rating is provisional (?): play more matches to be ranked."]);
+  });
+
+  test("a guest: nothing marked, no tail, no lines", () => {
+    const view = leaderboardView({ entries: [alice], you: null });
+    expect(view.rows.map((r) => r.mine)).toEqual([false]);
+    expect([view.tail, view.empty, view.note]).toEqual([null, "", ""]);
   });
 });
