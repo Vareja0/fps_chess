@@ -50,6 +50,12 @@ describe("header (plan menu-redesign D2)", () => {
       expect(header(screen, null)).toEqual({ visible: true, items: GUEST_ITEMS, current: null, locked: false });
     }
   });
+
+  test("H1 (plan leaderboard): the Leaderboard for everyone, current on its page, a full page", () => {
+    expect(header("leaderboard", null)).toEqual({ visible: true, items: GUEST_ITEMS, current: "leaderboard", locked: false });
+    expect(header("leaderboard", NEO)).toEqual({ visible: true, items: ACCOUNT_ITEMS, current: "leaderboard", locked: false });
+    expect(coversGame("leaderboard")).toBe(true);
+  });
 });
 
 describe("page (plan menu-redesign H6)", () => {
@@ -72,10 +78,5 @@ describe("loginFocus (plan menu-redesign D17)", () => {
 
   test("L3: nothing pending: no focus", () => {
     expect(loginFocus(false, "menu", null)).toBe(false);
-  });
-  test("H1 (plan leaderboard): the Leaderboard for everyone, current on its page, a full page", () => {
-    expect(header("leaderboard", null)).toEqual({ visible: true, items: GUEST_ITEMS, current: "leaderboard", locked: false });
-    expect(header("leaderboard", NEO)).toEqual({ visible: true, items: ACCOUNT_ITEMS, current: "leaderboard", locked: false });
-    expect(coversGame("leaderboard")).toBe(true);
   });
 });
