@@ -253,6 +253,18 @@
       .m-login .m-error:empty { display: none; }
       .m-btn { min-height: 48px; padding: 0 18px; border: 0; border-radius: 8px; background: var(--m-accent); color: var(--m-accent-ink); font: 800 14px var(--m-font); }
       .m-screen .m-btn:hover:not(:disabled) { background: var(--m-accent-hi); color: var(--m-accent-ink); }
+      /* Leaderboard (plan leaderboard D6): rank, player, rating, played, win rate; the own row highlighted. */
+      .lb-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+      .lb-row { display: grid; grid-template-columns: 48px minmax(0, 1fr) 64px 56px 64px; gap: 8px; align-items: center; padding: 8px 12px; border: 1px solid var(--m-line); border-radius: 8px; background: var(--m-card-2); font: 600 14px var(--m-font); font-variant-numeric: tabular-nums; }
+      .lb-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 800; }
+      .lb-row .rating, .lb-row .played, .lb-row .win { text-align: right; }
+      .lb-row .rank { color: var(--m-muted); }
+      .lb-row.mine { border-color: var(--m-accent); box-shadow: inset 3px 0 0 var(--m-accent); }
+      .lb-head { background: transparent; border-color: transparent; color: var(--m-muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+      .lb-head span:nth-child(n+3) { text-align: right; }
+      .lb-head.hidden, .lb-gap.hidden { display: none; }
+      .lb-gap { text-align: center; color: var(--m-muted); line-height: 1; padding: 2px 0; }
+      @media (max-width: 520px) { .lb-row { grid-template-columns: 36px minmax(0, 1fr) 52px 52px; } .lb-row .played, .lb-head span:nth-child(4) { display: none; } }
       /* Account settings on the Profile page (plan account-settings D1). */
       #account-settings { margin-top: 20px; display: flex; flex-direction: column; gap: 16px; }
       #account-settings h2 { margin: 0; }
