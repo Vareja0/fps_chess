@@ -463,3 +463,22 @@ export function leaderboardView(board: Leaderboard): { rows: LeaderboardRow[]; t
     note: you !== null && you.rank === null ? PROVISIONAL_NOTE : "",
   };
 }
+
+/** The bound keys' labels, by action (plan key-bindings D9). */
+export type KeyLabels = Record<"forward" | "back" | "left" | "right" | "jump" | "trait" | "reload", string>;
+
+/** The four move keys in reading order forward, left, back, right (`WASD`); joined with `/` unless all are one character. */
+function moveKeys(l: KeyLabels): string {
+  const keys = [l.forward, l.left, l.back, l.right];
+  return keys.every((k) => [...k].length === 1) ? keys.join("") : keys.join("/");
+}
+
+/** The click-to-play overlay (plan key-bindings D3). */
+export function overlayText(labels: KeyLabels): string {
+  return `Click to play (${moveKeys(labels)} + mouse)`;
+}
+
+/** How to play's controls line (plan key-bindings D3). */
+export function howToPlayControls(l: KeyLabels): string {
+  return `In a duel: ${moveKeys(l)} moves, mouse aims, click fires, ${l.reload} reloads, ${l.jump} jumps, ${l.trait} uses your piece's trait.`;
+}

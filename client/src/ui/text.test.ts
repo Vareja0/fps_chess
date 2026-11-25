@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DuelEndReason, DuelRole, GameResult, PieceKind, ResultReason, WeaponKind } from "../net/protocol";
-import { leaderboardView, duelNotation, duelRows, openMatchText, accountRecordText, homeTiles, ratingText, historyRow, memberSinceText, opponentAwayText, playedText, winRateText, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, traitHud, traitName, weaponName } from "./text";
+import { howToPlayControls, overlayText, leaderboardView, duelNotation, duelRows, openMatchText, accountRecordText, homeTiles, ratingText, historyRow, memberSinceText, opponentAwayText, playedText, winRateText, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, traitHud, traitName, weaponName } from "./text";
 import type { DuelEntry, HistoryEntry, MatchDetail } from "../net/history";
 import { DASH_COOLDOWN, readyAbility, type AbilityState } from "../game/movement";
 
@@ -508,5 +508,24 @@ describe("leaderboardView (plan leaderboard T1)", () => {
     const view = leaderboardView({ entries: [alice], you: null });
     expect(view.rows.map((r) => r.mine)).toEqual([false]);
     expect([view.tail, view.empty, view.note]).toEqual([null, "", ""]);
+  });
+});
+
+describe("help texts from the key bindings (plan key-bindings T1)", () => {
+  const labels = (over: Partial<Record<string, string>> = {}) => ({
+    forward: "W", left: "A", back: "S", right: "D", jump: "Space", trait: "Left Shift", reload: "R", ...over,
+  });
+
+  test("the defaults read as today, with Left Shift", () => {
+    expect(overlayText(labels())).toBe("Click to play (WASD + mouse)");
+    expect(howToPlayControls(labels())).toBe("In a duel: WASD moves, mouse aims, click fires, R reloads, Space jumps, Left Shift uses your piece's trait.");
+  });
+
+  test("other layouts and keys", () => {
+    expect(overlayText(labels({ forward: "Z", left: "Q", back: "S", right: "D" }))).toBe("Click to play (ZQSD + mouse)");
+    expect(overlayText(labels({ forward: "↑", left: "←", back: "↓", right: "→" }))).toBe("Click to play (↑←↓→ + mouse)");
+    const numpad = labels({ forward: "Num 8", left: "Num 4", back: "Num 5", right: "Num 6", reload: "E" });
+    expect(overlayText(numpad)).toBe("Click to play (Num 8/Num 4/Num 5/Num 6 + mouse)");
+    expect(howToPlayControls(numpad)).toBe("In a duel: Num 8/Num 4/Num 5/Num 6 moves, mouse aims, click fires, E reloads, Space jumps, Left Shift uses your piece's trait.");
   });
 });
