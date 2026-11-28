@@ -826,6 +826,35 @@ mod tests {
         assert_eq!(first["type"], "invite_rejected");
     }
 
+    // G8
+    #[tokio::test]
+    async fn an_expired_invite_tells_the_host_who_can_host_again() {
+        let state = Arc::new(AppState {
+            throttle: None,
+            matchmaker: Matchmaker::new(Storage::none())
+                .with_invite_ttl(Duration::from_millis(200)),
+            storage: Storage::none(),
+            accounts: None,
+            sessions: None,
+            history: None,
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { super::serve(listener, router(state, None)).await.unwrap() });
+        let url = format!("ws://{addr}/ws");
+        let (mut host, code) = host_invite(&url, "alice", "3+2").await;
+        next_of(&mut host, "invite_expired").await;
+        let (_friend, first) = try_invite(&url, "bob", &code).await;
+        assert_eq!(first["type"], "invite_rejected");
+        send(
+            &mut host,
+            json!({"type": "create_invite", "name": "alice", "time_control": "3+2"}),
+        )
+        .await;
+        next_of(&mut host, "welcome").await;
+        next_of(&mut host, "invite_created").await;
+    }
+
     // ---- rematch (plan rematch G1-G6) ---------------------------------------
 
     /// (white, black) with tokens after white resigned: both on the game

@@ -86,6 +86,14 @@ impl Matchmaker {
         }
     }
 
+    /// The same matchmaker with invites open for `ttl` (tests, plan
+    /// private-match G8).
+    #[cfg(test)]
+    pub fn with_invite_ttl(mut self, ttl: Duration) -> Self {
+        self.invite_ttl = ttl;
+        self
+    }
+
     /// Queue a session for `tc`. When two are waiting for it, start a match
     /// for them under `tc`; the match tells both sessions through `tx`. Must
     /// run inside tokio.
@@ -165,12 +173,9 @@ impl Matchmaker {
                 break code;
             }
         };
-        let expiry = tokio::spawn(expire(
-            self.invites.clone(),
-            code.clone(),
-            id,
-            self.invite_ttl,
-        ));
+        // The deadline counts from now, not from the task's first poll.
+        let deadline = tokio::time::Instant::now() + self.invite_ttl;
+        let expiry = tokio::spawn(expire(self.invites.clone(), code.clone(), id, deadline));
         invites.insert(
             code.clone(),
             Invite {
@@ -279,10 +284,10 @@ fn new_code() -> String {
         .collect()
 }
 
-/// The expiry task of invite `id`: after `ttl`, close it if it is still
+/// The expiry task of invite `id`: at `deadline`, close it if it is still
 /// open and tell its host (D4).
-async fn expire(invites: Invites, code: String, id: u64, ttl: Duration) {
-    tokio::time::sleep(ttl).await;
+async fn expire(invites: Invites, code: String, id: u64, deadline: tokio::time::Instant) {
+    tokio::time::sleep_until(deadline).await;
     let expired = {
         let mut invites = invites.lock().expect("invites poisoned");
         match invites.get(&code) {
@@ -601,6 +606,39 @@ mod tests {
         let (code, _alice) = host(&mm, "h", auth::guest("alice"), tc("3+2"));
         let (_, _bob) = use_invite(&mm, "f", auth::guest("bob"), &code);
         assert!(!mm.leave("h"));
+    }
+
+    // M9
+    #[tokio::test(start_paused = true)]
+    async fn an_invite_expires_after_ten_minutes_and_tells_its_host() {
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
+        let (early, _alice) = host(&mm, "h1", auth::guest("alice"), tc("3+2"));
+        let (late, mut carol) = host(&mm, "h2", auth::guest("carol"), tc("3+2"));
+        tokio::time::advance(INVITE_TTL - Duration::from_secs(1)).await;
+        let (answer, _bob) = use_invite(&mm, "f", auth::guest("bob"), &early);
+        assert_eq!(answer, Ok(()), "still open just before the TTL");
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert!(matches!(
+            next_event(&mut carol).await,
+            SessionEvent::ToClient(ServerMessage::InviteExpired)
+        ));
+        let (answer, _dave) = use_invite(&mm, "d", auth::guest("dave"), &late);
+        assert_eq!(answer, Err(InviteRefused::Unavailable));
+    }
+
+    // M10
+    #[tokio::test(start_paused = true)]
+    async fn an_old_expiry_never_closes_a_newer_invite() {
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
+        let (_first, _alice) = host(&mm, "h", auth::guest("alice"), tc("3+2"));
+        tokio::time::advance(Duration::from_secs(5 * 60)).await;
+        assert!(mm.leave("h"));
+        let (second, mut alice) = host(&mm, "h", auth::guest("alice"), tc("3+2"));
+        // Past the first invite's TTL, not the second's.
+        tokio::time::advance(Duration::from_secs(5 * 60 + 1)).await;
+        assert_still_waiting(&mut alice).await;
+        let (answer, _bob) = use_invite(&mm, "f", auth::guest("bob"), &second);
+        assert_eq!(answer, Ok(()));
     }
 
     #[tokio::test]
