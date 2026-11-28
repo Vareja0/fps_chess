@@ -4,7 +4,7 @@ Issue: #60. Relies on [GLOSSARY.md](../../GLOSSARY.md) (**Account**, **Progress*
 
 ## Goal
 
-Every SQL path the server runs (the migrations, `progress::record_result`, the Pg account and history stores) is checked automatically against a real PostgreSQL on every push and pull request, replacing the plans' manual SQL checks. Locally `cargo test --workspace` stays database-free.
+The SQL the server runs (all migrations applied from empty, the 0006 and 0007 backfills, `progress::record_result`, the Pg account and history stores) is checked automatically against a real PostgreSQL on every push and pull request, replacing the plans' manual SQL checks. Locally `cargo test --workspace` stays database-free.
 
 ## Out of scope
 
@@ -18,8 +18,8 @@ Every SQL path the server runs (the migrations, `progress::record_result`, the P
 | # | Decision |
 |---|---|
 | D1 (Q1) | **`TEST_DATABASE_URL` turns the tests on**, not `DATABASE_URL` (a developer's exported dev URL must not silently run them). It names a server and a database the tests may connect to and run `CREATE DATABASE` / `DROP DATABASE` from (e.g. `postgres://fps_chess:fps_chess@localhost:5432/postgres` against `docker compose up -d`). |
-| D2 (Q2) | **Skip locally, never in CI.** With `TEST_DATABASE_URL` unset or empty, a Pg test prints `skipped: TEST_DATABASE_URL unset` to stderr and returns (passes). If the `CI` environment variable is set (GitHub sets `CI=true`) and `TEST_DATABASE_URL` is unset, it panics: `TEST_DATABASE_URL must be set in CI`. |
-| D3 (Q3) | **Own helper, one fresh database per test.** `#[cfg(test)] pub mod test_db` in `server/src/storage/`. `TestDb::fresh()` connects to `TEST_DATABASE_URL`, runs `CREATE DATABASE fps_test_<uuid simple>`, connects a pool (max 5 connections) to it, applies every migration (`sqlx::migrate!("./migrations")`) and returns it. `TestDb::at(version)` applies only the migrations with `version <= version` (a `Migrator` whose `migrations` list is filtered); `migrate_rest()` then applies the others. `drop(self)` closes the pool and runs `DROP DATABASE ... WITH (FORCE)`; every test calls it last. A database left by a panicking test is accepted (CI's server is thrown away; locally `fps_test_*` databases can be dropped by hand). Return type `Option<TestDb>` (`None` = skipped, D2). |
+| D2 (Q2) | **Skip locally, never in CI.** With `TEST_DATABASE_URL` unset or empty, a Pg test prints `skipped: TEST_DATABASE_URL unset` to stderr and returns (passes). If the `CI` environment variable is set (GitHub sets `CI=true`) and `TEST_DATABASE_URL` is unset, it panics: `TEST_DATABASE_URL must be set in CI`. So a developer shell with `CI` exported and no database fails the `pg_` tests: noted in `.env.example` and CLAUDE.md. |
+| D3 (Q3) | **Own helper, one fresh database per test.** `#[cfg(test)] pub mod test_db` in `server/src/storage/`. `TestDb::fresh()` connects to `TEST_DATABASE_URL`, runs `CREATE DATABASE fps_test_<uuid simple>`, connects a pool (max 5 connections) to it, applies every migration (`sqlx::migrate!("./migrations")`) and returns it. The per-test URL is `PgConnectOptions::from_str(TEST_DATABASE_URL)?.database(name)`; `CREATE`/`DROP DATABASE` run on a short-lived admin connection to `TEST_DATABASE_URL` itself. `TestDb::at(version)` applies only the migrations with `version <= version`: `Migrator` is not `Clone`, so a new `Migrator { migrations: Cow::Owned(migrate!().iter().filter(..).cloned().collect()), ignore_missing: false, locking: true, no_tx: false }`; `migrate_rest()` then runs the full `migrate!()` on the same database (the applied versions are a prefix with matching checksums). `close(self)` closes the pool and runs `DROP DATABASE ... WITH (FORCE)` (PostgreSQL ≥ 13; CI and compose run 16; the user needs CREATEDB, which the superuser in both has); every test calls it last, and a failing drop only prints a warning. A database left by a panicking test is accepted (CI's server is thrown away; locally `fps_test_*` databases can be dropped by hand). Return type `Option<TestDb>` (`None` = skipped, D2). |
 | D4 (Q4) | **Tests live next to the code they check**, in the module's existing `#[cfg(test)] mod tests`, named `pg_<behaviour>`: migrations in `storage/mod.rs`, `record_result` in `services/progress.rs`, the history store in `services/history.rs`, the account store and standings in `services/accounts.rs`. Each test uses `#[tokio::test]` and starts with `let Some(db) = TestDb::fresh().await else { return };`. |
 | D5 (Q5) | **Coverage = the issue's five cases plus every manual SQL check of the old plans** (list in Expected behaviours). Browser and `curl` steps stay manual (out of scope). |
 | D6 | **Rollback is forced with a test-only trigger**: the test creates a PL/pgSQL function and a `BEFORE INSERT ON duels` trigger that `RAISE EXCEPTION`s, in its own fresh database. No production code or schema changes. |
@@ -33,7 +33,7 @@ Every SQL path the server runs (the migrations, `progress::record_result`, the P
 
 Harness (`storage/mod.rs`):
 
-- **H1** `pg_migrations_apply_from_empty`: `TestDb::fresh()` → tables `accounts`, `progress`, `matches`, `duels` exist; `_sqlx_migrations` holds versions 1–7, all `success`.
+- **H1** `pg_migrations_apply_from_empty`: `TestDb::fresh()` → tables `accounts`, `progress`, `matches`, `duels` exist; the versions in `_sqlx_migrations` equal those of `sqlx::migrate!("./migrations").iter()`, all `success`.
 - **H2** `pg_skip_rule` is not a database test: the pure function `skip_or_panic(url: Option<&str>, ci: bool) -> Option<&str>` (what `fresh` uses): `(None, false)` → `None`; `(Some(""), false)` → `None`; `(Some(url), _)` → `Some(url)`; `(None, true)` panics with `TEST_DATABASE_URL must be set in CI`.
 
 Migrations (`storage/mod.rs`):
@@ -49,10 +49,11 @@ Migrations (`storage/mod.rs`):
 - **P4** `pg_record_result_without_a_progress_row` (match-history M6): two accounts, one's `progress` row deleted (raw) → the match row is inserted with that side's ratings NULL; the other account's progress is updated.
 - **P5** `pg_record_result_writes_a_deleted_account_as_a_guest` (account-settings): white's account deleted (raw `DELETE FROM accounts`) before `record_result` → `white_account` NULL, white name kept, white ratings NULL; black's progress updated.
 - **P6** `pg_record_result_rolls_back_on_a_failed_duel_insert`: the D6 trigger installed; account vs guest with one duel → `record_result` returns `Err`; `progress` unchanged (played 0, rating 1200, deviation 350), no `matches` row, no `duels` row.
-- **P7** `pg_record_result_leaves_progress_alone_for_all_deleted`: both accounts deleted before `record_result` → `Ok`, no `matches` row (the "all guests after drop" rollback branch).
+- **P7** `pg_record_result_records_nothing_when_all_accounts_deleted`: both accounts deleted before `record_result` → `Ok`, no `matches` row, no `duels` row (the "all guests after drop" rollback branch).
 
 History store (`services/history.rs`):
 
+- Match ids: `record_result` generates the id and does not return it, so tests read it back (`SELECT id FROM matches WHERE finished_at = $1`, each match with a distinct `finished_at`) and build the expected `MatchRecord` with it.
 - **R1** `pg_history_reads_back_what_was_written`: three matches recorded for `neo` with finished_at t1 < t2 < t3 → `recent(neo, 2)` returns the t3 then t2 records, each equal to the `MatchRecord` built from what was written (names, ratings, result, time control); `recent(other account, 20)` → empty.
 - **R2** `pg_history_detail_returns_the_duels_in_order` (duel-detail M1–M3): `detail(neo, id)` → the record and its two `DuelRecord`s equal to the written ones, in seq order; a match without duels → `Some` with empty duels (duel-detail M2); `detail(third account, id)` → `None`; `detail(neo, random uuid)` → `None`.
 
@@ -60,8 +61,8 @@ Account store and standings (`services/accounts.rs`):
 
 - **A1** `pg_accounts_create_and_log_in`: `create("Neo", pw)` → `Ok`, fresh summary (rating 1200, provisional); `create("neo", pw)` → `UsernameTaken`; `verify_login("NEO", pw)` → `Ok` with username `Neo`; wrong password and unknown user → `WrongCredentials`.
 - **A2** `pg_accounts_profile_change_password_and_delete`: `profile(id)` → the stored record; `change_password(id, wrong, new)` → `WrongPassword`; `change_password(id, pw, new)` → `Ok`, then `verify_login` works with `new` only; `delete(id, wrong)` → `WrongPassword`; `delete(id, new)` → `Ok`, then `profile(id)` → `None`, the `progress` row is gone, the username can be created again; `delete(random, _)` → `NoAccount`.
-- **A3** `pg_account_deletion_waits_for_a_recording_match` (account-settings concurrency): a transaction holds `SELECT id FROM accounts WHERE id = $1 FOR KEY SHARE`; `delete(id, pw)` spawned → not finished after 300 ms; the transaction commits → `delete` returns `Ok` within 5 s.
-- **A4** `pg_standings_list_only_established_accounts` (leaderboard manual): three accounts; raw SQL sets deviations 80 (rated yesterday), 80 (last rated two years ago) and 350 → `standings()` returns all three with the stored values; `leaderboard::rank(standings, now)` keeps only the first.
+- **A3** `pg_account_deletion_waits_for_a_recording_match` (account-settings concurrency): a transaction holds `SELECT id FROM accounts WHERE id = $1 FOR KEY SHARE`; `delete(id, pw)` spawned; the test polls `pg_stat_activity` (every 50 ms, up to 30 s) until a backend of this database shows `wait_event_type = 'Lock'`, and asserts the spawned delete is not finished; the transaction commits → `delete` returns `Ok` within 30 s and the account is gone. (Polling, not a fixed sleep: argon2 verify in a debug build takes a variable time before the `DELETE`.)
+- **A4** `pg_standings_list_only_established_accounts` (leaderboard manual): three accounts; raw SQL sets deviations 80 (last rated yesterday), 80 (last rated two years ago) and 350 → `standings()` returns exactly the two with deviation 80, with the stored values (its SQL prefilters `rating_deviation <= 110`, dropping the 350 one); `leaderboard::rank(standings, now)` keeps only the one rated yesterday (the other ages above 110).
 
 ## Edge cases and errors
 
@@ -72,7 +73,8 @@ Account store and standings (`services/accounts.rs`):
 
 ## Affected files and interfaces
 
-- `server/src/storage/mod.rs`: `#[cfg(test)] pub mod test_db` (D3) with `TestDb { pub pool: PgPool, .. }`, `fresh()`, `at(version)`, `migrate_rest(&self)`, `drop(self)`, `skip_or_panic`; tests H1–H4.
+- `server/src/storage/mod.rs`: `#[cfg(test)] pub mod test_db` (D3) with `TestDb { pub pool: PgPool, .. }`, `fresh()`, `at(version)`, `migrate_rest(&self)`, `close(self)`, `skip_or_panic`; tests H1–H4.
+- Shared fixtures: `history.rs`'s test duel builders move to a `#[cfg(test)] pub mod fixtures` in `services/history.rs` (used by its own tests and by `progress.rs`'s P tests), moved in slice 3 when `progress.rs` first needs them.
 - `server/src/services/progress.rs`, `history.rs`, `accounts.rs`: `pg_` tests (no production change).
 - `.github/workflows/ci.yml`: the postgres service and the test step's env (D8).
 - `CLAUDE.md` and `AGENTS.md` (identical): the Tests command notes `TEST_DATABASE_URL` (Pg tests, skipped when unset).
@@ -87,5 +89,7 @@ Account store and standings (`services/accounts.rs`):
 4. **History store reads**: R1, R2.
 5. **Accounts and standings**: A1–A4.
 6. **Docs and follow-up**: old plans marked (D9); file the Redis-in-CI issue (D10).
+
+`server` is a bin crate: even under `cfg(test)` an unused item fails `clippy -D warnings`, so each slice adds only the helpers its own tests use (`at`/`migrate_rest` in slice 2, fixtures in slice 3).
 
 Each slice runs locally against `docker compose up -d` with `TEST_DATABASE_URL=postgres://fps_chess:fps_chess@localhost:5432/fps_chess cargo test -p server pg_`, and with the variable unset (every `pg_` test skips).
