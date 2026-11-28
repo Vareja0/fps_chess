@@ -95,7 +95,7 @@ Manual (with `docker compose up -d`):
 
 Each slice: tests first, full Rust suites, clippy/fmt, `npm run build`, commit.
 
-1. **Schema**: `0002_add_password.sql`; Cargo.toml (`argon2 = "0.6"`, `async-trait`, sqlx `macros`+`migrate`+`uuid`, uuid `serde`, `tower` dev-dep); auto-migrate in `Storage::connect` (a failed migrate degrades `db` to `None` with a warning, like a failed connect); `#[derive(Clone)] Storage`. Manual check: fresh compose stack boots and applies 0001+0002; with containers stopped the server still boots guest-only.
+1. **Schema**: `0002_add_password.sql`; Cargo.toml (`argon2 = "0.6"`, `async-trait`, sqlx `macros`+`migrate`+`uuid`, uuid `serde`, `tower` dev-dep); auto-migrate in `Storage::connect` (a failed migrate degrades `db` to `None` with a warning, like a failed connect); `#[derive(Clone)] Storage`. Manual check: fresh compose stack boots and applies 0001+0002; with containers stopped the server still boots guest-only. Automated: `pg_migrations_apply_from_empty` (#60).
 2. **Wire**: D11 in `shared/src/protocol.rs` + `protocol.ts`, including `welcome_json_shape` expecting `"account":null` (P1). Rust suites + client build green.
 3. **Accounts core**: `services/accounts.rs` — validation (V1), argon2 hash/verify (H1), `Account`/`AccountSummary`/`CreateError`/`WrongCredentials`, `AccountStore` trait + sqlx impl (23505 → `UsernameTaken`) + in-memory test impl.
 4. **Session tokens**: `services/session_tokens.rs` — token gen (S1), `SessionStore` (async-trait) + Redis impl + in-memory test impl (S2).

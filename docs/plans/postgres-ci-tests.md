@@ -8,7 +8,7 @@ The SQL the server runs (all migrations applied from empty, the 0006 and 0007 ba
 
 ## Out of scope
 
-- Redis in CI (the `#[ignore]`d `RedisAttemptStore` test of #58): a follow-up issue is filed (D10).
+- Redis in CI (the `#[ignore]`d `RedisAttemptStore` test of #58): follow-up issue #80 (D10).
 - Browser and `curl` manual steps in the old plans (they check the UI and the endpoints, which the router tests already cover with memory stores).
 - Changing any production SQL or schema. If a test finds a bug, stop and tell the user.
 - `#[sqlx::test]` (it cannot skip without a database, D3).

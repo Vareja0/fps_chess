@@ -59,8 +59,8 @@ Server, routes (`gateway/account.rs`, memory stores):
 Server, match write (`progress.rs`):
 
 - P1: `drop_deleted([A, B], {B})` → `[guest, B]` (scores kept); both existing → unchanged; `drop_deleted([A, B], {})` → two guests; guests stay guests.
-- Manual (Postgres): a match whose white account is deleted before it ends → the `matches` row is written with `white_account NULL`, the white name, NULL white ratings; black's progress and rating updated.
-- Manual (Postgres, concurrency): open a `psql` transaction holding `SELECT id FROM accounts WHERE id = $A FOR KEY SHARE`, run the delete route in parallel → it waits until the transaction ends.
+- Manual (Postgres): a match whose white account is deleted before it ends → the `matches` row is written with `white_account NULL`, the white name, NULL white ratings; black's progress and rating updated. Automated: `pg_record_result_writes_a_deleted_account_as_a_guest` (#60).
+- Manual (Postgres, concurrency): open a `psql` transaction holding `SELECT id FROM accounts WHERE id = $A FOR KEY SHARE`, run the delete route in parallel → it waits until the transaction ends. Automated: `pg_account_deletion_waits_for_a_recording_match` (#60).
 - Manual (Redis): with tokens created before this change, restart → `account_sessions:{id}` lists them; logout-all removes them.
 
 Client (`client/src/net/account.test.ts`, `client/src/game/clientFlow.test.ts`):

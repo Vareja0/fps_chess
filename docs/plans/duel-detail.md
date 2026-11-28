@@ -98,9 +98,9 @@ Endpoint (`server/src/gateway/history.rs` tests):
 
 Manual (real Postgres + Redis, `docker compose up -d`):
 
-- M1: two accounts play a match with a capture, the duel times out (60 s), then one resigns → `GET /api/me/matches/{id}` for each shows one duel mirrored; `duels` table has one row.
-- M2: resign during a duel → the match row exists, no duel row for it.
-- M3: `GET /api/me/matches/{id}` with the other player's token on a third account's match → 404.
+- M1: two accounts play a match with a capture, the duel times out (60 s), then one resigns → `GET /api/me/matches/{id}` for each shows one duel mirrored; `duels` table has one row. Automated: `pg_record_result_writes_progress_match_and_duels`, `pg_history_detail_returns_the_duels_in_order` (#60).
+- M2: resign during a duel → the match row exists, no duel row for it. Automated: `pg_history_detail_returns_the_duels_in_order` (#60).
+- M3: `GET /api/me/matches/{id}` with the other player's token on a third account's match → 404. Automated: `pg_history_detail_returns_the_duels_in_order` (#60).
 
 ## Affected files
 
@@ -118,7 +118,7 @@ Manual (real Postgres + Redis, `docker compose up -d`):
 1. Combat counts shots and hits; `Duel` reports fight time (C1–C4).
 2. History types: `DuelRecord`, the caller's view, `detail_for`, column tables (H1–H5).
 3. Match collects `DuelRecord`s into `FinishedMatch.duels` (G1–G3).
-4. Write: migration + `record_result` duel inserts (manual M1/M2 rows in `duels` via psql).
+4. Write: migration + `record_result` duel inserts (manual M1/M2 rows in `duels` via psql). Automated: `pg_record_result_writes_progress_match_and_duels` (#60).
 5. Read: `DuelRow::record` (H6) + Pg `detail`.
 6. Endpoint `GET /api/me/matches/{id}` with the memory store (E1–E4); docs (D13: CLAUDE.md and AGENTS.md kept identical); manual M1–M3 through the endpoint.
 

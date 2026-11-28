@@ -44,7 +44,7 @@ Server, route (`gateway/leaderboard.rs`, memory stores):
 - L2: `limit`: absent → up to 50 (51 accounts → 50); `?limit=2`, `?limit=+2`, `?limit=002` → 2; `?limit=999` and `?limit=99999999999999999999` → 100 (101 accounts); `?limit=0`, `?limit=x`, `?limit=-1` → 400 with the text. History's existing limit tests stay green after the shared `parse_limit`.
 - L3: `you` with a token: an established account outside the limit (`?limit=1`, it is 3rd) → `you.rank` 3; a provisional account → `you.rank: null` with its rating and counts; a ranked caller's `you` has the same rating and counts as its `profile(id)`; an unknown token → `you: null`, status 200; no session store → `you: null`; a token whose account was deleted → `you: null`.
 - L4: no account store → 503 `leaderboard is unavailable`; failing store → 503. (A failed `profile` read for `you` alone is not a 503, L3's rule; covered by a test double whose `standings` works and `profile` fails: an unranked caller → `you: null`, 200; a ranked caller → its ranked row, showing `profile` is not called for it.)
-- Manual (Postgres): the query on the dev database lists only deviation ≤ 110 accounts, aged ones dropped.
+- Manual (Postgres): the query on the dev database lists only deviation ≤ 110 accounts, aged ones dropped. Automated: `pg_standings_list_only_established_accounts` (#60).
 
 Client:
 

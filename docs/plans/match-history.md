@@ -105,12 +105,12 @@ Server (Rust, no Postgres):
 
 Manual (`docker compose up -d`, server with `DATABASE_URL`/`REDIS_URL`):
 
-- M1. Migration 0003 applies at startup on an existing dev DB.
-- M2. Account-vs-guest match to checkmate/resign: `SELECT * FROM matches` shows one row with the guest's name, null guest account/ratings, and the account's before/after equal to `progress.rating` before/after.
+- M1. Migration 0003 applies at startup on an existing dev DB. Automated: `pg_migrations_apply_from_empty` (#60).
+- M2. Account-vs-guest match to checkmate/resign: `SELECT * FROM matches` shows one row with the guest's name, null guest account/ratings, and the account's before/after equal to `progress.rating` before/after. Automated: `pg_record_result_writes_progress_match_and_duels` (#60).
 - M3. `curl -H "Authorization: Bearer <token>" localhost:3000/api/me/matches` returns that match from the account's point of view. `?limit=0` → 400. No header → 401.
-- M4. Guest-vs-guest match → no new row.
-- M5. A draw (agreement) is stored with `winner` NULL. A forfeit is stored with `reason = 'opponent_left'`.
-- M6. Delete one account's `progress` row, then finish a match: the match ends normally, the row is inserted with that side's ratings NULL, and the error "no progress row to update" is logged. The other account's progress is still updated.
+- M4. Guest-vs-guest match → no new row. Automated: `pg_record_result_skips_guest_only_matches` (#60).
+- M5. A draw (agreement) is stored with `winner` NULL. A forfeit is stored with `reason = 'opponent_left'`. Automated: `pg_record_result_stores_draws_and_forfeits` (#60).
+- M6. Delete one account's `progress` row, then finish a match: the match ends normally, the row is inserted with that side's ratings NULL, and the error "no progress row to update" is logged. The other account's progress is still updated. Automated: `pg_record_result_without_a_progress_row` (#60).
 
 ## Edge cases and errors
 
@@ -151,6 +151,6 @@ Manual (`docker compose up -d`, server with `DATABASE_URL`/`REDIS_URL`):
 
 1. **Record shape and point-of-view mapping.** `history.rs` with `SideRecord`, `MatchRecord`, `HistoryEntry`, `entry_for`, the result-column codec (H2, H3, H5). Add the chrono crate and the sqlx `chrono` feature together here.
 2. **Pure write-side builders.** `FinishedMatch`, `history_sides` (H1). `Match` name and `started_at` snapshot plus `finished` (H4).
-3. **Write path.** Migration 0003. `record_result(db, FinishedMatch)` inserts the row in its transaction. `finish` wired. The SQL is checked manually (M1, M2).
+3. **Write path.** Migration 0003. `record_result(db, FinishedMatch)` inserts the row in its transaction. `finish` wired. The SQL is checked manually (M1, M2). Automated: `pg_migrations_apply_from_empty`, `pg_record_result_writes_progress_match_and_duels` (#60).
 4. **Read path.** `MatchHistoryStore` + Pg + Memory impls. `AppState.history`. `GET /api/me/matches` with the shared `bearer` helper (E1). CLAUDE.md line.
 5. **Delivery checklist (manual, not a vertical slice).** M1–M6 against docker Postgres/Redis. File the follow-up issues (client history screen; per-duel detail).

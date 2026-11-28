@@ -169,7 +169,7 @@ Server history:
   `"time_control":"3+2"`.
 - **H2** `GET /api/me/matches/{id}` detail JSON has `time_control`.
 - **H3** `Row::record` with `time_control = "4+0"` → a record whose control is `"4+0"` (kept, not skipped).
-- **H4** (manual, M5) a real Postgres match row has its `time_control`; pre-existing rows read `10+0`.
+- **H4** (manual, M5) a real Postgres match row has its `time_control`; pre-existing rows read `10+0`. Automated: `pg_0006_old_matches_read_10_0` (#60).
 
 Client (`npm test`):
 - **C1** `TIME_CONTROLS` ids in D1 order, categories per D2; `chipText` = `"3 + 2"`.
