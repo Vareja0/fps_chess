@@ -7,7 +7,10 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 
 - **Match**: one game between two players (white and black), from first move to game over. _Avoid:_ room, game (ambiguous), lobby.
 - **Queue**: players waiting to be paired into a match, first come first served; one queue per **Time control**. _Avoid:_ lobby, waiting room.
-- **Opponent**: the other player in a player's match.
+- **Private match**: a match between a player and the friend they invited, paired directly without the **Queue**; otherwise a match like any other (rated and recorded when **Accounts** play, **Rematch** after it). _Avoid:_ custom game, friendly, lobby.
+- **Invite**: the open offer of a **Private match**: its **Invite code** and **Time control**, held by its creator (the host) until a friend uses it, the host cancels or leaves, or 10 minutes pass; usable once. _Avoid:_ challenge, room.
+- **Invite code**: the 8-character, case-insensitive code naming an **Invite**; carried in the invite link (`/?join=<code>`). _Avoid:_ room code, game id, token (a token is a secret of its own kind).
+ the other player in a player's match.
 - **Side**: white or black; the player controlling those pieces. _Avoid:_ team.
 - **Chess phase**: turn-based part of a match where the side to move picks a move on the board.
 - **Move**: a chess move proposed by a player and validated by the server.
