@@ -73,17 +73,47 @@ async fn connect_redis(url: &str) -> anyhow::Result<redis::aio::MultiplexedConne
         .await?)
 }
 
-/// Fresh PostgreSQL databases for the `pg_` tests (plan postgres-ci-tests D1–D3).
+/// Fresh PostgreSQL databases for the `pg_` tests (plan postgres-ci-tests
+/// D1–D3) and Redis connections for the `redis_` tests (plan redis-ci-tests).
 #[cfg(test)]
 pub mod test_db {
-    /// `TEST_DATABASE_URL` if the tests should run (D2): `None` (skip) when
-    /// it is unset or empty, a panic when that happens in CI.
-    pub fn skip_or_panic(url: Option<&str>, ci: bool) -> Option<&str> {
+    /// The URL in variable `name` if the tests should run (postgres-ci-tests
+    /// D2): `None` (skip) when it is unset or empty, a panic when that
+    /// happens in CI.
+    pub fn skip_or_panic<'a>(name: &str, url: Option<&'a str>, ci: bool) -> Option<&'a str> {
         match url.filter(|u| !u.is_empty()) {
             Some(url) => Some(url),
-            None if ci => panic!("TEST_DATABASE_URL must be set in CI"),
+            None if ci => panic!("{name} must be set in CI"),
             None => None,
         }
+    }
+
+    /// `name`'s URL, or `None` (skipped) under the skip rule.
+    fn url_of(name: &str) -> Option<String> {
+        let env = std::env::var(name).ok();
+        let ci = std::env::var("CI").is_ok_and(|v| !v.is_empty());
+        let url = skip_or_panic(name, env.as_deref(), ci).map(str::to_string);
+        if url.is_none() {
+            eprintln!("skipped: {name} unset");
+        }
+        url
+    }
+
+    /// A connection to `TEST_REDIS_URL`'s server on logical database `db`
+    /// (overriding any `/N` in the URL), or `None` to skip (redis-ci-tests D2).
+    pub async fn redis(db: i64) -> Option<redis::aio::MultiplexedConnection> {
+        use redis::IntoConnectionInfo;
+        let mut info = url_of("TEST_REDIS_URL")?
+            .into_connection_info()
+            .expect("TEST_REDIS_URL parses");
+        info.redis.db = db;
+        Some(
+            redis::Client::open(info)
+                .expect("a Redis client")
+                .get_multiplexed_async_connection()
+                .await
+                .expect("connect to TEST_REDIS_URL"),
+        )
     }
 
     /// A fixed instant `minute` minutes after a reference time (D11).
@@ -148,12 +178,8 @@ pub mod test_db {
         async fn create() -> Option<TestDb> {
             use sqlx::{postgres::PgConnectOptions, Connection, Executor};
             use std::str::FromStr;
-            let env = std::env::var("TEST_DATABASE_URL").ok();
-            let ci = std::env::var("CI").is_ok_and(|v| !v.is_empty());
-            let Some(admin_url) = skip_or_panic(env.as_deref(), ci) else {
-                eprintln!("skipped: TEST_DATABASE_URL unset");
-                return None;
-            };
+            let admin_url = url_of("TEST_DATABASE_URL")?;
+            let admin_url = admin_url.as_str();
             let name = format!("fps_test_{}", uuid::Uuid::new_v4().simple());
             let mut admin = sqlx::PgConnection::connect(admin_url)
                 .await
@@ -317,26 +343,32 @@ mod tests {
 
     #[test]
     fn skip_rule_skips_locally_but_panics_in_ci() {
-        // H2
+        // postgres-ci-tests H2, redis-ci-tests H1
         use test_db::skip_or_panic;
-        assert_eq!(skip_or_panic(None, false), None);
-        assert_eq!(skip_or_panic(Some(""), false), None);
+        const PG: &str = "TEST_DATABASE_URL";
+        const REDIS: &str = "TEST_REDIS_URL";
+        assert_eq!(skip_or_panic(PG, None, false), None);
+        assert_eq!(skip_or_panic(PG, Some(""), false), None);
+        assert_eq!(skip_or_panic(REDIS, Some(""), false), None);
         assert_eq!(
-            skip_or_panic(Some("postgres://x/y"), false),
+            skip_or_panic(PG, Some("postgres://x/y"), false),
             Some("postgres://x/y")
         );
         assert_eq!(
-            skip_or_panic(Some("postgres://x/y"), true),
+            skip_or_panic(PG, Some("postgres://x/y"), true),
             Some("postgres://x/y")
         );
-        let ci_without_url = std::panic::catch_unwind(|| skip_or_panic(None, true));
-        let message = ci_without_url.expect_err("CI without a URL panics");
-        let text = message
-            .downcast_ref::<&str>()
-            .map(|s| s.to_string())
-            .or_else(|| message.downcast_ref::<String>().cloned())
-            .unwrap();
-        assert_eq!(text, "TEST_DATABASE_URL must be set in CI");
+        let panic_text = |name: &'static str| {
+            let message = std::panic::catch_unwind(|| skip_or_panic(name, None, true))
+                .expect_err("CI without a URL panics");
+            message
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| message.downcast_ref::<String>().cloned())
+                .unwrap()
+        };
+        assert_eq!(panic_text(PG), "TEST_DATABASE_URL must be set in CI");
+        assert_eq!(panic_text(REDIS), "TEST_REDIS_URL must be set in CI");
     }
 
     /// A store that can't be reached must not abort startup: the game runs

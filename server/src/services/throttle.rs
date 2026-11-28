@@ -415,19 +415,29 @@ mod tests {
         assert!(parse_trusted("10.0.0.0/33").is_err());
     }
 
-    /// R1 against a real Redis (`docker compose up -d`, then
-    /// `REDIS_URL=redis://127.0.0.1:6379 cargo test -p server -- --ignored redis_attempt`).
-    #[tokio::test]
-    #[ignore = "needs a Redis at REDIS_URL"]
-    async fn redis_attempt_store_opens_one_window_and_clears() {
-        let url = std::env::var("REDIS_URL").expect("REDIS_URL");
-        let conn = redis::Client::open(url)
-            .unwrap()
-            .get_multiplexed_async_connection()
-            .await
-            .unwrap();
-        let store = RedisAttemptStore::new(conn);
+    /// A Redis attempt store and a fresh key (plan redis-ci-tests D2), or
+    /// `None` to skip.
+    async fn redis_store() -> Option<(RedisAttemptStore, redis::aio::MultiplexedConnection, String)>
+    {
+        let conn = crate::storage::test_db::redis(0).await?;
         let key = format!("throttle:test:{}", uuid::Uuid::new_v4());
+        Some((RedisAttemptStore::new(conn.clone()), conn, key))
+    }
+
+    async fn exists(conn: &mut redis::aio::MultiplexedConnection, key: &str) -> bool {
+        redis::AsyncCommands::exists(conn, key).await.unwrap()
+    }
+
+    async fn del(conn: &mut redis::aio::MultiplexedConnection, key: &str) {
+        let _: () = redis::AsyncCommands::del(conn, key).await.unwrap();
+    }
+
+    // A1
+    #[tokio::test]
+    async fn redis_attempt_hit_opens_one_window() {
+        let Some((store, mut conn, key)) = redis_store().await else {
+            return;
+        };
         let window = Duration::from_secs(60);
         let (n, left) = store.hit(&key, window).await.unwrap();
         assert_eq!(n, 1);
@@ -435,15 +445,57 @@ mod tests {
         let (n, again) = store.hit(&key, Duration::from_secs(600)).await.unwrap();
         assert_eq!(n, 2);
         assert!(again <= left, "a second hit does not refresh the window");
+        let pttl: i64 = redis::AsyncCommands::pttl(&mut conn, &key).await.unwrap();
+        assert!(pttl > 0, "the key always has a TTL: {pttl}");
+        del(&mut conn, &key).await;
+    }
+
+    // A2
+    #[tokio::test]
+    async fn redis_attempt_refund_takes_one_back() {
+        let Some((store, mut conn, key)) = redis_store().await else {
+            return;
+        };
+        let window = Duration::from_secs(60);
+        store.hit(&key, window).await.unwrap();
+        store.hit(&key, window).await.unwrap();
         store.refund(&key).await.unwrap();
         assert_eq!(store.hit(&key, window).await.unwrap().0, 2, "refunded");
+        store.refund(&key).await.unwrap();
+        store.refund(&key).await.unwrap();
+        assert!(
+            !exists(&mut conn, &key).await,
+            "a count of 0 deletes the key"
+        );
+    }
+
+    // A3
+    #[tokio::test]
+    async fn redis_attempt_refund_of_a_missing_key_creates_nothing() {
+        let Some((store, mut conn, key)) = redis_store().await else {
+            return;
+        };
+        store.refund(&key).await.unwrap();
+        assert!(
+            !exists(&mut conn, &key).await,
+            "no key, so no key without a TTL"
+        );
+    }
+
+    // A4
+    #[tokio::test]
+    async fn redis_attempt_clear_forgets_the_count() {
+        let Some((store, mut conn, key)) = redis_store().await else {
+            return;
+        };
+        let window = Duration::from_secs(60);
+        store.hit(&key, window).await.unwrap();
+        store.hit(&key, window).await.unwrap();
         store.clear(&key).await.unwrap();
-        assert_eq!(store.hit(&key, window).await.unwrap().0, 1);
-        store.refund(&key).await.unwrap();
-        store.refund(&key).await.unwrap();
-        // A refund on a missing key creates nothing, so no TTL-less key.
-        let mut conn = store.conn.clone();
-        let exists: bool = redis::AsyncCommands::exists(&mut conn, &key).await.unwrap();
-        assert!(!exists);
+        assert!(!exists(&mut conn, &key).await);
+        let (n, left) = store.hit(&key, window).await.unwrap();
+        assert_eq!(n, 1);
+        assert!(left > Duration::from_secs(58), "a fresh window: {left:?}");
+        del(&mut conn, &key).await;
     }
 }
