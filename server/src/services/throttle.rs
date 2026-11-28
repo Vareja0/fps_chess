@@ -30,6 +30,12 @@ pub const LOGIN_IP: Limit = Limit {
     window: Duration::from_secs(15 * 60),
 };
 
+/// Signups per client IP per hour (D2, D4).
+pub const SIGNUP_IP: Limit = Limit {
+    max: 5,
+    window: Duration::from_secs(60 * 60),
+};
+
 /// The attempt store could not be reached (D8: the counter is skipped).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StoreUnavailable;
@@ -40,6 +46,9 @@ pub trait AttemptStore: Send + Sync {
     /// Count one attempt on `key`, opening a `window`-long window if none is
     /// open; the count after it and the window's remaining time (D14).
     async fn hit(&self, key: &str, window: Duration) -> Result<(u32, Duration), StoreUnavailable>;
+    /// Take back one attempt this request counted (D4); a missing key stays
+    /// missing, and a count that reaches 0 deletes the key (D14).
+    async fn refund(&self, key: &str) -> Result<(), StoreUnavailable>;
     /// Forget `key`'s count (a successful login, D5).
     async fn clear(&self, key: &str) -> Result<(), StoreUnavailable>;
 }
@@ -65,6 +74,16 @@ end
 return {n, redis.call('PTTL', KEYS[1])}
 ";
 
+/// `DECR` only an existing key; delete it at 0 (D14).
+const REFUND: &str = r"
+if redis.call('EXISTS', KEYS[1]) == 1 then
+  if redis.call('DECR', KEYS[1]) <= 0 then
+    redis.call('DEL', KEYS[1])
+  end
+end
+return 0
+";
+
 #[async_trait]
 impl AttemptStore for RedisAttemptStore {
     async fn hit(&self, key: &str, window: Duration) -> Result<(u32, Duration), StoreUnavailable> {
@@ -85,6 +104,16 @@ impl AttemptStore for RedisAttemptStore {
             window
         };
         Ok((count, left))
+    }
+
+    async fn refund(&self, key: &str) -> Result<(), StoreUnavailable> {
+        let mut conn = self.conn.clone();
+        redis::Script::new(REFUND)
+            .key(key)
+            .invoke_async::<i64>(&mut conn)
+            .await
+            .map(drop)
+            .map_err(|_| StoreUnavailable)
     }
 
     async fn clear(&self, key: &str) -> Result<(), StoreUnavailable> {
@@ -191,6 +220,13 @@ impl Throttle {
         wait.map_or(Ok(()), Err)
     }
 
+    /// Take back an attempt this request counted; a failure is only logged (D8).
+    pub async fn refund(&self, key: &str) {
+        if self.store.refund(key).await.is_err() {
+            tracing::warn!(key, "attempt counter not refunded");
+        }
+    }
+
     /// Forget a counter; a store failure is only logged (D8).
     pub async fn clear(&self, key: &str) {
         if self.store.clear(key).await.is_err() {
@@ -258,6 +294,18 @@ impl AttemptStore for MemoryAttemptStore {
         }
         entry.0 += 1;
         Ok((entry.0, entry.1 - now))
+    }
+
+    async fn refund(&self, key: &str) -> Result<(), StoreUnavailable> {
+        let mut inner = self.inner.lock().unwrap();
+        let now = inner.now;
+        if let Some((count, expires)) = inner.counters.get_mut(key) {
+            *count = count.saturating_sub(1);
+            if *count == 0 || *expires <= now {
+                inner.counters.remove(key);
+            }
+        }
+        Ok(())
     }
 
     async fn clear(&self, key: &str) -> Result<(), StoreUnavailable> {
@@ -375,8 +423,15 @@ mod tests {
         let (n, again) = store.hit(&key, Duration::from_secs(600)).await.unwrap();
         assert_eq!(n, 2);
         assert!(again <= left, "a second hit does not refresh the window");
+        store.refund(&key).await.unwrap();
+        assert_eq!(store.hit(&key, window).await.unwrap().0, 2, "refunded");
         store.clear(&key).await.unwrap();
         assert_eq!(store.hit(&key, window).await.unwrap().0, 1);
-        store.clear(&key).await.unwrap();
+        store.refund(&key).await.unwrap();
+        store.refund(&key).await.unwrap();
+        // A refund on a missing key creates nothing, so no TTL-less key.
+        let mut conn = store.conn.clone();
+        let exists: bool = redis::AsyncCommands::exists(&mut conn, &key).await.unwrap();
+        assert!(!exists);
     }
 }

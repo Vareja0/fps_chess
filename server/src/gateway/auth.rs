@@ -101,21 +101,38 @@ async fn start_session(
     }
 }
 
+/// Order (plan auth-throttle): parse (400) → stores (503) → count (429) → create.
 async fn signup(
     State(state): State<Arc<AppState>>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
     body: Result<Json<Credentials>, JsonRejection>,
-) -> (StatusCode, Json<Value>) {
+) -> Response {
     let Json(credentials) = match body {
         Ok(parsed) => parsed,
-        Err(e) => return error(StatusCode::BAD_REQUEST, &format!("bad request: {e}")),
+        Err(e) => {
+            return error(StatusCode::BAD_REQUEST, &format!("bad request: {e}")).into_response()
+        }
     };
     let Some((accounts, sessions)) = stores(&state) else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "accounts are unavailable");
+        return error(StatusCode::SERVICE_UNAVAILABLE, "accounts are unavailable").into_response();
     };
-    match accounts
+    let ip_key = client_key(&state, peer, &headers).map(|c| format!("throttle:signup_ip:{c}"));
+    if let Some(key) = &ip_key {
+        if let Some(refused) = over_limit(&state, &[(key.clone(), throttle::SIGNUP_IP)]).await {
+            return refused;
+        }
+    }
+    let created = accounts
         .create(&credentials.username, &credentials.password)
-        .await
-    {
+        .await;
+    // Only created accounts and taken usernames count (D4).
+    if let (Some(key), Some(throttle)) = (&ip_key, &state.throttle) {
+        if !matches!(created, Ok(_) | Err(CreateError::UsernameTaken)) {
+            throttle.refund(key).await;
+        }
+    }
+    match created {
         Ok((account, summary)) => {
             start_session(sessions, account, summary, StatusCode::CREATED).await
         }
@@ -131,6 +148,7 @@ async fn signup(
             error(StatusCode::INTERNAL_SERVER_ERROR, "account creation failed")
         }
     }
+    .into_response()
 }
 
 /// Order (plan auth-throttle): parse (400) → stores (503) → count (429) → verify.
@@ -503,6 +521,9 @@ mod tests {
         async fn hit(&self, _: &str, _: Duration) -> Result<(u32, Duration), StoreUnavailable> {
             Err(StoreUnavailable)
         }
+        async fn refund(&self, _: &str) -> Result<(), StoreUnavailable> {
+            Err(StoreUnavailable)
+        }
         async fn clear(&self, _: &str) -> Result<(), StoreUnavailable> {
             Err(StoreUnavailable)
         }
@@ -512,6 +533,10 @@ mod tests {
     #[tokio::test]
     async fn a_failing_attempt_store_lets_attempts_through() {
         let app = throttled(Arc::new(BrokenAttempts));
+        for i in 0..8 {
+            let (status, _) = signup_from(&app, "10.0.0.1", &format!("user{i}"), RIGHT).await;
+            assert_eq!(status, StatusCode::CREATED);
+        }
         signup(&app, "alice").await;
         for _ in 0..15 {
             assert_eq!(
@@ -619,6 +644,64 @@ mod tests {
             login(&app, "alice", WRONG).await.0,
             StatusCode::TOO_MANY_REQUESTS
         );
+    }
+
+    /// A signup from `peer`; the status and `Retry-After`.
+    async fn signup_from(
+        app: &Router,
+        peer: &str,
+        username: &str,
+        password: &str,
+    ) -> (StatusCode, Option<u64>) {
+        let body = json!({"username": username, "password": password}).to_string();
+        send(app, "/api/auth/signup", Some(peer), body).await
+    }
+
+    /// T8: five signups per IP per hour, `username is taken` included.
+    #[tokio::test]
+    async fn an_ip_is_refused_after_five_signups() {
+        let store = Arc::new(MemoryAttemptStore::new());
+        let app = throttled(store.clone());
+        for (name, expected) in [
+            ("a1x", StatusCode::CREATED),
+            ("a2x", StatusCode::CREATED),
+            ("a1x", StatusCode::CONFLICT),
+            ("a3x", StatusCode::CREATED),
+            ("a3x", StatusCode::CONFLICT),
+        ] {
+            assert_eq!(signup_from(&app, "10.0.0.1", name, RIGHT).await.0, expected);
+        }
+        let (status, retry) = signup_from(&app, "10.0.0.1", "a4x", RIGHT).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert!((1..=3600).contains(&retry.unwrap()));
+        assert_eq!(
+            signup_from(&app, "10.0.0.2", "a4x", RIGHT).await.0,
+            StatusCode::CREATED
+        );
+        store.advance(Duration::from_secs(3601));
+        assert_eq!(
+            signup_from(&app, "10.0.0.1", "a5x", RIGHT).await.0,
+            StatusCode::CREATED
+        );
+    }
+
+    /// T9: invalid signups (400) are refunded.
+    #[tokio::test]
+    async fn invalid_signups_are_not_counted() {
+        let app = throttled(Arc::new(MemoryAttemptStore::new()));
+        for i in 0..10 {
+            let (name, password) = if i % 2 == 0 {
+                ("ab", RIGHT)
+            } else {
+                ("valid", "short")
+            };
+            let (status, _) = signup_from(&app, "10.0.0.1", name, password).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+        }
+        for i in 0..5 {
+            let (status, _) = signup_from(&app, "10.0.0.1", &format!("u{i}x"), RIGHT).await;
+            assert_eq!(status, StatusCode::CREATED, "signup {i}");
+        }
     }
 
     /// A token that was never stored is never handed out (review B1): 500.
