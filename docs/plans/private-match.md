@@ -81,7 +81,7 @@ Client flow (`clientFlow.test.ts`):
 
 URL helper (`client/src/game/inviteLink.ts`, pure):
 
-- **U1** `readInvite(search)` takes `location.search`, returns `{code, rest} | null`. `"?join=abcd2345&x=1"` → `{code:"ABCD2345", rest:"?x=1"}`; `"?join=ABCD2345"` → `{code:"ABCD2345", rest:""}` (no bare `?`); `"?x=1"` → `null`; a `join` that is not 8 characters of the D3 alphabet after trimming and uppercasing (`"?join="`, `"?join=abc"`, `"?join=ABCD234O"`) → `null` with `rest` irrelevant (the client still strips `join` from the URL: `stripJoin(search)` returns the search without `join`, also tested). `inviteLink(origin, code)` → `${origin}/?join=${code}`.
+- **U1** `readInvite(search)` takes `location.search` and returns `{code, rest}`: `code` is the trimmed, uppercased `join` value when it is 8 characters of the D3 alphabet, else `null`; `rest` is the search without `join` (`""` when nothing is left, no bare `?`), stripped whether or not the code was valid. `"?join=abcd2345&x=1"` → `{code:"ABCD2345", rest:"?x=1"}`; `"?join=ABCD2345"` → rest `""`; `"?x=1"`, `"?join="`, `"?join=abc"`, `"?join=ABCD234O"` → `code: null`. `inviteLink(origin, code)` → `${origin}/?join=${code}`.
 
 Manual (browser, two windows): create, copy link, open in the other window as a guest and as an account, match starts with the chosen time control; Cancel; let one expire (or shorten TTL locally); own-account refusal; the URL loses `?join=` after load.
 

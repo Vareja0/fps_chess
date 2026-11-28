@@ -10,6 +10,7 @@ import type { Leaderboard, LeaderboardResult } from "../net/leaderboard";
 import type { Profile, ProfileResult } from "../net/profile";
 import type { AccountSummary, ClientMessage, Color } from "../net/protocol";
 import { rejoinFailedText, sideName } from "../ui/text";
+import { inviteLink } from "./inviteLink";
 import { validateName } from "./name";
 import { storedTimeControl, timeControlLabel } from "./timeControl";
 
@@ -97,7 +98,11 @@ export interface FlowView {
   gameOver: { text: string; record: Tally; rematch: RematchView } | null;
   /** Bumped on every menu entry that resets the name field (D20). */
   menuEntry: number;
+  /** A **Private match** being hosted (`code` null until the server sends it) or joined from a link (plan private-match D12). */
+  invite: InviteView;
 }
+
+export type InviteView = { mode: "host"; code: string | null } | { mode: "join"; code: string } | null;
 
 export type FlowEvent =
   | { type: "boot" }
@@ -128,7 +133,12 @@ export type FlowEvent =
   | { type: "matchStarted"; side: Color; opponentName: string; rejoinToken: string; timeControl: string }
   | { type: "duelEntered" }
   | { type: "gameOver"; text: string; record: Tally }
-  | { type: "timer"; id: TimerId };
+  | { type: "timer"; id: TimerId }
+  /** Plan private-match D12: hosting. */
+  | { type: "createInvite"; name: string }
+  | { type: "inviteCreated"; code: string }
+  | { type: "inviteExpired" }
+  | { type: "copyLink"; origin: string };
 
 export type TimerId = "splash" | "rejoin";
 export type PersistKey = "name" | "timeControl" | "auth" | "rejoinToken";
@@ -148,7 +158,9 @@ export type Command =
   | { type: "resetGame" }
   /** A rematch starts (plan rematch D15): resetGame's HUD, scene and board-input cleanup, but the match's state stays. */
   | { type: "resetView" }
-  | { type: "endMatch" };
+  | { type: "endMatch" }
+  /** Put `text` on the clipboard (plan private-match D12). */
+  | { type: "copy"; text: string };
 
 const LOADING = { state: "loading" } as const;
 type HubResult = HistoryResult | ProfileResult | MatchDetailResult | LeaderboardResult;
@@ -169,6 +181,9 @@ export class ClientFlow {
   private joinPending = false;
   private joinSent = false;
   private queuedAt: number | null = null;
+  /** What the pending first message is: the queue, or hosting an invite (plan private-match D12). */
+  private start: "join" | "create" = "join";
+  private invite: InviteView = null;
   private login = { busy: false, error: "" };
   private side: Color = "white";
   private splash = "";
@@ -212,6 +227,7 @@ export class ClientFlow {
         this.socketOpen = false;
         if (this.stage === "queued") {
           this.dropQueue();
+          this.invite = null;
           this.enterMenu(true, "Connection lost");
         } else if (this.stage === "splash" || this.stage === "inMatch") {
           // The server keeps the seat in either phase (plan reconnect D6, D15).
@@ -226,18 +242,33 @@ export class ClientFlow {
         if (this.stage === "rejoining") this.rejoinFailed();
         break;
       case "play":
-        if (this.stage !== "menu") break;
-        if (!this.auth && !validateName(event.name).ok) break;
-        if (!this.auth && event.name !== this.name) {
-          this.name = event.name;
-          this.persist("name", event.name);
-        }
+        if (!this.takeName(event.name)) break;
+        this.start = "join";
         this.queueUp(now);
+        break;
+      case "createInvite":
+        if (!this.takeName(event.name)) break;
+        this.start = "create";
+        this.invite = { mode: "host", code: null };
+        this.queueUp(now);
+        break;
+      case "inviteCreated":
+        if (this.stage === "queued" && this.invite?.mode === "host") this.invite = { mode: "host", code: event.code };
+        break;
+      case "inviteExpired":
+        if (this.stage !== "queued" || this.invite?.mode !== "host") break;
+        this.dropQueue();
+        this.invite = null;
+        this.enterMenu(true, "Invite expired");
+        break;
+      case "copyLink":
+        if (this.invite?.mode === "host" && this.invite.code) this.out.push({ type: "copy", text: inviteLink(event.origin, this.invite.code) });
         break;
       case "cancel":
         if (this.stage !== "queued") break;
         if (this.joinSent) this.send({ type: "leave_queue" });
         this.dropQueue();
+        this.invite = null;
         this.enterMenu(true);
         break;
       case "auth":
@@ -281,7 +312,10 @@ export class ClientFlow {
         break;
       case "matchStarted":
         // From the menu too: a Cancel racing the pairing loses, the join was accepted (code review).
-        if (this.stage === "queued" || this.stage === "rejoining" || this.stage === "menu") this.matchStarted(event, now);
+        if (this.stage === "queued" || this.stage === "rejoining" || this.stage === "menu") {
+          this.invite = null;
+          this.matchStarted(event, now);
+        }
         else if (this.stage === "gameOver") {
           // An accepted rematch (plan rematch D15): the view resets, the match's state does not.
           this.out.push({ type: "resetView" });
@@ -346,6 +380,7 @@ export class ClientFlow {
   view(): FlowView {
     return {
       stage: this.stage,
+      invite: this.invite,
       screen: this.screen,
       account: this.auth?.account ?? null,
       prefill: this.name,
@@ -467,6 +502,8 @@ export class ClientFlow {
     if (this.stage === "queued") {
       if (leave && this.joinSent) this.send({ type: "leave_queue" });
       this.dropQueue();
+      // A hosted invite goes with the queue (plan private-match D12).
+      if (this.invite?.mode === "host") this.invite = null;
     } else if (!accountPage) return;
     this.enterMenu(true, note);
   }
@@ -634,6 +671,17 @@ export class ClientFlow {
   }
 
   /** Queued: matchmaking shows; join now, or reconnect and join on open (D12). */
+  /** A menu start (Play, Create private match) with this name: `false` if it must not run (D12, plan private-match). */
+  private takeName(name: string): boolean {
+    if (this.stage !== "menu") return false;
+    if (!this.auth && !validateName(name).ok) return false;
+    if (!this.auth && name !== this.name) {
+      this.name = name;
+      this.persist("name", name);
+    }
+    return true;
+  }
+
   private queueUp(now: number): void {
     this.stage = "queued";
     this.screen = "matchmaking";
@@ -647,10 +695,11 @@ export class ClientFlow {
   /** The login decides who we are at send time (D9, D12). */
   private sendJoin(): void {
     const time_control = this.timeControl;
+    const type = this.start === "create" ? "create_invite" : "join";
     this.send(
       this.auth
-        ? { type: "join", name: "", token: this.auth.token, time_control }
-        : { type: "join", name: this.name, time_control },
+        ? { type, name: "", token: this.auth.token, time_control }
+        : { type, name: this.name, time_control },
     );
     this.joinPending = false;
     this.joinSent = true;

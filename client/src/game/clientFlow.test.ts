@@ -1068,3 +1068,77 @@ describe("rematch (plan rematch F1–F8)", () => {
     expect(m.mySide).toBe("black");
   });
 });
+
+describe("private match: hosting (plan private-match F1–F4, F7, F9, F12)", () => {
+  const started = { type: "matchStarted", side: "white", opponentName: "bob", rejoinToken: "rj", timeControl: "3+2" } as const;
+
+  /** A guest hosting with the socket open; the invite created as `code`. */
+  function hosting(code: string | null = "ABCD2345"): ClientFlow {
+    const f = booted({ name: "neo", timeControl: "3+2" }, true);
+    run(f, 10, { type: "createInvite", name: "neo" });
+    if (code) run(f, 20, { type: "inviteCreated", code });
+    return f;
+  }
+
+  test("F1 Create private match sends create_invite with the time control and waits", () => {
+    const f = booted({ name: "neo", timeControl: "3+2" }, true);
+    expect(run(f, 10, { type: "createInvite", name: "neo" })).toEqual([
+      { type: "send", msg: { type: "create_invite", name: "neo", time_control: "3+2" } },
+    ]);
+    const v = f.view();
+    expect([v.stage, v.screen, v.invite]).toEqual(["queued", "matchmaking", { mode: "host", code: null }]);
+    const account = booted({ auth: NEO }, true);
+    expect(run(account, 10, { type: "createInvite", name: "" })).toContainEqual({
+      type: "send",
+      msg: { type: "create_invite", name: "", token: "tok-neo", time_control: "10+0" },
+    });
+  });
+
+  test("F2 invite_created shows the code; Copy link copies the link", () => {
+    const f = hosting(null);
+    run(f, 20, { type: "inviteCreated", code: "ABCD2345" });
+    expect(f.view().invite).toEqual({ mode: "host", code: "ABCD2345" });
+    expect(run(f, 30, { type: "copyLink", origin: "https://chess.example" })).toEqual([
+      { type: "copy", text: "https://chess.example/?join=ABCD2345" },
+    ]);
+  });
+
+  test("F3 Cancel while hosting leaves the invite and returns to the menu", () => {
+    const f = hosting();
+    expect(run(f, 30, { type: "cancel" })).toEqual([{ type: "send", msg: { type: "leave_queue" } }]);
+    expect([f.view().stage, f.view().invite]).toEqual(["menu", null]);
+  });
+
+  test("F4 an expired invite returns to the menu with a note", () => {
+    const f = hosting();
+    run(f, 30, { type: "inviteExpired" });
+    const v = f.view();
+    expect([v.stage, v.note, v.invite]).toEqual(["menu", "Invite expired", null]);
+  });
+
+  test("F7 the friend arriving starts the match like the queue", () => {
+    const f = hosting();
+    run(f, 30, started);
+    expect([f.view().stage, f.view().invite]).toEqual(["splash", null]);
+  });
+
+  test("F9 a dropped socket while hosting is a lost connection", () => {
+    const f = hosting();
+    run(f, 30, { type: "socketClosed" });
+    const v = f.view();
+    expect([v.stage, v.note, v.invite]).toEqual(["menu", "Connection lost", null]);
+  });
+
+  test("F12 only from the menu, only with a valid guest name; Cancel before the socket opens sends nothing", () => {
+    const bad = booted({}, true);
+    expect(run(bad, 10, { type: "createInvite", name: "a<b>" })).toEqual([]);
+    expect(bad.view().invite).toBeNull();
+    const f = hosting();
+    expect(run(f, 30, { type: "createInvite", name: "neo" })).toEqual([]);
+    const offline = booted({ name: "neo" });
+    expect(run(offline, 10, { type: "createInvite", name: "neo" })).toEqual([{ type: "reconnect" }]);
+    expect(run(offline, 20, { type: "cancel" })).toEqual([]);
+    expect(run(offline, 30, { type: "socketOpen" })).toEqual([]);
+    expect(offline.view().invite).toBeNull();
+  });
+});

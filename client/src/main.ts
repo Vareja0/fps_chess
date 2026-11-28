@@ -316,6 +316,10 @@ function run(command: Command): void {
       match.reset();
       resetView();
       break;
+    case "copy":
+      // The invite link (plan private-match D12); a refused clipboard is ignored.
+      void navigator.clipboard?.writeText(command.text).catch(() => undefined);
+      break;
     case "resetView":
       // A rematch started (plan rematch D15): `match` already reset itself on the new match id.
       resetView();
@@ -468,6 +472,12 @@ conn.onMessage((msg) => {
       return;
     case "rematch_closed":
       dispatch({ type: "rematchClosed" });
+      return;
+    case "invite_created":
+      dispatch({ type: "inviteCreated", code: msg.code });
+      return;
+    case "invite_expired":
+      dispatch({ type: "inviteExpired" });
       return;
     case "snapshot": {
       serverTick = msg.tick;
