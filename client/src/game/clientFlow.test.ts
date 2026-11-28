@@ -1142,3 +1142,89 @@ describe("private match: hosting (plan private-match F1–F4, F7, F9, F12)", () 
     expect(offline.view().invite).toBeNull();
   });
 });
+
+describe("private match: joining from a link (plan private-match F5, F6, F8, F10, F11)", () => {
+  /** A flow that booted with an invite link and an open socket. */
+  function invited(stored: Partial<Stored> = {}): ClientFlow {
+    const f = booted({ name: "bob", ...stored }, true);
+    run(f, 0, { type: "inviteLink", code: "ABCD2345" });
+    return f;
+  }
+
+  test("F5 the link opens join mode; Join match sends join_invite; Dismiss forgets it", () => {
+    const f = invited();
+    expect([f.view().stage, f.view().invite]).toEqual(["menu", { mode: "join", code: "ABCD2345" }]);
+    expect(run(f, 10, { type: "joinInvite", name: "a<b>" })).toEqual([]);
+    expect(run(f, 10, { type: "joinInvite", name: "bob" })).toEqual([
+      { type: "send", msg: { type: "join_invite", name: "bob", code: "ABCD2345" } },
+    ]);
+    expect([f.view().stage, f.view().screen]).toEqual(["queued", "matchmaking"]);
+    expect(run(f, 20, { type: "cancel" })).toEqual([]);
+    expect(f.view().stage).toBe("queued");
+    const account = invited({ auth: NEO });
+    expect(run(account, 10, { type: "joinInvite", name: "" })).toContainEqual({
+      type: "send",
+      msg: { type: "join_invite", name: "", token: "tok-neo", code: "ABCD2345" },
+    });
+    const dismissed = invited();
+    run(dismissed, 10, { type: "dismissInvite" });
+    expect(dismissed.view().invite).toBeNull();
+    // Join mode hides Play and Create private match.
+    const blocked = invited();
+    expect(run(blocked, 10, { type: "play", name: "bob" })).toEqual([]);
+    expect(run(blocked, 10, { type: "createInvite", name: "bob" })).toEqual([]);
+  });
+
+  test("F6 a refused code returns to the menu with its note", () => {
+    for (const [reason, note] of [
+      ["unavailable", "This invite has expired or was already used"],
+      ["own_invite", "You can't join your own invite"],
+    ] as const) {
+      const f = invited();
+      run(f, 10, { type: "joinInvite", name: "bob" });
+      run(f, 20, { type: "inviteRejected", reason });
+      const v = f.view();
+      expect([v.stage, v.note, v.invite]).toEqual(["menu", note, null]);
+    }
+    const idle = invited();
+    run(idle, 20, { type: "inviteRejected", reason: "unavailable" });
+    expect(idle.view().invite).toEqual({ mode: "join", code: "ABCD2345" });
+  });
+
+  test("F8 a saved rejoin goes first; a rejected rejoin falls back to join mode", () => {
+    const f = flow({ rejoinToken: "rj" });
+    run(f, 0, { type: "boot" }, { type: "inviteLink", code: "ABCD2345" });
+    expect(f.view().stage).toBe("rejoining");
+    // A refused rejoin shows its game over text first; Main menu then opens join mode.
+    run(f, 10, { type: "rejoinRejected" });
+    expect(f.view().stage).toBe("gameOver");
+    run(f, 20, { type: "mainMenu" });
+    expect([f.view().stage, f.view().invite]).toEqual(["menu", { mode: "join", code: "ABCD2345" }]);
+    const back = flow({ rejoinToken: "rj" });
+    run(back, 0, { type: "boot" }, { type: "inviteLink", code: "ABCD2345" });
+    run(back, 10, { type: "matchStarted", side: "white", opponentName: "x", rejoinToken: "rj", timeControl: "10+0" });
+    expect(back.view().invite).toBeNull();
+  });
+
+  test("F10 logging in or out keeps join mode", () => {
+    const f = invited();
+    run(f, 10, { type: "authAnswered", result: { ok: true, auth: NEO } });
+    expect(f.view().invite).toEqual({ mode: "join", code: "ABCD2345" });
+    run(f, 20, { type: "logout" });
+    expect(f.view().invite).toEqual({ mode: "join", code: "ABCD2345" });
+  });
+
+  test("F11 an expired login while hosting drops the invite; while joining keeps the code for a guest join", () => {
+    const host = booted({ auth: NEO }, true);
+    run(host, 10, { type: "createInvite", name: "" }, { type: "inviteCreated", code: "ABCD2345" });
+    run(host, 20, { type: "authFailed" });
+    expect([host.view().stage, host.view().invite]).toEqual(["menu", null]);
+    const friend = invited({ auth: NEO });
+    run(friend, 10, { type: "joinInvite", name: "" });
+    run(friend, 20, { type: "authFailed" });
+    expect([friend.view().stage, friend.view().invite]).toEqual(["menu", { mode: "join", code: "ABCD2345" }]);
+    expect(run(friend, 30, { type: "joinInvite", name: "bob" })).toEqual([
+      { type: "send", msg: { type: "join_invite", name: "bob", code: "ABCD2345" } },
+    ]);
+  });
+});

@@ -479,6 +479,9 @@ conn.onMessage((msg) => {
     case "invite_expired":
       dispatch({ type: "inviteExpired" });
       return;
+    case "invite_rejected":
+      dispatch({ type: "inviteRejected", reason: msg.reason });
+      return;
     case "snapshot": {
       serverTick = msg.tick;
       const me = msg.entities.find((e) => e.id === match.myId);

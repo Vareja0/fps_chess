@@ -8,7 +8,7 @@ import type { Auth, AuthResult } from "../net/auth";
 import type { HistoryEntry, HistoryResult, MatchDetail, MatchDetailResult } from "../net/history";
 import type { Leaderboard, LeaderboardResult } from "../net/leaderboard";
 import type { Profile, ProfileResult } from "../net/profile";
-import type { AccountSummary, ClientMessage, Color } from "../net/protocol";
+import type { AccountSummary, ClientMessage, Color, InviteRejectReason } from "../net/protocol";
 import { rejoinFailedText, sideName } from "../ui/text";
 import { inviteLink } from "./inviteLink";
 import { validateName } from "./name";
@@ -138,7 +138,12 @@ export type FlowEvent =
   | { type: "createInvite"; name: string }
   | { type: "inviteCreated"; code: string }
   | { type: "inviteExpired" }
-  | { type: "copyLink"; origin: string };
+  | { type: "copyLink"; origin: string }
+  /** Plan private-match D5, D12: joining from a link. */
+  | { type: "inviteLink"; code: string }
+  | { type: "joinInvite"; name: string }
+  | { type: "dismissInvite" }
+  | { type: "inviteRejected"; reason: InviteRejectReason };
 
 export type TimerId = "splash" | "rejoin";
 export type PersistKey = "name" | "timeControl" | "auth" | "rejoinToken";
@@ -182,7 +187,7 @@ export class ClientFlow {
   private joinSent = false;
   private queuedAt: number | null = null;
   /** What the pending first message is: the queue, or hosting an invite (plan private-match D12). */
-  private start: "join" | "create" = "join";
+  private start: "join" | "create" | "joinInvite" = "join";
   private invite: InviteView = null;
   private login = { busy: false, error: "" };
   private side: Color = "white";
@@ -242,12 +247,13 @@ export class ClientFlow {
         if (this.stage === "rejoining") this.rejoinFailed();
         break;
       case "play":
-        if (!this.takeName(event.name)) break;
+        // Join mode hides Play (plan private-match D5).
+        if (this.invite?.mode === "join" || !this.takeName(event.name)) break;
         this.start = "join";
         this.queueUp(now);
         break;
       case "createInvite":
-        if (!this.takeName(event.name)) break;
+        if (this.invite?.mode === "join" || !this.takeName(event.name)) break;
         this.start = "create";
         this.invite = { mode: "host", code: null };
         this.queueUp(now);
@@ -264,8 +270,27 @@ export class ClientFlow {
       case "copyLink":
         if (this.invite?.mode === "host" && this.invite.code) this.out.push({ type: "copy", text: inviteLink(event.origin, this.invite.code) });
         break;
+      case "inviteLink":
+        // After boot: from the menu, or kept through a rejoin (D13).
+        if (this.stage === "menu" || this.stage === "rejoining") this.invite = { mode: "join", code: event.code };
+        break;
+      case "joinInvite":
+        if (this.invite?.mode !== "join" || !this.takeName(event.name)) break;
+        this.start = "joinInvite";
+        this.queueUp(now);
+        break;
+      case "dismissInvite":
+        if (this.stage === "menu" && this.invite?.mode === "join") this.invite = null;
+        break;
+      case "inviteRejected":
+        if (this.stage !== "queued" || this.invite?.mode !== "join") break;
+        this.dropQueue();
+        this.invite = null;
+        this.enterMenu(true, event.reason === "own_invite" ? "You can't join your own invite" : "This invite has expired or was already used");
+        break;
       case "cancel":
-        if (this.stage !== "queued") break;
+        // A join from a link has no Cancel: the server answers at once (D12).
+        if (this.stage !== "queued" || this.invite?.mode === "join") break;
         if (this.joinSent) this.send({ type: "leave_queue" });
         this.dropQueue();
         this.invite = null;
@@ -694,6 +719,13 @@ export class ClientFlow {
 
   /** The login decides who we are at send time (D9, D12). */
   private sendJoin(): void {
+    if (this.start === "joinInvite" && this.invite?.mode === "join") {
+      const code = this.invite.code;
+      this.send(this.auth ? { type: "join_invite", name: "", token: this.auth.token, code } : { type: "join_invite", name: this.name, code });
+      this.joinPending = false;
+      this.joinSent = true;
+      return;
+    }
     const time_control = this.timeControl;
     const type = this.start === "create" ? "create_invite" : "join";
     this.send(
