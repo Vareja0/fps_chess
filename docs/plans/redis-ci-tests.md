@@ -16,9 +16,9 @@ The Redis-backed stores, `RedisAttemptStore` (`services/throttle.rs`) and `Redis
 
 | # | Decision |
 |---|---|
-| D1 (Q1) | **`TEST_REDIS_URL` turns the tests on**, with the same rule as `TEST_DATABASE_URL`: unset or empty → each test prints `skipped: TEST_REDIS_URL unset` and returns; with `CI` non-empty and no URL → panic `TEST_REDIS_URL must be set in CI`. `skip_or_panic` gains the variable's name as a parameter (`skip_or_panic(name, url, ci)`), so both harnesses share it; its message uses the name. Example: `redis://127.0.0.1:6379` against `docker compose up -d`. |
-| D2 (Q2) | **Isolation.** `storage::test_db::redis(db: i64) -> Option<redis::aio::MultiplexedConnection>` connects to `TEST_REDIS_URL` with its logical database set to `db` (`IntoConnectionInfo`, then `redis.db = db`). Every test uses database 0 with random keys (session tokens are random, account ids `Uuid::new_v4()`, attempt keys `throttle:test:<uuid>`), and deletes its own keys at the end. The one `index_existing` test uses database 15, runs `FLUSHDB` first and last, and is the only test on it. A test that panics may leave a few keys behind; they all carry TTLs and expire. |
-| D3 (Q4) | **CI**: the `rust` job gains `services.redis` (`redis:7`, port 6379, `--health-cmd "redis-cli ping"`), and the `cargo test --workspace` step gets `TEST_REDIS_URL: redis://localhost:6379`. |
+| D1 (Q1) | **`TEST_REDIS_URL` turns the tests on**, with the same rule as `TEST_DATABASE_URL`: unset or empty → each test prints `skipped: TEST_REDIS_URL unset` and returns; with `CI` non-empty and no URL → panic `TEST_REDIS_URL must be set in CI`. `skip_or_panic` gains the variable's name: `fn skip_or_panic<'a>(name: &str, url: Option<&'a str>, ci: bool) -> Option<&'a str>`, so both harnesses share it; its messages use the name. Example: `redis://127.0.0.1:6379` against `docker compose up -d`. |
+| D2 (Q2) | **Isolation.** `storage::test_db::redis(db: i64) -> Option<redis::aio::MultiplexedConnection>` connects to `TEST_REDIS_URL` with its logical database set to `db` (`IntoConnectionInfo`, then `redis.db = db`, overriding any `/N` in the URL). Tests clone that connection for the store and for raw commands (`EXISTS`, `TTL`, `PTTL`). Every test uses database 0 with random keys (session tokens are random, account ids `Uuid::new_v4()`, attempt keys `throttle:test:<uuid>`), and deletes its own keys at the end: A-tests `DEL` their key; S-tests use fresh `Uuid::new_v4()` accounts and end with `delete_all` for each (which also removes the set). The one `index_existing` test uses database 15, runs `FLUSHDB` first and last, and is the only test on it. A test that panics may leave a few keys behind; they all carry TTLs and expire. |
+| D3 (Q4) | **CI**: the `rust` job gains `services.redis` (`redis:7`, port 6379, `--health-cmd "redis-cli ping"`, interval 5 s, timeout 5 s, 20 retries, as the postgres block), and the `cargo test --workspace` step gets `TEST_REDIS_URL: redis://localhost:6379`. |
 | D4 (Q5) | **No `#[ignore]`.** The existing `redis_attempt_store_opens_one_window_and_clears` becomes gated tests (A1–A4). Old plans' manual Redis checks get ` Automated: \`<test>\` (#80).` appended, their text kept. |
 | D5 | **Test names** start with `redis_` (like `pg_`), so `cargo test -p server redis_` runs them. |
 
@@ -26,7 +26,7 @@ The Redis-backed stores, `RedisAttemptStore` (`services/throttle.rs`) and `Redis
 
 Harness (`storage/mod.rs`):
 
-- **H1** `skip_rule_skips_locally_but_panics_in_ci` (existing) covers the new signature for both names: `("TEST_REDIS_URL", None, true)` panics with `TEST_REDIS_URL must be set in CI`; the Postgres cases unchanged.
+- **H1** (postgres-ci-tests H2, extended) `skip_rule_skips_locally_but_panics_in_ci`: its existing assertions pass `"TEST_DATABASE_URL"`; new: `("TEST_REDIS_URL", None, true)` panics with `TEST_REDIS_URL must be set in CI`, and `("TEST_REDIS_URL", Some(""), false)` skips.
 
 Attempt store (`services/throttle.rs`, database 0):
 
@@ -42,7 +42,7 @@ Session store (`services/session_tokens.rs`, database 0 unless noted):
 - **S3** `redis_session_delete_removes_token_and_index_entry`: `delete(token)` → `account_for_token` `None`, `SISMEMBER` false; deleting an unknown token is a no-op.
 - **S4** `redis_session_delete_all_revokes_every_token`: three tokens for one account and one for another → `delete_all(account)` → the account's three are gone and its set is empty or absent; the other account's token still works.
 - **S5** `redis_session_delete_others_keeps_one`: three tokens → `delete_others(account, keep)` → only `keep` works and the set holds only `keep`.
-- **S6** `redis_session_index_existing_indexes_old_tokens` (database 15, `FLUSHDB` first and last): two tokens written the old way (raw `SET session:{t} <payload json> EX 3600`, no set entry) and one created through `create` plus one `session:` key whose value is not a payload (`SET session:junk nope`) → `index_existing()` → `Ok(3)` (it counts every valid token it scanned, already indexed or not; the junk one is skipped), and afterwards every token is in its account's set, and `delete_all` revokes the old ones too.
+- **S6** `redis_session_index_existing_indexes_old_tokens` (database 15, `FLUSHDB` first and last): two tokens of account X written the old way (raw `SET session:{t} <serde_json::to_string(&payload_for(X))> EX 3600`, no set entry; `payload_for` is the test module's existing helper) and one token of account Y created through `create` plus one `session:` key whose value is not a payload (`SET session:junk nope`) → `index_existing()` → `Ok(3)` (it counts every valid token it scanned, already indexed or not; the junk one is skipped), and afterwards both old tokens are in X's set and Y's in Y's, and `delete_all(X)` revokes both old tokens.
 
 ## Edge cases and errors
 
@@ -57,7 +57,7 @@ Session store (`services/session_tokens.rs`, database 0 unless noted):
 - `server/src/services/session_tokens.rs`: S1–S6.
 - `.github/workflows/ci.yml`: the redis service and env (D3).
 - `CLAUDE.md` = `AGENTS.md`: the Tests command notes `TEST_REDIS_URL`; `.env.example`: a commented `TEST_REDIS_URL`.
-- Old plans (D4): `accounts.md` S2 (Redis TTL/EXPIRE manual) → S1, S2; `account-settings.md` the restart-indexing manual check → S6, slice 1b "(manual)" → S1–S5; `auth-throttle.md` R1 → A1–A4.
+- Old plans (D4): `accounts.md` S2 (Redis TTL/EXPIRE manual) → S1, S2; `account-settings.md` the restart-indexing manual check → S6, slice 1b "(manual)" → S1–S5; `auth-throttle.md` R1 → A1–A4: its "`#[ignore]`d … CI never runs it" wording is replaced (not appended to), as it would now be false.
 
 ## Slices
 
