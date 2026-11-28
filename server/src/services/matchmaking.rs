@@ -188,6 +188,16 @@ impl Matchmaker {
         code
     }
 
+    /// The **Invite preview** of `code` (case-insensitive, trimmed): the
+    /// host's display name and the time control while the invite is open
+    /// and its host still there (plan invite-preview D1, D2). Only reads.
+    pub fn invite_preview(&self, code: &str) -> Option<(String, TimeControl)> {
+        let code = code.trim().to_uppercase();
+        let invites = self.invites.lock().expect("invites poisoned");
+        let invite = invites.get(&code).filter(|i| !i.seat.tx.is_closed())?;
+        Some((invite.seat.name.clone(), invite.tc))
+    }
+
     /// Use invite `code` (case-insensitive, trimmed): pair this session with
     /// its host (D10). Checked in order: unknown, host gone, own account.
     pub fn join_invite(
@@ -643,6 +653,52 @@ mod tests {
         assert_still_waiting(&mut alice).await;
         let (answer, _bob) = use_invite(&mm, "f", auth::guest("bob"), &second);
         assert_eq!(answer, Ok(()));
+    }
+
+    // ---- invite preview (plan invite-preview P1-P3) --------------------------
+
+    // P1
+    #[tokio::test]
+    async fn an_open_invite_previews_its_host_and_time_control() {
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
+        let (code, _neo) = host(&mm, "h", account(1, "neo"), tc("3+2"));
+        assert_eq!(
+            mm.invite_preview(&code),
+            Some(("neo".to_string(), tc("3+2")))
+        );
+        let typed = format!(" {} ", code.to_lowercase());
+        assert_eq!(
+            mm.invite_preview(&typed),
+            Some(("neo".to_string(), tc("3+2")))
+        );
+        let (guest_code, _g) = host(&mm, "g", auth::guest("  carol  "), tc("5+0"));
+        assert_eq!(
+            mm.invite_preview(&guest_code),
+            Some(("carol".to_string(), tc("5+0")))
+        );
+    }
+
+    // P2
+    #[tokio::test]
+    async fn closed_invites_have_no_preview() {
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
+        assert_eq!(mm.invite_preview("ABCD2345"), None);
+        let (used, _a) = host(&mm, "h1", auth::guest("alice"), tc("3+2"));
+        let (_, _b) = use_invite(&mm, "f", auth::guest("bob"), &used);
+        assert_eq!(mm.invite_preview(&used), None);
+        let (cancelled, _c) = host(&mm, "h2", auth::guest("carol"), tc("3+2"));
+        mm.leave("h2");
+        assert_eq!(mm.invite_preview(&cancelled), None);
+    }
+
+    // P3
+    #[tokio::test]
+    async fn a_gone_host_has_no_preview_and_the_read_removes_nothing() {
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
+        let (code, alice) = host(&mm, "h", auth::guest("alice"), tc("3+2"));
+        drop(alice);
+        assert_eq!(mm.invite_preview(&code), None);
+        assert!(mm.leave("h"), "the preview left the invite in place");
     }
 
     #[tokio::test]
