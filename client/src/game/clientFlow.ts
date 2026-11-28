@@ -8,6 +8,7 @@ import type { Auth, AuthResult } from "../net/auth";
 import type { HistoryEntry, HistoryResult, MatchDetail, MatchDetailResult } from "../net/history";
 import type { Leaderboard, LeaderboardResult } from "../net/leaderboard";
 import type { Profile, ProfileResult } from "../net/profile";
+import type { InvitePreviewResult } from "../net/invites";
 import type { AccountSummary, ClientMessage, Color, InviteRejectReason } from "../net/protocol";
 import { rejoinFailedText, sideName } from "../ui/text";
 import { inviteLink } from "./inviteLink";
@@ -102,7 +103,10 @@ export interface FlowView {
   invite: InviteView;
 }
 
-export type InviteView = { mode: "host"; code: string | null } | { mode: "join"; code: string } | null;
+export type InviteView = { mode: "host"; code: string | null } | { mode: "join"; code: string; preview: InvitePreview } | null;
+
+/** The **Invite preview** of a join-mode invite (plan invite-preview D5). */
+export type InvitePreview = { state: "loading" } | { state: "ok"; host: string; timeControl: string } | { state: "none" };
 
 export type FlowEvent =
   | { type: "boot" }
@@ -143,7 +147,9 @@ export type FlowEvent =
   | { type: "inviteLink"; code: string }
   | { type: "joinInvite"; name: string }
   | { type: "dismissInvite" }
-  | { type: "inviteRejected"; reason: InviteRejectReason };
+  | { type: "inviteRejected"; reason: InviteRejectReason }
+  /** The lookup's answer (plan invite-preview D4). */
+  | { type: "invitePreviewed"; code: string; result: InvitePreviewResult };
 
 export type TimerId = "splash" | "rejoin";
 export type PersistKey = "name" | "timeControl" | "auth" | "rejoinToken";
@@ -164,6 +170,8 @@ export type Command =
   /** A rematch starts (plan rematch D15): resetGame's HUD, scene and board-input cleanup, but the match's state stays. */
   | { type: "resetView" }
   | { type: "endMatch" }
+  /** Look up an invite's preview (plan invite-preview D4). */
+  | { type: "previewInvite"; code: string }
   /** Put `text` on the clipboard (plan private-match D12). */
   | { type: "copy"; text: string };
 
@@ -272,7 +280,12 @@ export class ClientFlow {
         break;
       case "inviteLink":
         // After boot: from the menu, or kept through a rejoin (D13).
-        if (this.stage === "menu" || this.stage === "rejoining") this.invite = { mode: "join", code: event.code };
+        if (this.stage !== "menu" && this.stage !== "rejoining") break;
+        this.invite = { mode: "join", code: event.code, preview: { state: "loading" } };
+        this.out.push({ type: "previewInvite", code: event.code });
+        break;
+      case "invitePreviewed":
+        this.invitePreviewed(event.code, event.result);
         break;
       case "joinInvite":
         if (this.invite?.mode !== "join" || !this.takeName(event.name)) break;
@@ -692,6 +705,22 @@ export class ClientFlow {
       cached.rating === rating &&
       cached.provisional === provisional;
     if (!same) this.setAuth({ token: this.auth!.token, account: { username, matches_played, matches_won, rating, provisional } });
+  }
+
+  /** A preview answer for the join-mode invite `code` (plan invite-preview D6, D7). */
+  private invitePreviewed(code: string, result: InvitePreviewResult): void {
+    if (this.invite?.mode !== "join" || this.invite.code !== code) return;
+    if (result.ok) {
+      this.invite = { ...this.invite, preview: { state: "ok", host: result.preview.host, timeControl: result.preview.timeControl } };
+    } else if (!result.gone) {
+      this.invite = { ...this.invite, preview: { state: "none" } };
+    } else if (this.stage === "menu") {
+      this.invite = null;
+      this.note = "This invite has expired or was already used";
+    } else if (this.stage !== "queued") {
+      // Rejoining or on its game over text (plan private-match D13): no join mode to come back to.
+      this.invite = null;
+    }
   }
 
   /** A menu start (Play, Create private match) with this name: `false` if it must not run (D12, plan private-match). */

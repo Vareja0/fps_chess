@@ -42,6 +42,7 @@ import {
   rematchControls,
 } from "./game/clientFlow";
 import { readInvite } from "./game/inviteLink";
+import { previewInvite } from "./net/invites";
 import { authenticate, logout, parseAuth, type Auth } from "./net/auth";
 import { fetchHistory, fetchMatchDetail } from "./net/history";
 import { ConnectionMeter } from "./game/connectionMeter";
@@ -317,6 +318,12 @@ function run(command: Command): void {
       match.reset();
       resetView();
       break;
+    case "previewInvite": {
+      // Plan invite-preview D4: once, when join mode opens.
+      const { code } = command;
+      void previewInvite(code).then((result) => dispatch({ type: "invitePreviewed", code, result }));
+      break;
+    }
     case "copy":
       // The invite link (plan private-match D12); a refused clipboard is ignored.
       void navigator.clipboard?.writeText(command.text).catch(() => undefined);
