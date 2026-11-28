@@ -1,0 +1,91 @@
+# Plan: Postgres integration tests in CI
+
+Issue: #60. Relies on [GLOSSARY.md](../../GLOSSARY.md) (**Account**, **Progress**, **Rating**, **Rating deviation**, **Match history**, **Duel record**, **Guest**, **Account deletion**, **Leaderboard**, **Time control**) and ADR-0009 (accounts in PostgreSQL), ADR-0012 (Glicko-2; migration 0007). No new glossary term (test infrastructure is not domain language) and no ADR (the harness is cheap to replace).
+
+## Goal
+
+Every SQL path the server runs (the migrations, `progress::record_result`, the Pg account and history stores) is checked automatically against a real PostgreSQL on every push and pull request, replacing the plans' manual SQL checks. Locally `cargo test --workspace` stays database-free.
+
+## Out of scope
+
+- Redis in CI (the `#[ignore]`d `RedisAttemptStore` test of #58): a follow-up issue is filed (D10).
+- Browser and `curl` manual steps in the old plans (they check the UI and the endpoints, which the router tests already cover with memory stores).
+- Changing any production SQL or schema. If a test finds a bug, stop and tell the user.
+- `#[sqlx::test]` (it cannot skip without a database, D3).
+
+## Decisions
+
+| # | Decision |
+|---|---|
+| D1 (Q1) | **`TEST_DATABASE_URL` turns the tests on**, not `DATABASE_URL` (a developer's exported dev URL must not silently run them). It names a server and a database the tests may connect to and run `CREATE DATABASE` / `DROP DATABASE` from (e.g. `postgres://fps_chess:fps_chess@localhost:5432/postgres` against `docker compose up -d`). |
+| D2 (Q2) | **Skip locally, never in CI.** With `TEST_DATABASE_URL` unset or empty, a Pg test prints `skipped: TEST_DATABASE_URL unset` to stderr and returns (passes). If the `CI` environment variable is set (GitHub sets `CI=true`) and `TEST_DATABASE_URL` is unset, it panics: `TEST_DATABASE_URL must be set in CI`. |
+| D3 (Q3) | **Own helper, one fresh database per test.** `#[cfg(test)] pub mod test_db` in `server/src/storage/`. `TestDb::fresh()` connects to `TEST_DATABASE_URL`, runs `CREATE DATABASE fps_test_<uuid simple>`, connects a pool (max 5 connections) to it, applies every migration (`sqlx::migrate!("./migrations")`) and returns it. `TestDb::at(version)` applies only the migrations with `version <= version` (a `Migrator` whose `migrations` list is filtered); `migrate_rest()` then applies the others. `drop(self)` closes the pool and runs `DROP DATABASE ... WITH (FORCE)`; every test calls it last. A database left by a panicking test is accepted (CI's server is thrown away; locally `fps_test_*` databases can be dropped by hand). Return type `Option<TestDb>` (`None` = skipped, D2). |
+| D4 (Q4) | **Tests live next to the code they check**, in the module's existing `#[cfg(test)] mod tests`, named `pg_<behaviour>`: migrations in `storage/mod.rs`, `record_result` in `services/progress.rs`, the history store in `services/history.rs`, the account store and standings in `services/accounts.rs`. Each test uses `#[tokio::test]` and starts with `let Some(db) = TestDb::fresh().await else { return };`. |
+| D5 (Q5) | **Coverage = the issue's five cases plus every manual SQL check of the old plans** (list in Expected behaviours). Browser and `curl` steps stay manual (out of scope). |
+| D6 | **Rollback is forced with a test-only trigger**: the test creates a PL/pgSQL function and a `BEFORE INSERT ON duels` trigger that `RAISE EXCEPTION`s, in its own fresh database. No production code or schema changes. |
+| D7 | **Fixtures through the production code where possible**: accounts are created with `PgAccountStore::create` (so `progress` rows exist exactly as in production). Raw SQL only for what production never does (seeding pre-migration rows, removing a `progress` row, deleting an account mid-match, holding a lock). |
+| D8 (Q7) | **CI**: the existing `rust` job gains a `services.postgres` (`postgres:16`, user/password/db `fps_chess`, port 5432 mapped, `pg_isready` health check). Only the `cargo test --workspace` step gets `TEST_DATABASE_URL: postgres://fps_chess:fps_chess@localhost:5432/fps_chess`. No new job. |
+| D9 (Q8) | **Old plans are marked, not rewritten**: each manual SQL check that a test now covers gets ` Automated: \`<test name>\` (#60).` appended; its text stays. |
+| D10 (Q6) | **Redis in CI is a follow-up issue**, filed at delivery: run the `#[ignore]`d Redis tests against a `redis` service. |
+| D11 | **Times are fixed literals** (`2026-01-01T12:00:00Z` style) where a value is asserted, so tests are deterministic; Glicko ratings are asserted by relation (winner's rating up, loser's down, history after = progress rating) or against `progress::rate` called with the same inputs, never against hand-copied floats. |
+
+## Expected behaviours (tests)
+
+Harness (`storage/mod.rs`):
+
+- **H1** `pg_migrations_apply_from_empty`: `TestDb::fresh()` → tables `accounts`, `progress`, `matches`, `duels` exist; `_sqlx_migrations` holds versions 1–7, all `success`.
+- **H2** `pg_skip_rule` is not a database test: the pure function `skip_or_panic(url: Option<&str>, ci: bool) -> Option<&str>` (what `fresh` uses): `(None, false)` → `None`; `(Some(""), false)` → `None`; `(Some(url), _)` → `Some(url)`; `(None, true)` panics with `TEST_DATABASE_URL must be set in CI`.
+
+Migrations (`storage/mod.rs`):
+
+- **H3** `pg_0007_backfills_deviation_from_games_played`: `TestDb::at(6)`; insert accounts and `progress` rows with `matches_played` 0, 15, 30, 45 (raw SQL, D7); `migrate_rest()` → `rating_deviation` 350, 250, 150, 150 (to 1e-9); `volatility` 0.06; `last_rated_at` NULL; `rating` unchanged.
+- **H4** `pg_0006_old_matches_read_10_0` (time-controls H4): `TestDb::at(5)`; insert one `matches` row (raw); `migrate_rest()` → its `time_control` is `10+0`.
+
+`record_result` (`services/progress.rs`):
+
+- **P1** `pg_record_result_writes_progress_match_and_duels`: account `neo` (white, created through the store) beats a guest `Guest-1` by checkmate with two duel records → `progress`: played 1, won 1, drawn 0, rating > 1200, deviation < 350, `last_rated_at` = finished_at; one `matches` row: white_account = neo's id, black_account NULL, names, white before 1200 / after = progress rating, black ratings NULL, winner `white`, reason `checkmate`, started/finished at, `time_control` as given; two `duels` rows, seq 1 and 2, columns equal to `DuelRow::new` of each record (match-history M2, duel-detail M1).
+- **P2** `pg_record_result_skips_guest_only_matches` (match-history M4): two guests → no `matches` row, no `duels` rows.
+- **P3** `pg_record_result_stores_draws_and_forfeits` (match-history M5): a draw by agreement between two accounts → `winner` NULL, both `matches_drawn` 1; a forfeit (`opponent_left`) → `reason = 'opponent_left'`, winner set.
+- **P4** `pg_record_result_without_a_progress_row` (match-history M6): two accounts, one's `progress` row deleted (raw) → the match row is inserted with that side's ratings NULL; the other account's progress is updated.
+- **P5** `pg_record_result_writes_a_deleted_account_as_a_guest` (account-settings): white's account deleted (raw `DELETE FROM accounts`) before `record_result` → `white_account` NULL, white name kept, white ratings NULL; black's progress updated.
+- **P6** `pg_record_result_rolls_back_on_a_failed_duel_insert`: the D6 trigger installed; account vs guest with one duel → `record_result` returns `Err`; `progress` unchanged (played 0, rating 1200, deviation 350), no `matches` row, no `duels` row.
+- **P7** `pg_record_result_leaves_progress_alone_for_all_deleted`: both accounts deleted before `record_result` → `Ok`, no `matches` row (the "all guests after drop" rollback branch).
+
+History store (`services/history.rs`):
+
+- **R1** `pg_history_reads_back_what_was_written`: three matches recorded for `neo` with finished_at t1 < t2 < t3 → `recent(neo, 2)` returns the t3 then t2 records, each equal to the `MatchRecord` built from what was written (names, ratings, result, time control); `recent(other account, 20)` → empty.
+- **R2** `pg_history_detail_returns_the_duels_in_order` (duel-detail M1–M3): `detail(neo, id)` → the record and its two `DuelRecord`s equal to the written ones, in seq order; a match without duels → `Some` with empty duels (duel-detail M2); `detail(third account, id)` → `None`; `detail(neo, random uuid)` → `None`.
+
+Account store and standings (`services/accounts.rs`):
+
+- **A1** `pg_accounts_create_and_log_in`: `create("Neo", pw)` → `Ok`, fresh summary (rating 1200, provisional); `create("neo", pw)` → `UsernameTaken`; `verify_login("NEO", pw)` → `Ok` with username `Neo`; wrong password and unknown user → `WrongCredentials`.
+- **A2** `pg_accounts_profile_change_password_and_delete`: `profile(id)` → the stored record; `change_password(id, wrong, new)` → `WrongPassword`; `change_password(id, pw, new)` → `Ok`, then `verify_login` works with `new` only; `delete(id, wrong)` → `WrongPassword`; `delete(id, new)` → `Ok`, then `profile(id)` → `None`, the `progress` row is gone, the username can be created again; `delete(random, _)` → `NoAccount`.
+- **A3** `pg_account_deletion_waits_for_a_recording_match` (account-settings concurrency): a transaction holds `SELECT id FROM accounts WHERE id = $1 FOR KEY SHARE`; `delete(id, pw)` spawned → not finished after 300 ms; the transaction commits → `delete` returns `Ok` within 5 s.
+- **A4** `pg_standings_list_only_established_accounts` (leaderboard manual): three accounts; raw SQL sets deviations 80 (rated yesterday), 80 (last rated two years ago) and 350 → `standings()` returns all three with the stored values; `leaderboard::rank(standings, now)` keeps only the first.
+
+## Edge cases and errors
+
+- `TEST_DATABASE_URL` points at an unreachable server: `fresh` panics with the connect error (a misconfiguration, not a skip).
+- Parallel tests: each owns a uniquely named database, so cargo's parallel test threads do not interfere. The CI server's `max_connections` (100) covers 5 per test pool plus one admin connection per test at the default thread count; `fresh` holds its admin connection only while creating and dropping.
+- A test that panics leaves its database (D3).
+- The `fps_test_` prefix keeps test databases recognisable; nothing else is ever dropped.
+
+## Affected files and interfaces
+
+- `server/src/storage/mod.rs`: `#[cfg(test)] pub mod test_db` (D3) with `TestDb { pub pool: PgPool, .. }`, `fresh()`, `at(version)`, `migrate_rest(&self)`, `drop(self)`, `skip_or_panic`; tests H1–H4.
+- `server/src/services/progress.rs`, `history.rs`, `accounts.rs`: `pg_` tests (no production change).
+- `.github/workflows/ci.yml`: the postgres service and the test step's env (D8).
+- `CLAUDE.md` and `AGENTS.md` (identical): the Tests command notes `TEST_DATABASE_URL` (Pg tests, skipped when unset).
+- `.env.example`: a commented `TEST_DATABASE_URL`.
+- Old plans (D9): `accounts.md`, `match-history.md`, `duel-detail.md`, `account-settings.md`, `leaderboard.md`, `time-controls.md`, `glicko-ratings.md` where it lists 0007 checks.
+
+## Slices
+
+1. **Harness, H1, H2, CI**: `test_db`, the skip rule, migrations from empty; the CI service and env (so every later slice runs in CI); `.env.example`, CLAUDE.md/AGENTS.md command line.
+2. **Migration backfills**: `at`/`migrate_rest`, H3, H4.
+3. **`record_result` writes**: P1–P7.
+4. **History store reads**: R1, R2.
+5. **Accounts and standings**: A1–A4.
+6. **Docs and follow-up**: old plans marked (D9); file the Redis-in-CI issue (D10).
+
+Each slice runs locally against `docker compose up -d` with `TEST_DATABASE_URL=postgres://fps_chess:fps_chess@localhost:5432/fps_chess cargo test -p server pg_`, and with the variable unset (every `pg_` test skips).
