@@ -639,13 +639,19 @@ mod tests {
         for (text, msg) in [
             (r#"{"type":"offer_rematch"}"#, ClientMessage::OfferRematch),
             (r#"{"type":"accept_rematch"}"#, ClientMessage::AcceptRematch),
-            (r#"{"type":"decline_rematch"}"#, ClientMessage::DeclineRematch),
+            (
+                r#"{"type":"decline_rematch"}"#,
+                ClientMessage::DeclineRematch,
+            ),
             (r#"{"type":"leave_rematch"}"#, ClientMessage::LeaveRematch),
         ] {
             assert_eq!(serde_json::from_str::<ClientMessage>(text).unwrap(), msg);
         }
         for (msg, expected) in [
-            (ServerMessage::RematchAvailable, json(r#"{"type":"rematch_available"}"#)),
+            (
+                ServerMessage::RematchAvailable,
+                json(r#"{"type":"rematch_available"}"#),
+            ),
             (
                 ServerMessage::RematchOffered { by: Color::White },
                 json(r#"{"type":"rematch_offered","by":"white"}"#),
@@ -654,7 +660,10 @@ mod tests {
                 ServerMessage::RematchOffered { by: Color::Black },
                 json(r#"{"type":"rematch_offered","by":"black"}"#),
             ),
-            (ServerMessage::RematchClosed, json(r#"{"type":"rematch_closed"}"#)),
+            (
+                ServerMessage::RematchClosed,
+                json(r#"{"type":"rematch_closed"}"#),
+            ),
         ] {
             assert_eq!(serde_json::to_value(msg).unwrap(), expected);
         }
