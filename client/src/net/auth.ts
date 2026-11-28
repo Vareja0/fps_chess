@@ -36,9 +36,21 @@ export function parseAuth(v: unknown): Auth | null {
   return account ? { token: v.token, account } : null;
 }
 
-/** What the player reads for a failed signup/login (T2). */
-export function authErrorText(status: number, body: unknown): string {
+/** The wait a 429's `Retry-After` names, in whole minutes rounded up, at least 1; null if unreadable. */
+function waitMinutes(retryAfter: string | null): number | null {
+  if (retryAfter === null || !/^\d+$/.test(retryAfter.trim())) return null;
+  return Math.max(1, Math.ceil(Number(retryAfter) / 60));
+}
+
+/** What the player reads for a failed signup/login (T2; 429: plan auth-throttle D12). */
+export function authErrorText(status: number, body: unknown, retryAfter: string | null = null): string {
   switch (status) {
+    case 429: {
+      const minutes = waitMinutes(retryAfter);
+      return minutes === null
+        ? "Too many attempts, try again later"
+        : `Too many attempts, try again in ${minutes} min`;
+    }
     case 400:
       return isObject(body) && typeof body.error === "string" ? body.error : "Something went wrong";
     case 401:
@@ -70,7 +82,7 @@ export async function authenticate(
     return { ok: false, error: "Can't reach the server" };
   }
   const body: unknown = await res.json().catch(() => null);
-  if (!res.ok) return { ok: false, error: authErrorText(res.status, body) };
+  if (!res.ok) return { ok: false, error: authErrorText(res.status, body, res.headers.get("retry-after")) };
   const auth = parseAuth(body);
   return auth ? { ok: true, auth } : { ok: false, error: "Something went wrong" };
 }

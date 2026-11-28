@@ -47,6 +47,17 @@ describe("error text (plan accounts T2)", () => {
     expect(authErrorText(400, null)).toBe("Something went wrong");
   });
 
+  test("too many attempts says how many minutes to wait (plan auth-throttle F1, F2)", () => {
+    const body = { error: "too many attempts" };
+    expect(authErrorText(429, body, "120")).toBe("Too many attempts, try again in 2 min");
+    expect(authErrorText(429, body, "61")).toBe("Too many attempts, try again in 2 min");
+    expect(authErrorText(429, body, "1")).toBe("Too many attempts, try again in 1 min");
+    expect(authErrorText(429, body, "0")).toBe("Too many attempts, try again in 1 min");
+    expect(authErrorText(429, body, null)).toBe("Too many attempts, try again later");
+    expect(authErrorText(429, body, "soon")).toBe("Too many attempts, try again later");
+    expect(authErrorText(429, body)).toBe("Too many attempts, try again later");
+  });
+
   test("a network failure says the server can't be reached", async () => {
     const down = (async () => {
       throw new TypeError("fetch failed");
@@ -71,6 +82,18 @@ describe("authenticate and logout", () => {
     const { impl, calls } = fakeFetch(409, { error: "username is taken" });
     expect(await authenticate("signup", "neo", "password1", impl)).toEqual({ ok: false, error: "Username is taken" });
     expect(calls[0].url).toBe("/api/auth/signup");
+  });
+
+  test("a 429 passes its Retry-After through (plan auth-throttle F3)", async () => {
+    const impl = (async () =>
+      new Response(JSON.stringify({ error: "too many attempts" }), {
+        status: 429,
+        headers: { "retry-after": "840" },
+      })) as unknown as typeof fetch;
+    expect(await authenticate("signup", "neo", "password1", impl)).toEqual({
+      ok: false,
+      error: "Too many attempts, try again in 14 min",
+    });
   });
 
   test("a 2xx with a malformed body is an error, not a session", async () => {
