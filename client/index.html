@@ -212,6 +212,10 @@
       .m-ready-head p { margin: 8px 0 0; font: 400 14px var(--m-font); color: var(--m-muted); }
       .m-ready-body { padding: 20px; display: flex; flex-direction: column; gap: 20px; }
       .m-ready-body.hidden { display: none; }
+      .m-invite { display: grid; gap: 8px; }
+      .m-invite-code { font: 900 26px var(--m-font); letter-spacing: 4px; color: #fff; }
+      .m-invite-title { font: 800 18px var(--m-font); color: #fff; }
+      #mm-link { width: 100%; min-width: 0; padding: 8px 10px; border: 1px solid var(--m-line); border-radius: 8px; background: var(--m-card-2); color: var(--m-text); font: 500 13px var(--m-font); }
       .m-search-title { margin: 0; font: 800 18px var(--m-font); color: color-mix(in srgb, var(--m-focus) 60%, #fff); }
       .m-search-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font: 700 15px var(--m-font); color: var(--m-muted); }
       #mm-time { font: 900 32px var(--m-font); font-variant-numeric: tabular-nums; color: var(--m-text); }
@@ -459,8 +463,14 @@
                 <p>One game. All the action.</p>
               </div>
               <div id="ready-search" class="m-ready-body hidden">
-                <p class="m-search-title" aria-live="polite">Searching for an opponent…</p>
+                <p id="mm-title" class="m-search-title" aria-live="polite">Searching for an opponent…</p>
                 <div class="m-search-row"><span id="mm-tc"></span><span id="mm-time" aria-live="off">0:00</span></div>
+                <div id="mm-invite" class="m-invite hidden">
+                  <span class="m-label">Invite code</span>
+                  <div id="mm-code" class="m-invite-code">…</div>
+                  <input id="mm-link" type="text" readonly aria-label="Invite link" />
+                  <button id="mm-copy" type="button" class="m-btn">Copy link</button>
+                </div>
                 <button id="mm-cancel" type="button" class="m-btn m-btn-ghost">Cancel</button>
               </div>
               <div id="ready-idle" class="m-ready-body">
@@ -473,11 +483,18 @@
                   <span class="m-label">Playing as</span>
                   <div id="ready-user"></div>
                 </div>
-                <div class="m-field">
+                <div id="ready-join" class="m-field hidden">
+                  <span class="m-label">Private match</span>
+                  <div class="m-invite-title">Join private match</div>
+                </div>
+                <div id="menu-tc-field" class="m-field">
                   <span class="m-label" id="menu-tc-label">Match time</span>
                   <div id="menu-tc" class="tc-picker" role="group" aria-labelledby="menu-tc-label"></div>
                 </div>
                 <button id="menu-play" type="button" class="m-cta"><svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 4 12 8-12 8Z" /></svg>Enter arena<svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></button>
+                <button id="menu-create" type="button" class="m-btn m-btn-ghost">Create private match</button>
+                <button id="menu-join" type="button" class="m-cta hidden">Join match</button>
+                <button id="menu-dismiss" type="button" class="m-btn m-btn-ghost hidden">Dismiss</button>
                 <div id="menu-note" class="m-note"></div>
               </div>
             </aside>

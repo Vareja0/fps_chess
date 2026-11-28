@@ -41,6 +41,7 @@ import {
   type TimerId,
   rematchControls,
 } from "./game/clientFlow";
+import { readInvite } from "./game/inviteLink";
 import { authenticate, logout, parseAuth, type Auth } from "./net/auth";
 import { fetchHistory, fetchMatchDetail } from "./net/history";
 import { ConnectionMeter } from "./game/connectionMeter";
@@ -414,6 +415,12 @@ function resetBoardInput(): void {
 
 // Boot before the socket handlers, so a boot rejoin's open arrives while rejoining (D23).
 dispatch({ type: "boot" });
+// An invite link (plan private-match D5): read `?join=`, then take it out of the address bar.
+{
+  const invite = readInvite(location.search);
+  if (invite.rest !== location.search) history.replaceState(history.state, "", `${location.pathname}${invite.rest}${location.hash}`);
+  if (invite.code) dispatch({ type: "inviteLink", code: invite.code });
+}
 if (conn.open) dispatch({ type: "socketOpen" });
 
 conn.onClose(() => {

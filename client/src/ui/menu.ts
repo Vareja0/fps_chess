@@ -3,7 +3,8 @@
 // Profile and History, plus the splash and rejoining cards. DOM only: it
 // renders the flow's view (plan client-flow D20) and turns clicks into flow
 // events. Text is always set with textContent (names are user-supplied).
-import type { FlowEvent, FlowView, Half, OpenMatch, Screen } from "../game/clientFlow";
+import type { FlowEvent, FlowView, Half, InviteView, OpenMatch, Screen } from "../game/clientFlow";
+import { inviteLink } from "../game/inviteLink";
 import { validateName } from "../game/name";
 import { DEFAULT_SETTINGS, defaultSettings, type Settings } from "../game/settings";
 import { ACTIONS, DEFAULT_KEYS, actionName, armKey, keyLabel, type Action, type KeyBindings } from "../game/keyBindings";
@@ -67,6 +68,17 @@ export class Menu {
   private error = byId("menu-error");
   private note = byId("menu-note");
   private play = byId("menu-play") as HTMLButtonElement;
+  /** **Private match** (plan private-match D4, D5). */
+  private create = byId("menu-create") as HTMLButtonElement;
+  private joinBtn = byId("menu-join") as HTMLButtonElement;
+  private dismiss = byId("menu-dismiss") as HTMLButtonElement;
+  private readyJoin = byId("ready-join");
+  private tcField = byId("menu-tc-field");
+  private mmTitle = byId("mm-title");
+  private mmInvite = byId("mm-invite");
+  private mmCode = byId("mm-code");
+  private mmLink = byId("mm-link") as HTMLInputElement;
+  private mmCancel = byId("mm-cancel") as HTMLButtonElement;
   private mmTime = byId("mm-time");
   private mmControl = byId("mm-tc");
   private picker = byId("menu-tc");
@@ -166,11 +178,26 @@ export class Menu {
       if (id) h.dispatch({ type: "toggleMatch", id });
     });
     this.nameInput.addEventListener("input", () => this.refreshPlay());
-    this.play.addEventListener("click", () => {
-      if (this.last?.account) return h.dispatch({ type: "play", name: "" });
+    /** The name a Ready card start sends, or `null` for a guest name that is not valid. */
+    const startName = (): string | null => {
+      if (this.last?.account) return "";
       const result = validateName(this.nameInput.value);
-      if (result.ok) h.dispatch({ type: "play", name: result.name });
+      return result.ok ? result.name : null;
+    };
+    this.play.addEventListener("click", () => {
+      const name = startName();
+      if (name !== null) h.dispatch({ type: "play", name });
     });
+    this.create.addEventListener("click", () => {
+      const name = startName();
+      if (name !== null) h.dispatch({ type: "createInvite", name });
+    });
+    this.joinBtn.addEventListener("click", () => {
+      const name = startName();
+      if (name !== null) h.dispatch({ type: "joinInvite", name });
+    });
+    this.dismiss.addEventListener("click", () => h.dispatch({ type: "dismissInvite" }));
+    byId("mm-copy").addEventListener("click", () => h.dispatch({ type: "copyLink", origin: location.origin }));
     const auth = (kind: "login" | "signup") =>
       h.dispatch({ type: "auth", kind, username: this.loginUser.value.trim(), password: this.loginPass.value });
     this.login.addEventListener("submit", (e) => {
@@ -257,7 +284,8 @@ export class Menu {
     if (!last || last.leaderboard !== view.leaderboard) this.renderLeaderboard(view.leaderboard);
     if (!last || last.accountForm !== view.accountForm || last.screen !== view.screen) this.renderAccountForm(view, last);
     if (!last || last.history !== view.history || last.historyOpen !== view.historyOpen) this.renderHistory(view.history, view.historyOpen);
-    this.mmControl.textContent = view.searching;
+    if (!last || last.invite !== view.invite) this.renderInvite(view.invite);
+    this.mmControl.textContent = view.invite?.mode === "join" ? "" : view.searching;
     // A new search starts at 0:00, not at the last search's time.
     if (view.queuedAt !== null && last?.queuedAt !== view.queuedAt) this.mmTime.textContent = elapsedText(0);
     this.splashText.textContent = view.splash;
@@ -515,14 +543,27 @@ export class Menu {
   }
 
   private refreshPlay(): void {
-    if (this.last?.account) {
-      this.play.disabled = false;
-      this.error.textContent = "";
-      return;
-    }
-    const result = validateName(this.nameInput.value);
-    this.play.disabled = !result.ok;
+    const result = this.last?.account ? { ok: true as const } : validateName(this.nameInput.value);
+    for (const b of [this.play, this.create, this.joinBtn]) b.disabled = !result.ok;
     this.error.textContent = result.ok ? "" : result.error;
+  }
+
+  /**
+   * The Ready card's private match parts (plan private-match D4, D5): join mode shows only the name, Join match
+   * and Dismiss; hosting shows the code, the link and Copy link in the search panel; a join in flight has no Cancel.
+   */
+  private renderInvite(invite: InviteView): void {
+    const joining = invite?.mode === "join";
+    this.readyJoin.classList.toggle("hidden", !joining);
+    for (const el of [this.play, this.create, this.tcField]) el.classList.toggle("hidden", joining);
+    for (const el of [this.joinBtn, this.dismiss]) el.classList.toggle("hidden", !joining);
+    const hosting = invite?.mode === "host";
+    this.mmInvite.classList.toggle("hidden", !hosting);
+    this.mmCancel.classList.toggle("hidden", joining);
+    this.mmTitle.textContent = hosting ? "Waiting for your friend…" : joining ? "Joining…" : "Searching for an opponent…";
+    const code = hosting ? invite.code : null;
+    this.mmCode.textContent = code ?? "…";
+    this.mmLink.value = code ? inviteLink(location.origin, code) : "";
   }
 
   /**
