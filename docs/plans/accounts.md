@@ -62,7 +62,7 @@ Client (Vitest, node):
 Manual (with `docker compose up -d`):
 
 - Signup → menu shows "Logged in as …" → Play → finish a match → log out, log in → stats moved (end-to-end through Postgres + Redis).
-- After a match between two logged-in players, `SELECT * FROM progress` shows both rows updated (`matches_played`, winner's `matches_won`, both `rating`s) — the SQL transaction path has no automated test (CI has no Postgres).
+- After a match between two logged-in players, `SELECT * FROM progress` shows both rows updated (`matches_played`, winner's `matches_won`, both `rating`s) — the SQL transaction path has no automated test (CI has no Postgres). Automated: `pg_record_result_writes_progress_match_and_duels`, `pg_record_result_stores_draws_and_forfeits` (#60).
 - Wrong password and taken username show the mapped messages.
 - Expired/cleared token (delete the Redis key) → Play → back at the menu with the expiry note; Play again joins as guest.
 - `DATABASE_URL`/`REDIS_URL` unset (or one container stopped) → game runs as guests; signup returns 503.

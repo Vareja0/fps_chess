@@ -724,139 +724,6 @@ mod tests {
     use super::fixtures::{queen_fails_on_knight, rook_takes_pawn};
     use super::*;
 
-    /// The Pg store reads back what `record_result` wrote (plan
-    /// postgres-ci-tests R1, R2).
-    mod pg {
-        use super::*;
-        use crate::{
-            services::{
-                accounts::{AccountStore, PgAccountStore},
-                progress::{record_result, FinishedMatch, Side},
-            },
-            storage::test_db::TestDb,
-        };
-        use shared::time_control::TimeControl;
-
-        fn when(minute: i64) -> DateTime<Utc> {
-            DateTime::from_timestamp(1_800_000_000 + minute * 60, 0).unwrap()
-        }
-
-        async fn account(db: &TestDb, name: &str) -> Uuid {
-            let store = PgAccountStore::new(db.pool.clone());
-            store.create(name, "hunter2hunter2").await.unwrap().0.id
-        }
-
-        async fn rating(db: &TestDb, id: Uuid) -> i32 {
-            sqlx::query_scalar("SELECT rating FROM progress WHERE account_id = $1")
-                .bind(id)
-                .fetch_one(&db.pool)
-                .await
-                .unwrap()
-        }
-
-        /// White (`neo`) beats black (`trinity`), finishing at `minute`;
-        /// the expected record, its id read back by `finished_at`.
-        async fn neo_wins(
-            db: &TestDb,
-            neo: Uuid,
-            trinity: Uuid,
-            minute: i64,
-            duels: Vec<DuelRecord>,
-        ) -> MatchRecord {
-            let before = (rating(db, neo).await, rating(db, trinity).await);
-            let result = GameResult {
-                winner: Some(Color::White),
-                reason: ResultReason::Checkmate,
-            };
-            record_result(
-                &db.pool,
-                FinishedMatch {
-                    result,
-                    started_at: when(minute - 5),
-                    finished_at: when(minute),
-                    sides: [
-                        Side {
-                            account: Some(neo),
-                            score: 1.0,
-                        },
-                        Side {
-                            account: Some(trinity),
-                            score: 0.0,
-                        },
-                    ],
-                    names: ["neo".into(), "trinity".into()],
-                    duels,
-                    time_control: TimeControl::PRESETS[1],
-                },
-            )
-            .await
-            .unwrap();
-            let id = sqlx::query_scalar("SELECT id FROM matches WHERE finished_at = $1")
-                .bind(when(minute))
-                .fetch_one(&db.pool)
-                .await
-                .unwrap();
-            let side = |account, name: &str, before, after| SideRecord {
-                account: Some(account),
-                name: name.into(),
-                rating_before: Some(before),
-                rating_after: Some(after),
-            };
-            MatchRecord {
-                id,
-                white: side(neo, "neo", before.0, rating(db, neo).await),
-                black: side(trinity, "trinity", before.1, rating(db, trinity).await),
-                result,
-                started_at: when(minute - 5),
-                finished_at: when(minute),
-                time_control: TimeControl::PRESETS[1].to_string(),
-            }
-        }
-
-        /// R1 (match-history M2): newest first, limited, only the account's own.
-        #[tokio::test]
-        async fn pg_history_reads_back_what_was_written() {
-            let Some(db) = TestDb::fresh().await else {
-                return;
-            };
-            let (neo, trinity) = (account(&db, "neo").await, account(&db, "trinity").await);
-            let morpheus = account(&db, "morpheus").await;
-            let first = neo_wins(&db, neo, trinity, 10, vec![]).await;
-            let second = neo_wins(&db, neo, trinity, 20, vec![]).await;
-            let third = neo_wins(&db, neo, trinity, 30, vec![]).await;
-            assert_eq!(second.white.rating_before, first.white.rating_after);
-            let store = PgMatchHistoryStore::new(db.pool.clone());
-            assert_eq!(store.recent(neo, 2).await.unwrap(), vec![third, second]);
-            assert_eq!(store.recent(trinity, 20).await.unwrap().len(), 3);
-            assert!(store.recent(morpheus, 20).await.unwrap().is_empty());
-            db.close().await;
-        }
-
-        /// R2 (duel-detail M1–M3): a match's duels in order, none, or not yours.
-        #[tokio::test]
-        async fn pg_history_detail_returns_the_duels_in_order() {
-            let Some(db) = TestDb::fresh().await else {
-                return;
-            };
-            let (neo, trinity) = (account(&db, "neo").await, account(&db, "trinity").await);
-            let morpheus = account(&db, "morpheus").await;
-            let duels = vec![rook_takes_pawn(), queen_fails_on_knight()];
-            let with = neo_wins(&db, neo, trinity, 10, duels.clone()).await;
-            let without = neo_wins(&db, neo, trinity, 20, vec![]).await;
-            let store = PgMatchHistoryStore::new(db.pool.clone());
-            assert_eq!(
-                store.detail(trinity, with.id).await.unwrap(),
-                Some((with.clone(), duels))
-            );
-            assert_eq!(
-                store.detail(neo, without.id).await.unwrap(),
-                Some((without, vec![]))
-            );
-            assert_eq!(store.detail(morpheus, with.id).await.unwrap(), None);
-            assert_eq!(store.detail(neo, Uuid::new_v4()).await.unwrap(), None);
-            db.close().await;
-        }
-    }
     use chrono::TimeZone;
 
     const NEO: Uuid = Uuid::from_u128(1);
@@ -1229,6 +1096,132 @@ mod tests {
             let mut row = good.clone();
             spoil(&mut row);
             assert_eq!(row.record(), None, "case {i}");
+        }
+    }
+
+    /// The Pg store reads back what `record_result` wrote (plan
+    /// postgres-ci-tests R1, R2).
+    mod pg {
+        use super::*;
+        use crate::{
+            services::progress::{record_result, FinishedMatch, Side},
+            storage::test_db::{when, TestDb},
+        };
+        use shared::time_control::TimeControl;
+
+        async fn account(db: &TestDb, name: &str) -> Uuid {
+            db.account(name).await
+        }
+
+        async fn rating(db: &TestDb, id: Uuid) -> i32 {
+            sqlx::query_scalar("SELECT rating FROM progress WHERE account_id = $1")
+                .bind(id)
+                .fetch_one(&db.pool)
+                .await
+                .unwrap()
+        }
+
+        /// White (`neo`) beats black (`trinity`), finishing at `minute`;
+        /// the expected record, its id read back by `finished_at`.
+        async fn neo_wins(
+            db: &TestDb,
+            neo: Uuid,
+            trinity: Uuid,
+            minute: i64,
+            duels: Vec<DuelRecord>,
+        ) -> MatchRecord {
+            let before = (rating(db, neo).await, rating(db, trinity).await);
+            let result = GameResult {
+                winner: Some(Color::White),
+                reason: ResultReason::Checkmate,
+            };
+            record_result(
+                &db.pool,
+                FinishedMatch {
+                    result,
+                    started_at: when(minute - 5),
+                    finished_at: when(minute),
+                    sides: [
+                        Side {
+                            account: Some(neo),
+                            score: 1.0,
+                        },
+                        Side {
+                            account: Some(trinity),
+                            score: 0.0,
+                        },
+                    ],
+                    names: ["neo".into(), "trinity".into()],
+                    duels,
+                    time_control: TimeControl::PRESETS[1],
+                },
+            )
+            .await
+            .unwrap();
+            let id = sqlx::query_scalar("SELECT id FROM matches WHERE finished_at = $1")
+                .bind(when(minute))
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+            let side = |account, name: &str, before, after| SideRecord {
+                account: Some(account),
+                name: name.into(),
+                rating_before: Some(before),
+                rating_after: Some(after),
+            };
+            MatchRecord {
+                id,
+                white: side(neo, "neo", before.0, rating(db, neo).await),
+                black: side(trinity, "trinity", before.1, rating(db, trinity).await),
+                result,
+                started_at: when(minute - 5),
+                finished_at: when(minute),
+                time_control: TimeControl::PRESETS[1].to_string(),
+            }
+        }
+
+        /// R1 (match-history M2): newest first, limited, only the account's own.
+        #[tokio::test]
+        async fn pg_history_reads_back_what_was_written() {
+            let Some(db) = TestDb::fresh().await else {
+                return;
+            };
+            let (neo, trinity) = (account(&db, "neo").await, account(&db, "trinity").await);
+            let morpheus = account(&db, "morpheus").await;
+            let first = neo_wins(&db, neo, trinity, 10, vec![]).await;
+            let second = neo_wins(&db, neo, trinity, 20, vec![]).await;
+            let third = neo_wins(&db, neo, trinity, 30, vec![]).await;
+            assert_eq!(second.white.rating_before, first.white.rating_after);
+            let store = PgMatchHistoryStore::new(db.pool.clone());
+            assert_eq!(store.recent(neo, 2).await.unwrap(), vec![third, second]);
+            assert_eq!(store.recent(trinity, 20).await.unwrap().len(), 3);
+            assert!(store.recent(morpheus, 20).await.unwrap().is_empty());
+            db.close().await;
+        }
+
+        /// R2 (duel-detail M1–M3): a match's duels in order, none, or not yours.
+        #[tokio::test]
+        async fn pg_history_detail_returns_the_duels_in_order() {
+            let Some(db) = TestDb::fresh().await else {
+                return;
+            };
+            let (neo, trinity) = (account(&db, "neo").await, account(&db, "trinity").await);
+            let morpheus = account(&db, "morpheus").await;
+            let duels = vec![rook_takes_pawn(), queen_fails_on_knight()];
+            let with = neo_wins(&db, neo, trinity, 10, duels.clone()).await;
+            let without = neo_wins(&db, neo, trinity, 20, vec![]).await;
+            let store = PgMatchHistoryStore::new(db.pool.clone());
+            assert_eq!(
+                store.detail(trinity, with.id).await.unwrap(),
+                Some((with.clone(), duels))
+            );
+            assert_eq!(
+                store.detail(neo, without.id).await.unwrap(),
+                Some((without, vec![]))
+            );
+            assert_eq!(store.detail(morpheus, with.id).await.unwrap(), None);
+            assert_eq!(store.detail(neo, Uuid::new_v4()).await.unwrap(), None);
+            db.close().await;
         }
     }
 }

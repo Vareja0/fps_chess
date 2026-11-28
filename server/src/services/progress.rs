@@ -367,26 +367,12 @@ mod tests {
     mod pg {
         use super::*;
         use crate::{
-            services::{
-                accounts::{AccountStore, PgAccountStore},
-                history::fixtures::{queen_fails_on_knight, rook_takes_pawn},
-            },
-            storage::test_db::TestDb,
+            services::history::fixtures::{queen_fails_on_knight, rook_takes_pawn},
+            storage::test_db::{when, TestDb},
         };
 
-        const PASSWORD: &str = "hunter2hunter2";
-
-        fn when(minute: i64) -> DateTime<Utc> {
-            DateTime::from_timestamp(1_800_000_000 + minute * 60, 0).unwrap()
-        }
-
         async fn account(db: &TestDb, name: &str) -> Uuid {
-            PgAccountStore::new(db.pool.clone())
-                .create(name, PASSWORD)
-                .await
-                .unwrap()
-                .0
-                .id
+            db.account(name).await
         }
 
         fn done(
@@ -438,26 +424,25 @@ mod tests {
                 .unwrap()
         }
 
-        /// white/black account, names, ratings before/after, winner, reason,
-        /// started, finished, time control.
-        #[allow(clippy::type_complexity)]
-        async fn the_match(
-            db: &TestDb,
-        ) -> (
-            Option<Uuid>,
-            Option<Uuid>,
-            String,
-            String,
-            Option<i32>,
-            Option<i32>,
-            Option<i32>,
-            Option<i32>,
-            Option<String>,
-            String,
-            DateTime<Utc>,
-            DateTime<Utc>,
-            String,
-        ) {
+        /// The one `matches` row.
+        #[derive(sqlx::FromRow)]
+        struct MatchRow {
+            white_account: Option<Uuid>,
+            black_account: Option<Uuid>,
+            white_name: String,
+            black_name: String,
+            white_rating_before: Option<i32>,
+            white_rating_after: Option<i32>,
+            black_rating_before: Option<i32>,
+            black_rating_after: Option<i32>,
+            winner: Option<String>,
+            reason: String,
+            started_at: DateTime<Utc>,
+            finished_at: DateTime<Utc>,
+            time_control: String,
+        }
+
+        async fn the_match(db: &TestDb) -> MatchRow {
             sqlx::query_as(
                 "SELECT white_account, black_account, white_name, black_name, \
                  white_rating_before, white_rating_after, black_rating_before, \
@@ -494,13 +479,28 @@ mod tests {
             assert!(rating > 1200, "{rating}");
             assert!(deviation < 350.0, "{deviation}");
             assert_eq!(last, Some(when(10)));
+            // The written rating is `rate`'s for these inputs (D11).
+            let sides = [side(Some(neo), 1.0), side(None, 0.0)];
+            let expected = rate(sides, [Some(Stored::fresh()), None], when(10))[0].unwrap();
+            assert_eq!(rating, expected.rating);
+            assert!((deviation - expected.deviation).abs() < 1e-9);
             let m = the_match(&db).await;
-            assert_eq!((m.0, m.1), (Some(neo), None));
-            assert_eq!((m.2.as_str(), m.3.as_str()), ("neo", "Guest-1"));
-            assert_eq!((m.4, m.5, m.6, m.7), (Some(1200), Some(rating), None, None));
-            assert_eq!((m.8.as_deref(), m.9.as_str()), (Some("white"), "checkmate"));
-            assert_eq!((m.10, m.11), (when(0), when(10)));
-            assert_eq!(m.12, TimeControl::PRESETS[3].to_string());
+            assert_eq!((m.white_account, m.black_account), (Some(neo), None));
+            assert_eq!(
+                (m.white_name.as_str(), m.black_name.as_str()),
+                ("neo", "Guest-1")
+            );
+            assert_eq!(
+                (m.white_rating_before, m.white_rating_after),
+                (Some(1200), Some(rating))
+            );
+            assert_eq!((m.black_rating_before, m.black_rating_after), (None, None));
+            assert_eq!(
+                (m.winner.as_deref(), m.reason.as_str()),
+                (Some("white"), "checkmate")
+            );
+            assert_eq!((m.started_at, m.finished_at), (when(0), when(10)));
+            assert_eq!(m.time_control, TimeControl::PRESETS[3].to_string());
             let seqs: Vec<i16> = sqlx::query_scalar("SELECT seq FROM duels ORDER BY seq")
                 .fetch_all(&db.pool)
                 .await
@@ -559,7 +559,7 @@ mod tests {
             .await
             .unwrap();
             let m = the_match(&db).await;
-            assert_eq!((m.8, m.9.as_str()), (None, "draw_agreement"));
+            assert_eq!((m.winner, m.reason.as_str()), (None, "draw_agreement"));
             assert_eq!(progress_of(&db, neo).await.2, 1);
             assert_eq!(progress_of(&db, trinity).await.2, 1);
             sqlx::query("DELETE FROM matches")
@@ -579,9 +579,17 @@ mod tests {
             .unwrap();
             let m = the_match(&db).await;
             assert_eq!(
-                (m.8.as_deref(), m.9.as_str()),
+                (m.winner.as_deref(), m.reason.as_str()),
                 (Some("black"), "opponent_left")
             );
+            let (played, won, drawn, ..) = progress_of(&db, trinity).await;
+            assert_eq!(
+                (played, won, drawn),
+                (2, 1, 1),
+                "the forfeit is trinity's win"
+            );
+            let (played, won, ..) = progress_of(&db, neo).await;
+            assert_eq!((played, won), (2, 0));
             db.close().await;
         }
 
@@ -609,10 +617,16 @@ mod tests {
             .await
             .unwrap();
             let m = the_match(&db).await;
-            assert_eq!((m.0, m.4, m.5), (Some(neo), None, None));
+            assert_eq!(
+                (m.white_account, m.white_rating_before, m.white_rating_after),
+                (Some(neo), None, None)
+            );
             let (played, _, _, rating, _, _) = progress_of(&db, trinity).await;
             assert_eq!(played, 1);
-            assert_eq!((m.6, m.7), (Some(1200), Some(rating)));
+            assert_eq!(
+                (m.black_rating_before, m.black_rating_after),
+                (Some(1200), Some(rating))
+            );
             db.close().await;
         }
 
@@ -640,10 +654,14 @@ mod tests {
             .await
             .unwrap();
             let m = the_match(&db).await;
-            assert_eq!((m.0, m.2.as_str(), m.4, m.5), (None, "neo", None, None));
+            assert_eq!((m.white_account, m.white_name.as_str()), (None, "neo"));
+            assert_eq!((m.white_rating_before, m.white_rating_after), (None, None));
             let (played, won, _, rating, _, _) = progress_of(&db, trinity).await;
             assert_eq!((played, won), (1, 1));
-            assert_eq!((m.1, m.6, m.7), (Some(trinity), Some(1200), Some(rating)));
+            assert_eq!(
+                (m.black_account, m.black_rating_before, m.black_rating_after),
+                (Some(trinity), Some(1200), Some(rating))
+            );
             db.close().await;
         }
 

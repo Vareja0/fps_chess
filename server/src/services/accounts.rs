@@ -708,7 +708,7 @@ mod tests {
             storage::test_db::TestDb,
         };
 
-        const PW: &str = "hunter2hunter2";
+        const PW: &str = crate::storage::test_db::PASSWORD;
         const NEW: &str = "correct-horse-battery";
 
         /// A1: signup, case-insensitive uniqueness, login.

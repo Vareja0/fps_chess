@@ -19,7 +19,7 @@ the same transaction. A logged-in player can fetch one of their matches with its
 - Damage overkill, per-pull counts, positions, replays.
 - Any WebSocket/protocol change (`DuelEnded` is unchanged).
 - Changing `GET /api/me/matches` (the list stays as it is).
-- A Postgres-backed automated test (no Postgres in CI, as for #31); the SQL path gets a manual check.
+- A Postgres-backed automated test (no Postgres in CI, as for #31); the SQL path gets a manual check. (Since #60 CI runs PostgreSQL: see `docs/plans/postgres-ci-tests.md`.)
 
 ## Decisions
 

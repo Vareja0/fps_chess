@@ -19,7 +19,7 @@ transaction as **Progress**. A logged-in player can fetch their recent matches o
 - Looking at another player's history.
 - Any protocol (WebSocket) change.
 - Retrying a failed history/progress write.
-- A Postgres-backed automated test in CI. CI has no Postgres, the same as for accounts. The SQL path gets a manual check.
+- A Postgres-backed automated test in CI. CI has no Postgres, the same as for accounts. The SQL path gets a manual check. (Since #60 CI runs PostgreSQL: see `docs/plans/postgres-ci-tests.md`.)
 
 ## Decisions
 

@@ -34,7 +34,7 @@ The SQL the server runs (all migrations applied from empty, the 0006 and 0007 ba
 Harness (`storage/mod.rs`):
 
 - **H1** `pg_migrations_apply_from_empty`: `TestDb::fresh()` → tables `accounts`, `progress`, `matches`, `duels` exist; the versions in `_sqlx_migrations` equal those of `sqlx::migrate!("./migrations").iter()`, all `success`.
-- **H2** `pg_skip_rule` is not a database test: the pure function `skip_or_panic(url: Option<&str>, ci: bool) -> Option<&str>` (what `fresh` uses): `(None, false)` → `None`; `(Some(""), false)` → `None`; `(Some(url), _)` → `Some(url)`; `(None, true)` panics with `TEST_DATABASE_URL must be set in CI`.
+- **H2** `skip_rule_skips_locally_but_panics_in_ci` (no `pg_` prefix: not a database test): the pure function `skip_or_panic(url: Option<&str>, ci: bool) -> Option<&str>` (what `fresh` uses): `(None, false)` → `None`; `(Some(""), false)` → `None`; `(Some(url), _)` → `Some(url)`; `(None, true)` panics with `TEST_DATABASE_URL must be set in CI`.
 
 Migrations (`storage/mod.rs`):
 

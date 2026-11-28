@@ -86,6 +86,14 @@ pub mod test_db {
         }
     }
 
+    /// A fixed instant `minute` minutes after a reference time (D11).
+    pub fn when(minute: i64) -> chrono::DateTime<chrono::Utc> {
+        chrono::DateTime::from_timestamp(1_800_000_000 + minute * 60, 0).unwrap()
+    }
+
+    /// The password every test account is created with.
+    pub const PASSWORD: &str = "hunter2hunter2";
+
     /// One test's own database, every migration applied (D3).
     pub struct TestDb {
         pub pool: sqlx::PgPool,
@@ -168,6 +176,17 @@ pub mod test_db {
                 name,
                 admin_url: admin_url.to_string(),
             })
+        }
+
+        /// A new account `name` (with its progress row), through the production store (D7).
+        pub async fn account(&self, name: &str) -> uuid::Uuid {
+            use crate::services::accounts::{AccountStore, PgAccountStore};
+            PgAccountStore::new(self.pool.clone())
+                .create(name, PASSWORD)
+                .await
+                .expect("test account created")
+                .0
+                .id
         }
 
         /// Close the pool and drop the database; a failed drop only warns.
@@ -297,7 +316,7 @@ mod tests {
     }
 
     #[test]
-    fn pg_tests_skip_locally_but_never_in_ci() {
+    fn skip_rule_skips_locally_but_panics_in_ci() {
         // H2
         use test_db::skip_or_panic;
         assert_eq!(skip_or_panic(None, false), None);
