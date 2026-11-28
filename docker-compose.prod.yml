@@ -26,6 +26,9 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-fps_chess}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.prod}@postgres:5432/${POSTGRES_DB:-fps_chess}
       REDIS_URL: redis://redis:6379
       RUST_LOG: ${RUST_LOG:-info}
+      # The reverse proxy's address(es), so login limits count real client IPs
+      # from X-Forwarded-For (plan auth-throttle D9). See .env.prod.example.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

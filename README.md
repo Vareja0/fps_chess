@@ -106,7 +106,11 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 ```
 
 The app binds to `127.0.0.1:3000` by default: put a TLS reverse proxy in front
-(the client uses `wss://` under https), or set `APP_BIND=0.0.0.0`.
+(the client uses `wss://` under https), or set `APP_BIND=0.0.0.0`. Behind a
+proxy, set `TRUSTED_PROXIES` in `.env.prod` to the proxy's address (IPs or
+CIDRs, e.g. `172.16.0.0/12` for a host proxy through the Docker bridge): login
+and signup attempt limits (ADR-0013) then count each player's IP from
+`X-Forwarded-For`; unset, every player shares the proxy's IP.
 
 ### Continuous deployment (EC2)
 
