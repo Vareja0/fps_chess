@@ -183,10 +183,15 @@ export class ClientMatch {
   private ammo: number | null = null;
   /** Duels won and lost this match, for the game over screen (plan interface D6). */
   private tally = { won: 0, lost: 0 };
+  /** The match these are about, once one has started. */
+  private matchId: string | null = null;
 
   receive(msg: ServerMessage, now: number): Effect[] {
     switch (msg.type) {
       case "match_started": {
+        // A different match (a rematch) starts clean; the same id is a rejoin (plan rematch D15).
+        if (this.matchId !== null && msg.match_id !== this.matchId) this.reset();
+        this.matchId = msg.match_id;
         const rejoined = this.rejoining;
         this.rejoining = false;
         this._mySide = msg.side;
@@ -271,6 +276,7 @@ export class ClientMatch {
     this.outcomes.clear();
     this.weapon = null;
     this.tally = { won: 0, lost: 0 };
+    this.matchId = null;
   }
 
   /** Own display name, wired by the adapter where the match starts (plan hud, D3). */

@@ -299,7 +299,9 @@
       #gameover .box { background: var(--m-card); border: 1px solid var(--m-line); border-top: 3px solid var(--m-accent); border-radius: 12px; clip-path: none; padding: 24px 28px; gap: 12px; font-family: var(--m-font); color: var(--m-text); }
       #gameover-text { font: 900 22px var(--m-font); text-align: center; }
       #gameover-record { font: 700 15px var(--m-font); color: var(--gold); }
-      #gameover .row { gap: 10px; }
+      #gameover .row { gap: 10px; flex-wrap: wrap; justify-content: center; }
+      #gameover button[hidden] { display: none; }
+      #gameover button:disabled { opacity: .6; cursor: default; }
       #gameover button { clip-path: none; text-transform: none; letter-spacing: normal; min-width: 0; font-family: var(--m-font); }
       #gameover button:focus-visible { outline: 2px solid var(--m-focus); outline-offset: 2px; }
       #gameover .m-btn:hover:not(:disabled) { background: var(--m-accent-hi); color: var(--m-accent-ink); }
@@ -392,7 +394,7 @@
       <button id="decline-draw">Decline</button>
     </div>
     <div id="toast"></div>
-    <div id="gameover" class="modal hidden"><div class="box"><div id="gameover-text"></div><div id="gameover-record"></div><div class="row"><button id="play-again" class="m-btn">Play again</button><button id="gameover-menu" class="m-btn m-btn-ghost">Main menu</button></div></div></div>
+    <div id="gameover" class="modal hidden"><div class="box"><div id="gameover-text"></div><div id="gameover-record"></div><div class="row"><button id="rematch" class="m-btn" hidden>Rematch</button><button id="rematch-accept" class="m-btn" hidden>Accept rematch</button><button id="rematch-decline" class="m-btn m-btn-ghost" hidden>Decline</button><button id="play-again" class="m-btn">Play again</button><button id="gameover-menu" class="m-btn m-btn-ghost">Main menu</button></div></div></div>
     <div id="promotion" class="modal hidden"><div class="box">Promote to<div class="row" id="promotion-options"></div></div></div>
     <div id="duel-hud" class="hidden">
       <div id="duel-top">

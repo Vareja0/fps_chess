@@ -589,3 +589,23 @@ describe("sound hooks (plan game-audio D7, D8, R4, R6)", () => {
     expect(again && "rejoined" in again ? again.rejoined : undefined).toBe(true);
   });
 });
+
+describe("match boundary (plan rematch F7)", () => {
+  const start = (id: string) =>
+    ({ type: "match_started", match_id: id, side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }) as const;
+  const win = { type: "duel_ended", winner: "attacker", reason: "eliminated", attacker_health: 100, defender_health: 0 } as const;
+
+  test("a different match id starts clean; the same id (a rejoin) keeps the tally", () => {
+    const m = inDuel();
+    m.receive(win, 0);
+    expect(m.record).toEqual({ won: 1, lost: 0 });
+    m.socketClosed();
+    m.receive(start("m"), 0);
+    expect(m.record).toEqual({ won: 1, lost: 0 });
+    m.receive({ type: "match_ended", result: { winner: "white", reason: "resignation" } }, 0);
+    m.receive(start("m2"), 0);
+    expect(m.record).toEqual({ won: 0, lost: 0 });
+    const over = m.receive({ type: "match_ended", result: { winner: "black", reason: "resignation" } }, 0).find((e) => e.type === "gameOver");
+    expect(over && "record" in over ? over.record : undefined).toEqual({ won: 0, lost: 0 });
+  });
+});

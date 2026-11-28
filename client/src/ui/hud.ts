@@ -5,6 +5,7 @@ import type { PlayerCardView } from "../game/clientMatch";
 import { ammoText, bannerText, clockText, pieceGlyph, recordText, type DrawButtons, type DuelHudView, type TraitHudView } from "./text";
 import { TraitRow } from "./traitRow";
 import type { ConnectionReading } from "../game/connectionMeter";
+import type { RematchControls } from "../game/clientFlow";
 
 const TOAST_MS = 2000;
 /** How long "Confirm resign?" waits for the second click (plan D10). */
@@ -14,6 +15,15 @@ const byId = (id: string) => document.getElementById(id)!;
 
 /** How long the outcome panel stays (plan D5). */
 const OUTCOME_MS = 3000;
+
+/** The game over screen's buttons (plan interface D6, rematch D16). */
+export interface GameOverHandlers {
+  playAgain(): void;
+  menu(): void;
+  offerRematch(): void;
+  acceptRematch(): void;
+  declineRematch(): void;
+}
 
 export interface ButtonHandlers {
   resign(): void;
@@ -47,6 +57,9 @@ export class Hud {
   private gameoverRecord = byId("gameover-record");
   private playAgain = byId("play-again");
   private mainMenu = byId("gameover-menu");
+  private rematch = byId("rematch") as HTMLButtonElement;
+  private rematchAccept = byId("rematch-accept");
+  private rematchDecline = byId("rematch-decline");
   private net = byId("net");
   private netText = this.net.querySelector<HTMLElement>(".ms")!;
   /** What the connection indicator last showed, so a frame without a change writes nothing (plan connection-indicator D10). */
@@ -92,24 +105,35 @@ export class Hud {
     this.declineDraw.hidden = draw !== "answer";
   }
 
-  /** The game over screen (plan interface D6): result, duel tally, Play again / Main menu. */
-  showGameOver(
-    text: string,
-    record: { won: number; lost: number },
-    onPlayAgain: () => void,
-    onMenu: () => void,
-  ): void {
+  /**
+   * The game over screen (plan interface D6): result, duel tally, the
+   * rematch buttons for `rematch` (plan rematch D16), Play again / Main menu.
+   * Drawn again whenever the rematch state changes.
+   */
+  showGameOver(text: string, record: { won: number; lost: number }, rematch: RematchControls, h: GameOverHandlers): void {
     this.gameoverText.textContent = text;
     this.gameoverRecord.textContent = record.won + record.lost > 0 ? recordText(record) : "";
+    this.rematch.hidden = rematch !== "offer" && rematch !== "offered";
+    this.rematch.disabled = rematch === "offered";
+    this.rematch.textContent = rematch === "offered" ? "Rematch offered…" : "Rematch";
+    this.rematchAccept.hidden = rematch !== "answer";
+    this.rematchDecline.hidden = rematch !== "answer";
+    this.rematch.onclick = h.offerRematch;
+    this.rematchAccept.onclick = h.acceptRematch;
+    this.rematchDecline.onclick = h.declineRematch;
     this.playAgain.onclick = () => {
-      this.gameover.classList.add("hidden");
-      onPlayAgain();
+      this.hideGameOver();
+      h.playAgain();
     };
     this.mainMenu.onclick = () => {
-      this.gameover.classList.add("hidden");
-      onMenu();
+      this.hideGameOver();
+      h.menu();
     };
     this.gameover.classList.remove("hidden");
+  }
+
+  hideGameOver(): void {
+    this.gameover.classList.add("hidden");
   }
 
   /** Back to a clean HUD (Play again, plan D13). */
@@ -117,7 +141,7 @@ export class Hud {
     this.setButtons("hidden");
     this.hidePromotion();
     this.clearToast();
-    this.gameover.classList.add("hidden");
+    this.hideGameOver();
     this.barMemory = null;
     this.status.textContent = ""; // plan hud, D12: the retired line must not linger into the next match
   }

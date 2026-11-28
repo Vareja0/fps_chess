@@ -59,6 +59,21 @@ export function accountActionError(action: AccountAction): string | null {
   return length < 8 || length > 128 ? "Password must be 8-128 characters" : null;
 }
 
+/**
+ * The game over screen's **Rematch** controls (plan rematch D14): none, an
+ * offer to make, or the open offer and who made it.
+ */
+export type RematchView = "unavailable" | "available" | { offeredBy: Color };
+
+/** Which rematch buttons the game over screen shows for `side` (plan rematch D16). */
+export type RematchControls = "none" | "offer" | "offered" | "answer";
+
+export function rematchControls(rematch: RematchView, side: Color | undefined): RematchControls {
+  if (rematch === "unavailable") return "none";
+  if (rematch === "available") return "offer";
+  return rematch.offeredBy === side ? "offered" : "answer";
+}
+
 /** The History match shown open and its detail (plan history-duels D8). */
 export type OpenMatch = { id: string; detail: Half<MatchDetail> } | null;
 
@@ -79,7 +94,7 @@ export interface FlowView {
   queuedAt: number | null;
   searching: string;
   splash: string;
-  gameOver: { text: string; record: Tally } | null;
+  gameOver: { text: string; record: Tally; rematch: RematchView } | null;
   /** Bumped on every menu entry that resets the name field (D20). */
   menuEntry: number;
 }
@@ -99,6 +114,13 @@ export type FlowEvent =
   | { type: "accountAnswered"; token: string; kind: AccountAction["kind"]; result: AccountActionResult }
   | { type: "playAgain" }
   | { type: "mainMenu" }
+  | { type: "offerRematch" }
+  | { type: "acceptRematch" }
+  | { type: "declineRematch" }
+  /** The server's rematch notices (plan rematch D12). */
+  | { type: "rematchAvailable" }
+  | { type: "rematchOffered"; by: Color }
+  | { type: "rematchClosed" }
   | { type: "socketOpen" }
   | { type: "socketClosed" }
   | { type: "authFailed" }
@@ -124,6 +146,8 @@ export type Command =
   | { type: "matchInfo"; name: string; control: string }
   | { type: "startBoardView"; side: Color }
   | { type: "resetGame" }
+  /** A rematch starts (plan rematch D15): resetGame's HUD, scene and board-input cleanup, but the match's state stays. */
+  | { type: "resetView" }
   | { type: "endMatch" };
 
 const LOADING = { state: "loading" } as const;
@@ -149,6 +173,8 @@ export class ClientFlow {
   private side: Color = "white";
   private splash = "";
   private gameOver: FlowView["gameOver"] = null;
+  /** A rematch offer, accept or decline was sent and the server has not answered yet (D14). */
+  private rematchBusy = false;
   private home: FlowView["home"] = { stats: LOADING, recent: LOADING };
   private profile: FlowView["profile"] = { profile: LOADING, graph: LOADING };
   private history: FlowView["history"] = LOADING;
@@ -191,6 +217,9 @@ export class ClientFlow {
           // The server keeps the seat in either phase (plan reconnect D6, D15).
           this.out.push({ type: "cancelTimer", id: "splash" });
           this.enterRejoining(now);
+        } else if (this.stage === "gameOver") {
+          // No rejoin into a finished match (plan rematch D4).
+          this.setRematch("unavailable");
         }
         break;
       case "rejoinRejected":
@@ -253,6 +282,13 @@ export class ClientFlow {
       case "matchStarted":
         // From the menu too: a Cancel racing the pairing loses, the join was accepted (code review).
         if (this.stage === "queued" || this.stage === "rejoining" || this.stage === "menu") this.matchStarted(event, now);
+        else if (this.stage === "gameOver") {
+          // An accepted rematch (plan rematch D15): the view resets, the match's state does not.
+          this.out.push({ type: "resetView" });
+          this.gameOver = null;
+          this.rematchBusy = false;
+          this.matchStarted(event, now);
+        }
         break;
       case "timer":
         if (event.id === "splash" && this.stage === "splash") this.boardView();
@@ -276,8 +312,27 @@ export class ClientFlow {
         break;
       case "mainMenu":
         if (this.stage !== "gameOver") break;
+        // Withdraws an offer and closes the pairing for both (plan rematch D8).
+        if (this.gameOver!.rematch !== "unavailable") this.send({ type: "leave_rematch" });
         this.leaveGameOver();
         this.enterMenu(true);
+        break;
+      case "offerRematch":
+        if (this.gameOver?.rematch === "available") this.rematchSend({ type: "offer_rematch" });
+        break;
+      case "acceptRematch":
+      case "declineRematch":
+        if (this.stage !== "gameOver" || !this.theirOffer()) break;
+        this.rematchSend({ type: event.type === "acceptRematch" ? "accept_rematch" : "decline_rematch" });
+        break;
+      case "rematchAvailable":
+        this.setRematch("available");
+        break;
+      case "rematchOffered":
+        if (this.gameOver?.rematch !== "unavailable") this.setRematch({ offeredBy: event.by });
+        break;
+      case "rematchClosed":
+        this.setRematch("unavailable");
         break;
       case "timeControl":
         if (this.stage !== "menu" || event.id === this.timeControl) break;
@@ -361,13 +416,35 @@ export class ClientFlow {
     this.persist("rejoinToken", null);
     this.stage = "gameOver";
     this.screen = null;
-    this.gameOver = { text, record };
+    this.gameOver = { text, record, rematch: "unavailable" };
+    this.rematchBusy = false;
   }
 
   /** Off the game over screen: the one reset path (D15). */
   private leaveGameOver(): void {
     this.out.push({ type: "resetGame" });
     this.gameOver = null;
+    this.rematchBusy = false;
+  }
+
+  /** The game over screen's rematch state, as a new object so the adapter redraws it (plan rematch D14); a server notice answers any send in flight. */
+  private setRematch(rematch: RematchView): void {
+    if (this.stage !== "gameOver" || !this.gameOver) return;
+    this.rematchBusy = false;
+    this.gameOver = { ...this.gameOver, rematch };
+  }
+
+  /** The opponent's rematch offer is open. */
+  private theirOffer(): boolean {
+    const r = this.gameOver?.rematch;
+    return typeof r === "object" && r.offeredBy !== this.side;
+  }
+
+  /** One rematch message until the server's next notice (D14): double clicks send once. */
+  private rematchSend(msg: ClientMessage): void {
+    if (this.stage !== "gameOver" || this.rematchBusy) return;
+    this.rematchBusy = true;
+    this.send(msg);
   }
 
   private setAuth(next: Auth | null): void {

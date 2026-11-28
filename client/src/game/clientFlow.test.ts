@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { ClientFlow, type AccountAction, type Command, type FetchRequest, type FlowEvent, type Stored } from "./clientFlow";
+import { ClientFlow, rematchControls, type AccountAction, type Command, type FetchRequest, type FlowEvent, type Stored } from "./clientFlow";
 import type { Auth } from "../net/auth";
 import type { AccountActionResult } from "../net/account";
+import type { Board } from "../net/protocol";
 
 // Plan client-flow: every behaviour through dispatch / view.
 
@@ -371,7 +372,7 @@ describe("splash, game over and reset (F19–F22)", () => {
       { type: "endMatch" },
     ]);
     expect([f.view().stage, f.view().screen, f.view().gameOver]).toEqual([
-      "gameOver", null, { text: "You win — checkmate", record: { won: 1, lost: 0 } },
+      "gameOver", null, { text: "You win — checkmate", record: { won: 1, lost: 0 }, rematch: "unavailable" },
     ]);
   });
 
@@ -465,7 +466,7 @@ describe("rejoin (F23–F27)", () => {
     expect(types(run(f, 59_000, tick))).toEqual(["reconnect", "startTimer"]);
     expect(run(f, 60_000, tick)).toEqual(failed);
     expect([f.view().stage, f.view().screen, f.view().gameOver]).toEqual([
-      "gameOver", null, { text: "Could not rejoin the match", record: { won: 0, lost: 0 } },
+      "gameOver", null, { text: "Could not rejoin the match", record: { won: 0, lost: 0 }, rematch: "unavailable" },
     ]);
   });
 
@@ -928,5 +929,142 @@ describe("leaderboard page (plan leaderboard F1, F2)", () => {
       lose(f);
       expect([f.view().account, f.view().screen, f.view().note], note).toEqual([null, "menu", note]);
     }
+  });
+});
+
+describe("rematch (plan rematch F1–F8)", () => {
+  /** On the game over screen as white (alice's side in `started`). */
+  function over_(): ClientFlow {
+    const f = queued();
+    run(f, 0, started(), { type: "timer", id: "splash" }, over);
+    return f;
+  }
+  const sent = (cmds: Command[]) => cmds.filter((c) => c.type === "send").map((c) => (c as { msg: { type: string } }).msg.type);
+  const rematch = (f: ClientFlow) => f.view().gameOver?.rematch;
+
+  test("F1 game over starts unavailable; availability changes only the game over view, as a new object", () => {
+    const f = over_();
+    expect(rematch(f)).toBe("unavailable");
+    const before = f.view().gameOver;
+    expect(run(f, 0, { type: "rematchAvailable" })).toEqual([]);
+    expect(rematch(f)).toBe("available");
+    expect(f.view().gameOver).not.toBe(before);
+    expect(f.view().gameOver?.text).toBe("You win — checkmate");
+    // Stale outside the game over screen.
+    for (const g of [booted(), queued()]) {
+      run(g, 0, { type: "rematchAvailable" }, { type: "rematchOffered", by: "black" }, { type: "rematchClosed" });
+      expect(g.view().gameOver).toBe(null);
+    }
+    const playing = queued();
+    run(playing, 0, started(), { type: "rematchAvailable" });
+    expect([playing.view().stage, playing.view().gameOver]).toEqual(["splash", null]);
+  });
+
+  test("F2 an offer sends once until the server answers; my own offer shows as offered", () => {
+    const f = over_();
+    run(f, 0, { type: "rematchAvailable" });
+    expect(sent(run(f, 0, { type: "offerRematch" }, { type: "offerRematch" }))).toEqual(["offer_rematch"]);
+    run(f, 0, { type: "rematchOffered", by: "white" });
+    expect(rematch(f)).toEqual({ offeredBy: "white" });
+    expect(rematchControls(rematch(f)!, "white")).toBe("offered");
+    expect(sent(run(f, 0, { type: "offerRematch" }, { type: "acceptRematch" }, { type: "declineRematch" }))).toEqual([]);
+  });
+
+  test("F3 the opponent's offer can be accepted or declined once; closing hides the controls", () => {
+    const f = over_();
+    run(f, 0, { type: "rematchAvailable" }, { type: "rematchOffered", by: "black" });
+    expect(rematchControls(rematch(f)!, "white")).toBe("answer");
+    expect(sent(run(f, 0, { type: "acceptRematch" }, { type: "acceptRematch" }, { type: "declineRematch" }))).toEqual(["accept_rematch"]);
+    // Nothing optimistic: still the offer until the server says.
+    expect(rematch(f)).toEqual({ offeredBy: "black" });
+
+    const g = over_();
+    run(g, 0, { type: "rematchAvailable" }, { type: "rematchOffered", by: "black" });
+    expect(sent(run(g, 0, { type: "declineRematch" }, { type: "declineRematch" }))).toEqual(["decline_rematch"]);
+    const before = g.view().gameOver;
+    run(g, 0, { type: "rematchClosed" });
+    expect(rematch(g)).toBe("unavailable");
+    expect(g.view().gameOver).not.toBe(before);
+    expect(sent(run(g, 0, { type: "offerRematch" }, { type: "acceptRematch" }, { type: "declineRematch" }))).toEqual([]);
+  });
+
+  test("F4 Main menu leaves rematch first when it is open; Play again sends only the join", () => {
+    const f = over_();
+    run(f, 0, { type: "rematchAvailable" });
+    expect(types(run(f, 0, { type: "mainMenu" }))).toEqual(["send", "resetGame"]);
+
+    const offered = over_();
+    run(offered, 0, { type: "rematchAvailable" }, { type: "rematchOffered", by: "black" });
+    expect(sent(run(offered, 0, { type: "mainMenu" }))).toEqual(["leave_rematch"]);
+
+    const closed = over_();
+    expect(types(run(closed, 0, { type: "mainMenu" }))).toEqual(["resetGame"]);
+
+    const again = over_();
+    run(again, 0, { type: "rematchAvailable" });
+    expect(types(run(again, 0, { type: "playAgain" }))).toEqual(["resetGame", "send"]);
+    expect(sent(run(over_(), 0, { type: "rematchAvailable" }, { type: "playAgain" }))).toEqual(["join"]);
+  });
+
+  test("F5 a socket close on game over hides rematch, never rejoins; Play again reconnects", () => {
+    const f = over_();
+    run(f, 0, { type: "rematchAvailable" });
+    expect(run(f, 0, { type: "socketClosed" })).toEqual([]);
+    expect([f.view().stage, rematch(f)]).toEqual(["gameOver", "unavailable"]);
+    expect(types(run(f, 0, { type: "playAgain" }))).toEqual(["resetGame", "reconnect"]);
+  });
+
+  test("F8 an accepted rematch starts from game over with the view reset, and its own game over starts fresh", () => {
+    const f = over_();
+    run(f, 0, { type: "rematchAvailable" }, { type: "rematchOffered", by: "black" }, { type: "acceptRematch" });
+    const cmds = run(f, 10, { ...started("rj2"), side: "black" } as FlowEvent);
+    expect(types(cmds)).toEqual(["resetView", "persist", "startTimer", "matchInfo"]);
+    expect([f.view().stage, f.view().gameOver]).toEqual(["splash", null]);
+    run(f, 3000, { type: "timer", id: "splash" }, over);
+    expect(rematch(f)).toBe("unavailable");
+    run(f, 0, { type: "rematchAvailable" });
+    expect(sent(run(f, 0, { type: "offerRematch" }))).toEqual(["offer_rematch"]);
+    run(f, 0, { type: "rematchOffered", by: "black" });
+    expect(rematchControls(rematch(f)!, "black")).toBe("offered");
+  });
+
+  test("F6 adapter order: the match resets on the new id, then the flow resets the view, then the new state lands", async () => {
+    const { ClientMatch } = await import("./clientMatch");
+    const m = new ClientMatch();
+    const f = over_();
+    const startMsg = (id: string, side: "white" | "black") =>
+      ({ type: "match_started", match_id: id, side, opponent_name: "bob", rejoin_token: `t-${id}`, time_control: "3+2" }) as const;
+    m.receive(startMsg("m1", "white"), 0);
+    m.receive({ type: "match_ended", result: { winner: "white", reason: "resignation" } }, 0);
+    run(f, 0, { type: "rematchAvailable" });
+    // main.ts: ClientMatch.receive, then each effect's flow dispatch.
+    const cmds: Command[] = [];
+    for (const fx of m.receive(startMsg("m2", "black"), 0)) {
+      if (fx.type === "matchStarted") {
+        cmds.push(...run(f, 0, { type: "matchStarted", side: fx.side, opponentName: fx.opponentName, rejoinToken: fx.rejoinToken, timeControl: fx.timeControl }));
+      }
+    }
+    expect(types(cmds)[0]).toBe("resetView");
+    expect(types(cmds)).not.toContain("resetGame");
+    expect(f.view().gameOver).toBe(null);
+    expect(m.mySide).toBe("black");
+    const empty: Board = Array.from({ length: 8 }, () => Array<null>(8).fill(null));
+    const board = m.receive(
+      {
+        type: "match_state",
+        phase: { type: "chess" },
+        board: empty,
+        side_to_move: "white",
+        clocks: { white_ms: 180_000, black_ms: 180_000, running: "white" },
+        legal_moves: [],
+        draw_offer: null,
+        check: null,
+        last_move: null,
+        opponent_away_ms: null,
+      },
+      0,
+    );
+    expect(board.map((e) => e.type)).toContain("board");
+    expect(m.mySide).toBe("black");
   });
 });

@@ -39,6 +39,7 @@ import {
   type FlowView,
   type PersistKey,
   type TimerId,
+  rematchControls,
 } from "./game/clientFlow";
 import { authenticate, logout, parseAuth, type Auth } from "./net/auth";
 import { fetchHistory, fetchMatchDetail } from "./net/history";
@@ -313,13 +314,11 @@ function run(command: Command): void {
     case "resetGame":
       // The one reset path (D15): Play again, Main menu and a failed rejoin.
       match.reset();
-      hud.hideOutcome();
-      resetBoardInput();
-      hud.reset();
-      scene.clearBoard();
-      leaveFirstPerson();
-      current = null;
-      refreshHighlights();
+      resetView();
+      break;
+    case "resetView":
+      // A rematch started (plan rematch D15): `match` already reset itself on the new match id.
+      resetView();
       break;
     case "endMatch":
       // Keep the final last-move / check highlights on the game-over screen.
@@ -362,12 +361,13 @@ function render(): void {
   if (view.gameOver !== shownGameOver) {
     shownGameOver = view.gameOver;
     if (view.gameOver) {
-      hud.showGameOver(
-        view.gameOver.text,
-        view.gameOver.record,
-        () => dispatch({ type: "playAgain" }),
-        () => dispatch({ type: "mainMenu" }),
-      );
+      hud.showGameOver(view.gameOver.text, view.gameOver.record, rematchControls(view.gameOver.rematch, match.mySide), {
+        playAgain: () => dispatch({ type: "playAgain" }),
+        menu: () => dispatch({ type: "mainMenu" }),
+        offerRematch: () => dispatch({ type: "offerRematch" }),
+        acceptRematch: () => dispatch({ type: "acceptRematch" }),
+        declineRematch: () => dispatch({ type: "declineRematch" }),
+      });
     }
   }
 }
@@ -389,6 +389,17 @@ hud.onButtons({
   acceptDraw: () => conn.send({ type: "accept_draw" }),
   declineDraw: () => conn.send({ type: "decline_draw" }),
 });
+
+/** The HUD, scene and board input back to clean, keeping the match's own state. */
+function resetView(): void {
+  hud.hideOutcome();
+  resetBoardInput();
+  hud.reset();
+  scene.clearBoard();
+  leaveFirstPerson();
+  current = null;
+  refreshHighlights();
+}
 
 /** Forget the selection, any open promotion choice and a pending move. */
 function resetBoardInput(): void {
@@ -448,6 +459,15 @@ conn.onMessage((msg) => {
     case "rejoin_rejected":
       // Unknown token, or the duel is over: nothing left to rejoin.
       dispatch({ type: "rejoinRejected" });
+      return;
+    case "rematch_available":
+      dispatch({ type: "rematchAvailable" });
+      return;
+    case "rematch_offered":
+      dispatch({ type: "rematchOffered", by: msg.by });
+      return;
+    case "rematch_closed":
+      dispatch({ type: "rematchClosed" });
       return;
     case "snapshot": {
       serverTick = msg.tick;
