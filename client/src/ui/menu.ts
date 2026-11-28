@@ -8,7 +8,7 @@ import { inviteLink } from "../game/inviteLink";
 import { validateName } from "../game/name";
 import { DEFAULT_SETTINGS, defaultSettings, type Settings } from "../game/settings";
 import { ACTIONS, DEFAULT_KEYS, actionName, armKey, keyLabel, type Action, type KeyBindings } from "../game/keyBindings";
-import { chipText, TIME_CONTROLS, type Category } from "../game/timeControl";
+import { chipText, TIME_CONTROLS, timeControlLabel, type Category } from "../game/timeControl";
 import type { HistoryEntry, MatchDetail } from "../net/history";
 import type { Leaderboard } from "../net/leaderboard";
 import type { Profile } from "../net/profile";
@@ -73,6 +73,10 @@ export class Menu {
   private joinBtn = byId("menu-join") as HTMLButtonElement;
   private dismiss = byId("menu-dismiss") as HTMLButtonElement;
   private readyJoin = byId("ready-join");
+  /** The **Invite preview** line (plan invite-preview D5). */
+  private joinPreview = byId("join-preview");
+  private joinHost = byId("join-host");
+  private joinTc = byId("join-tc");
   private tcField = byId("menu-tc-field");
   private mmTitle = byId("mm-title");
   private mmInvite = byId("mm-invite");
@@ -557,6 +561,11 @@ export class Menu {
     this.readyJoin.classList.toggle("hidden", !joining);
     for (const el of [this.play, this.create, this.tcField]) el.classList.toggle("hidden", joining);
     for (const el of [this.joinBtn, this.dismiss]) el.classList.toggle("hidden", !joining);
+    const preview = invite?.mode === "join" && invite.preview.state === "ok" ? invite.preview : null;
+    this.joinPreview.classList.toggle("hidden", preview === null);
+    // Text only: the host's name comes from another player (D5).
+    this.joinHost.textContent = preview?.host ?? "";
+    this.joinTc.textContent = preview ? timeControlLabel(preview.timeControl) : "";
     const hosting = invite?.mode === "host";
     this.mmInvite.classList.toggle("hidden", !hosting);
     this.mmCancel.classList.toggle("hidden", joining);
