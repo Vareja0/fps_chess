@@ -340,8 +340,7 @@ export class ClientFlow {
         if (this.stage === "queued" || this.stage === "rejoining" || this.stage === "menu") {
           this.invite = null;
           this.matchStarted(event, now);
-        }
-        else if (this.stage === "gameOver") {
+        } else if (this.stage === "gameOver") {
           // An accepted rematch (plan rematch D15): the view resets, the match's state does not.
           this.out.push({ type: "resetView" });
           this.gameOver = null;
@@ -695,7 +694,6 @@ export class ClientFlow {
     if (!same) this.setAuth({ token: this.auth!.token, account: { username, matches_played, matches_won, rating, provisional } });
   }
 
-  /** Queued: matchmaking shows; join now, or reconnect and join on open (D12). */
   /** A menu start (Play, Create private match) with this name: `false` if it must not run (D12, plan private-match). */
   private takeName(name: string): boolean {
     if (this.stage !== "menu") return false;
@@ -707,6 +705,7 @@ export class ClientFlow {
     return true;
   }
 
+  /** Queued: matchmaking shows; join now, or reconnect and join on open (D12). */
   private queueUp(now: number): void {
     this.stage = "queued";
     this.screen = "matchmaking";

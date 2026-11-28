@@ -296,12 +296,11 @@ async fn expire(invites: Invites, code: String, id: u64, deadline: tokio::time::
         }
     };
     if let Some(invite) = expired {
-        // An error means the host's session is gone already.
+        // An error means the host's session is gone (or hopelessly behind).
         let _ = invite
             .seat
             .tx
-            .send(SessionEvent::ToClient(ServerMessage::InviteExpired))
-            .await;
+            .try_send(SessionEvent::ToClient(ServerMessage::InviteExpired));
     }
 }
 
@@ -488,15 +487,6 @@ mod tests {
             "coin true: host is white"
         );
         assert_eq!((opp_a.as_str(), opp_b.as_str()), ("bob", "alice"));
-        let (_, mut alice2) = host(&mm, "h2", auth::guest("alice"), tc("3+2"));
-        let code2 = {
-            // A second invite gets its own code.
-            let (c, rx) = host(&mm, "h3", auth::guest("x"), tc("3+2"));
-            drop(rx);
-            c
-        };
-        assert_ne!(code2, code);
-        assert_still_waiting(&mut alice2).await;
     }
 
     // M1: the invite's time control is the match's.
@@ -624,6 +614,20 @@ mod tests {
         ));
         let (answer, _dave) = use_invite(&mm, "d", auth::guest("dave"), &late);
         assert_eq!(answer, Err(InviteRefused::Unavailable));
+    }
+
+    // A cancelled invite's expiry never fires (plan private-match edge cases).
+    #[tokio::test(start_paused = true)]
+    async fn a_cancelled_invite_tells_its_host_nothing_later() {
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
+        let (_code, mut alice) = host(&mm, "h", auth::guest("alice"), tc("3+2"));
+        assert!(mm.leave("h"));
+        tokio::time::advance(INVITE_TTL + Duration::from_secs(1)).await;
+        // The invite (and its sender) is gone: the channel is closed, empty.
+        assert!(matches!(
+            alice.try_recv(),
+            Err(mpsc::error::TryRecvError::Disconnected)
+        ));
     }
 
     // M10

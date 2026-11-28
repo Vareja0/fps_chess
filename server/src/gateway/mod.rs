@@ -887,6 +887,23 @@ mod tests {
         );
     }
 
+    // G7: Main menu, then Create private match before the pairing closed.
+    #[tokio::test]
+    async fn an_invite_sent_while_leaving_the_game_over_screen_waits_for_the_close() {
+        let url = serve().await;
+        let ((mut white, _), (mut black, _)) = finished_sides(&url).await;
+        send(&mut white, json!({"type": "leave_rematch"})).await;
+        send(
+            &mut white,
+            json!({"type": "create_invite", "name": "alice", "time_control": "3+2"}),
+        )
+        .await;
+        next_of(&mut white, "rematch_closed").await;
+        next_of(&mut white, "welcome").await;
+        next_of(&mut white, "invite_created").await;
+        next_of(&mut black, "rematch_closed").await;
+    }
+
     // ---- rematch (plan rematch G1-G6) ---------------------------------------
 
     /// (white, black) with tokens after white resigned: both on the game
