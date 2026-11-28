@@ -84,6 +84,12 @@ end
 return 0
 ";
 
+/// Every Redis failure is logged once, here, with its cause (D8).
+fn redis_error(key: &str, e: redis::RedisError) -> StoreUnavailable {
+    tracing::warn!(key, error = %e, "attempt counter unavailable, not limited");
+    StoreUnavailable
+}
+
 #[async_trait]
 impl AttemptStore for RedisAttemptStore {
     async fn hit(&self, key: &str, window: Duration) -> Result<(u32, Duration), StoreUnavailable> {
@@ -93,10 +99,7 @@ impl AttemptStore for RedisAttemptStore {
             .arg(window.as_millis() as u64)
             .invoke_async(&mut conn)
             .await
-            .map_err(|e| {
-                tracing::warn!(error = %e, "attempt counter failed");
-                StoreUnavailable
-            })?;
+            .map_err(|e| redis_error(key, e))?;
         // A TTL ≤ 0 should not happen; it counts as the full window (D14).
         let left = if ttl_ms > 0 {
             Duration::from_millis(ttl_ms as u64)
@@ -113,14 +116,14 @@ impl AttemptStore for RedisAttemptStore {
             .invoke_async::<i64>(&mut conn)
             .await
             .map(drop)
-            .map_err(|_| StoreUnavailable)
+            .map_err(|e| redis_error(key, e))
     }
 
     async fn clear(&self, key: &str) -> Result<(), StoreUnavailable> {
         let mut conn = self.conn.clone();
         redis::AsyncCommands::del::<_, ()>(&mut conn, key)
             .await
-            .map_err(|_| StoreUnavailable)
+            .map_err(|e| redis_error(key, e))
     }
 }
 
@@ -212,26 +215,35 @@ impl Throttle {
                     wait = Some(wait.map_or(left, |w| w.max(left)));
                 }
                 Ok(_) => {}
-                Err(StoreUnavailable) => {
-                    tracing::warn!(key, "attempt counter unavailable, not limited");
-                }
+                // Skipped (D8); the store logged why.
+                Err(StoreUnavailable) => {}
             }
         }
         wait.map_or(Ok(()), Err)
     }
 
-    /// Take back an attempt this request counted; a failure is only logged (D8).
+    /// Take back an attempt this request counted; a failure is skipped (D8).
     pub async fn refund(&self, key: &str) {
-        if self.store.refund(key).await.is_err() {
-            tracing::warn!(key, "attempt counter not refunded");
-        }
+        let _ = self.store.refund(key).await;
     }
 
-    /// Forget a counter; a store failure is only logged (D8).
+    /// Forget a counter; a failure is skipped (D8).
     pub async fn clear(&self, key: &str) {
-        if self.store.clear(key).await.is_err() {
-            tracing::warn!(key, "attempt counter not cleared");
-        }
+        let _ = self.store.clear(key).await;
+    }
+}
+
+/// [`Throttle::refund`] when the app throttles at all (no Redis, nothing to refund).
+pub async fn refund(state: &crate::AppState, key: &str) {
+    if let Some(throttle) = &state.throttle {
+        throttle.refund(key).await;
+    }
+}
+
+/// [`Throttle::clear`] when the app throttles at all.
+pub async fn clear(state: &crate::AppState, key: &str) {
+    if let Some(throttle) = &state.throttle {
+        throttle.clear(key).await;
     }
 }
 

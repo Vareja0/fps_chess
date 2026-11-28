@@ -39,7 +39,8 @@ fn error(status: StatusCode, message: &str) -> (StatusCode, Json<Value>) {
     (status, Json(json!({ "error": message })))
 }
 
-/// The client's counter key part, if the throttle is on and the peer is known (D9, D11).
+/// The client's counter key part; `None` when nothing is throttled (no Redis)
+/// or the peer address is unknown (router tests, D11).
 fn client_key(
     state: &AppState,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
@@ -126,10 +127,11 @@ async fn signup(
     let created = accounts
         .create(&credentials.username, &credentials.password)
         .await;
-    // Only created accounts and taken usernames count (D4).
-    if let (Some(key), Some(throttle)) = (&ip_key, &state.throttle) {
-        if !matches!(created, Ok(_) | Err(CreateError::UsernameTaken)) {
-            throttle.refund(key).await;
+    // Only created accounts and taken usernames count (D4); a refused (429)
+    // signup returned above and is never refunded.
+    if !matches!(created, Ok(_) | Err(CreateError::UsernameTaken)) {
+        if let Some(key) = &ip_key {
+            throttle::refund(&state, key).await;
         }
     }
     match created {
@@ -181,9 +183,7 @@ async fn login(
     {
         Ok((account, summary)) => {
             // A success clears the username's count, not the IP's (D5).
-            if let Some(throttle) = &state.throttle {
-                throttle.clear(&user_key).await;
-            }
+            throttle::clear(&state, &user_key).await;
             start_session(sessions, account, summary, StatusCode::OK).await
         }
         Err(LoginError::WrongCredentials) => {
@@ -223,11 +223,16 @@ mod tests {
         Router,
     };
     use serde_json::{json, Value};
+    use shared::protocol::AccountSummary;
     use tower::ServiceExt;
 
     use crate::{
         services::{
-            accounts::{AccountStore, MemoryAccountStore},
+            accounts::{
+                Account, AccountProfile, AccountStore, CreateError, DeleteError, LoginError,
+                MemoryAccountStore, PasswordChangeError, ProfileUnavailable,
+            },
+            leaderboard::Standing,
             matchmaking::Matchmaker,
             session_tokens::{MemorySessionStore, SessionStore},
             throttle::{AttemptStore, MemoryAttemptStore, StoreUnavailable, Throttle},
@@ -313,12 +318,25 @@ mod tests {
         peer: Option<&str>,
         body: String,
     ) -> (StatusCode, Option<u64>) {
+        send_forwarded(app, path, peer, None, body).await
+    }
+
+    /// [`send`] with an `X-Forwarded-For` header.
+    async fn send_forwarded(
+        app: &Router,
+        path: &str,
+        peer: Option<&str>,
+        forwarded_for: Option<&str>,
+        body: String,
+    ) -> (StatusCode, Option<u64>) {
         let mut request = Request::builder()
             .method("POST")
             .uri(path)
-            .header("content-type", "application/json")
-            .body(Body::from(body))
-            .unwrap();
+            .header("content-type", "application/json");
+        if let Some(value) = forwarded_for {
+            request = request.header("x-forwarded-for", value);
+        }
+        let mut request = request.body(Body::from(body)).unwrap();
         if let Some(peer) = peer {
             let addr: std::net::SocketAddr = format!("{peer}:40000").parse().unwrap();
             request
@@ -702,6 +720,116 @@ mod tests {
             let (status, _) = signup_from(&app, "10.0.0.1", &format!("u{i}x"), RIGHT).await;
             assert_eq!(status, StatusCode::CREATED, "signup {i}");
         }
+    }
+
+    /// Behind a trusted proxy each forwarded client has its own IP count (D9).
+    #[tokio::test]
+    async fn clients_behind_a_trusted_proxy_are_counted_apart() {
+        let trusted = crate::services::throttle::parse_trusted("172.16.0.0/12").unwrap();
+        let app = app_with(
+            Some(Arc::new(MemoryAccountStore::new())),
+            Some(Arc::new(MemorySessionStore::new())),
+            Some(Throttle::new(Arc::new(MemoryAttemptStore::new()), trusted)),
+        );
+        let via_proxy = |client: &'static str, name: String| {
+            let app = app.clone();
+            async move {
+                let body = json!({"username": name, "password": WRONG}).to_string();
+                send_forwarded(
+                    &app,
+                    "/api/auth/login",
+                    Some("172.18.0.1"),
+                    Some(client),
+                    body,
+                )
+                .await
+                .0
+            }
+        };
+        for i in 0..30 {
+            assert_eq!(
+                via_proxy("1.2.3.4", format!("user{i}")).await,
+                StatusCode::UNAUTHORIZED
+            );
+        }
+        assert_eq!(
+            via_proxy("1.2.3.4", "another".into()).await,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        assert_eq!(
+            via_proxy("5.6.7.8", "another".into()).await,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    /// A successful login clears the username's count, not the IP's (D3, D5).
+    #[tokio::test]
+    async fn successful_logins_still_count_against_the_ip() {
+        let app = throttled(Arc::new(MemoryAttemptStore::new()));
+        signup(&app, "alice").await;
+        for _ in 0..30 {
+            assert_eq!(
+                login_from(&app, "10.0.0.1", "alice", RIGHT).await.0,
+                StatusCode::OK
+            );
+        }
+        assert_eq!(
+            login_from(&app, "10.0.0.1", "alice", RIGHT).await.0,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+    }
+
+    /// Accounts whose creation always fails (PostgreSQL down after startup).
+    struct FailingCreate(MemoryAccountStore);
+
+    #[async_trait::async_trait]
+    impl AccountStore for FailingCreate {
+        async fn create(&self, _: &str, _: &str) -> Result<(Account, AccountSummary), CreateError> {
+            Err(CreateError::Unavailable)
+        }
+        async fn verify_login(
+            &self,
+            username: &str,
+            password: &str,
+        ) -> Result<(Account, AccountSummary), LoginError> {
+            self.0.verify_login(username, password).await
+        }
+        async fn profile(
+            &self,
+            id: uuid::Uuid,
+        ) -> Result<Option<AccountProfile>, ProfileUnavailable> {
+            self.0.profile(id).await
+        }
+        async fn change_password(
+            &self,
+            id: uuid::Uuid,
+            current: &str,
+            new: &str,
+        ) -> Result<(), PasswordChangeError> {
+            self.0.change_password(id, current, new).await
+        }
+        async fn delete(&self, id: uuid::Uuid, password: &str) -> Result<(), DeleteError> {
+            self.0.delete(id, password).await
+        }
+        async fn standings(&self) -> Result<Vec<Standing>, ProfileUnavailable> {
+            self.0.standings().await
+        }
+    }
+
+    /// A failed creation (500) is refunded like an invalid signup (D4).
+    #[tokio::test]
+    async fn failed_creations_are_not_counted() {
+        let store = Arc::new(MemoryAttemptStore::new());
+        let app = app_with(
+            Some(Arc::new(FailingCreate(MemoryAccountStore::new()))),
+            Some(Arc::new(MemorySessionStore::new())),
+            Some(Throttle::new(store.clone(), Vec::new())),
+        );
+        for _ in 0..8 {
+            let (status, _) = signup_from(&app, "10.0.0.1", "alice", RIGHT).await;
+            assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        }
+        assert!(store.keys().is_empty());
     }
 
     /// A token that was never stored is never handed out (review B1): 500.

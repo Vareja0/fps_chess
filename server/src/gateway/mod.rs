@@ -25,9 +25,8 @@ mod session;
 /// `tcp` with Nagle's algorithm off on every accepted socket, so small
 /// WebSocket messages (snapshots, state) leave at once instead of waiting for
 /// the peer's ACK (plan tcp-nodelay D1). A socket that refuses is kept, with
-/// a warning (D2).
-/// A named type, so the served app can take the peer address
-/// (`ConnectInfo`, plan auth-throttle D11).
+/// a warning (D2). The type is named rather than `impl Listener` so `serve`
+/// can hand handlers the peer address (`ConnectInfo`, plan auth-throttle D11).
 pub fn listener(tcp: TcpListener) -> TapIo<TcpListener, fn(&mut TcpStream)> {
     tcp.tap_io(no_delay as fn(&mut TcpStream))
 }
