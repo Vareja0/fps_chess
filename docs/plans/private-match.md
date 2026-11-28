@@ -1,6 +1,6 @@
 # Plan: Private match by invite link
 
-Issue: #64. Relies on [GLOSSARY.md](../../GLOSSARY.md) (**Private match**, **Invite**, **Invite code**, **Queue**, **Ready card**, **Time control**, **Rematch**, **Guest**, **Account**, **Session**) and ADR-0002 (the protocol mirrors change together), ADR-0006 (rejoin tokens are per match). No new ADR: invites are in-memory routing data in the matchmaker, as cheap to change as the queues.
+Issue: #64. Relies on [GLOSSARY.md](../../GLOSSARY.md) (**Private match**, **Invite**, **Invite code**, **Queue**, **Ready card**, **Time control**, **Rematch**, **Guest**, **Account**, **Session**, **Rejoin**) and ADR-0002 (the protocol mirrors change together), ADR-0006 (rejoin tokens are per match). No new ADR: invites are in-memory routing data in the matchmaker, as cheap to change as the queues.
 
 ## Goal
 
@@ -26,9 +26,9 @@ A player creates a **Private match** from the **Ready card** with a **Time contr
 | D7 (Q7) | **One thing at a time.** A host's session is in the queued state: it cannot queue, create another invite or join one ("already joined" error, as for a second `join`). The client offers Create private match and the join mode only from the menu stage. |
 | D8 (Q8) | **Colours by the matchmaker's coin**, as for the queue (`true` = the host plays white). |
 | D9 | **Protocol** (shared `protocol.rs` ↔ `client/src/net/protocol.ts`, ADR-0002). Client → server, first messages on a socket like `join`: `{"type":"create_invite","name":…,"token"?:…,"time_control":…}` (fields and defaults as `join`); `{"type":"join_invite","name":…,"token"?:…,"code":…}`. Server → client: `{"type":"invite_created","code":"ABCD2345"}` (after `welcome`); `{"type":"invite_rejected","reason":"unavailable"|"own_invite"}` (instead of `welcome`); `{"type":"invite_expired"}`. Cancelling reuses `leave_queue`. A successful `join_invite` gets `welcome`, then the match's usual `assigned`-driven `match_started` and `match_state`. |
-| D10 | **Matchmaker API.** `create_invite(session_id, who, tc, tx) -> String` (the code); `join_invite(session_id, who, code, tx) -> Result<(), InviteRefused>` with `InviteRefused::{Unavailable, OwnInvite}`, which on success removes the invite and spawns the match exactly as `join` does (rejoin tokens registered); `leave(session_id)` also removes that session's invite (returns `true` if it removed a queued seat or an invite). The invites live behind an `Arc<Mutex<HashMap<code, Invite>>>` so the expiry task (one `tokio::spawn` per invite, sleeping `INVITE_TTL`) can remove it; the task removes only the invite it was spawned for (an invite id, not just the code), then `try_send`s `SessionEvent::ToClient(InviteExpired)` to the host. |
-| D11 | **Gateway.** `create_invite` from Idle: identify (bad token → `auth_failed`, as `join`), send `welcome`, then `invite_created`, state Queued. `join_invite` from Idle: identify, call `join_invite` with a fresh event channel; `Ok` → send `welcome`, state Queued (the match's `Assigned` follows); `Err` → send `invite_rejected`, stay Idle. Both from GameOver behave like Play again's `join` (leave rematch first, rematch D8). In the Queued state a forwarded `invite_expired` returns the session to Idle. A socket closing in Queued calls `leave` (already), which removes the invite. |
-| D12 | **Client flow.** New events: `inviteLink {code}` (boot, from the URL), `createInvite`, `joinInvite {name}`, `dismissInvite`, `inviteCreated {code}`, `inviteRejected {reason}`, `inviteExpired`, `copyLink`. New view field `invite: { mode: "join"; code } | { mode: "host"; code: string \| null } | null` (`code` null while waiting for `invite_created`). Hosting and joining use the `queued` stage and the `matchmaking` screen, like Play; the pending first message (join / create_invite / join_invite) is sent when the socket opens, as join is today (D12 of client-flow). Cancel works while hosting (sends `leave_queue` once the create was sent). While joining (`join_invite` sent, no answer yet) there is no Cancel. New command `{type:"copy", text}` (main.ts writes it with `navigator.clipboard.writeText`; a failure is ignored). |
+| D10 | **Matchmaker API.** `create_invite(session_id, who, tc, tx) -> String` (the code); `join_invite(session_id, who, code, tx) -> Result<(), InviteRefused>` with `InviteRefused::{Unavailable, OwnInvite}`, which under the lock checks the host's `Seat.tx.is_closed()` (closed → remove the invite, `Unavailable`), refuses the host's own account, and on success removes the invite and starts the match through the same private helper `join` uses after pairing (`start_pair(first, second, tc)`: coin, `Match::new(..).timed(tc).recording_to(db).spawn()`, rejoin registration), `first` being the host; both `Seat`s get fresh `rejoin_token`s as `join` gives them; `leave(session_id)` also removes that session's invite (returns `true` if it removed a queued seat or an invite). The invites live behind an `Arc<Mutex<HashMap<code, Invite>>>` so the expiry task (one `tokio::spawn` per invite, sleeping `INVITE_TTL`) can remove it; the task removes only the invite it was spawned for (an invite id, not just the code), then `try_send`s `SessionEvent::ToClient(InviteExpired)` to the host. |
+| D11 | **Gateway.** `ClientMessage::CreateInvite` and `JoinInvite` join `Join` and `Rejoin` in every place `session.rs` names them: `begin` (handles all four), the Idle arm, the GameOver arm (Play again: leave rematch, then `pending`), the `LeavingGameOver` arm (`pending` holds any of the four), the "already joined" arm (G5), and `to_command` (`=> None`). `create_invite` from Idle: identify (bad token → `auth_failed`, as `join`), send `welcome`, then `invite_created`, state Queued. `join_invite` from Idle: identify, call `join_invite` with a fresh event channel; `Ok` → send `welcome`, state Queued (the match's `Assigned` follows); `Err` → send `invite_rejected`, stay Idle. Both from GameOver behave like Play again's `join` (leave rematch first, rematch D8). In the Queued state `forward` sends `invite_expired` to the client, then sets the state to Idle, dropping the receiver (no `Assigned` can follow: the invite is gone). A `leave_queue` that arrives after the invite was used finds nothing (`leave` → `false`), so the host stays Queued and its `Assigned` follows, as for the queue today. A socket closing in Queued calls `leave` (already), which removes the invite. |
+| D12 | **Client flow.** New events: `inviteLink {code}` (boot, from the URL), `createInvite`, `joinInvite {name}`, `dismissInvite`, `inviteCreated {code}`, `inviteRejected {reason}`, `inviteExpired`, `copyLink`. New view field `invite: { mode: "join"; code } | { mode: "host"; code: string \| null } | null` (`code` null while waiting for `invite_created`). Hosting and joining use the `queued` stage and the `matchmaking` screen, like Play; the pending first message (join / create_invite / join_invite) is sent when the socket opens, as join is today (D12 of client-flow). Cancel works while hosting: it sends `leave_queue` only if the create was sent (the existing `joinSent`); otherwise it drops the pending `create_invite`. While joining (`join_invite` sent, no answer yet) there is no Cancel. `createInvite` and `joinInvite` act only in the `menu` stage (like `play`); `joinInvite` validates the name only for guests (like `play`), and the Ready card hides the name field for accounts in join mode as it does for Play. `copyLink {origin}` carries the page origin, so the flow needs no constructor change; it emits `{type:"copy", text: inviteLink(origin, code)}`, which `main.ts` handles in its command switch with `navigator.clipboard.writeText` (a failure is ignored). `welcome` is already ignored by the flow (main.ts), also while joining. `inviteRejected`, `inviteCreated` and `inviteExpired` outside the `queued` stage are ignored. **Who clears `invite`:** `dismissInvite`, `inviteRejected`, `inviteExpired`, `matchStarted`, `cancel`, a socket close while hosting or joining, and `authFailed` while hosting. `enterMenu` does not clear it, so join mode survives login, logout and `authFailed` while joining. `authFailed` (an expired token) while hosting → the usual expired path (token dropped, menu, expired note), `invite` null; while joining → the same, but `invite` goes back to `{mode:"join", code}` so the player can join as a guest. Login expiring while hosting (`expired(true)`) sends `leave_queue` as today and clears `invite`. |
 | D13 | **A saved rejoin token wins over an invite link.** If boot goes to rejoining, the `join` code is discarded (and still stripped from the URL). |
 | D14 | **Login state.** In join mode a logged-in player joins as their account (token), a guest under the name field; logging in or out while the card is in join mode keeps join mode. |
 
@@ -41,7 +41,7 @@ Shared protocol (`shared/src/protocol.rs` tests) ↔ client (`client/src/net/pro
 Matchmaker (`services/matchmaking.rs`, coin fixed):
 
 - **M1** `create_invite("h", alice, 3+2)` returns an 8-character code from the D3 alphabet. `join_invite("f", bob, code)` → `Ok`, and both receivers get `Assigned` then `MatchStarted` with time control 3+2. With coin `true`, alice is white.
-- **M2** The code is case-insensitive and trimmed: `join_invite(.., " abcd2345 ".to_lowercase())` for code `ABCD2345` works. (The code is fixed with a test hook, or a test reads the created code and lowercases it.)
+- **M2** The code is case-insensitive and trimmed: the test takes the code `create_invite` returned, lowercases it and pads it with spaces; `join_invite` with that works.
 - **M3** Single use: a second `join_invite` with the same code → `Err(Unavailable)`.
 - **M4** Unknown code → `Err(Unavailable)`.
 - **M5** Own invite: account `neo` hosts; `join_invite` by `neo` on another session → `Err(OwnInvite)`; the invite is still open (then `trinity` joins → `Ok`).
@@ -49,6 +49,7 @@ Matchmaker (`services/matchmaking.rs`, coin fixed):
 - **M7** Host gone: the host's receiver is dropped; `join_invite` → `Err(Unavailable)`, and the invite is removed.
 - **M8** Invites are not in the queue: a `join` for 3+2 while an invite for 3+2 is open does not pair with the host.
 - **M9** Expiry (paused tokio time): after `INVITE_TTL` the host's receiver gets `ToClient(InviteExpired)`; `join_invite` → `Err(Unavailable)`. Before `INVITE_TTL` a join still works.
+- **M11** A `leave` after the invite was used returns `false` (the host is already paired).
 - **M10** An expiry task never removes a newer invite: host creates, cancels, creates again (new code); the first task firing at its TTL leaves the second invite open.
 
 Gateway (`gateway/mod.rs`, real sockets):
@@ -59,7 +60,8 @@ Gateway (`gateway/mod.rs`, real sockets):
 - **G4** The host's socket closes → the friend's `join_invite` → `invite_rejected`.
 - **G5** A hosting socket sending `join` or `join_invite` → `error {"already joined"}`.
 - **G6** `create_invite` with a bad token → `auth_failed`, no invite created.
-- **G7** After a finished match (game over screen), `create_invite` works like Play again (rematch closes for the opponent).
+- **G7** After a finished match (game over screen), `create_invite` works like Play again (rematch closes for the opponent), and so does `join_invite` once the pairing has closed.
+- **G8** A host whose invite expired (paused time is not available across real sockets, so this one drives the session through a matchmaker built with a short `INVITE_TTL`, see Affected files) gets `invite_expired`, then can `create_invite` again on the same socket.
 
 Client flow (`clientFlow.test.ts`):
 
@@ -73,10 +75,12 @@ Client flow (`clientFlow.test.ts`):
 - **F8** A rejoin token at boot plus `inviteLink` → rejoining; the code is dropped (D13).
 - **F9** Socket closes while hosting → menu, `Connection lost`, `invite` null (as queued).
 - **F10** Login or logout in join mode keeps `invite.mode === "join"` (D14).
+- **F11** `authFailed` while hosting → menu, expired note, `invite` null; while joining → menu, expired note, `invite = {mode:"join", code}`, and a following `joinInvite` sends a guest `join_invite`.
+- **F12** `joinInvite` and `createInvite` outside the `menu` stage do nothing; `cancel` before the socket opened sends nothing and drops the pending create.
 
 URL helper (`client/src/game/inviteLink.ts`, pure):
 
-- **U1** `readInvite("?join=abcd2345&x=1")` → `{code:"ABCD2345", rest:"?x=1"}`; `readInvite("?x=1")` → `null`; empty `join=` → `null`. `inviteLink(origin, code)` → `${origin}/?join=${code}`.
+- **U1** `readInvite(search)` takes `location.search`, returns `{code, rest} | null`. `"?join=abcd2345&x=1"` → `{code:"ABCD2345", rest:"?x=1"}`; `"?join=ABCD2345"` → `{code:"ABCD2345", rest:""}` (no bare `?`); `"?x=1"` → `null`; a `join` that is not 8 characters of the D3 alphabet after trimming and uppercasing (`"?join="`, `"?join=abc"`, `"?join=ABCD234O"`) → `null` with `rest` irrelevant (the client still strips `join` from the URL: `stripJoin(search)` returns the search without `join`, also tested). `inviteLink(origin, code)` → `${origin}/?join=${code}`.
 
 Manual (browser, two windows): create, copy link, open in the other window as a guest and as an account, match starts with the chosen time control; Cancel; let one expire (or shorten TTL locally); own-account refusal; the URL loses `?join=` after load.
 
@@ -92,7 +96,7 @@ Manual (browser, two windows): create, copy link, open in the other window as a 
 
 - `shared/src/protocol.rs`, `client/src/net/protocol.ts`: D9 messages (+ tests).
 - `server/src/services/matchmaking.rs`: invites, `create_invite`, `join_invite`, `InviteRefused`, `INVITE_TTL`, `leave` (D10).
-- `server/src/gateway/session.rs`: D11.
+- `server/src/gateway/session.rs`: D11 (every `Join | Rejoin` site). `Matchmaker` gains `with_invite_ttl(Duration)` (tests only, `#[cfg(test)]`) so G8 can use a short TTL over real sockets.
 - `client/src/game/clientFlow.ts`: D12–D14. `client/src/game/inviteLink.ts` (new, U1).
 - `client/src/ui/menu.ts`, `client/index.html`: Ready card host and join modes, Create private match button.
 - `client/src/main.ts`: read and strip the URL on boot, dispatch the new server messages, the `copy` command.
@@ -101,9 +105,8 @@ Manual (browser, two windows): create, copy link, open in the other window as a 
 ## Slices
 
 1. **Protocol**: W1.
-2. **Matchmaker invites**: M1–M8 (create, join, single use, own, cancel, host gone, not queued).
-3. **Expiry**: M9, M10.
-4. **Gateway**: G1–G7.
-5. **Client flow + URL helper**: F1–F10, U1.
-6. **Client UI**: Ready card modes, Create private match, copy, URL read/strip in `main.ts`; `npm run build`; manual checks.
-7. **Docs**.
+2. **Server: invites end to end** (one slice: `server` is a bin crate, and the gateway is the matchmaker's only caller, so the matchmaker functions cannot land without it under `clippy -D warnings`): matchmaker invites and expiry, then the gateway; checklist M1–M11, G1–G8. Committed in small steps, but every commit is clippy-clean (the tests drive the items through the gateway from the first commit on).
+3. **Client: URL helper and host flow**: U1, F1–F4, F7, F9, F12; the `copy` command handled in `main.ts` (no-op until slice 5 wires the button); `npm test`, `npm run build`.
+4. **Client: join flow**: F5, F6, F8, F10, F11.
+5. **Client UI**: Ready card modes, Create private match, Copy link, URL read/strip in `main.ts`; `npm run build`; manual checks.
+6. **Docs**.
