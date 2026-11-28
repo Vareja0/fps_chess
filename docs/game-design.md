@@ -251,6 +251,19 @@ Audio; no recorded samples, no music):
   offer) or disconnecting, or the window running out ends rematch for both. There is no rejoin into a finished
   match. If an accept and a leave cross, the one the server receives first wins.
 
+### Private match
+
+> Built (#64). Plan: `docs/plans/private-match.md`.
+
+- From the **Ready card**, **Create private match** (with the chosen time control) opens an **Invite**: the
+  card shows its 8-character **Invite code**, the link `/?join=<code>` and Copy link while the host waits.
+- A friend who opens the link (guest or account) sees the card in join mode and clicks Join match: the two
+  are paired at once, without the queue, colours by coin flip, with the host's time control. The match is
+  like any other: rated and recorded when accounts play, with a rematch after it.
+- An invite is used once. It closes when the host cancels or disconnects, or 10 minutes after it was
+  created ("Invite expired"). A used, expired, cancelled or unknown code all read "This invite has expired or
+  was already used"; an account cannot join its own invite.
+
 ### Disconnects
 
 > Built (#7, #15): the duel grace period, the 60 s away budget, and rejoin by a per-match token in any
