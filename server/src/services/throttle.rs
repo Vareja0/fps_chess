@@ -1,9 +1,15 @@
 //! **Attempt limit**s on login and signup (plan auth-throttle, ADR-0013):
 //! fixed-window counters in Redis. "Throttle" is the code name (D16).
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    net::{IpAddr, SocketAddr},
+    sync::Arc,
+    time::Duration,
+};
 
 use async_trait::async_trait;
+use axum::http::HeaderMap;
+use ipnet::IpNet;
 
 /// At most `max` attempts per `window` (D1, D2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,6 +21,12 @@ pub struct Limit {
 /// Logins per lowercased username per 15 min (D2).
 pub const LOGIN_USER: Limit = Limit {
     max: 10,
+    window: Duration::from_secs(15 * 60),
+};
+
+/// Logins per client IP per 15 min, successes included (D2, D3).
+pub const LOGIN_IP: Limit = Limit {
+    max: 30,
     window: Duration::from_secs(15 * 60),
 };
 
@@ -89,14 +101,76 @@ pub fn login_user_key(username: &str) -> String {
     format!("throttle:login_user:{name}")
 }
 
+/// `TRUSTED_PROXIES` (D9): comma-separated IPs or CIDRs; empty is none.
+pub fn parse_trusted(text: &str) -> anyhow::Result<Vec<IpNet>> {
+    text.split(',')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .map(|entry| {
+            entry
+                .parse::<IpNet>()
+                .or_else(|_| entry.parse::<IpAddr>().map(IpNet::from))
+                .map_err(|_| anyhow::anyhow!("TRUSTED_PROXIES: not an IP or CIDR: {entry}"))
+        })
+        .collect()
+}
+
+/// The client of a request from `peer` (D9, D10): `X-Forwarded-For` is read
+/// only when the peer is a trusted proxy, right to left, skipping trusted hops.
+pub fn client_ip(peer: IpAddr, trusted: &[IpNet], headers: &HeaderMap) -> IpAddr {
+    let is_trusted = |ip: &IpAddr| trusted.iter().any(|net| net.contains(ip));
+    let peer = peer.to_canonical();
+    if !is_trusted(&peer) {
+        return peer;
+    }
+    let entries: Vec<&str> = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(str::trim)
+        .collect();
+    let mut leftmost_trusted = None;
+    for entry in entries.into_iter().rev() {
+        let Ok(hop) = entry.parse::<IpAddr>() else {
+            return peer;
+        };
+        let hop = hop.to_canonical();
+        if !is_trusted(&hop) {
+            return hop;
+        }
+        leftmost_trusted = Some(hop);
+    }
+    leftmost_trusted.unwrap_or(peer)
+}
+
+/// The counter form of a client IP (D10): IPv4 whole, IPv6 by its /64.
+pub fn ip_key(ip: IpAddr) -> String {
+    match ip.to_canonical() {
+        IpAddr::V4(v4) => v4.to_string(),
+        IpAddr::V6(v6) => ipnet::Ipv6Net::new(v6, 64)
+            .expect("64 is a valid prefix")
+            .trunc()
+            .to_string(),
+    }
+}
+
 /// Counts attempts and refuses those over a limit.
 pub struct Throttle {
     store: Arc<dyn AttemptStore>,
+    /// `TRUSTED_PROXIES` (D9).
+    trusted: Vec<IpNet>,
 }
 
 impl Throttle {
-    pub fn new(store: Arc<dyn AttemptStore>) -> Self {
-        Self { store }
+    pub fn new(store: Arc<dyn AttemptStore>, trusted: Vec<IpNet>) -> Self {
+        Self { store, trusted }
+    }
+
+    /// The counter key part of the client a request came from
+    /// (`ip_key(client_ip(..))`); `None` without a peer address (D11).
+    pub fn client_key(&self, peer: Option<SocketAddr>, headers: &HeaderMap) -> Option<String> {
+        peer.map(|peer| ip_key(client_ip(peer.ip(), &self.trusted, headers)))
     }
 
     /// Count the attempt on every counter (D7); `Err(retry_after)` if any is
@@ -195,6 +269,91 @@ impl AttemptStore for MemoryAttemptStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ip(text: &str) -> IpAddr {
+        text.parse().unwrap()
+    }
+
+    fn forwarded(values: &[&str]) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        for v in values {
+            headers.append("x-forwarded-for", v.parse().unwrap());
+        }
+        headers
+    }
+
+    const PROXY: &str = "172.18.0.1";
+
+    fn trusted() -> Vec<IpNet> {
+        parse_trusted("172.16.0.0/12, 10.0.0.0/8").unwrap()
+    }
+
+    #[test]
+    fn an_untrusted_peer_is_the_client() {
+        // C1
+        let headers = forwarded(&["1.2.3.4"]);
+        assert_eq!(
+            client_ip(ip("9.9.9.9"), &trusted(), &headers),
+            ip("9.9.9.9")
+        );
+    }
+
+    #[test]
+    fn a_trusted_proxy_forwards_the_client() {
+        // C2, C3 (spoofed leftmost entry), C4 (trusted hop skipped), C5, C7
+        let t = trusted();
+        let from = |h: &[&str]| client_ip(ip(PROXY), &t, &forwarded(h));
+        assert_eq!(from(&["1.2.3.4"]), ip("1.2.3.4"));
+        assert_eq!(from(&["6.6.6.6, 1.2.3.4"]), ip("1.2.3.4"));
+        assert_eq!(from(&["1.2.3.4, 10.0.0.5"]), ip("1.2.3.4"));
+        assert_eq!(from(&[]), ip(PROXY));
+        assert_eq!(from(&["6.6.6.6", "1.2.3.4, 10.0.0.5"]), ip("1.2.3.4"));
+        // Every hop trusted: the leftmost.
+        assert_eq!(from(&["10.0.0.7, 10.0.0.5"]), ip("10.0.0.7"));
+    }
+
+    #[test]
+    fn an_unparsable_entry_stops_at_the_peer() {
+        // C6, C6b
+        let t = trusted();
+        let from = |h: &[&str]| client_ip(ip(PROXY), &t, &forwarded(h));
+        assert_eq!(from(&["1.2.3.4, garbage"]), ip(PROXY));
+        assert_eq!(from(&["garbage, 10.0.0.5"]), ip(PROXY));
+        assert_eq!(from(&["1.2.3.4:5678"]), ip(PROXY));
+    }
+
+    #[test]
+    fn mapped_addresses_are_canonical() {
+        // C8b: a mapped peer is trusted by its IPv4 range; C8 keys
+        let headers = forwarded(&["1.2.3.4"]);
+        assert_eq!(
+            client_ip(ip("::ffff:10.0.0.5"), &trusted(), &headers),
+            ip("1.2.3.4")
+        );
+        assert_eq!(
+            client_ip(ip("::ffff:9.9.9.9"), &trusted(), &HeaderMap::new()),
+            ip("9.9.9.9")
+        );
+        assert_eq!(ip_key(ip("1.2.3.4")), "1.2.3.4");
+        assert_eq!(ip_key(ip("::ffff:1.2.3.4")), "1.2.3.4");
+        assert_eq!(ip_key(ip("2001:db8::1")), ip_key(ip("2001:db8::2")));
+        assert_eq!(ip_key(ip("2001:db8::1")), "2001:db8::/64");
+        assert_ne!(ip_key(ip("2001:db8::1")), ip_key(ip("2001:db8:0:1::1")));
+    }
+
+    #[test]
+    fn trusted_proxies_parse_or_fail() {
+        // C9
+        assert!(parse_trusted("").unwrap().is_empty());
+        assert!(parse_trusted("  ").unwrap().is_empty());
+        let three = parse_trusted("10.0.0.1, 172.16.0.0/12,::1").unwrap();
+        assert_eq!(three.len(), 3);
+        assert!(three[0].contains(&ip("10.0.0.1")));
+        assert!(three[1].contains(&ip("172.31.255.255")));
+        assert!(three[2].contains(&ip("::1")));
+        assert!(parse_trusted("10.0.0.300").is_err());
+        assert!(parse_trusted("10.0.0.0/33").is_err());
+    }
 
     /// R1 against a real Redis (`docker compose up -d`, then
     /// `REDIS_URL=redis://127.0.0.1:6379 cargo test -p server -- --ignored redis_attempt`).

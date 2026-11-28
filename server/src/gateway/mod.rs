@@ -7,7 +7,7 @@ use axum::{
     extract::{State, WebSocketUpgrade},
     response::IntoResponse,
     routing::get,
-    serve::{Listener, ListenerExt},
+    serve::{ListenerExt, TapIo},
     Router,
 };
 use tokio::net::{TcpListener, TcpStream};
@@ -26,17 +26,26 @@ mod session;
 /// WebSocket messages (snapshots, state) leave at once instead of waiting for
 /// the peer's ACK (plan tcp-nodelay D1). A socket that refuses is kept, with
 /// a warning (D2).
-pub fn listener(tcp: TcpListener) -> impl Listener<Io = TcpStream, Addr = SocketAddr> {
-    tcp.tap_io(|stream| {
-        if let Err(err) = stream.set_nodelay(true) {
-            tracing::warn!("failed to set TCP_NODELAY on an accepted socket: {err}");
-        }
-    })
+/// A named type, so the served app can take the peer address
+/// (`ConnectInfo`, plan auth-throttle D11).
+pub fn listener(tcp: TcpListener) -> TapIo<TcpListener, fn(&mut TcpStream)> {
+    tcp.tap_io(no_delay as fn(&mut TcpStream))
+}
+
+fn no_delay(stream: &mut TcpStream) {
+    if let Err(err) = stream.set_nodelay(true) {
+        tracing::warn!("failed to set TCP_NODELAY on an accepted socket: {err}");
+    }
 }
 
 /// Serve `app` on `tcp` through [`listener`]: what `main` runs.
 pub async fn serve(tcp: TcpListener, app: Router) -> std::io::Result<()> {
-    axum::serve(listener(tcp), app).await
+    // The peer address feeds the attempt limits (plan auth-throttle D11).
+    axum::serve(
+        listener(tcp),
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
 }
 
 /// A `?limit=` value (decoded): absent → `default`; a whole number ≥ 1
@@ -99,7 +108,7 @@ mod tests {
         let addr = tcp.local_addr().unwrap();
         let mut listener = super::listener(tcp);
         let client = tokio::spawn(TcpStream::connect(addr));
-        let (io, _) = listener.accept().await;
+        let (io, _) = axum::serve::Listener::accept(&mut listener).await;
         assert!(io.nodelay().unwrap());
         client.await.unwrap().unwrap();
     }
@@ -136,6 +145,53 @@ mod tests {
         let mut out = String::new();
         tcp.read_to_string(&mut out).await.unwrap();
         out
+    }
+
+    /// POST a JSON login over a raw HTTP/1.1 connection; the status line.
+    async fn http_login(addr: std::net::SocketAddr, username: &str) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let body = json!({"username": username, "password": "hunter2wrong"}).to_string();
+        let mut tcp = TcpStream::connect(addr).await.unwrap();
+        let req = format!(
+            "POST /api/auth/login HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\
+             Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        tcp.write_all(req.as_bytes()).await.unwrap();
+        let mut out = String::new();
+        tcp.read_to_string(&mut out).await.unwrap();
+        out.lines().next().unwrap_or_default().to_string()
+    }
+
+    /// The served app hands handlers the peer address, so the per-IP
+    /// attempt limit works for real (plan auth-throttle S1).
+    #[tokio::test]
+    async fn the_served_app_limits_logins_per_peer() {
+        use crate::services::throttle::{MemoryAttemptStore, Throttle};
+        let state = Arc::new(AppState {
+            throttle: Some(Throttle::new(
+                Arc::new(MemoryAttemptStore::new()),
+                Vec::new(),
+            )),
+            matchmaker: Matchmaker::new(Storage::none()),
+            storage: Storage::none(),
+            accounts: Some(Arc::new(
+                crate::services::accounts::MemoryAccountStore::new(),
+            )),
+            sessions: Some(Arc::new(
+                crate::services::session_tokens::MemorySessionStore::new(),
+            )),
+            history: None,
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { super::serve(listener, router(state, None)).await.unwrap() });
+        for i in 0..30 {
+            let status = http_login(addr, &format!("user{i}")).await;
+            assert!(status.starts_with("HTTP/1.1 401"), "{i}: {status}");
+        }
+        let status = http_login(addr, "another").await;
+        assert!(status.starts_with("HTTP/1.1 429"), "{status}");
     }
 
     #[tokio::test]

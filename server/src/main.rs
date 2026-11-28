@@ -63,9 +63,10 @@ async fn main() -> anyhow::Result<()> {
         }),
         sessions,
         throttle: storage.redis.clone().map(|conn| {
-            services::throttle::Throttle::new(Arc::new(services::throttle::RedisAttemptStore::new(
-                conn,
-            )))
+            services::throttle::Throttle::new(
+                Arc::new(services::throttle::RedisAttemptStore::new(conn)),
+                config.trusted_proxies.clone(),
+            )
         }),
         storage,
     });

@@ -10,6 +10,9 @@ pub struct Config {
     /// `STATIC_DIR`: the built client (`client/dist`) to serve. Unset = API only
     /// (in development Vite serves the client).
     pub static_dir: Option<std::path::PathBuf>,
+    /// `TRUSTED_PROXIES`: the proxies whose `X-Forwarded-For` names the client
+    /// (plan auth-throttle D9). Unset = none; a malformed entry fails startup.
+    pub trusted_proxies: Vec<ipnet::IpNet>,
 }
 
 impl Config {
@@ -20,6 +23,9 @@ impl Config {
             database_url: var("DATABASE_URL"),
             redis_url: var("REDIS_URL"),
             static_dir: var("STATIC_DIR").map(Into::into),
+            trusted_proxies: crate::services::throttle::parse_trusted(
+                &var("TRUSTED_PROXIES").unwrap_or_default(),
+            )?,
         })
     }
 }

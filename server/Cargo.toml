@@ -15,6 +15,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 futures-util = "0.3"
 rand = "0.8"
 hecs = "0.10"
+ipnet = "2"
 redis = { version = "0.27", features = ["tokio-comp"] }
 serde.workspace = true
 serde_json.workspace = true

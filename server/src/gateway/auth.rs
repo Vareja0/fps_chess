@@ -1,13 +1,13 @@
 //! REST auth endpoints (plan accounts D1): `POST /api/auth/{signup,login,logout}`.
 
-use std::sync::Arc;
+use std::{net::SocketAddr, sync::Arc};
 
 use axum::{
-    extract::{rejection::JsonRejection, State},
-    http::{header, StatusCode},
+    extract::{rejection::JsonRejection, ConnectInfo, State},
+    http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::post,
-    Json, Router,
+    Extension, Json, Router,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -37,6 +37,16 @@ pub fn routes() -> Router<Arc<AppState>> {
 
 fn error(status: StatusCode, message: &str) -> (StatusCode, Json<Value>) {
     (status, Json(json!({ "error": message })))
+}
+
+/// The client's counter key part, if the throttle is on and the peer is known (D9, D11).
+fn client_key(
+    state: &AppState,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: &HeaderMap,
+) -> Option<String> {
+    let Extension(ConnectInfo(peer)) = peer?;
+    state.throttle.as_ref()?.client_key(Some(peer), headers)
 }
 
 /// Count the attempt on `counters`; the 429 to answer if it is refused (D7, D15).
@@ -126,6 +136,8 @@ async fn signup(
 /// Order (plan auth-throttle): parse (400) → stores (503) → count (429) → verify.
 async fn login(
     State(state): State<Arc<AppState>>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
     body: Result<Json<Credentials>, JsonRejection>,
 ) -> Response {
     let Json(credentials) = match body {
@@ -138,7 +150,11 @@ async fn login(
         return error(StatusCode::SERVICE_UNAVAILABLE, "accounts are unavailable").into_response();
     };
     let user_key = throttle::login_user_key(&credentials.username);
-    if let Some(refused) = over_limit(&state, &[(user_key.clone(), throttle::LOGIN_USER)]).await {
+    let mut counters = vec![(user_key.clone(), throttle::LOGIN_USER)];
+    if let Some(client) = client_key(&state, peer, &headers) {
+        counters.push((format!("throttle:login_ip:{client}"), throttle::LOGIN_IP));
+    }
+    if let Some(refused) = over_limit(&state, &counters).await {
         return refused;
     }
     match accounts
@@ -214,7 +230,7 @@ mod tests {
         app_with(
             Some(Arc::new(MemoryAccountStore::new())),
             Some(Arc::new(MemorySessionStore::new())),
-            Some(Throttle::new(store)),
+            Some(Throttle::new(store, Vec::new())),
         )
     }
 
@@ -257,20 +273,41 @@ mod tests {
 
     /// A login's status and `Retry-After` header (plan auth-throttle).
     async fn login(app: &Router, username: &str, password: &str) -> (StatusCode, Option<u64>) {
-        let response = app
-            .clone()
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/api/auth/login")
-                    .header("content-type", "application/json")
-                    .body(Body::from(
-                        json!({"username": username, "password": password}).to_string(),
-                    ))
-                    .unwrap(),
-            )
-            .await
+        let body = json!({"username": username, "password": password}).to_string();
+        send(app, "/api/auth/login", None, body).await
+    }
+
+    /// A login from `peer`, as the served app would see it (D11).
+    async fn login_from(
+        app: &Router,
+        peer: &str,
+        username: &str,
+        password: &str,
+    ) -> (StatusCode, Option<u64>) {
+        let body = json!({"username": username, "password": password}).to_string();
+        send(app, "/api/auth/login", Some(peer), body).await
+    }
+
+    /// POST `body` to `path`, from `peer` if given; the status and `Retry-After`.
+    async fn send(
+        app: &Router,
+        path: &str,
+        peer: Option<&str>,
+        body: String,
+    ) -> (StatusCode, Option<u64>) {
+        let mut request = Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("content-type", "application/json")
+            .body(Body::from(body))
             .unwrap();
+        if let Some(peer) = peer {
+            let addr: std::net::SocketAddr = format!("{peer}:40000").parse().unwrap();
+            request
+                .extensions_mut()
+                .insert(axum::extract::ConnectInfo(addr));
+        }
+        let response = app.clone().oneshot(request).await.unwrap();
         let retry = response
             .headers()
             .get("retry-after")
@@ -489,7 +526,7 @@ mod tests {
     #[tokio::test]
     async fn nothing_is_counted_without_the_stores() {
         let store = Arc::new(MemoryAttemptStore::new());
-        let app = app_with(None, None, Some(Throttle::new(store.clone())));
+        let app = app_with(None, None, Some(Throttle::new(store.clone(), Vec::new())));
         for _ in 0..12 {
             assert_eq!(
                 login(&app, "alice", WRONG).await.0,
@@ -510,6 +547,78 @@ mod tests {
         assert_eq!(keys.len(), 1);
         let name = keys[0].strip_prefix("throttle:login_user:").unwrap();
         assert_eq!(name, "é".repeat(32));
+    }
+
+    /// T6: thirty logins per IP per 15 min, across usernames.
+    #[tokio::test]
+    async fn an_ip_is_refused_after_thirty_logins() {
+        let app = throttled(Arc::new(MemoryAttemptStore::new()));
+        for i in 0..30 {
+            let name = format!("user{i}");
+            let (status, _) = login_from(&app, "10.0.0.1", &name, WRONG).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "attempt {i}");
+        }
+        let (status, retry) = login_from(&app, "10.0.0.1", "another", WRONG).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert!((1..=900).contains(&retry.unwrap()));
+        assert_eq!(
+            login_from(&app, "10.0.0.2", "another", WRONG).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    /// T7: malformed bodies are 400 and not counted.
+    #[tokio::test]
+    async fn malformed_logins_are_not_counted() {
+        let app = throttled(Arc::new(MemoryAttemptStore::new()));
+        for i in 0..40 {
+            let body = if i % 2 == 0 {
+                "{not json".to_string()
+            } else {
+                json!({"username": "alice"}).to_string()
+            };
+            let (status, _) = send(&app, "/api/auth/login", Some("10.0.0.1"), body).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+        }
+        assert_eq!(
+            login_from(&app, "10.0.0.1", "alice", WRONG).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    /// T10: with two limits over, `Retry-After` is the longer wait.
+    #[tokio::test]
+    async fn retry_after_is_the_longest_wait() {
+        let store = Arc::new(MemoryAttemptStore::new());
+        let app = throttled(store.clone());
+        for i in 0..30 {
+            login_from(&app, "10.0.0.1", &format!("user{i}"), WRONG).await;
+        }
+        store.advance(Duration::from_secs(5 * 60));
+        for _ in 0..10 {
+            let (status, _) = login_from(&app, "10.0.0.1", "bob", WRONG).await;
+            assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        }
+        let (status, retry) = login_from(&app, "10.0.0.1", "bob", WRONG).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(retry, Some(900), "bob's window, not the IP's 600 s");
+        let (_, retry) = login_from(&app, "10.0.0.1", "carol", WRONG).await;
+        assert_eq!(retry, Some(600), "only the IP's window");
+    }
+
+    /// T14: without a peer address only the username limit applies (D11).
+    #[tokio::test]
+    async fn without_a_peer_only_usernames_are_limited() {
+        let app = throttled(Arc::new(MemoryAttemptStore::new()));
+        for i in 0..40 {
+            let (status, _) = login(&app, &format!("user{i}"), WRONG).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED);
+        }
+        fail_ten(&app, "alice").await;
+        assert_eq!(
+            login(&app, "alice", WRONG).await.0,
+            StatusCode::TOO_MANY_REQUESTS
+        );
     }
 
     /// A token that was never stored is never handed out (review B1): 500.

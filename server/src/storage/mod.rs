@@ -86,6 +86,7 @@ mod tests {
             database_url: Some("postgres://127.0.0.1:1/nope".into()),
             redis_url: Some("redis://127.0.0.1:1/".into()),
             static_dir: None,
+            trusted_proxies: Vec::new(),
         };
         let storage = Storage::connect(&config).await.unwrap();
         assert!(storage.db.is_none());
