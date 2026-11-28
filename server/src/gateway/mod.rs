@@ -855,6 +855,38 @@ mod tests {
         next_of(&mut host, "invite_created").await;
     }
 
+    // G7
+    #[tokio::test]
+    async fn the_game_over_screen_can_host_and_join_a_private_match() {
+        let url = serve().await;
+        let ((mut white, _), (mut black, _)) = finished_sides(&url).await;
+        // Like Play again: the pairing closes first, for both.
+        send(
+            &mut white,
+            json!({"type": "create_invite", "name": "alice", "time_control": "5+0"}),
+        )
+        .await;
+        next_of(&mut white, "rematch_closed").await;
+        next_of(&mut white, "welcome").await;
+        let code = next_of(&mut white, "invite_created").await["code"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        next_of(&mut black, "rematch_closed").await;
+        send(
+            &mut black,
+            json!({"type": "join_invite", "name": "bob", "code": code}),
+        )
+        .await;
+        next_of(&mut black, "welcome").await;
+        let a = next_of(&mut white, "match_started").await;
+        let b = next_of(&mut black, "match_started").await;
+        assert_eq!(
+            (a["time_control"].as_str(), b["time_control"].as_str()),
+            (Some("5+0"), Some("5+0"))
+        );
+    }
+
     // ---- rematch (plan rematch G1-G6) ---------------------------------------
 
     /// (white, black) with tokens after white resigned: both on the game
