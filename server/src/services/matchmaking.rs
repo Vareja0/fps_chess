@@ -516,6 +516,93 @@ mod tests {
         paired(&mut bob).await;
     }
 
+    // M3
+    #[tokio::test]
+    async fn an_invite_is_used_once() {
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
+        let (code, _alice) = host(&mm, "h", auth::guest("alice"), tc("3+2"));
+        let (first, _bob) = use_invite(&mm, "f", auth::guest("bob"), &code);
+        assert_eq!(first, Ok(()));
+        let (second, _carol) = use_invite(&mm, "c", auth::guest("carol"), &code);
+        assert_eq!(second, Err(InviteRefused::Unavailable));
+    }
+
+    // M4
+    #[tokio::test]
+    async fn an_unknown_code_is_unavailable() {
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
+        let (answer, _bob) = use_invite(&mm, "f", auth::guest("bob"), "ABCD2345");
+        assert_eq!(answer, Err(InviteRefused::Unavailable));
+    }
+
+    fn account(id: u128, name: &str) -> auth::Identity {
+        auth::account(uuid::Uuid::from_u128(id), name.into())
+    }
+
+    // M5a
+    #[tokio::test]
+    async fn the_host_cannot_join_its_own_invite() {
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
+        let (code, mut neo) = host(&mm, "h", account(1, "neo"), tc("3+2"));
+        let (own, _again) = use_invite(&mm, "h2", account(1, "neo"), &code);
+        assert_eq!(own, Err(InviteRefused::OwnInvite));
+        let (answer, mut trinity) = use_invite(&mm, "f", account(2, "trinity"), &code);
+        assert_eq!(answer, Ok(()), "the invite stayed open");
+        assert_eq!(paired(&mut neo).await.2, "trinity");
+        assert_eq!(paired(&mut trinity).await.2, "neo");
+    }
+
+    // M5b
+    #[tokio::test]
+    async fn a_gone_host_is_unavailable_even_to_its_own_account() {
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
+        let (code, neo) = host(&mm, "h", account(1, "neo"), tc("3+2"));
+        drop(neo);
+        let (answer, _again) = use_invite(&mm, "h2", account(1, "neo"), &code);
+        assert_eq!(answer, Err(InviteRefused::Unavailable));
+    }
+
+    // M6
+    #[tokio::test]
+    async fn a_cancelled_invite_is_unavailable() {
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
+        let (code, _alice) = host(&mm, "h", auth::guest("alice"), tc("3+2"));
+        assert!(mm.leave("h"));
+        let (answer, _bob) = use_invite(&mm, "f", auth::guest("bob"), &code);
+        assert_eq!(answer, Err(InviteRefused::Unavailable));
+        assert!(!mm.leave("h"), "nothing left to leave");
+    }
+
+    // M7
+    #[tokio::test]
+    async fn an_invite_whose_host_left_is_unavailable_and_closed() {
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
+        let (code, alice) = host(&mm, "h", auth::guest("alice"), tc("3+2"));
+        drop(alice);
+        let (answer, _bob) = use_invite(&mm, "f", auth::guest("bob"), &code);
+        assert_eq!(answer, Err(InviteRefused::Unavailable));
+        assert!(!mm.leave("h"), "the invite was removed");
+    }
+
+    // M8
+    #[tokio::test]
+    async fn a_host_is_not_in_the_queue() {
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
+        let (_code, mut alice) = host(&mm, "h", auth::guest("alice"), tc("3+2"));
+        let mut bob = join_on(&mm, "b", "bob", tc("3+2"));
+        assert_still_waiting(&mut alice).await;
+        assert_still_waiting(&mut bob).await;
+    }
+
+    // M11
+    #[tokio::test]
+    async fn leaving_after_the_invite_was_used_finds_nothing() {
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
+        let (code, _alice) = host(&mm, "h", auth::guest("alice"), tc("3+2"));
+        let (_, _bob) = use_invite(&mm, "f", auth::guest("bob"), &code);
+        assert!(!mm.leave("h"));
+    }
+
     #[tokio::test]
     async fn a_lone_player_waits_in_the_queue() {
         let mm = Matchmaker::with_coin(|| true, Storage::none());

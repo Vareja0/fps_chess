@@ -733,6 +733,99 @@ mod tests {
         );
     }
 
+    /// A `join_invite` for `code` on a new socket: its first reply.
+    async fn try_invite(url: &str, name: &str, code: &str) -> (Client, Value) {
+        let mut ws = connect(url).await;
+        send(
+            &mut ws,
+            json!({"type": "join_invite", "name": name, "code": code}),
+        )
+        .await;
+        let first = timeout(Duration::from_secs(2), async {
+            loop {
+                let Message::Text(text) = ws.next().await.unwrap().unwrap() else {
+                    continue;
+                };
+                return serde_json::from_str::<Value>(text.as_str()).unwrap();
+            }
+        })
+        .await
+        .unwrap();
+        (ws, first)
+    }
+
+    // G2
+    #[tokio::test]
+    async fn an_unknown_code_is_rejected_and_the_socket_can_still_queue() {
+        let url = serve().await;
+        let (mut ws, first) = try_invite(&url, "bob", "ABCD2345").await;
+        assert_eq!(
+            first,
+            json!({"type": "invite_rejected", "reason": "unavailable"})
+        );
+        send(&mut ws, json!({"type": "join", "name": "bob"})).await;
+        next_of(&mut ws, "welcome").await;
+    }
+
+    // G3
+    #[tokio::test]
+    async fn a_cancelled_invite_is_rejected() {
+        let url = serve().await;
+        let (mut host, code) = host_invite(&url, "alice", "3+2").await;
+        send(&mut host, json!({"type": "leave_queue"})).await;
+        // A `join` is welcomed only once the cancel left the session Idle.
+        send(&mut host, json!({"type": "join", "name": "alice"})).await;
+        next_of(&mut host, "welcome").await;
+        let (_ws, first) = try_invite(&url, "bob", &code).await;
+        assert_eq!(first["type"], "invite_rejected");
+    }
+
+    // G4
+    #[tokio::test]
+    async fn an_invite_whose_host_closed_the_socket_is_rejected() {
+        let url = serve().await;
+        let (host, code) = host_invite(&url, "alice", "3+2").await;
+        drop(host);
+        // No message tells when the server saw the close: give it a moment.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let (_ws, first) = try_invite(&url, "bob", &code).await;
+        assert_eq!(first["type"], "invite_rejected");
+    }
+
+    // G5
+    #[tokio::test]
+    async fn a_host_cannot_also_queue_or_join() {
+        let url = serve().await;
+        let (mut host, code) = host_invite(&url, "alice", "3+2").await;
+        for msg in [
+            json!({"type": "join", "name": "alice"}),
+            json!({"type": "join_invite", "name": "alice", "code": code}),
+            json!({"type": "create_invite", "name": "alice"}),
+        ] {
+            send(&mut host, msg).await;
+            assert_eq!(
+                next_of(&mut host, "error").await["message"],
+                "already joined"
+            );
+        }
+    }
+
+    // G6
+    #[tokio::test]
+    async fn a_bad_token_creates_no_invite() {
+        let (store, _token) = store_with_neo().await;
+        let url = serve_with(Some(store)).await;
+        let mut ws = connect(&url).await;
+        send(
+            &mut ws,
+            json!({"type": "create_invite", "name": "", "token": "nope"}),
+        )
+        .await;
+        next_of(&mut ws, "auth_failed").await;
+        let (_friend, first) = try_invite(&url, "bob", "ABCD2345").await;
+        assert_eq!(first["type"], "invite_rejected");
+    }
+
     // ---- rematch (plan rematch G1-G6) ---------------------------------------
 
     /// (white, black) with tokens after white resigned: both on the game
