@@ -208,6 +208,7 @@ mod tests {
         sessions: Option<Arc<dyn SessionStore>>,
     ) -> Router {
         let state = Arc::new(AppState {
+            throttle: None,
             matchmaker: Matchmaker::new(Storage::none()),
             storage: Storage::none(),
             accounts,

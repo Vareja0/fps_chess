@@ -114,6 +114,7 @@ mod tests {
         sessions: Option<Arc<dyn crate::services::session_tokens::SessionStore>>,
     ) -> String {
         let state = Arc::new(AppState {
+            throttle: None,
             matchmaker: Matchmaker::new(Storage::none()),
             storage: Storage::none(),
             accounts: None,
@@ -144,6 +145,7 @@ mod tests {
         std::fs::write(dir.join("index.html"), "<title>FPS Chess</title>").unwrap();
         std::fs::write(dir.join("assets/app.js"), "console.log(1)").unwrap();
         let state = Arc::new(AppState {
+            throttle: None,
             matchmaker: Matchmaker::new(Storage::none()),
             storage: Storage::none(),
             accounts: None,

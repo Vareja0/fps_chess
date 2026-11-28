@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use axum::{
     extract::{rejection::JsonRejection, State},
-    http::StatusCode,
+    http::{header, StatusCode},
+    response::{IntoResponse, Response},
     routing::post,
     Json, Router,
 };
@@ -16,6 +17,7 @@ use crate::{
     services::{
         accounts::{Account, AccountStore, CreateError, LoginError},
         session_tokens::{SessionPayload, SessionStore, SessionUnavailable},
+        throttle::{self, Limit},
     },
     AppState,
 };
@@ -35,6 +37,22 @@ pub fn routes() -> Router<Arc<AppState>> {
 
 fn error(status: StatusCode, message: &str) -> (StatusCode, Json<Value>) {
     (status, Json(json!({ "error": message })))
+}
+
+/// Count the attempt on `counters`; the 429 to answer if it is refused (D7, D15).
+async fn over_limit(state: &AppState, counters: &[(String, Limit)]) -> Option<Response> {
+    let wait = state.throttle.as_ref()?.attempt(counters).await.err()?;
+    Some(
+        (
+            StatusCode::TOO_MANY_REQUESTS,
+            [(
+                header::RETRY_AFTER,
+                throttle::retry_after_secs(wait).to_string(),
+            )],
+            Json(json!({ "error": "too many attempts" })),
+        )
+            .into_response(),
+    )
 }
 
 /// Both stores, borrowed from the app state.
@@ -105,22 +123,35 @@ async fn signup(
     }
 }
 
+/// Order (plan auth-throttle): parse (400) → stores (503) → count (429) → verify.
 async fn login(
     State(state): State<Arc<AppState>>,
     body: Result<Json<Credentials>, JsonRejection>,
-) -> (StatusCode, Json<Value>) {
+) -> Response {
     let Json(credentials) = match body {
         Ok(parsed) => parsed,
-        Err(e) => return error(StatusCode::BAD_REQUEST, &format!("bad request: {e}")),
+        Err(e) => {
+            return error(StatusCode::BAD_REQUEST, &format!("bad request: {e}")).into_response()
+        }
     };
     let Some((accounts, sessions)) = stores(&state) else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "accounts are unavailable");
+        return error(StatusCode::SERVICE_UNAVAILABLE, "accounts are unavailable").into_response();
     };
+    let user_key = throttle::login_user_key(&credentials.username);
+    if let Some(refused) = over_limit(&state, &[(user_key.clone(), throttle::LOGIN_USER)]).await {
+        return refused;
+    }
     match accounts
         .verify_login(&credentials.username, &credentials.password)
         .await
     {
-        Ok((account, summary)) => start_session(sessions, account, summary, StatusCode::OK).await,
+        Ok((account, summary)) => {
+            // A success clears the username's count, not the IP's (D5).
+            if let Some(throttle) = &state.throttle {
+                throttle.clear(&user_key).await;
+            }
+            start_session(sessions, account, summary, StatusCode::OK).await
+        }
         Err(LoginError::WrongCredentials) => {
             error(StatusCode::UNAUTHORIZED, "wrong username or password")
         }
@@ -128,6 +159,7 @@ async fn login(
             error(StatusCode::SERVICE_UNAVAILABLE, "accounts are unavailable")
         }
     }
+    .into_response()
 }
 
 /// The session token in an `Authorization: Bearer <token>` header, if any.
@@ -149,9 +181,13 @@ async fn logout(State(state): State<Arc<AppState>>, headers: axum::http::HeaderM
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::{sync::Arc, time::Duration};
 
-    use axum::{body::Body, http::Request, Router};
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+        Router,
+    };
     use serde_json::{json, Value};
     use tower::ServiceExt;
 
@@ -160,6 +196,7 @@ mod tests {
             accounts::{AccountStore, MemoryAccountStore},
             matchmaking::Matchmaker,
             session_tokens::{MemorySessionStore, SessionStore},
+            throttle::{AttemptStore, MemoryAttemptStore, StoreUnavailable, Throttle},
         },
         storage::Storage,
         AppState,
@@ -169,7 +206,25 @@ mod tests {
         accounts: Option<Arc<dyn AccountStore>>,
         sessions: Option<Arc<dyn SessionStore>>,
     ) -> Router {
+        app_with(accounts, sessions, None)
+    }
+
+    /// The router with attempt limits counted in `store` (plan auth-throttle).
+    fn throttled(store: Arc<dyn AttemptStore>) -> Router {
+        app_with(
+            Some(Arc::new(MemoryAccountStore::new())),
+            Some(Arc::new(MemorySessionStore::new())),
+            Some(Throttle::new(store)),
+        )
+    }
+
+    fn app_with(
+        accounts: Option<Arc<dyn AccountStore>>,
+        sessions: Option<Arc<dyn SessionStore>>,
+        throttle: Option<Throttle>,
+    ) -> Router {
         let state = Arc::new(AppState {
+            throttle,
             matchmaker: Matchmaker::new(Storage::none()),
             storage: Storage::none(),
             accounts,
@@ -198,6 +253,67 @@ mod tests {
             .unwrap();
         let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
         (status, value)
+    }
+
+    /// A login's status and `Retry-After` header (plan auth-throttle).
+    async fn login(app: &Router, username: &str, password: &str) -> (StatusCode, Option<u64>) {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/auth/login")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({"username": username, "password": password}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let retry = response
+            .headers()
+            .get("retry-after")
+            .map(|v| v.to_str().unwrap().parse().unwrap());
+        (response.status(), retry)
+    }
+
+    async fn signup(app: &Router, username: &str) -> StatusCode {
+        post(
+            app,
+            "/api/auth/signup",
+            json!({"username": username, "password": RIGHT}),
+        )
+        .await
+        .0
+    }
+
+    const RIGHT: &str = "hunter2hunter2";
+    const WRONG: &str = "hunter2wrong";
+
+    /// T1: ten wrong passwords lock the username; even the right one is a 429.
+    #[tokio::test]
+    async fn a_username_is_refused_after_ten_failed_logins() {
+        let app = throttled(Arc::new(MemoryAttemptStore::new()));
+        assert_eq!(signup(&app, "alice").await, StatusCode::CREATED);
+        for _ in 0..10 {
+            assert_eq!(
+                login(&app, "alice", WRONG).await.0,
+                StatusCode::UNAUTHORIZED
+            );
+        }
+        let (status, body) = post(
+            &app,
+            "/api/auth/login",
+            json!({"username": "alice", "password": RIGHT}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(body, json!({"error": "too many attempts"}));
+        let (status, retry) = login(&app, "alice", RIGHT).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        let retry = retry.expect("Retry-After");
+        assert!((1..=900).contains(&retry), "{retry}");
     }
 
     /// A session store whose writes always fail (Redis down after startup).
@@ -231,6 +347,169 @@ mod tests {
         ) -> Result<(), crate::services::session_tokens::SessionUnavailable> {
             Err(crate::services::session_tokens::SessionUnavailable)
         }
+    }
+
+    /// Ten wrong logins for `name`, each a 401.
+    async fn fail_ten(app: &Router, name: &str) {
+        for _ in 0..10 {
+            assert_eq!(login(app, name, WRONG).await.0, StatusCode::UNAUTHORIZED);
+        }
+    }
+
+    /// T2: the window ends 15 min after it opened.
+    #[tokio::test]
+    async fn a_locked_username_logs_in_again_after_the_window() {
+        let store = Arc::new(MemoryAttemptStore::new());
+        let app = throttled(store.clone());
+        signup(&app, "alice").await;
+        fail_ten(&app, "alice").await;
+        assert_eq!(
+            login(&app, "alice", RIGHT).await.0,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        store.advance(Duration::from_secs(15 * 60 + 1));
+        assert_eq!(login(&app, "alice", RIGHT).await.0, StatusCode::OK);
+    }
+
+    /// T3: a successful login clears the username's count.
+    #[tokio::test]
+    async fn a_successful_login_clears_the_username_count() {
+        let app = throttled(Arc::new(MemoryAttemptStore::new()));
+        signup(&app, "alice").await;
+        for _ in 0..9 {
+            login(&app, "alice", WRONG).await;
+        }
+        assert_eq!(login(&app, "alice", RIGHT).await.0, StatusCode::OK);
+        fail_ten(&app, "alice").await;
+        assert_eq!(
+            login(&app, "alice", WRONG).await.0,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+    }
+
+    /// T4: the count is per username case-insensitively.
+    #[tokio::test]
+    async fn username_counts_ignore_case() {
+        let app = throttled(Arc::new(MemoryAttemptStore::new()));
+        signup(&app, "alice").await;
+        fail_ten(&app, "Alice").await;
+        assert_eq!(
+            login(&app, "ALICE", RIGHT).await.0,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+    }
+
+    /// T5: an unknown username is counted like an existing one.
+    #[tokio::test]
+    async fn unknown_usernames_are_limited_the_same() {
+        let app = throttled(Arc::new(MemoryAttemptStore::new()));
+        fail_ten(&app, "nobody").await;
+        let (status, retry) = login(&app, "nobody", WRONG).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert!(retry.is_some());
+    }
+
+    /// T11: refused attempts never extend the window.
+    #[tokio::test]
+    async fn refused_attempts_do_not_extend_the_window() {
+        let store = Arc::new(MemoryAttemptStore::new());
+        let app = throttled(store.clone());
+        signup(&app, "alice").await;
+        fail_ten(&app, "alice").await;
+        assert_eq!(
+            login(&app, "alice", WRONG).await.0,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        store.advance(Duration::from_secs(14 * 60));
+        for _ in 0..20 {
+            assert_eq!(
+                login(&app, "alice", WRONG).await.0,
+                StatusCode::TOO_MANY_REQUESTS
+            );
+        }
+        store.advance(Duration::from_secs(61));
+        assert_eq!(login(&app, "alice", RIGHT).await.0, StatusCode::OK);
+    }
+
+    /// T12: concurrent attempts cannot slip past the limit.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_logins_cannot_exceed_the_limit() {
+        let app = throttled(Arc::new(MemoryAttemptStore::new()));
+        signup(&app, "alice").await;
+        let tries = (0..20).map(|_| {
+            let app = app.clone();
+            tokio::spawn(async move { login(&app, "alice", WRONG).await.0 })
+        });
+        let mut statuses = Vec::new();
+        for t in tries {
+            statuses.push(t.await.unwrap());
+        }
+        let refused = statuses
+            .iter()
+            .filter(|s| **s == StatusCode::TOO_MANY_REQUESTS)
+            .count();
+        assert_eq!(refused, 10, "{statuses:?}");
+        assert_eq!(
+            statuses.len() - refused,
+            statuses
+                .iter()
+                .filter(|s| **s == StatusCode::UNAUTHORIZED)
+                .count()
+        );
+    }
+
+    /// An attempt store that is always down (Redis gone after startup).
+    struct BrokenAttempts;
+
+    #[async_trait::async_trait]
+    impl AttemptStore for BrokenAttempts {
+        async fn hit(&self, _: &str, _: Duration) -> Result<(u32, Duration), StoreUnavailable> {
+            Err(StoreUnavailable)
+        }
+        async fn clear(&self, _: &str) -> Result<(), StoreUnavailable> {
+            Err(StoreUnavailable)
+        }
+    }
+
+    /// T13: a failing attempt store limits nothing (fail open, D8).
+    #[tokio::test]
+    async fn a_failing_attempt_store_lets_attempts_through() {
+        let app = throttled(Arc::new(BrokenAttempts));
+        signup(&app, "alice").await;
+        for _ in 0..15 {
+            assert_eq!(
+                login(&app, "alice", WRONG).await.0,
+                StatusCode::UNAUTHORIZED
+            );
+        }
+        assert_eq!(login(&app, "alice", RIGHT).await.0, StatusCode::OK);
+    }
+
+    /// T15: without accounts the login is a 503 and nothing is counted.
+    #[tokio::test]
+    async fn nothing_is_counted_without_the_stores() {
+        let store = Arc::new(MemoryAttemptStore::new());
+        let app = app_with(None, None, Some(Throttle::new(store.clone())));
+        for _ in 0..12 {
+            assert_eq!(
+                login(&app, "alice", WRONG).await.0,
+                StatusCode::SERVICE_UNAVAILABLE
+            );
+        }
+        assert!(store.keys().is_empty());
+    }
+
+    /// T16: a huge username makes a short key.
+    #[tokio::test]
+    async fn a_huge_username_makes_a_bounded_key() {
+        let store = Arc::new(MemoryAttemptStore::new());
+        let app = throttled(store.clone());
+        let huge = "É".repeat(500_000);
+        assert_eq!(login(&app, &huge, WRONG).await.0, StatusCode::UNAUTHORIZED);
+        let keys = store.keys();
+        assert_eq!(keys.len(), 1);
+        let name = keys[0].strip_prefix("throttle:login_user:").unwrap();
+        assert_eq!(name, "é".repeat(32));
     }
 
     /// A token that was never stored is never handed out (review B1): 500.

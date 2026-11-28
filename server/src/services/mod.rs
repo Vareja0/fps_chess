@@ -8,3 +8,4 @@ pub mod matchmaking;
 pub mod progress;
 pub mod rating;
 pub mod session_tokens;
+pub mod throttle;

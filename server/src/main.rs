@@ -23,6 +23,8 @@ pub struct AppState {
     pub sessions: Option<std::sync::Arc<dyn services::session_tokens::SessionStore>>,
     /// Match history reads (`None` without PostgreSQL, plan match-history D12).
     pub history: Option<std::sync::Arc<dyn services::history::MatchHistoryStore>>,
+    /// Attempt limits on login and signup (`None` without Redis, plan auth-throttle D13).
+    pub throttle: Option<services::throttle::Throttle>,
 }
 
 #[tokio::main]
@@ -60,6 +62,11 @@ async fn main() -> anyhow::Result<()> {
                 as Arc<dyn services::history::MatchHistoryStore>
         }),
         sessions,
+        throttle: storage.redis.clone().map(|conn| {
+            services::throttle::Throttle::new(Arc::new(services::throttle::RedisAttemptStore::new(
+                conn,
+            )))
+        }),
         storage,
     });
 
