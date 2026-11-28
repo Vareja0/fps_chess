@@ -64,6 +64,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Guest**: a player without an **Account**; chooses a **Display name** each visit; no progress is saved.
 - **Username**: an **Account**'s unique name (3–20 characters of `A–Z a–z 0–9 _ -`, unique case-insensitively); also that **Account**'s **Display name**. _Avoid:_ login, handle.
 - **Session token**: the opaque secret a client sends in `join` to play as an **Account**; created by signup or login, stored in Redis, expires after 30 days without use. Despite the name, unrelated to a **Session** (one WebSocket connection) and to the per-match rejoin **token**. _Avoid:_ JWT, API key.
+- **Attempt limit**: how many login or signup attempts a client may make in a fixed window (per **Username** and per client IP); past it the server refuses with "too many attempts" until the window ends, even a correct password. _Avoid:_ rate limit (in prose), lockout, ban.
 - **Log out everywhere**: revoking every **Session token** of an **Account** at once, the one in use included. _Avoid:_ sign out all, revoke sessions.
 - **Account deletion**: an **Account** removing itself for good: its **Progress** and **Session token**s go; its past matches stay in opponents' **Match history** under the name it had, as a guest's would. _Avoid:_ deactivation, closing the account.
 - **Progress**: an **Account**'s persistent record: matches played, won and drawn, and its **Rating**.
