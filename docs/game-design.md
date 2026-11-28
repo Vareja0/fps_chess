@@ -259,7 +259,9 @@ Audio; no recorded samples, no music):
   card shows its 8-character **Invite code**, the link `/?join=<code>` and Copy link while the host waits.
 - A friend who opens the link (guest or account) sees the card in join mode and clicks Join match: the two
   are paired at once, without the queue, colours by coin flip, with the host's time control. The match is
-  like any other: rated and recorded when accounts play, with a rematch after it.
+  like any other: rated and recorded when accounts play, with a rematch after it. Before joining, the card shows
+  the **Invite preview**: who invited them and the time control (#84); a link whose invite is gone shows the
+  normal card with the "expired or already used" note at once.
 - An invite is used once. It closes when the host cancels or disconnects, or 10 minutes after it was
   created ("Invite expired"). A used, expired, cancelled or unknown code all read "This invite has expired or
   was already used"; an account cannot join its own invite.
