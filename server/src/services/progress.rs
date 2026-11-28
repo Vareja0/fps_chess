@@ -363,6 +363,353 @@ mod tests {
     use super::*;
     use shared::chess::ResultReason;
 
+    /// PostgreSQL tests of `record_result` (plan postgres-ci-tests P1–P7).
+    mod pg {
+        use super::*;
+        use crate::{
+            services::{
+                accounts::{AccountStore, PgAccountStore},
+                history::fixtures::{queen_fails_on_knight, rook_takes_pawn},
+            },
+            storage::test_db::TestDb,
+        };
+
+        const PASSWORD: &str = "hunter2hunter2";
+
+        fn when(minute: i64) -> DateTime<Utc> {
+            DateTime::from_timestamp(1_800_000_000 + minute * 60, 0).unwrap()
+        }
+
+        async fn account(db: &TestDb, name: &str) -> Uuid {
+            PgAccountStore::new(db.pool.clone())
+                .create(name, PASSWORD)
+                .await
+                .unwrap()
+                .0
+                .id
+        }
+
+        fn done(
+            result: GameResult,
+            sides: [Side; 2],
+            names: [&str; 2],
+            duels: Vec<DuelRecord>,
+        ) -> FinishedMatch {
+            FinishedMatch {
+                result,
+                started_at: when(0),
+                finished_at: when(10),
+                sides,
+                names: names.map(String::from),
+                duels,
+                time_control: TimeControl::PRESETS[3],
+            }
+        }
+
+        fn win(winner: Color, reason: ResultReason) -> GameResult {
+            GameResult {
+                winner: Some(winner),
+                reason,
+            }
+        }
+
+        fn side(account: Option<Uuid>, score: f64) -> Side {
+            Side { account, score }
+        }
+
+        /// played, won, drawn, rating, deviation, last_rated_at
+        type ProgressRow = (i32, i32, i32, i32, f64, Option<DateTime<Utc>>);
+
+        async fn progress_of(db: &TestDb, id: Uuid) -> ProgressRow {
+            sqlx::query_as(
+                "SELECT matches_played, matches_won, matches_drawn, rating, rating_deviation, \
+                 last_rated_at FROM progress WHERE account_id = $1",
+            )
+            .bind(id)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap()
+        }
+
+        async fn count(db: &TestDb, table: &str) -> i64 {
+            sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
+                .fetch_one(&db.pool)
+                .await
+                .unwrap()
+        }
+
+        /// white/black account, names, ratings before/after, winner, reason,
+        /// started, finished, time control.
+        #[allow(clippy::type_complexity)]
+        async fn the_match(
+            db: &TestDb,
+        ) -> (
+            Option<Uuid>,
+            Option<Uuid>,
+            String,
+            String,
+            Option<i32>,
+            Option<i32>,
+            Option<i32>,
+            Option<i32>,
+            Option<String>,
+            String,
+            DateTime<Utc>,
+            DateTime<Utc>,
+            String,
+        ) {
+            sqlx::query_as(
+                "SELECT white_account, black_account, white_name, black_name, \
+                 white_rating_before, white_rating_after, black_rating_before, \
+                 black_rating_after, winner, reason, started_at, finished_at, time_control \
+                 FROM matches",
+            )
+            .fetch_one(&db.pool)
+            .await
+            .unwrap()
+        }
+
+        /// P1 (match-history M2, duel-detail M1): progress, the match row and
+        /// its duel rows are all written.
+        #[tokio::test]
+        async fn pg_record_result_writes_progress_match_and_duels() {
+            let Some(db) = TestDb::fresh().await else {
+                return;
+            };
+            let neo = account(&db, "neo").await;
+            let duels = vec![rook_takes_pawn(), queen_fails_on_knight()];
+            record_result(
+                &db.pool,
+                done(
+                    win(Color::White, ResultReason::Checkmate),
+                    [side(Some(neo), 1.0), side(None, 0.0)],
+                    ["neo", "Guest-1"],
+                    duels.clone(),
+                ),
+            )
+            .await
+            .unwrap();
+            let (played, won, drawn, rating, deviation, last) = progress_of(&db, neo).await;
+            assert_eq!((played, won, drawn), (1, 1, 0));
+            assert!(rating > 1200, "{rating}");
+            assert!(deviation < 350.0, "{deviation}");
+            assert_eq!(last, Some(when(10)));
+            let m = the_match(&db).await;
+            assert_eq!((m.0, m.1), (Some(neo), None));
+            assert_eq!((m.2.as_str(), m.3.as_str()), ("neo", "Guest-1"));
+            assert_eq!((m.4, m.5, m.6, m.7), (Some(1200), Some(rating), None, None));
+            assert_eq!((m.8.as_deref(), m.9.as_str()), (Some("white"), "checkmate"));
+            assert_eq!((m.10, m.11), (when(0), when(10)));
+            assert_eq!(m.12, TimeControl::PRESETS[3].to_string());
+            let seqs: Vec<i16> = sqlx::query_scalar("SELECT seq FROM duels ORDER BY seq")
+                .fetch_all(&db.pool)
+                .await
+                .unwrap();
+            assert_eq!(seqs, vec![1, 2]);
+            let rows: Vec<DuelRow> = sqlx::query_as("SELECT * FROM duels ORDER BY seq")
+                .fetch_all(&db.pool)
+                .await
+                .unwrap();
+            assert_eq!(rows, duels.iter().map(DuelRow::new).collect::<Vec<_>>());
+            db.close().await;
+        }
+
+        /// P2 (match-history M4): two guests leave no trace.
+        #[tokio::test]
+        async fn pg_record_result_skips_guest_only_matches() {
+            let Some(db) = TestDb::fresh().await else {
+                return;
+            };
+            record_result(
+                &db.pool,
+                done(
+                    win(Color::Black, ResultReason::Resignation),
+                    [side(None, 0.0), side(None, 1.0)],
+                    ["Guest-1", "Guest-2"],
+                    vec![rook_takes_pawn()],
+                ),
+            )
+            .await
+            .unwrap();
+            assert_eq!(count(&db, "matches").await, 0);
+            assert_eq!(count(&db, "duels").await, 0);
+            db.close().await;
+        }
+
+        /// P3 (match-history M5): a draw has no winner; a forfeit keeps its reason.
+        #[tokio::test]
+        async fn pg_record_result_stores_draws_and_forfeits() {
+            let Some(db) = TestDb::fresh().await else {
+                return;
+            };
+            let (neo, trinity) = (account(&db, "neo").await, account(&db, "trinity").await);
+            let draw = GameResult {
+                winner: None,
+                reason: ResultReason::DrawAgreement,
+            };
+            record_result(
+                &db.pool,
+                done(
+                    draw,
+                    [side(Some(neo), 0.5), side(Some(trinity), 0.5)],
+                    ["neo", "trinity"],
+                    vec![],
+                ),
+            )
+            .await
+            .unwrap();
+            let m = the_match(&db).await;
+            assert_eq!((m.8, m.9.as_str()), (None, "draw_agreement"));
+            assert_eq!(progress_of(&db, neo).await.2, 1);
+            assert_eq!(progress_of(&db, trinity).await.2, 1);
+            sqlx::query("DELETE FROM matches")
+                .execute(&db.pool)
+                .await
+                .unwrap();
+            record_result(
+                &db.pool,
+                done(
+                    win(Color::Black, ResultReason::OpponentLeft),
+                    [side(Some(neo), 0.0), side(Some(trinity), 1.0)],
+                    ["neo", "trinity"],
+                    vec![],
+                ),
+            )
+            .await
+            .unwrap();
+            let m = the_match(&db).await;
+            assert_eq!(
+                (m.8.as_deref(), m.9.as_str()),
+                (Some("black"), "opponent_left")
+            );
+            db.close().await;
+        }
+
+        /// P4 (match-history M6): a missing progress row still records the match.
+        #[tokio::test]
+        async fn pg_record_result_without_a_progress_row() {
+            let Some(db) = TestDb::fresh().await else {
+                return;
+            };
+            let (neo, trinity) = (account(&db, "neo").await, account(&db, "trinity").await);
+            sqlx::query("DELETE FROM progress WHERE account_id = $1")
+                .bind(neo)
+                .execute(&db.pool)
+                .await
+                .unwrap();
+            record_result(
+                &db.pool,
+                done(
+                    win(Color::White, ResultReason::Checkmate),
+                    [side(Some(neo), 1.0), side(Some(trinity), 0.0)],
+                    ["neo", "trinity"],
+                    vec![],
+                ),
+            )
+            .await
+            .unwrap();
+            let m = the_match(&db).await;
+            assert_eq!((m.0, m.4, m.5), (Some(neo), None, None));
+            let (played, _, _, rating, _, _) = progress_of(&db, trinity).await;
+            assert_eq!(played, 1);
+            assert_eq!((m.6, m.7), (Some(1200), Some(rating)));
+            db.close().await;
+        }
+
+        /// P5 (account-settings): an account deleted mid-match is written as a guest.
+        #[tokio::test]
+        async fn pg_record_result_writes_a_deleted_account_as_a_guest() {
+            let Some(db) = TestDb::fresh().await else {
+                return;
+            };
+            let (neo, trinity) = (account(&db, "neo").await, account(&db, "trinity").await);
+            sqlx::query("DELETE FROM accounts WHERE id = $1")
+                .bind(neo)
+                .execute(&db.pool)
+                .await
+                .unwrap();
+            record_result(
+                &db.pool,
+                done(
+                    win(Color::Black, ResultReason::Timeout),
+                    [side(Some(neo), 0.0), side(Some(trinity), 1.0)],
+                    ["neo", "trinity"],
+                    vec![],
+                ),
+            )
+            .await
+            .unwrap();
+            let m = the_match(&db).await;
+            assert_eq!((m.0, m.2.as_str(), m.4, m.5), (None, "neo", None, None));
+            let (played, won, _, rating, _, _) = progress_of(&db, trinity).await;
+            assert_eq!((played, won), (1, 1));
+            assert_eq!((m.1, m.6, m.7), (Some(trinity), Some(1200), Some(rating)));
+            db.close().await;
+        }
+
+        /// P6: a failing duel insert rolls back the progress and the match row.
+        #[tokio::test]
+        async fn pg_record_result_rolls_back_on_a_failed_duel_insert() {
+            let Some(db) = TestDb::fresh().await else {
+                return;
+            };
+            let neo = account(&db, "neo").await;
+            sqlx::raw_sql(
+                "CREATE FUNCTION fail_duel() RETURNS trigger LANGUAGE plpgsql AS \
+                 $$ BEGIN RAISE EXCEPTION 'duel insert refused'; END $$; \
+                 CREATE TRIGGER fail_duel BEFORE INSERT ON duels \
+                 FOR EACH ROW EXECUTE FUNCTION fail_duel();",
+            )
+            .execute(&db.pool)
+            .await
+            .unwrap();
+            let result = record_result(
+                &db.pool,
+                done(
+                    win(Color::White, ResultReason::Checkmate),
+                    [side(Some(neo), 1.0), side(None, 0.0)],
+                    ["neo", "Guest-1"],
+                    vec![rook_takes_pawn()],
+                ),
+            )
+            .await;
+            assert!(result.is_err());
+            let (played, won, _, rating, deviation, last) = progress_of(&db, neo).await;
+            assert_eq!((played, won, rating, last), (0, 0, 1200, None));
+            assert_eq!(deviation, 350.0);
+            assert_eq!(count(&db, "matches").await, 0);
+            assert_eq!(count(&db, "duels").await, 0);
+            db.close().await;
+        }
+
+        /// P7: both accounts deleted before recording → nothing is written.
+        #[tokio::test]
+        async fn pg_record_result_records_nothing_when_all_accounts_deleted() {
+            let Some(db) = TestDb::fresh().await else {
+                return;
+            };
+            let (neo, trinity) = (account(&db, "neo").await, account(&db, "trinity").await);
+            sqlx::query("DELETE FROM accounts")
+                .execute(&db.pool)
+                .await
+                .unwrap();
+            record_result(
+                &db.pool,
+                done(
+                    win(Color::White, ResultReason::Checkmate),
+                    [side(Some(neo), 1.0), side(Some(trinity), 0.0)],
+                    ["neo", "trinity"],
+                    vec![rook_takes_pawn()],
+                ),
+            )
+            .await
+            .unwrap();
+            assert_eq!(count(&db, "matches").await, 0);
+            assert_eq!(count(&db, "duels").await, 0);
+            db.close().await;
+        }
+    }
+
     fn neo() -> HashMap<Color, AccountIdentity> {
         HashMap::from([(
             Color::White,

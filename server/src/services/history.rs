@@ -644,8 +644,84 @@ impl MatchHistoryStore for MemoryMatchHistoryStore {
     }
 }
 
+/// Duel records shared by the tests here and in `progress` (plan postgres-ci-tests).
+#[cfg(test)]
+pub mod fixtures {
+    use super::*;
+
+    fn sq(file: u8, rank: u8) -> Square {
+        Square::new(file, rank).unwrap()
+    }
+
+    /// Neo's white rook takes on a7 and wins: 12 shots, 7 hits, ends on 64.
+    pub fn rook_takes_pawn() -> DuelRecord {
+        DuelRecord {
+            mv: ChessMove {
+                from: sq(0, 0),
+                to: sq(0, 6),
+                promotion: None,
+            },
+            arena: "crypt".into(),
+            attacker: Piece {
+                color: Color::White,
+                kind: PieceKind::Rook,
+            },
+            defender: PieceKind::Pawn,
+            winner: DuelRole::Attacker,
+            reason: DuelEndReason::Eliminated,
+            duration_ms: 23_450,
+            duelists: [
+                DuelistRecord {
+                    health: 64,
+                    shots: 12,
+                    hits: 7,
+                },
+                DuelistRecord {
+                    health: 0,
+                    shots: 9,
+                    hits: 3,
+                },
+            ],
+        }
+    }
+
+    /// Trinity's black queen takes Neo's knight on b6; time runs out at
+    /// 40 vs 70: the defender (Neo) wins.
+    pub fn queen_fails_on_knight() -> DuelRecord {
+        DuelRecord {
+            mv: ChessMove {
+                from: sq(3, 7),
+                to: sq(1, 5),
+                promotion: None,
+            },
+            arena: "courtyard".into(),
+            attacker: Piece {
+                color: Color::Black,
+                kind: PieceKind::Queen,
+            },
+            defender: PieceKind::Knight,
+            winner: DuelRole::Defender,
+            reason: DuelEndReason::Timeout,
+            duration_ms: 60_000,
+            duelists: [
+                DuelistRecord {
+                    health: 40,
+                    shots: 30,
+                    hits: 10,
+                },
+                DuelistRecord {
+                    health: 70,
+                    shots: 16,
+                    hits: 12,
+                },
+            ],
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::fixtures::{queen_fails_on_knight, rook_takes_pawn};
     use super::*;
     use chrono::TimeZone;
 
@@ -835,75 +911,6 @@ mod tests {
     fn unknown_column_text_reads_as_nothing() {
         assert_eq!(result_from_columns(Some("red"), "checkmate"), None);
         assert_eq!(result_from_columns(None, "nope"), None);
-    }
-
-    fn sq(file: u8, rank: u8) -> Square {
-        Square::new(file, rank).unwrap()
-    }
-
-    /// Neo's white rook takes on a7 and wins: 12 shots, 7 hits, ends on 64.
-    fn rook_takes_pawn() -> DuelRecord {
-        DuelRecord {
-            mv: ChessMove {
-                from: sq(0, 0),
-                to: sq(0, 6),
-                promotion: None,
-            },
-            arena: "crypt".into(),
-            attacker: Piece {
-                color: Color::White,
-                kind: PieceKind::Rook,
-            },
-            defender: PieceKind::Pawn,
-            winner: DuelRole::Attacker,
-            reason: DuelEndReason::Eliminated,
-            duration_ms: 23_450,
-            duelists: [
-                DuelistRecord {
-                    health: 64,
-                    shots: 12,
-                    hits: 7,
-                },
-                DuelistRecord {
-                    health: 0,
-                    shots: 9,
-                    hits: 3,
-                },
-            ],
-        }
-    }
-
-    /// Trinity's black queen takes Neo's knight on b6; time runs out at
-    /// 40 vs 70: the defender (Neo) wins.
-    fn queen_fails_on_knight() -> DuelRecord {
-        DuelRecord {
-            mv: ChessMove {
-                from: sq(3, 7),
-                to: sq(1, 5),
-                promotion: None,
-            },
-            arena: "courtyard".into(),
-            attacker: Piece {
-                color: Color::Black,
-                kind: PieceKind::Queen,
-            },
-            defender: PieceKind::Knight,
-            winner: DuelRole::Defender,
-            reason: DuelEndReason::Timeout,
-            duration_ms: 60_000,
-            duelists: [
-                DuelistRecord {
-                    health: 40,
-                    shots: 30,
-                    hits: 10,
-                },
-                DuelistRecord {
-                    health: 70,
-                    shots: 16,
-                    hits: 12,
-                },
-            ],
-        }
     }
 
     fn duels() -> Vec<DuelRecord> {
