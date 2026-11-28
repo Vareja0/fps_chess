@@ -41,10 +41,11 @@ async fn next_event(rx: &mut Rx) -> SessionEvent {
 async fn assert_quiet(rx: &mut Rx, d: Duration) {
     advance(d).await;
     tokio::task::yield_now().await;
-    assert!(
-        matches!(rx.try_recv(), Err(mpsc::error::TryRecvError::Empty)),
-        "expected no event"
-    );
+    match rx.try_recv() {
+        Err(mpsc::error::TryRecvError::Empty) => {}
+        Ok(SessionEvent::ToClient(msg)) => panic!("expected no event, got {msg:?}"),
+        _ => panic!("expected no event"),
+    }
 }
 
 #[derive(Debug)]
@@ -410,7 +411,7 @@ async fn checkmate_sends_the_final_board_then_ends_the_match() {
             }
         );
     }
-    expect_stopped(&h).await;
+    expect_window_expires(&h, &mut rw, &mut rb).await;
 }
 
 #[tokio::test(start_paused = true)]
@@ -2253,16 +2254,15 @@ fn decline(session_id: String) -> MatchCommand {
 #[tokio::test(start_paused = true)]
 async fn resigning_loses_on_either_turn() {
     for (who, winner) in [("w", Color::Black), ("b", Color::White)] {
-        let (h, mut rw, _rb) = start_both().await;
+        let (h, mut rw, mut rb) = start_both().await;
         send_cmd(&h, resign, who).await;
-        assert_eq!(
-            expect_ended(&mut rw).await,
-            GameResult {
-                winner: Some(winner),
-                reason: ResultReason::Resignation
-            }
-        );
-        expect_stopped(&h).await;
+        let resigned = GameResult {
+            winner: Some(winner),
+            reason: ResultReason::Resignation,
+        };
+        assert_eq!(expect_ended(&mut rw).await, resigned);
+        assert_eq!(expect_ended(&mut rb).await, resigned);
+        expect_window_expires(&h, &mut rw, &mut rb).await;
     }
 }
 
@@ -2975,4 +2975,637 @@ fn a_stalled_duelist_forfeits_at_once() {
     assert!(matches!(m.phase, MatchPhase::Duel { .. }));
     let flow = m.seats_failed(vec![(Color::White, Failure::Full)], t0);
     assert!(matches!(flow, Flow::End(Some(r)) if r == left(Color::Black)));
+}
+
+// ---- rematch (plan rematch R1-R11) ---------------------------------------
+
+fn offer_rematch(session_id: String) -> MatchCommand {
+    MatchCommand::OfferRematch { session_id }
+}
+fn accept_rematch(session_id: String) -> MatchCommand {
+    MatchCommand::AcceptRematch { session_id }
+}
+fn decline_rematch(session_id: String) -> MatchCommand {
+    MatchCommand::DeclineRematch { session_id }
+}
+fn leave_rematch(session_id: String) -> MatchCommand {
+    MatchCommand::LeaveRematch { session_id }
+}
+
+/// The next event, which must be a message for the client.
+async fn next_msg(rx: &mut Rx) -> ServerMessage {
+    match next_event(rx).await {
+        SessionEvent::ToClient(msg) => msg,
+        _ => panic!("expected a message for the client"),
+    }
+}
+
+async fn expect_available(rx: &mut Rx) {
+    assert!(matches!(
+        next_msg(rx).await,
+        ServerMessage::RematchAvailable
+    ));
+}
+
+async fn expect_rematch_closed(rx: &mut Rx) {
+    assert!(matches!(next_msg(rx).await, ServerMessage::RematchClosed));
+}
+
+async fn expect_offered(rx: &mut Rx) -> Color {
+    match next_msg(rx).await {
+        ServerMessage::RematchOffered { by } => by,
+        _ => panic!("expected RematchOffered"),
+    }
+}
+
+/// After game over: both seats get `RematchAvailable`, nothing until the
+/// 30 s deadline, then `RematchClosed`; the task stops.
+async fn expect_window_expires(h: &MatchHandle, rw: &mut Rx, rb: &mut Rx) {
+    expect_available(rw).await;
+    expect_available(rb).await;
+    assert_quiet(rw, REMATCH_WINDOW - Duration::from_millis(1)).await;
+    advance(Duration::from_millis(1)).await;
+    expect_rematch_closed(rw).await;
+    expect_rematch_closed(rb).await;
+    expect_stopped(h).await;
+}
+
+/// The match stopped and dropped its senders: `rx` gets nothing more.
+async fn expect_no_more(rx: &mut Rx) {
+    assert!(timeout(Duration::from_secs(1), rx.recv())
+        .await
+        .expect("channel should close")
+        .is_none());
+}
+
+/// "m1" ended by white resigning; both seats saw `MatchEnded` and
+/// `RematchAvailable`.
+async fn finished_pairing() -> (MatchHandle, Rx, Rx) {
+    let (h, mut rw, mut rb) = start_both().await;
+    send_cmd(&h, resign, "w").await;
+    for rx in [&mut rw, &mut rb] {
+        expect_ended(rx).await;
+        expect_available(rx).await;
+    }
+    (h, rw, rb)
+}
+
+/// A seat plus a spare sender into its queue, to fill it from the test.
+fn seat_with_filler(session_id: &str, name: &str) -> (Seat, Rx, mpsc::Sender<SessionEvent>) {
+    let (seat, rx) = seat(session_id, name);
+    let filler = seat.tx.clone();
+    (seat, rx, filler)
+}
+
+/// Fill `tx`'s queue, leaving `room` free slots.
+fn fill(tx: &mpsc::Sender<SessionEvent>, room: usize) {
+    while tx.capacity() > room {
+        tx.try_send(SessionEvent::Replaced).unwrap();
+    }
+}
+
+/// Take the filler events off the front of `rx`.
+fn drain_fillers(rx: &mut Rx) {
+    let mut n = 0;
+    while let Ok(SessionEvent::Replaced) = rx.try_recv() {
+        n += 1;
+    }
+    assert!(n > 0, "expected filler events");
+}
+
+/// "m1" (alice white on session "w", bob black on "b") whose seat queues
+/// the test can also fill.
+fn start_fillable() -> (MatchHandle, Rx, Rx, [mpsc::Sender<SessionEvent>; 2]) {
+    let (white, rw, fw) = seat_with_filler("w", "alice");
+    let (black, rb, fb) = seat_with_filler("b", "bob");
+    (
+        Match::new("m1".into(), white, black).spawn(),
+        rw,
+        rb,
+        [fw, fb],
+    )
+}
+
+/// `start_fillable`, both seats past their start.
+async fn start_fillable_both() -> (MatchHandle, Rx, Rx, [mpsc::Sender<SessionEvent>; 2]) {
+    let (h, mut rw, mut rb, fillers) = start_fillable();
+    started(&mut rw, Color::White, "bob").await;
+    started(&mut rb, Color::Black, "alice").await;
+    (h, rw, rb, fillers)
+}
+
+/// What a seat learns from a match start.
+struct Start {
+    handle: MatchHandle,
+    match_id: String,
+    side: Color,
+    opponent: String,
+    token: String,
+    time_control: TimeControl,
+    state: State,
+}
+
+/// Reads `Assigned`, `MatchStarted` and the first `MatchState`, in order.
+async fn any_start(rx: &mut Rx) -> Start {
+    let (handle, side) = match next_event(rx).await {
+        SessionEvent::Assigned(handle, side) => (handle, side),
+        _ => panic!("first event must be Assigned"),
+    };
+    let ServerMessage::MatchStarted {
+        match_id,
+        side: started_side,
+        opponent_name,
+        rejoin_token,
+        time_control,
+    } = next_msg(rx).await
+    else {
+        panic!("second event must be MatchStarted");
+    };
+    assert_eq!(started_side, side);
+    Start {
+        handle,
+        match_id,
+        side,
+        opponent: opponent_name,
+        token: rejoin_token,
+        time_control,
+        state: next_state(rx).await,
+    }
+}
+
+/// White offers; both see it.
+async fn white_offers(h: &MatchHandle, rw: &mut Rx, rb: &mut Rx) {
+    send_cmd(h, offer_rematch, "w").await;
+    assert_eq!(expect_offered(rw).await, Color::White);
+    assert_eq!(expect_offered(rb).await, Color::White);
+}
+
+/// White offers, black accepts; returns each seat's start of the rematch.
+async fn accepted_rematch(h: &MatchHandle, rw: &mut Rx, rb: &mut Rx) -> (Start, Start) {
+    white_offers(h, rw, rb).await;
+    send_cmd(h, accept_rematch, "b").await;
+    (any_start(rw).await, any_start(rb).await)
+}
+
+// R1
+#[tokio::test(start_paused = true)]
+async fn game_over_keeps_connected_players_available_for_a_rematch() {
+    let (h, mut rw, mut rb) = start_both().await;
+    send_cmd(&h, resign, "w").await;
+    let result = GameResult {
+        winner: Some(Color::Black),
+        reason: ResultReason::Resignation,
+    };
+    for rx in [&mut rw, &mut rb] {
+        assert_eq!(expect_ended(rx).await, result);
+        expect_available(rx).await;
+    }
+    assert!(!h.is_closed());
+}
+
+// R2
+#[tokio::test(start_paused = true)]
+async fn an_away_seat_gets_no_rematch_window() {
+    let (h, _rw, mut rb) = start_both().await;
+    h.send(leave("w")).await.unwrap();
+    next_state(&mut rb).await;
+    send_cmd(&h, resign, "b").await;
+    expect_ended(&mut rb).await;
+    expect_stopped(&h).await;
+    expect_no_more(&mut rb).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_seat_whose_receiver_is_gone_at_the_end_gets_no_rematch_window() {
+    let (h, rw, mut rb) = start_both().await;
+    drop(rw);
+    send_cmd(&h, resign, "b").await;
+    expect_ended(&mut rb).await;
+    expect_stopped(&h).await;
+    expect_no_more(&mut rb).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_full_queue_that_misses_match_ended_gets_no_rematch_window() {
+    let (h, _rw, mut rb, [fw, _]) = start_fillable_both().await;
+    fill(&fw, 0);
+    send_cmd(&h, resign, "b").await;
+    // Bob's `MatchEnded` may wait behind alice's full queue.
+    tokio::task::yield_now().await;
+    advance(MATCH_ENDED_TIMEOUT).await;
+    expect_ended(&mut rb).await;
+    expect_stopped(&h).await;
+    expect_no_more(&mut rb).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn availability_that_reaches_only_one_seat_is_revoked() {
+    let (h, _rw, mut rb, [fw, _]) = start_fillable_both().await;
+    // Room for `MatchEnded` only.
+    fill(&fw, 1);
+    send_cmd(&h, resign, "b").await;
+    expect_ended(&mut rb).await;
+    expect_available(&mut rb).await;
+    expect_rematch_closed(&mut rb).await;
+    expect_stopped(&h).await;
+}
+
+// R3
+#[tokio::test(start_paused = true)]
+async fn one_rematch_offer_is_open_at_a_time() {
+    let (h, mut rw, mut rb) = finished_pairing().await;
+    white_offers(&h, &mut rw, &mut rb).await;
+    send_cmd(&h, offer_rematch, "w").await;
+    send_cmd(&h, offer_rematch, "b").await;
+    send_cmd(&h, accept_rematch, "w").await;
+    send_cmd(&h, decline_rematch, "w").await;
+    send_cmd(&h, accept_rematch, "stranger").await;
+    assert_quiet(&mut rw, Duration::from_millis(100)).await;
+    assert_quiet(&mut rb, Duration::ZERO).await;
+    assert!(!h.is_closed());
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_offer_that_cannot_reach_a_seat_closes_the_pairing() {
+    let (h, mut rw, mut rb, [_, fb]) = start_fillable_both().await;
+    send_cmd(&h, resign, "w").await;
+    for rx in [&mut rw, &mut rb] {
+        expect_ended(rx).await;
+        expect_available(rx).await;
+    }
+    fill(&fb, 0);
+    send_cmd(&h, offer_rematch, "w").await;
+    assert_eq!(expect_offered(&mut rw).await, Color::White);
+    expect_rematch_closed(&mut rw).await;
+    expect_stopped(&h).await;
+}
+
+// R4
+#[tokio::test(start_paused = true)]
+async fn an_accepted_rematch_starts_a_fresh_match_with_sides_swapped() {
+    let (h, mut rw, mut rb) = finished_pairing().await;
+    let (alice, bob) = accepted_rematch(&h, &mut rw, &mut rb).await;
+    assert_ne!(alice.match_id, "m1");
+    assert_eq!(alice.match_id, bob.match_id);
+    assert_eq!((alice.side, bob.side), (Color::Black, Color::White));
+    assert_eq!(
+        (alice.opponent.as_str(), bob.opponent.as_str()),
+        ("bob", "alice")
+    );
+    assert_eq!(alice.time_control, TimeControl::DEFAULT);
+    assert_eq!(bob.time_control, TimeControl::DEFAULT);
+    assert_ne!(alice.token, "token-w");
+    assert_ne!(bob.token, "token-b");
+    assert_ne!(alice.token, bob.token);
+    for state in [&alice.state, &bob.state] {
+        assert_eq!(state.phase, PhaseView::Chess);
+        assert_eq!(state.board, Board::standard());
+        assert_eq!(state.side_to_move, Color::White);
+        assert_eq!(state.clocks, FULL_CLOCKS);
+    }
+    assert_eq!(bob.state.legal_moves.len(), 20);
+    expect_stopped(&h).await;
+    // The fresh match plays: bob (now white) moves.
+    propose(&bob.handle, "b", "e2e4").await;
+    assert_eq!(next_state(&mut rw).await.side_to_move, Color::Black);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_rematch_keeps_the_time_control() {
+    let (h, mut rw, mut rb) = start_timed(blitz());
+    started_timed(&mut rw).await;
+    started_timed(&mut rb).await;
+    send_cmd(&h, resign, "w").await;
+    for rx in [&mut rw, &mut rb] {
+        expect_ended(rx).await;
+        expect_available(rx).await;
+    }
+    let (alice, bob) = accepted_rematch(&h, &mut rw, &mut rb).await;
+    assert_eq!(alice.time_control, blitz());
+    assert_eq!(bob.state.clocks.white_ms, 180_000);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_queued_start_waits_for_room_and_keeps_full_clocks() {
+    let (white, mut rw, fw) = seat_with_filler("w", "alice");
+    let (black, mut rb) = seat("b", "bob");
+    fill(&fw, 0);
+    let _h = Match::new("m1".into(), white, black).spawn();
+    advance(Duration::from_secs(5)).await;
+    drain_fillers(&mut rw);
+    let alice = any_start(&mut rw).await;
+    let bob = any_start(&mut rb).await;
+    for state in [&alice.state, &bob.state] {
+        assert_eq!(state.clocks, FULL_CLOCKS);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_rematch_start_waits_for_room_and_keeps_full_clocks() {
+    let (h, mut rw, mut rb, [fw, _]) = start_fillable_both().await;
+    send_cmd(&h, resign, "w").await;
+    for rx in [&mut rw, &mut rb] {
+        expect_ended(rx).await;
+        expect_available(rx).await;
+    }
+    white_offers(&h, &mut rw, &mut rb).await;
+    fill(&fw, 0);
+    send_cmd(&h, accept_rematch, "b").await;
+    advance(Duration::from_secs(5)).await;
+    drain_fillers(&mut rw);
+    let alice = any_start(&mut rw).await;
+    let bob = any_start(&mut rb).await;
+    for state in [&alice.state, &bob.state] {
+        assert_eq!(state.clocks, FULL_CLOCKS);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_seat_gone_during_a_rematch_start_forfeits_the_fresh_match() {
+    let (h, mut rw, mut rb, [fw, _]) = start_fillable_both().await;
+    send_cmd(&h, resign, "w").await;
+    for rx in [&mut rw, &mut rb] {
+        expect_ended(rx).await;
+        expect_available(rx).await;
+    }
+    white_offers(&h, &mut rw, &mut rb).await;
+    fill(&fw, 0);
+    send_cmd(&h, accept_rematch, "b").await;
+    advance(Duration::from_secs(1)).await;
+    drop(rw);
+    // Bob (now white) gets the start and then the normal result.
+    assert!(matches!(
+        next_event(&mut rb).await,
+        SessionEvent::Assigned(_, Color::White)
+    ));
+    assert!(matches!(
+        next_msg(&mut rb).await,
+        ServerMessage::MatchStarted { .. }
+    ));
+    assert_eq!(expect_ended(&mut rb).await, left(Color::White));
+}
+
+// R5
+#[tokio::test(start_paused = true)]
+async fn declining_a_rematch_closes_it_for_both() {
+    let (h, mut rw, mut rb) = finished_pairing().await;
+    // No open offer: nothing to decline.
+    send_cmd(&h, decline_rematch, "b").await;
+    white_offers(&h, &mut rw, &mut rb).await;
+    send_cmd(&h, decline_rematch, "b").await;
+    for rx in [&mut rw, &mut rb] {
+        expect_rematch_closed(rx).await;
+    }
+    expect_stopped(&h).await;
+    assert!(h.send(accept_rematch("b".into())).await.is_err());
+}
+
+// R6
+#[tokio::test(start_paused = true)]
+async fn leaving_the_game_over_screen_closes_rematch_for_both() {
+    for who in ["w", "b"] {
+        let (h, mut rw, mut rb) = finished_pairing().await;
+        send_cmd(&h, leave_rematch, who).await;
+        for rx in [&mut rw, &mut rb] {
+            expect_rematch_closed(rx).await;
+        }
+        expect_stopped(&h).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_leave_after_game_over_closes_rematch_too() {
+    let (h, mut rw, mut rb) = finished_pairing().await;
+    h.send(leave("b")).await.unwrap();
+    for rx in [&mut rw, &mut rb] {
+        expect_rematch_closed(rx).await;
+    }
+    expect_stopped(&h).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dropped_receiver_closes_rematch_for_the_other() {
+    let (h, rw, mut rb) = finished_pairing().await;
+    drop(rw);
+    expect_rematch_closed(&mut rb).await;
+    expect_stopped(&h).await;
+}
+
+// R7
+#[tokio::test(start_paused = true)]
+async fn an_offer_does_not_move_the_rematch_deadline() {
+    let (h, mut rw, mut rb) = finished_pairing().await;
+    advance(Duration::from_secs(10)).await;
+    white_offers(&h, &mut rw, &mut rb).await;
+    assert_quiet(&mut rw, Duration::from_millis(19_999)).await;
+    advance(Duration::from_millis(1)).await;
+    for rx in [&mut rw, &mut rb] {
+        expect_rematch_closed(rx).await;
+    }
+    expect_stopped(&h).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_accept_at_the_deadline_starts_nothing() {
+    let (h, mut rw, mut rb) = finished_pairing().await;
+    white_offers(&h, &mut rw, &mut rb).await;
+    advance(REMATCH_WINDOW).await;
+    let _ = h.send(accept_rematch("b".into())).await;
+    for rx in [&mut rw, &mut rb] {
+        expect_rematch_closed(rx).await;
+    }
+    expect_stopped(&h).await;
+    expect_no_more(&mut rw).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_deadline_counts_from_the_end_not_from_slow_final_sends() {
+    let (h, mut rw, mut rb, [fw, _]) = start_fillable_both().await;
+    fill(&fw, 0);
+    send_cmd(&h, resign, "w").await;
+    advance(Duration::from_millis(500)).await;
+    drain_fillers(&mut rw);
+    for rx in [&mut rw, &mut rb] {
+        expect_ended(rx).await;
+        expect_available(rx).await;
+    }
+    assert_quiet(&mut rw, Duration::from_millis(29_499)).await;
+    advance(Duration::from_millis(1)).await;
+    for rx in [&mut rw, &mut rb] {
+        expect_rematch_closed(rx).await;
+    }
+}
+
+// R8
+#[tokio::test(start_paused = true)]
+async fn an_old_token_cannot_rejoin_a_finished_match() {
+    let (h, mut rw, mut rb) = finished_pairing().await;
+    let (tx, mut rx) = mpsc::channel(8);
+    h.send(MatchCommand::Rejoin {
+        token: "token-w".into(),
+        session_id: "w2".into(),
+        tx,
+    })
+    .await
+    .unwrap();
+    assert!(matches!(
+        next_msg(&mut rx).await,
+        ServerMessage::RejoinRejected
+    ));
+    assert_quiet(&mut rw, Duration::from_millis(100)).await;
+    assert_quiet(&mut rb, Duration::ZERO).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn chess_commands_after_game_over_do_nothing() {
+    let (h, mut rw, mut rb) = finished_pairing().await;
+    propose(&h, "b", "e7e5").await;
+    send_cmd(&h, resign, "b").await;
+    send_cmd(&h, offer, "b").await;
+    send_cmd(&h, accept, "w").await;
+    send_cmd(&h, decline, "w").await;
+    h.send(forward(1)).await.unwrap();
+    assert_quiet(&mut rw, Duration::from_millis(100)).await;
+    assert_quiet(&mut rb, Duration::ZERO).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn rematch_commands_during_a_match_do_nothing() {
+    let (h, mut rw, mut rb) = start_both().await;
+    for cmd in [
+        offer_rematch,
+        accept_rematch,
+        decline_rematch,
+        leave_rematch,
+    ] {
+        send_cmd(&h, cmd, "w").await;
+        send_cmd(&h, cmd, "b").await;
+    }
+    assert_quiet(&mut rw, Duration::from_millis(100)).await;
+    assert_quiet(&mut rb, Duration::ZERO).await;
+    propose(&h, "w", "e2e4").await;
+    assert_eq!(next_state(&mut rb).await.side_to_move, Color::Black);
+}
+
+// R9
+#[tokio::test(start_paused = true)]
+async fn accept_then_leave_starts_the_rematch() {
+    let (h, mut rw, mut rb) = finished_pairing().await;
+    white_offers(&h, &mut rw, &mut rb).await;
+    h.send(accept_rematch("b".into())).await.unwrap();
+    let _ = h.send(leave_rematch("w".into())).await;
+    let alice = any_start(&mut rw).await;
+    any_start(&mut rb).await;
+    assert_ne!(alice.match_id, "m1");
+    expect_stopped(&h).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn leave_then_accept_closes_without_a_rematch() {
+    let (h, mut rw, mut rb) = finished_pairing().await;
+    white_offers(&h, &mut rw, &mut rb).await;
+    h.send(leave_rematch("w".into())).await.unwrap();
+    let _ = h.send(accept_rematch("b".into())).await;
+    for rx in [&mut rw, &mut rb] {
+        expect_rematch_closed(rx).await;
+    }
+    expect_stopped(&h).await;
+    expect_no_more(&mut rb).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_receiver_dropped_before_the_accept_closes_without_a_rematch() {
+    let (h, mut rw, mut rb) = finished_pairing().await;
+    white_offers(&h, &mut rw, &mut rb).await;
+    drop(rw);
+    let _ = h.send(accept_rematch("b".into())).await;
+    expect_rematch_closed(&mut rb).await;
+    expect_stopped(&h).await;
+    expect_no_more(&mut rb).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_receiver_dropped_after_the_accept_is_away_in_the_fresh_match() {
+    let (h, mut rw, mut rb) = finished_pairing().await;
+    white_offers(&h, &mut rw, &mut rb).await;
+    send_cmd(&h, accept_rematch, "b").await;
+    expect_stopped(&h).await;
+    let bob = any_start(&mut rb).await;
+    drop(rw);
+    // Alice (now black) is away once a send fails, then forfeits.
+    propose(&bob.handle, "b", "e2e4").await;
+    next_state(&mut rb).await;
+    let state = next_state(&mut rb).await;
+    assert_eq!(state.opponent_away_ms, Some(60_000));
+    advance(AWAY_BUDGET).await;
+    assert_eq!(expect_ended(&mut rb).await, left(Color::White));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_duplicate_accept_starts_one_rematch() {
+    let (h, mut rw, mut rb) = finished_pairing().await;
+    white_offers(&h, &mut rw, &mut rb).await;
+    h.send(accept_rematch("b".into())).await.unwrap();
+    let _ = h.send(accept_rematch("b".into())).await;
+    // Held, as sessions hold them: with no handle left a match stops.
+    let _starts = (any_start(&mut rw).await, any_start(&mut rb).await);
+    assert_quiet(&mut rw, Duration::from_millis(100)).await;
+    assert_quiet(&mut rb, Duration::ZERO).await;
+}
+
+// R10
+#[tokio::test(start_paused = true)]
+async fn rematches_repeat_and_swap_sides_back() {
+    let (h, mut rw, mut rb) = finished_pairing().await;
+    let (alice, bob) = accepted_rematch(&h, &mut rw, &mut rb).await;
+    let second = alice.handle;
+    send_cmd(&second, resign, "w").await;
+    for rx in [&mut rw, &mut rb] {
+        expect_ended(rx).await;
+        expect_available(rx).await;
+    }
+    // Alice is black now, so bob (white) offers this time.
+    send_cmd(&second, offer_rematch, "b").await;
+    assert_eq!(expect_offered(&mut rw).await, Color::White);
+    assert_eq!(expect_offered(&mut rb).await, Color::White);
+    send_cmd(&second, accept_rematch, "w").await;
+    let (alice2, bob2) = (any_start(&mut rw).await, any_start(&mut rb).await);
+    assert_eq!((alice2.side, bob2.side), (Color::White, Color::Black));
+    assert_ne!(alice2.match_id, alice.match_id);
+    assert_ne!(alice2.match_id, "m1");
+    assert_ne!(alice2.token, alice.token);
+    assert_ne!(bob2.token, bob.token);
+    assert_eq!(alice2.time_control, TimeControl::DEFAULT);
+    expect_stopped(&second).await;
+}
+
+// R11
+#[tokio::test]
+async fn into_rematch_swaps_seats_and_keeps_identities_and_recording() {
+    let db = sqlx::PgPool::connect_lazy("postgres://nobody@localhost/none").unwrap();
+    let before = chrono::Utc::now();
+    let m = neo_vs_bob().timed(blitz()).recording_to(Some(db));
+    let next = m.into_rematch();
+    assert_ne!(next.match_id, "m1");
+    assert!(next.db.is_some());
+    assert_eq!(next.names, ["bob".to_string(), "neo".to_string()]);
+    assert_eq!(
+        next.accounts.get(&Color::Black).map(|a| a.id),
+        Some(uuid::Uuid::from_u128(1))
+    );
+    assert!(!next.accounts.contains_key(&Color::White));
+    assert_eq!(next.clients[&Color::White].session_id, "b");
+    assert_eq!(next.clients[&Color::Black].session_id, "w");
+    for client in next.clients.values() {
+        assert!(!client.rejoin_token.starts_with("token-"));
+    }
+    let result = GameResult {
+        winner: Some(Color::Black),
+        reason: ResultReason::Resignation,
+    };
+    let done = next.finished(result, chrono::Utc::now());
+    assert!(done.started_at >= before);
+    assert!(done.duels.is_empty());
+    assert_eq!(done.time_control, blitz());
+    assert_eq!(done.sides[1].account, Some(uuid::Uuid::from_u128(1)));
 }

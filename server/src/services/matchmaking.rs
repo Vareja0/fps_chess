@@ -397,6 +397,11 @@ mod tests {
             })
             .await
             .unwrap();
+        // The finished pairing stays reachable for its rematch window, to
+        // answer an old token with `RejoinRejected` (plan rematch D4).
+        assert!(mm.rejoin_handle(&token).is_some());
+        // Both sessions gone: rematch closes and the task stops.
+        drop((a, b));
         timeout(Duration::from_secs(1), async {
             while !handle.is_closed() {
                 sleep(Duration::from_millis(5)).await;

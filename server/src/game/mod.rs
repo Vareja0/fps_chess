@@ -5,6 +5,8 @@
 //! docs/plans/capture-duel.md.
 //!
 //! On start each seat gets `Assigned`, `MatchStarted`, then a `MatchState`.
+//! After game over the same task stays on, for at most 30 s, as the finished
+//! pairing's **Rematch** coordinator (docs/plans/rematch.md D10).
 
 use std::collections::HashMap;
 
@@ -62,6 +64,21 @@ pub enum MatchCommand {
         session_id: String,
     },
     DeclineDraw {
+        session_id: String,
+    },
+    /// Rematch commands (plan rematch D7–D10): only a finished pairing's
+    /// coordinator acts on them; a live match ignores them.
+    OfferRematch {
+        session_id: String,
+    },
+    AcceptRematch {
+        session_id: String,
+    },
+    DeclineRematch {
+        session_id: String,
+    },
+    /// The player left the **Game over screen** (Main menu or Play again).
+    LeaveRematch {
         session_id: String,
     },
     /// A new session takes back the seat `token` belongs to (D19).
@@ -142,6 +159,9 @@ pub const AWAY_BUDGET: Duration = Duration::from_secs(60);
 
 /// How long an ending match waits to deliver `MatchEnded` to a slow client.
 const MATCH_ENDED_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// How long a finished pairing accepts a rematch (plan rematch D2).
+const REMATCH_WINDOW: Duration = Duration::from_secs(30);
 
 /// Per-seat bookkeeping.
 struct Client {
@@ -256,6 +276,13 @@ enum MatchPhase {
         mv: ChessMove,
         duel: Duel,
     },
+}
+
+/// Where the finished pairing stands after a command (plan rematch D7).
+enum Rematch {
+    Open,
+    Accepted,
+    Closed,
 }
 
 /// What the loop does after handling something.
@@ -437,9 +464,8 @@ impl Match {
     }
 
     async fn run(mut self, mut rx: mpsc::Receiver<MatchCommand>, handle: MatchHandle) {
-        self.clocks.start(Color::White, Instant::now());
         self.me = Some(handle.downgrade());
-        let mut flow = self.announce(handle);
+        let mut flow = self.announce(handle).await;
         // The fixed tick runs only while a duel runs and restarts with each
         // run, so the first snapshot after a start or resume is immediate.
         let mut ticker: Option<(u64, Interval)> = None;
@@ -473,42 +499,59 @@ impl Match {
             };
         }
         if let Flow::End(Some(result)) = flow {
-            self.finish(result).await;
+            // Taken before the (possibly slow) final sends (plan rematch D2).
+            let rematch_deadline = Instant::now() + REMATCH_WINDOW;
+            if self.finish(result).await {
+                self.coordinate_rematch(rx, rematch_deadline).await;
+                return;
+            }
         }
         tracing::debug!(match_id = %self.match_id, "match stopped");
     }
 
-    /// `Assigned`, `MatchStarted` and the first `MatchState` to each seat.
-    fn announce(&mut self, handle: MatchHandle) -> Flow {
+    /// `Assigned`, `MatchStarted` and the first `MatchState` to each seat
+    /// (plan rematch D11): it waits for room for all three in every seat's
+    /// queue, so none is dropped, and only then starts White's clock, so a
+    /// slow receiver cannot eat into the fresh clocks. A seat whose session
+    /// is gone has left.
+    async fn announce(&mut self, handle: MatchHandle) -> Flow {
+        let mut permits = Vec::new();
         let mut gone = Vec::new();
         for (side, client) in &self.clients {
+            match reserve::<3>(&client.tx).await {
+                Some(p) => permits.push((*side, p)),
+                None => gone.push(*side),
+            }
+        }
+        let now = Instant::now();
+        self.clocks.start(Color::White, now);
+        let mut states = Vec::new();
+        for (side, [assigned, started, state]) in permits {
+            let client = &self.clients[&side];
             let opponent_name = self
                 .clients
                 .get(&side.opposite())
                 .map(|c| c.name.clone())
                 .unwrap_or_default();
-            let assigned = client
-                .tx
-                .try_send(SessionEvent::Assigned(handle.clone(), *side));
-            let started = client
-                .tx
-                .try_send(SessionEvent::ToClient(ServerMessage::MatchStarted {
-                    match_id: self.match_id.clone(),
-                    side: *side,
-                    opponent_name,
-                    rejoin_token: client.rejoin_token.clone(),
-                    time_control: self.time_control,
-                }));
-            if is_gone(&assigned) || is_gone(&started) {
-                gone.push(*side);
-            }
+            assigned.send(SessionEvent::Assigned(handle.clone(), side));
+            started.send(SessionEvent::ToClient(ServerMessage::MatchStarted {
+                match_id: self.match_id.clone(),
+                side,
+                opponent_name,
+                rejoin_token: client.rejoin_token.clone(),
+                time_control: self.time_control,
+            }));
+            states.push((side, state));
         }
         let flow = self.remove(gone);
         if let Flow::Continue = flow {
-            self.broadcast_state(Instant::now())
-        } else {
-            flow
+            for (side, permit) in states {
+                permit.send(SessionEvent::ToClient(
+                    self.state_for(&self.clients[&side], now),
+                ));
+            }
         }
+        flow
     }
 
     /// The state as `client` sees it.
@@ -683,7 +726,8 @@ impl Match {
 
     /// Tell whoever is still seated that the match is over. Unlike other
     /// messages this waits for buffer space (bounded), so it is not lost.
-    async fn finish(&mut self, result: GameResult) {
+    /// Returns whether both connected players can rematch.
+    async fn finish(&mut self, result: GameResult) -> bool {
         if let Some(db) = self.db.clone() {
             // Finish time taken now, before the spawn (plan match-history D10).
             let done = self.finished(result, Utc::now());
@@ -695,9 +739,172 @@ impl Match {
                 }
             });
         }
+        let eligible = self.clients.len() == 2
+            && self
+                .clients
+                .values()
+                .all(|client| client.away_since.is_none());
+        let mut delivered = true;
         for client in self.clients.values() {
             let ended = SessionEvent::ToClient(ServerMessage::MatchEnded { result });
-            let _ = tokio::time::timeout(MATCH_ENDED_TIMEOUT, client.tx.send(ended)).await;
+            delivered &= matches!(
+                tokio::time::timeout(MATCH_ENDED_TIMEOUT, client.tx.send(ended)).await,
+                Ok(Ok(()))
+            );
+        }
+        if !eligible || !delivered {
+            return false;
+        }
+        let mut available = true;
+        for client in self.clients.values() {
+            available &= client
+                .tx
+                .try_send(SessionEvent::ToClient(ServerMessage::RematchAvailable))
+                .is_ok();
+        }
+        if !available {
+            self.close_rematch();
+        }
+        available
+    }
+
+    /// The finished pairing until its deadline (plan rematch D2–D10): one
+    /// open offer at a time; an accepted offer starts the fresh match;
+    /// declining, leaving, a seat's session closing or the deadline closes
+    /// rematch for both. Commands are handled in receive order.
+    async fn coordinate_rematch(self, mut rx: mpsc::Receiver<MatchCommand>, deadline: Instant) {
+        enum Wake {
+            Deadline,
+            Command(Option<MatchCommand>),
+            SeatClosed,
+        }
+        let mut offer = None;
+        let step = loop {
+            let wake = {
+                let white = &self.clients[&Color::White].tx;
+                let black = &self.clients[&Color::Black].tx;
+                tokio::select! {
+                    biased;
+                    _ = tokio::time::sleep_until(deadline) => Wake::Deadline,
+                    cmd = rx.recv() => Wake::Command(cmd),
+                    _ = white.closed() => Wake::SeatClosed,
+                    _ = black.closed() => Wake::SeatClosed,
+                }
+            };
+            // The deadline is checked before any command is applied (D10).
+            let cmd = match wake {
+                Wake::Command(Some(cmd)) if Instant::now() < deadline => cmd,
+                Wake::Deadline | Wake::Command(_) | Wake::SeatClosed => break Rematch::Closed,
+            };
+            match self.rematch_command(cmd, &mut offer) {
+                Rematch::Open => continue,
+                done => break done,
+            }
+        };
+        match step {
+            Rematch::Accepted => {
+                let next = self.into_rematch();
+                tracing::info!(match_id = %next.match_id, "rematch started");
+                next.spawn();
+            }
+            _ => {
+                self.close_rematch();
+                tracing::debug!(match_id = %self.match_id, "rematch closed");
+            }
+        }
+    }
+
+    /// One command to the finished pairing; `offer` is the side whose
+    /// offer is open (D7).
+    fn rematch_command(&self, cmd: MatchCommand, offer: &mut Option<Color>) -> Rematch {
+        match cmd {
+            MatchCommand::OfferRematch { session_id } => match self.side_of(&session_id) {
+                Some(side) if offer.is_none() => {
+                    *offer = Some(side);
+                    let offered = ServerMessage::RematchOffered { by: side };
+                    let mut sent = true;
+                    for client in self.clients.values() {
+                        sent &= client
+                            .tx
+                            .try_send(SessionEvent::ToClient(offered.clone()))
+                            .is_ok();
+                    }
+                    if sent {
+                        Rematch::Open
+                    } else {
+                        Rematch::Closed
+                    }
+                }
+                _ => Rematch::Open,
+            },
+            MatchCommand::AcceptRematch { session_id } => match self.side_of(&session_id) {
+                // A seat whose session is already gone cannot start one.
+                Some(side) if *offer == Some(side.opposite()) && self.both_reachable() => {
+                    Rematch::Accepted
+                }
+                Some(side) if *offer == Some(side.opposite()) => Rematch::Closed,
+                _ => Rematch::Open,
+            },
+            MatchCommand::DeclineRematch { session_id } => match self.side_of(&session_id) {
+                Some(side) if *offer == Some(side.opposite()) => Rematch::Closed,
+                _ => Rematch::Open,
+            },
+            MatchCommand::LeaveRematch { session_id } | MatchCommand::Leave { session_id } => {
+                if self.side_of(&session_id).is_some() {
+                    Rematch::Closed
+                } else {
+                    Rematch::Open
+                }
+            }
+            // No rejoin into a finished match (D4).
+            MatchCommand::Rejoin { tx, .. } => {
+                let _ = tx.try_send(SessionEvent::ToClient(ServerMessage::RejoinRejected));
+                Rematch::Open
+            }
+            // The game is over: chess and duel commands do nothing (D10).
+            MatchCommand::Input { .. }
+            | MatchCommand::ProposeMove { .. }
+            | MatchCommand::Resign { .. }
+            | MatchCommand::OfferDraw { .. }
+            | MatchCommand::AcceptDraw { .. }
+            | MatchCommand::DeclineDraw { .. } => Rematch::Open,
+        }
+    }
+
+    /// The accepted rematch (D11): the same two sessions, names and
+    /// accounts with sides swapped, a new match id and rejoin tokens, the
+    /// same time control, arena pool and recording; everything else fresh.
+    fn into_rematch(mut self) -> Match {
+        let mut seat = |side: Color| {
+            let client = self.clients.remove(&side).expect("both seats are present");
+            Seat {
+                session_id: client.session_id,
+                name: client.name,
+                tx: client.tx,
+                rejoin_token: uuid::Uuid::new_v4().to_string(),
+                account: self.accounts.remove(&side),
+            }
+        };
+        // Last match's black is the new white.
+        let white = seat(Color::Black);
+        let black = seat(Color::White);
+        let mut next = Match::new(uuid::Uuid::new_v4().to_string(), white, black)
+            .timed(self.time_control)
+            .recording_to(self.db.take());
+        next.arena_pool = std::mem::take(&mut self.arena_pool);
+        next
+    }
+
+    /// Neither seat's session is gone.
+    fn both_reachable(&self) -> bool {
+        self.clients.values().all(|c| !c.tx.is_closed())
+    }
+
+    fn close_rematch(&self) {
+        for client in self.clients.values() {
+            let _ = client
+                .tx
+                .try_send(SessionEvent::ToClient(ServerMessage::RematchClosed));
         }
     }
 
@@ -785,6 +992,11 @@ impl Match {
                 session_id,
                 tx,
             } => self.rejoin(&token, session_id, tx, now),
+            // Only once the game is over (plan rematch D10).
+            MatchCommand::OfferRematch { .. }
+            | MatchCommand::AcceptRematch { .. }
+            | MatchCommand::DeclineRematch { .. }
+            | MatchCommand::LeaveRematch { .. } => Flow::Continue,
         }
     }
 
@@ -1045,9 +1257,15 @@ async fn sleep_until_opt(at: Option<Instant>) {
     }
 }
 
-/// A send failed because the session is gone (not merely full).
-fn is_gone<T>(result: &Result<(), mpsc::error::TrySendError<T>>) -> bool {
-    matches!(result, Err(mpsc::error::TrySendError::Closed(_)))
+/// `N` slots in `tx`'s queue, waiting for room; `None` if the session is gone.
+async fn reserve<const N: usize>(
+    tx: &mpsc::Sender<SessionEvent>,
+) -> Option<[mpsc::OwnedPermit<SessionEvent>; N]> {
+    let mut permits = Vec::with_capacity(N);
+    for _ in 0..N {
+        permits.push(tx.clone().reserve_owned().await.ok()?);
+    }
+    permits.try_into().ok()
 }
 
 #[cfg(test)]
