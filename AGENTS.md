@@ -15,7 +15,7 @@ Current code: queued players are paired, per **time control** (#42: seven preset
 
 - Server: `cargo run -p server` (port 3000)
 - Client: `cd client && npm run dev` (port 5173, proxies `/ws`)
-- Tests: `cargo test --workspace`
+- Tests: `cargo test --workspace` (the `pg_` PostgreSQL tests skip unless `TEST_DATABASE_URL` is set, e.g. `postgres://fps_chess:fps_chess@localhost:5432/fps_chess` with `docker compose up -d`; each makes and drops its own database; with `CI` set and no URL they fail; CI runs them, #60)
 - Lint (CI fails on any finding): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`
 - Client unit tests (Vitest, pure modules in `client/src/audio` (cues, director, steps, the engine against a fake context) and `client/src/game` (incl. `clientFlow.ts`, the client stage machine, `connectionMeter.ts` and `keyBindings.ts`), `client/src/net` (REST clients), `client/src/ui/text.ts`, `client/src/ui/hub.ts` (the menu Header) / `graph.ts` / `boardPreview.ts`, `client/src/render` palette / board themes (`theme.ts`, incl. UI colours and `uiVars`; `uiTheme.test.ts` checks `index.html`'s CSS; `scripts/kit-tint.test.ts` checks the tinted kit arenas) / toon materials / meshes / the arena merge (`arenaMerge.ts`) / render quality (`quality.ts`) without WebGL, `client/src/assets` (`cache.ts`, the arena prefetch), shipped-model and arena-model-fits-boxes checks in `client/scripts`): `cd client && npm test`
 - Client typecheck + build: `cd client && npm run build`

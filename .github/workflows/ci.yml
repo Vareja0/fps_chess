@@ -22,6 +22,21 @@ jobs:
   rust:
     name: Rust (fmt, clippy, test)
     runs-on: ubuntu-latest
+    # The `pg_` tests run against this server, one fresh database each
+    # (plan postgres-ci-tests D8).
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fps_chess
+          POSTGRES_PASSWORD: fps_chess
+          POSTGRES_DB: fps_chess
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U fps_chess -d fps_chess"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -31,6 +46,8 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+        env:
+          TEST_DATABASE_URL: postgres://fps_chess:fps_chess@localhost:5432/fps_chess
 
   client:
     name: Client (test, typecheck, build)
