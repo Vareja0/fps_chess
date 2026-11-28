@@ -700,6 +700,189 @@ impl AccountStore for FailingAccountStore {
 mod tests {
     use super::*;
 
+    /// The Pg store against a real database (plan postgres-ci-tests A1–A4).
+    mod pg {
+        use super::*;
+        use crate::{
+            services::{leaderboard, progress::provisional_now},
+            storage::test_db::TestDb,
+        };
+
+        const PW: &str = "hunter2hunter2";
+        const NEW: &str = "correct-horse-battery";
+
+        /// A1: signup, case-insensitive uniqueness, login.
+        #[tokio::test]
+        async fn pg_accounts_create_and_log_in() {
+            let Some(db) = TestDb::fresh().await else {
+                return;
+            };
+            let store = PgAccountStore::new(db.pool.clone());
+            let (account, summary) = store.create("Neo", PW).await.unwrap();
+            assert_eq!(account.username, "Neo");
+            assert_eq!((summary.rating, summary.matches_played), (1200, 0));
+            assert!(summary.provisional);
+            assert_eq!(
+                store.create("neo", PW).await.unwrap_err(),
+                CreateError::UsernameTaken
+            );
+            let (logged_in, _) = store.verify_login("NEO", PW).await.unwrap();
+            assert_eq!(logged_in, account);
+            assert_eq!(
+                store
+                    .verify_login("Neo", "wrong-password")
+                    .await
+                    .unwrap_err(),
+                LoginError::WrongCredentials
+            );
+            assert_eq!(
+                store.verify_login("ghost", PW).await.unwrap_err(),
+                LoginError::WrongCredentials
+            );
+            db.close().await;
+        }
+
+        /// A2: profile, password change and deletion.
+        #[tokio::test]
+        async fn pg_accounts_profile_change_password_and_delete() {
+            let Some(db) = TestDb::fresh().await else {
+                return;
+            };
+            let store = PgAccountStore::new(db.pool.clone());
+            let id = store.create("Neo", PW).await.unwrap().0.id;
+            let profile = store.profile(id).await.unwrap().unwrap();
+            assert_eq!(profile.username, "Neo");
+            assert_eq!(
+                (
+                    profile.rating,
+                    profile.matches_played,
+                    profile.matches_drawn
+                ),
+                (1200, 0, 0)
+            );
+            assert_eq!(
+                store.change_password(id, "wrong-password", NEW).await,
+                Err(PasswordChangeError::WrongPassword)
+            );
+            store.change_password(id, PW, NEW).await.unwrap();
+            assert!(store.verify_login("Neo", PW).await.is_err());
+            assert!(store.verify_login("Neo", NEW).await.is_ok());
+            assert_eq!(store.delete(id, PW).await, Err(DeleteError::WrongPassword));
+            store.delete(id, NEW).await.unwrap();
+            assert_eq!(store.profile(id).await.unwrap(), None);
+            let progress: i64 = sqlx::query_scalar("SELECT count(*) FROM progress")
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+            assert_eq!(progress, 0);
+            assert!(
+                store.create("neo", PW).await.is_ok(),
+                "the name is free again"
+            );
+            assert_eq!(
+                store.delete(Uuid::new_v4(), PW).await,
+                Err(DeleteError::NoAccount)
+            );
+            db.close().await;
+        }
+
+        /// A3 (account-settings): a deletion waits for a match being recorded.
+        #[tokio::test]
+        async fn pg_account_deletion_waits_for_a_recording_match() {
+            let Some(db) = TestDb::fresh().await else {
+                return;
+            };
+            let store = PgAccountStore::new(db.pool.clone());
+            let id = store.create("neo", PW).await.unwrap().0.id;
+            let mut recording = db.pool.begin().await.unwrap();
+            sqlx::query("SELECT id FROM accounts WHERE id = $1 FOR KEY SHARE")
+                .bind(id)
+                .execute(&mut *recording)
+                .await
+                .unwrap();
+            let deleter = PgAccountStore::new(db.pool.clone());
+            let delete = tokio::spawn(async move { deleter.delete(id, PW).await });
+            let waiting = async {
+                loop {
+                    let blocked: i64 = sqlx::query_scalar(
+                        "SELECT count(*) FROM pg_stat_activity \
+                         WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                    )
+                    .fetch_one(&db.pool)
+                    .await
+                    .unwrap();
+                    if blocked > 0 {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+            };
+            tokio::time::timeout(std::time::Duration::from_secs(30), waiting)
+                .await
+                .expect("the deletion waits on the lock");
+            assert!(!delete.is_finished());
+            recording.commit().await.unwrap();
+            let deleted = tokio::time::timeout(std::time::Duration::from_secs(30), delete)
+                .await
+                .expect("the deletion goes ahead")
+                .unwrap();
+            assert_eq!(deleted, Ok(()));
+            assert_eq!(store.profile(id).await.unwrap(), None);
+            db.close().await;
+        }
+
+        /// A4 (leaderboard): only established accounts are ranked.
+        #[tokio::test]
+        async fn pg_standings_list_only_established_accounts() {
+            let Some(db) = TestDb::fresh().await else {
+                return;
+            };
+            let now = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+            let yesterday = now - chrono::Duration::days(1);
+            let long_ago = now - chrono::Duration::days(730);
+            let store = PgAccountStore::new(db.pool.clone());
+            let mut ids = Vec::new();
+            for (name, deviation, last) in [
+                ("recent", 80.0, yesterday),
+                ("absent", 80.0, long_ago),
+                ("newcomer", 350.0, yesterday),
+            ] {
+                let id = store.create(name, PW).await.unwrap().0.id;
+                sqlx::query(
+                    "UPDATE progress SET rating = 1500, rating_deviation = $2, last_rated_at = $3, \
+                     matches_played = 40, matches_won = 20 WHERE account_id = $1",
+                )
+                .bind(id)
+                .bind(deviation)
+                .bind(last)
+                .execute(&db.pool)
+                .await
+                .unwrap();
+                ids.push(id);
+            }
+            let mut standings = store.standings().await.unwrap();
+            standings.sort_by(|a, b| a.username.cmp(&b.username));
+            let names: Vec<&str> = standings.iter().map(|s| s.username.as_str()).collect();
+            assert_eq!(names, ["absent", "recent"], "the SQL drops deviation 350");
+            for s in &standings {
+                assert_eq!((s.stored.rating, s.stored.deviation), (1500, 80.0));
+                assert_eq!((s.matches_played, s.matches_won), (40, 20));
+            }
+            let absent = &standings[0].stored;
+            let recent = &standings[1].stored;
+            assert_eq!(absent.last_rated_at, Some(long_ago));
+            assert!(provisional_now(absent, now), "two years away ages past 110");
+            assert!(!provisional_now(recent, now));
+            let ranked = leaderboard::rank(standings, now);
+            assert_eq!(ranked.len(), 1);
+            assert_eq!(
+                (ranked[0].username.as_str(), ranked[0].account_id),
+                ("recent", ids[0])
+            );
+            db.close().await;
+        }
+    }
+
     #[tokio::test]
     async fn a1_a_rating_is_provisional_while_its_deviation_is_high() {
         let store = MemoryAccountStore::new();
