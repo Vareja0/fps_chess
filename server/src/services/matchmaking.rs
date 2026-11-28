@@ -107,6 +107,15 @@ impl Matchmaker {
         }
     }
 
+    /// Route `token` to `handle` (plan rematch D13): every `MatchStarted`
+    /// does this, so a rematch's fresh tokens rejoin like a queued match's.
+    /// Idempotent; weak, like the rest of the registry.
+    pub fn register_rejoin(&self, token: String, handle: &MatchHandle) {
+        let mut rejoin = self.rejoin.lock().expect("rejoin registry poisoned");
+        rejoin.retain(|_, h| h.upgrade().is_some());
+        rejoin.insert(token, handle.downgrade());
+    }
+
     /// The running match a rejoin token belongs to.
     pub fn rejoin_handle(&self, token: &str) -> Option<MatchHandle> {
         let mut rejoin = self.rejoin.lock().expect("rejoin registry poisoned");

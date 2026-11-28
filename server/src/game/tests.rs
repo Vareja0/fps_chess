@@ -3518,8 +3518,8 @@ async fn a_receiver_dropped_before_the_accept_closes_without_a_rematch() {
     let (h, mut rw, mut rb) = finished_pairing().await;
     white_offers(&h, &mut rw, &mut rb).await;
     drop(rw);
-    let _ = h.send(accept_rematch("b".into())).await;
     expect_rematch_closed(&mut rb).await;
+    let _ = h.send(accept_rematch("b".into())).await;
     expect_stopped(&h).await;
     expect_no_more(&mut rb).await;
 }

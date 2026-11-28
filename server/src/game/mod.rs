@@ -838,11 +838,9 @@ impl Match {
                 _ => Rematch::Open,
             },
             MatchCommand::AcceptRematch { session_id } => match self.side_of(&session_id) {
-                // A seat whose session is already gone cannot start one.
-                Some(side) if *offer == Some(side.opposite()) && self.both_reachable() => {
-                    Rematch::Accepted
-                }
-                Some(side) if *offer == Some(side.opposite()) => Rematch::Closed,
+                // Receive order decides (D9): a seat whose session closed
+                // after this accept is away or gone in the fresh match.
+                Some(side) if *offer == Some(side.opposite()) => Rematch::Accepted,
                 _ => Rematch::Open,
             },
             MatchCommand::DeclineRematch { session_id } => match self.side_of(&session_id) {
@@ -893,11 +891,6 @@ impl Match {
             .recording_to(self.db.take());
         next.arena_pool = std::mem::take(&mut self.arena_pool);
         next
-    }
-
-    /// Neither seat's session is gone.
-    fn both_reachable(&self) -> bool {
-        self.clients.values().all(|c| !c.tx.is_closed())
     }
 
     fn close_rematch(&self) {

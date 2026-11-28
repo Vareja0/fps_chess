@@ -372,29 +372,46 @@ mod tests {
         send(ws, json!({"type": "resign"})).await;
     }
 
+    /// `match_ended`, then `rematch_available` (plan rematch D6).
+    async fn game_over(ws: &mut Client) -> Value {
+        let ended = next_of(ws, "match_ended").await;
+        next_of(ws, "rematch_available").await;
+        ended
+    }
+
+    /// Play again from the game over screen: the pairing closes, then the
+    /// usual welcome (plan rematch D8).
+    async fn play_again(ws: &mut Client, name: &str) {
+        send(ws, json!({"type": "join", "name": name})).await;
+        next_of(ws, "rematch_closed").await;
+        next_of(ws, "welcome").await;
+    }
+
     #[tokio::test]
-    async fn nothing_from_the_match_arrives_after_match_ended() {
+    async fn after_match_ended_only_rematch_notices_arrive() {
         let url = serve().await;
         let (mut a, mut b) = paired_pair(&url).await;
 
         resign(&mut a).await;
-        next_of(&mut b, "match_ended").await;
+        game_over(&mut b).await;
         let later = timeout(Duration::from_millis(300), b.next()).await;
         assert!(
             later.is_err(),
-            "unexpected message after match_ended: {later:?}"
+            "unexpected message after rematch_available: {later:?}"
         );
     }
 
+    // G1
     #[tokio::test]
     async fn after_a_match_ends_the_client_can_join_again() {
         let url = serve().await;
         let (mut a, mut b) = paired_pair(&url).await;
 
         resign(&mut a).await;
-        next_of(&mut b, "match_ended").await;
-        send(&mut b, json!({"type": "join", "name": "bob"})).await;
-        next_of(&mut b, "welcome").await;
+        game_over(&mut a).await;
+        game_over(&mut b).await;
+        play_again(&mut b, "bob").await;
+        next_of(&mut a, "rematch_closed").await;
     }
 
     #[tokio::test]
@@ -414,11 +431,10 @@ mod tests {
         let url = serve().await;
         let (mut a, mut b) = paired_pair(&url).await;
         resign(&mut a).await;
-        let old = next_of(&mut b, "match_ended").await;
+        let old = game_over(&mut b).await;
         assert_eq!(old["result"]["reason"], "resignation");
 
-        send(&mut b, json!({"type": "join", "name": "bob"})).await;
-        next_of(&mut b, "welcome").await;
+        play_again(&mut b, "bob").await;
         let mut c = connect(&url).await;
         send(&mut c, json!({"type": "join", "name": "carol"})).await;
         next_of(&mut c, "welcome").await;
@@ -427,6 +443,11 @@ mod tests {
         let started_c = next_of(&mut c, "match_started").await;
         assert_eq!(started_b["match_id"], started_c["match_id"]);
         assert_eq!(started_b["opponent_name"], "carol");
+        // The old opponent is not paired, only told rematch closed.
+        game_over(&mut a).await;
+        next_of(&mut a, "rematch_closed").await;
+        let later = timeout(Duration::from_millis(300), a.next()).await;
+        assert!(later.is_err(), "unexpected message: {later:?}");
     }
 
     #[tokio::test]
@@ -501,16 +522,9 @@ mod tests {
         let url = serve().await;
         let (mut a, mut b) = paired_pair(&url).await;
         send(&mut a, json!({"type": "resign"})).await;
-        assert_eq!(
-            next_of(&mut a, "match_ended").await["result"]["reason"],
-            "resignation"
-        );
-        assert_eq!(
-            next_of(&mut b, "match_ended").await["result"]["reason"],
-            "resignation"
-        );
-        send(&mut a, json!({"type": "join", "name": "alice"})).await;
-        next_of(&mut a, "welcome").await;
+        assert_eq!(game_over(&mut a).await["result"]["reason"], "resignation");
+        assert_eq!(game_over(&mut b).await["result"]["reason"], "resignation");
+        play_again(&mut a, "alice").await;
     }
 
     /// Paired clients as (white, black) with their rejoin tokens, after
@@ -617,6 +631,207 @@ mod tests {
             later.is_err(),
             "unexpected message after replacement: {later:?}"
         );
+    }
+
+    // ---- rematch (plan rematch G1-G6) ---------------------------------------
+
+    /// (white, black) with tokens after white resigned: both on the game
+    /// over screen with rematch available.
+    async fn finished_sides(url: &str) -> ((Client, String), (Client, String)) {
+        let ((mut white, tw), (mut black, tb)) = sides(url).await;
+        resign(&mut white).await;
+        game_over(&mut white).await;
+        game_over(&mut black).await;
+        ((white, tw), (black, tb))
+    }
+
+    /// White offers, black accepts: each one's new `match_started`.
+    async fn rematch(white: &mut Client, black: &mut Client) -> (Value, Value) {
+        send(white, json!({"type": "offer_rematch"})).await;
+        assert_eq!(next_of(white, "rematch_offered").await["by"], "white");
+        assert_eq!(next_of(black, "rematch_offered").await["by"], "white");
+        send(black, json!({"type": "accept_rematch"})).await;
+        (
+            next_of(white, "match_started").await,
+            next_of(black, "match_started").await,
+        )
+    }
+
+    // G1
+    #[tokio::test]
+    async fn play_again_queues_with_someone_new_not_the_old_opponent() {
+        let url = serve().await;
+        let ((mut white, _), (mut black, _)) = finished_sides(&url).await;
+        play_again(&mut white, "alice").await;
+        next_of(&mut black, "rematch_closed").await;
+        let mut carol = connect(&url).await;
+        send(&mut carol, json!({"type": "join", "name": "carol"})).await;
+        next_of(&mut carol, "welcome").await;
+        let started = next_of(&mut white, "match_started").await;
+        assert_eq!(started["opponent_name"], "carol");
+    }
+
+    // G2
+    #[tokio::test]
+    async fn main_menu_closes_rematch_and_leaves_the_sender_idle() {
+        let url = serve().await;
+        let ((mut white, _), (mut black, _)) = finished_sides(&url).await;
+        send(&mut white, json!({"type": "leave_rematch"})).await;
+        next_of(&mut black, "rematch_closed").await;
+        next_of(&mut white, "rematch_closed").await;
+        // Not queued: a newcomer waits alone.
+        let mut carol = connect(&url).await;
+        send(&mut carol, json!({"type": "join", "name": "carol"})).await;
+        next_of(&mut carol, "welcome").await;
+        let later = timeout(Duration::from_millis(300), carol.next()).await;
+        assert!(later.is_err(), "carol should still be waiting: {later:?}");
+        // Idle, so a later join works and pairs.
+        send(&mut white, json!({"type": "join", "name": "alice"})).await;
+        next_of(&mut white, "welcome").await;
+        assert_eq!(
+            next_of(&mut white, "match_started").await["opponent_name"],
+            "carol"
+        );
+    }
+
+    // G3
+    #[tokio::test]
+    async fn an_accepted_rematch_swaps_sides_with_a_new_match_and_tokens() {
+        let url = serve().await;
+        let ((mut white, tw), (mut black, tb)) = finished_sides(&url).await;
+        let (sw, sb) = rematch(&mut white, &mut black).await;
+        assert_eq!(sw["side"], "black");
+        assert_eq!(sb["side"], "white");
+        assert_eq!(sw["match_id"], sb["match_id"]);
+        assert_eq!(sw["time_control"], "10+0");
+        assert_ne!(sw["rejoin_token"], tw.as_str());
+        assert_ne!(sb["rejoin_token"], tb.as_str());
+        // The fresh match plays and ends as usual.
+        resign(&mut white).await;
+        let ended = game_over(&mut black).await;
+        assert_eq!(ended["result"]["winner"], "white");
+        assert_eq!(ended["result"]["reason"], "resignation");
+    }
+
+    // G5
+    #[tokio::test]
+    async fn a_rematch_token_rejoins_its_new_match() {
+        let url = serve().await;
+        let ((mut white, _), (mut black, _)) = finished_sides(&url).await;
+        let (sw, _) = rematch(&mut white, &mut black).await;
+        drop(white);
+        let away = next_of(&mut black, "match_state").await;
+        let away = if away["opponent_away_ms"].is_null() {
+            next_of(&mut black, "match_state").await
+        } else {
+            away
+        };
+        assert!(away["opponent_away_ms"].as_u64().unwrap() > 0);
+        let mut again = connect(&url).await;
+        let token = sw["rejoin_token"].as_str().unwrap();
+        send(&mut again, json!({"type": "rejoin", "token": token})).await;
+        let started = next_of(&mut again, "match_started").await;
+        assert_eq!(started["match_id"], sw["match_id"]);
+        assert_eq!(started["side"], "black");
+    }
+
+    // G5
+    #[tokio::test]
+    async fn an_old_token_cannot_rejoin_the_finished_match() {
+        let url = serve().await;
+        let ((_white, tw), (_black, _)) = finished_sides(&url).await;
+        let mut again = connect(&url).await;
+        send(&mut again, json!({"type": "rejoin", "token": tw})).await;
+        next_of(&mut again, "rejoin_rejected").await;
+    }
+
+    // G5
+    #[tokio::test]
+    async fn a_game_over_disconnect_closes_rematch_for_the_other() {
+        let url = serve().await;
+        let ((white, _), (mut black, _)) = finished_sides(&url).await;
+        drop(white);
+        next_of(&mut black, "rematch_closed").await;
+    }
+
+    // G4: Play again racing the opponent's accept has two outcomes only.
+    #[tokio::test]
+    async fn play_again_racing_an_accept_either_queues_or_rematches() {
+        let url = serve().await;
+        let ((mut white, _), (mut black, _)) = finished_sides(&url).await;
+        send(&mut white, json!({"type": "offer_rematch"})).await;
+        next_of(&mut white, "rematch_offered").await;
+        next_of(&mut black, "rematch_offered").await;
+        send(&mut black, json!({"type": "accept_rematch"})).await;
+        send(&mut white, json!({"type": "join", "name": "alice"})).await;
+        let first = timeout(Duration::from_secs(2), async {
+            loop {
+                let Some(Ok(Message::Text(text))) = white.next().await else {
+                    continue;
+                };
+                let v: Value = serde_json::from_str(text.as_str()).unwrap();
+                if v["type"] != "match_state" {
+                    return v;
+                }
+            }
+        })
+        .await
+        .expect("an outcome");
+        match first["type"].as_str().unwrap() {
+            // (a) closed first: queued, pairs with someone new.
+            "rematch_closed" => {
+                next_of(&mut white, "welcome").await;
+                next_of(&mut black, "rematch_closed").await;
+                let mut carol = connect(&url).await;
+                send(&mut carol, json!({"type": "join", "name": "carol"})).await;
+                next_of(&mut carol, "welcome").await;
+                assert_eq!(
+                    next_of(&mut white, "match_started").await["opponent_name"],
+                    "carol"
+                );
+            }
+            // (b) the rematch won: no welcome, no queue seat.
+            "match_started" => {
+                assert_eq!(first["side"], "black");
+                next_of(&mut black, "match_started").await;
+                let mut carol = connect(&url).await;
+                send(&mut carol, json!({"type": "join", "name": "carol"})).await;
+                next_of(&mut carol, "welcome").await;
+                let later = timeout(Duration::from_millis(300), carol.next()).await;
+                assert!(later.is_err(), "carol should still be waiting: {later:?}");
+            }
+            other => panic!("unexpected outcome {other}"),
+        }
+    }
+
+    // G6: accepting and dropping at once never strands the new seat.
+    #[tokio::test]
+    async fn accepting_then_disconnecting_leaves_the_fresh_match() {
+        let url = serve().await;
+        let ((mut white, _), (mut black, _)) = finished_sides(&url).await;
+        send(&mut white, json!({"type": "offer_rematch"})).await;
+        next_of(&mut white, "rematch_offered").await;
+        next_of(&mut black, "rematch_offered").await;
+        send(&mut black, json!({"type": "accept_rematch"})).await;
+        drop(black);
+        next_of(&mut white, "match_started").await;
+        // Either black's new seat is away, or it never took it and forfeits.
+        let outcome = timeout(Duration::from_secs(2), async {
+            loop {
+                let Some(Ok(Message::Text(text))) = white.next().await else {
+                    continue;
+                };
+                let v: Value = serde_json::from_str(text.as_str()).unwrap();
+                if v["type"] == "match_ended" || v["opponent_away_ms"].as_u64().is_some() {
+                    return v;
+                }
+            }
+        })
+        .await
+        .expect("black's seat should be away or gone");
+        if outcome["type"] == "match_ended" {
+            assert_eq!(outcome["result"]["reason"], "opponent_left");
+        }
     }
 
     // ---- binary hot path (plan binary-wire S1-S4) ---------------------------

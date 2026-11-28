@@ -3,9 +3,13 @@
 //! back to the client.
 //!
 //! States: Idle (not queued) → Queued (after `Join`) or Rejoining (after
-//! `Rejoin`, ADR-0006) → InMatch (after `Assigned`). Each `Join` / `Rejoin`
-//! gets a fresh event channel, so nothing from an earlier match can reach a
-//! later one.
+//! `Rejoin`, ADR-0006) → InMatch (after `Assigned`) → GameOver (after
+//! `MatchEnded`, while the finished pairing may still rematch) →
+//! LeavingGameOver (after Main menu or Play again, until the pairing has
+//! closed) → Idle; a rematch's `Assigned` in either post-match state goes
+//! back to InMatch on the same event channel (plan rematch D9). Each `Join` /
+//! `Rejoin` gets a fresh event channel, so nothing from an earlier match can
+//! reach a later one.
 
 use std::sync::Arc;
 
@@ -28,6 +32,15 @@ use crate::{
 /// Snapshots are dropped when full.
 const EVENT_BUFFER: usize = ticks(2133) as usize;
 
+/// A finished match the session still listens to: its pairing may rematch.
+struct PostMatch {
+    events: mpsc::Receiver<SessionEvent>,
+    /// The finished match's task, now its rematch coordinator.
+    handle: MatchHandle,
+    /// `RematchAvailable` reached the client (and no close yet).
+    available: bool,
+}
+
 enum State {
     Idle,
     Queued {
@@ -42,6 +55,15 @@ enum State {
         handle: MatchHandle,
         side: Color,
     },
+    /// On the **Game over screen** (plan rematch D9).
+    GameOver(PostMatch),
+    /// Left the game over screen; waiting for the pairing to close, then
+    /// `pending` (a Play-again `Join`, or a `Rejoin`) runs. A rematch's
+    /// `Assigned` arriving first wins and drops `pending` (D9).
+    LeavingGameOver {
+        post: PostMatch,
+        pending: Option<ClientMessage>,
+    },
 }
 
 impl State {
@@ -51,7 +73,12 @@ impl State {
             State::Idle => std::future::pending().await,
             State::Queued { events }
             | State::Rejoining { events }
-            | State::InMatch { events, .. } => events.recv().await,
+            | State::InMatch { events, .. }
+            | State::GameOver(PostMatch { events, .. })
+            | State::LeavingGameOver {
+                post: PostMatch { events, .. },
+                ..
+            } => events.recv().await,
         }
     }
 }
@@ -102,160 +129,361 @@ fn client_message(text_or_binary: Message) -> Result<Option<ClientMessage>, Stri
 }
 
 pub async fn run(socket: WebSocket, state: Arc<AppState>) {
-    let session_id = uuid::Uuid::new_v4().to_string();
-    let (mut sink, mut stream) = socket.split();
-    let mut session = State::Idle;
-
+    let (sink, mut stream) = socket.split();
+    let mut session = Session {
+        id: uuid::Uuid::new_v4().to_string(),
+        app: state,
+        sink,
+        state: State::Idle,
+    };
     loop {
-        tokio::select! {
+        let alive = tokio::select! {
             frame = stream.next() => {
                 let frame = match frame {
                     Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
                     Some(Ok(f)) => f,
                 };
-                let msg = match client_message(frame) {
-                    Ok(Some(m)) => m,
-                    Ok(None) => continue,
-                    Err(message) => {
-                        let err = ServerMessage::Error { message };
-                        if !send(&mut sink, &err).await { break; }
-                        continue;
-                    }
-                };
-                let reply = match (msg, &session) {
-                    (ClientMessage::Join { name, token, time_control }, State::Idle) => {
-                        match identify(&state, &name, token.as_deref()).await {
-                            None => Some(ServerMessage::AuthFailed),
-                            Some((who, account)) => {
-                                let welcome = ServerMessage::Welcome {
-                                    session_id: session_id.clone(),
-                                    tick_rate: TICK_RATE_HZ,
-                                    account,
-                                };
-                                if !send(&mut sink, &welcome).await { break; }
-                                let (tx, events) = mpsc::channel(EVENT_BUFFER);
-                                session = State::Queued { events };
-                                state.matchmaker.join(session_id.clone(), who, time_control, tx);
-                                None
-                            }
-                        }
-                    }
-                    (ClientMessage::Rejoin { token }, State::Idle) => {
-                        let (tx, events) = mpsc::channel(EVENT_BUFFER);
-                        let cmd = MatchCommand::Rejoin {
-                            token: token.clone(),
-                            session_id: session_id.clone(),
-                            tx,
-                        };
-                        let sent = match state.matchmaker.rejoin_handle(&token) {
-                            Some(handle) => handle.send(cmd).await.is_ok(),
-                            None => false,
-                        };
-                        if sent {
-                            session = State::Rejoining { events };
-                            None
-                        } else {
-                            Some(ServerMessage::RejoinRejected)
-                        }
-                    }
-                    (ClientMessage::LeaveQueue, State::Queued { .. }) => {
-                        // Only stand down when the seat was really removed:
-                        // a paired seat (leave -> false) gets its `Assigned`
-                        // next, and dropping it would ghost the match (D1).
-                        if state.matchmaker.leave(&session_id) {
-                            session = State::Idle;
-                        }
-                        None
-                    }
-                    (ClientMessage::LeaveQueue, _) => Some(ServerMessage::Error {
-                        message: "not queued".into(),
-                    }),
-                    (ClientMessage::Join { .. } | ClientMessage::Rejoin { .. }, _) => {
-                        Some(ServerMessage::Error {
-                            message: "already joined".into(),
-                        })
-                    }
-                    (ClientMessage::Ping { t }, _) => Some(ServerMessage::Pong { t }),
-                    // Everything else is for the match; ignored outside one (D15).
-                    (msg, State::InMatch { handle, side, .. }) => {
-                        let side = *side;
-                        let gone = match to_command(msg, &session_id) {
-                            Some(cmd) => handle.send(cmd).await.is_err(),
-                            None => false,
-                        };
-                        if gone {
-                            // Match is gone without having told us (D29).
-                            session = State::Idle;
-                            Some(match_vanished(side))
-                        } else {
-                            None
-                        }
-                    }
-                    (_, _) => None,
-                };
-                if let Some(reply) = reply {
-                    if !send(&mut sink, &reply).await { break; }
+                match client_message(frame) {
+                    Ok(Some(msg)) => session.on_message(msg).await,
+                    Ok(None) => true,
+                    Err(message) => session.send(&ServerMessage::Error { message }).await,
                 }
             }
-            event = session.next_event() => match event {
-                Some(SessionEvent::Assigned(handle, side)) => {
-                    if let State::Queued { events } | State::Rejoining { events } =
-                        std::mem::replace(&mut session, State::Idle)
-                    {
-                        session = State::InMatch { events, handle, side };
-                    }
-                }
-                Some(SessionEvent::Replaced) => {
-                    // Our seat was rejoined elsewhere (D20).
-                    session = State::Idle;
-                    let err = ServerMessage::Error { message: "rejoined elsewhere".into() };
-                    if !send(&mut sink, &err).await { break; }
-                }
-                Some(SessionEvent::ToClient(msg)) => {
-                    let ended = matches!(
-                        msg,
-                        ServerMessage::MatchEnded { .. } | ServerMessage::RejoinRejected
-                    );
-                    if !send(&mut sink, &msg).await { break; }
-                    if ended {
-                        // Drop the receiver: nothing from this match after MatchEnded.
-                        session = State::Idle;
-                    }
-                }
-                None => {
-                    // All senders dropped without a MatchEnded reaching us.
-                    let reply = match std::mem::replace(&mut session, State::Idle) {
-                        // The match still runs: our seat went to another
-                        // session and its `Replaced` was lost (D27).
-                        State::InMatch { handle, .. } if !handle.is_closed() => {
-                            Some(ServerMessage::Error { message: "rejoined elsewhere".into() })
-                        }
-                        State::InMatch { side, .. } => Some(match_vanished(side)),
-                        State::Rejoining { .. } => Some(ServerMessage::RejoinRejected),
-                        State::Queued { .. } | State::Idle => None,
+            event = session.state.next_event() => session.on_event(event).await,
+        };
+        if !alive {
+            break;
+        }
+    }
+    session.close().await;
+}
+
+/// One socket's session: its id, where it writes and where it stands.
+struct Session {
+    id: String,
+    app: Arc<AppState>,
+    sink: Sink,
+    state: State,
+}
+
+impl Session {
+    async fn send(&mut self, msg: &ServerMessage) -> bool {
+        send(&mut self.sink, msg).await
+    }
+
+    /// A `Join` or `Rejoin` from Idle. `false` if the socket is gone.
+    async fn begin(&mut self, msg: ClientMessage) -> bool {
+        match msg {
+            ClientMessage::Join {
+                name,
+                token,
+                time_control,
+            } => match identify(&self.app, &name, token.as_deref()).await {
+                None => self.send(&ServerMessage::AuthFailed).await,
+                Some((who, account)) => {
+                    let welcome = ServerMessage::Welcome {
+                        session_id: self.id.clone(),
+                        tick_rate: TICK_RATE_HZ,
+                        account,
                     };
-                    if let Some(reply) = reply {
-                        if !send(&mut sink, &reply).await { break; }
+                    if !self.send(&welcome).await {
+                        return false;
                     }
+                    let (tx, events) = mpsc::channel(EVENT_BUFFER);
+                    self.state = State::Queued { events };
+                    self.app
+                        .matchmaker
+                        .join(self.id.clone(), who, time_control, tx);
+                    true
                 }
             },
+            ClientMessage::Rejoin { token } => {
+                let (tx, events) = mpsc::channel(EVENT_BUFFER);
+                let cmd = MatchCommand::Rejoin {
+                    token: token.clone(),
+                    session_id: self.id.clone(),
+                    tx,
+                };
+                let sent = match self.app.matchmaker.rejoin_handle(&token) {
+                    Some(handle) => handle.send(cmd).await.is_ok(),
+                    None => false,
+                };
+                if sent {
+                    self.state = State::Rejoining { events };
+                    true
+                } else {
+                    self.send(&ServerMessage::RejoinRejected).await
+                }
+            }
+            _ => true,
         }
     }
 
-    match session {
-        State::Queued { .. } => {
-            state.matchmaker.leave(&session_id);
+    /// Leave the game over screen (D8): tell the pairing, if it may still
+    /// rematch, and wait for it to close before `pending` runs. A failed
+    /// send is not a close (D9): the events tell.
+    async fn leave_game_over(&mut self, post: PostMatch, pending: Option<ClientMessage>) -> bool {
+        if !post.available {
+            // Nothing to withdraw: as before rematch existed.
+            drop(post.events);
+            self.state = State::Idle;
+            return match pending {
+                Some(msg) => self.begin(msg).await,
+                None => true,
+            };
         }
-        State::InMatch { handle, .. } => {
-            let _ = handle
-                .send(MatchCommand::Leave {
-                    session_id: session_id.clone(),
-                })
-                .await;
-        }
-        State::Idle | State::Rejoining { .. } => {}
+        let leave = MatchCommand::LeaveRematch {
+            session_id: self.id.clone(),
+        };
+        let _ = post.handle.send(leave).await;
+        self.state = State::LeavingGameOver { post, pending };
+        true
     }
-    tracing::debug!(%session_id, "session closed");
+
+    /// A message from the client. `false` if the socket is gone.
+    async fn on_message(&mut self, msg: ClientMessage) -> bool {
+        let reply = match (msg, &mut self.state) {
+            (msg @ (ClientMessage::Join { .. } | ClientMessage::Rejoin { .. }), State::Idle) => {
+                return self.begin(msg).await;
+            }
+            // Play again (D8): leave rematch, then queue.
+            (
+                msg @ (ClientMessage::Join { .. } | ClientMessage::Rejoin { .. }),
+                State::GameOver(_),
+            ) => {
+                let State::GameOver(post) = std::mem::replace(&mut self.state, State::Idle) else {
+                    unreachable!("matched just above");
+                };
+                return self.leave_game_over(post, Some(msg)).await;
+            }
+            // Main menu, then a join from the menu before the close.
+            (
+                msg @ (ClientMessage::Join { .. } | ClientMessage::Rejoin { .. }),
+                State::LeavingGameOver { pending, .. },
+            ) if pending.is_none() => {
+                *pending = Some(msg);
+                None
+            }
+            (ClientMessage::LeaveRematch, State::GameOver(_)) => {
+                let State::GameOver(post) = std::mem::replace(&mut self.state, State::Idle) else {
+                    unreachable!("matched just above");
+                };
+                return self.leave_game_over(post, None).await;
+            }
+            (
+                msg @ (ClientMessage::OfferRematch
+                | ClientMessage::AcceptRematch
+                | ClientMessage::DeclineRematch),
+                State::GameOver(post),
+            ) => {
+                if let Some(cmd) = to_command(msg, &self.id) {
+                    // A pairing that is gone says so through its events (D9).
+                    let _ = post.handle.send(cmd).await;
+                }
+                None
+            }
+            (ClientMessage::LeaveQueue, State::Queued { .. }) => {
+                // Only stand down when the seat was really removed:
+                // a paired seat (leave -> false) gets its `Assigned`
+                // next, and dropping it would ghost the match (D1).
+                if self.app.matchmaker.leave(&self.id) {
+                    self.state = State::Idle;
+                }
+                None
+            }
+            (ClientMessage::LeaveQueue, _) => Some(ServerMessage::Error {
+                message: "not queued".into(),
+            }),
+            (ClientMessage::Join { .. } | ClientMessage::Rejoin { .. }, _) => {
+                Some(ServerMessage::Error {
+                    message: "already joined".into(),
+                })
+            }
+            (ClientMessage::Ping { t }, _) => Some(ServerMessage::Pong { t }),
+            // Everything else is for the match; ignored outside one (D15).
+            (msg, State::InMatch { handle, side, .. }) => {
+                let side = *side;
+                let gone = match to_command(msg, &self.id) {
+                    Some(cmd) => handle.send(cmd).await.is_err(),
+                    None => false,
+                };
+                if gone {
+                    // Match is gone without having told us (D29).
+                    self.state = State::Idle;
+                    Some(match_vanished(side))
+                } else {
+                    None
+                }
+            }
+            (_, _) => None,
+        };
+        match reply {
+            Some(reply) => self.send(&reply).await,
+            None => true,
+        }
+    }
+
+    /// An event from the match or matchmaker (`None`: every sender is gone).
+    /// `false` if the socket is gone.
+    async fn on_event(&mut self, event: Option<SessionEvent>) -> bool {
+        match event {
+            Some(SessionEvent::Assigned(handle, side)) => {
+                self.state = match std::mem::replace(&mut self.state, State::Idle) {
+                    State::Queued { events } | State::Rejoining { events } => State::InMatch {
+                        events,
+                        handle,
+                        side,
+                    },
+                    // The rematch started: it wins over leaving (D9).
+                    State::GameOver(post) | State::LeavingGameOver { post, .. } => State::InMatch {
+                        events: post.events,
+                        handle,
+                        side,
+                    },
+                    other => other,
+                };
+                true
+            }
+            Some(SessionEvent::Replaced) => {
+                // Our seat was rejoined elsewhere (D20).
+                self.state = State::Idle;
+                let err = ServerMessage::Error {
+                    message: "rejoined elsewhere".into(),
+                };
+                self.send(&err).await
+            }
+            Some(SessionEvent::ToClient(msg)) => self.forward(msg).await,
+            None => self.exhausted().await,
+        }
+    }
+
+    /// A match message to the client, and what it changes here.
+    async fn forward(&mut self, msg: ServerMessage) -> bool {
+        if let (ServerMessage::MatchStarted { rejoin_token, .. }, State::InMatch { handle, .. }) =
+            (&msg, &self.state)
+        {
+            // Every start, rematches too, so its token can rejoin (D13).
+            self.app
+                .matchmaker
+                .register_rejoin(rejoin_token.clone(), handle);
+        }
+        if !self.send(&msg).await {
+            return false;
+        }
+        match msg {
+            ServerMessage::MatchEnded { .. } => {
+                // Keep listening: the finished pairing may offer a rematch.
+                self.state = match std::mem::replace(&mut self.state, State::Idle) {
+                    State::InMatch { events, handle, .. } => State::GameOver(PostMatch {
+                        events,
+                        handle,
+                        available: false,
+                    }),
+                    _ => State::Idle,
+                };
+                true
+            }
+            ServerMessage::RejoinRejected => {
+                self.state = State::Idle;
+                true
+            }
+            ServerMessage::RematchAvailable => {
+                if let State::GameOver(post) | State::LeavingGameOver { post, .. } = &mut self.state
+                {
+                    post.available = true;
+                }
+                true
+            }
+            ServerMessage::RematchClosed => self.pairing_closed().await,
+            _ => true,
+        }
+    }
+
+    /// The finished pairing closed: back to Idle, then a pending join runs.
+    async fn pairing_closed(&mut self) -> bool {
+        match std::mem::replace(&mut self.state, State::Idle) {
+            State::LeavingGameOver {
+                pending: Some(msg), ..
+            } => self.begin(msg).await,
+            State::GameOver(_) | State::LeavingGameOver { .. } => true,
+            other => {
+                self.state = other;
+                true
+            }
+        }
+    }
+
+    /// Every sender of our events is gone without a last word.
+    async fn exhausted(&mut self) -> bool {
+        let reply = match std::mem::replace(&mut self.state, State::Idle) {
+            // The match still runs: our seat went to another
+            // session and its `Replaced` was lost (D27).
+            State::InMatch { handle, .. } if !handle.is_closed() => Some(ServerMessage::Error {
+                message: "rejoined elsewhere".into(),
+            }),
+            State::InMatch { side, .. } => Some(match_vanished(side)),
+            State::Rejoining { .. } => Some(ServerMessage::RejoinRejected),
+            // The pairing closed without its `RematchClosed` reaching us:
+            // say it locally, so no stale control survives (D9).
+            state @ (State::GameOver(_) | State::LeavingGameOver { .. }) => {
+                let (post, pending) = match state {
+                    State::GameOver(post) => (post, None),
+                    State::LeavingGameOver { post, pending } => (post, pending),
+                    _ => unreachable!("matched just above"),
+                };
+                if post.available && !self.send(&ServerMessage::RematchClosed).await {
+                    return false;
+                }
+                return match pending {
+                    Some(msg) => self.begin(msg).await,
+                    None => true,
+                };
+            }
+            State::Queued { .. } | State::Idle => None,
+        };
+        match reply {
+            Some(reply) => self.send(&reply).await,
+            None => true,
+        }
+    }
+
+    /// The socket closed: give up whatever the session held.
+    async fn close(self) {
+        match self.state {
+            State::Queued { .. } => {
+                self.app.matchmaker.leave(&self.id);
+            }
+            State::InMatch { handle, .. } => {
+                let _ = handle
+                    .send(MatchCommand::Leave {
+                        session_id: self.id.clone(),
+                    })
+                    .await;
+            }
+            // Drain what is already queued first (D9): a rematch accepted
+            // just before the close has queued its `Assigned`, and that new
+            // seat is left properly instead of stranded.
+            State::GameOver(mut post) | State::LeavingGameOver { mut post, .. } => {
+                let mut newest = None;
+                while let Ok(event) = post.events.try_recv() {
+                    if let SessionEvent::Assigned(handle, _) = event {
+                        newest = Some(handle);
+                    }
+                }
+                let session_id = self.id.clone();
+                let _ = match newest {
+                    Some(handle) => handle.send(MatchCommand::Leave { session_id }).await,
+                    None => {
+                        post.handle
+                            .send(MatchCommand::LeaveRematch { session_id })
+                            .await
+                    }
+                };
+            }
+            State::Idle | State::Rejoining { .. } => {}
+        }
+        tracing::debug!(session_id = %self.id, "session closed");
+    }
 }
 
 /// A join's identity plus the account summary its `Welcome` carries.
@@ -297,14 +525,14 @@ fn to_command(msg: ClientMessage, session_id: &str) -> Option<MatchCommand> {
         ClientMessage::OfferDraw => Some(MatchCommand::OfferDraw { session_id }),
         ClientMessage::AcceptDraw => Some(MatchCommand::AcceptDraw { session_id }),
         ClientMessage::DeclineDraw => Some(MatchCommand::DeclineDraw { session_id }),
+        ClientMessage::OfferRematch => Some(MatchCommand::OfferRematch { session_id }),
+        ClientMessage::AcceptRematch => Some(MatchCommand::AcceptRematch { session_id }),
+        ClientMessage::DeclineRematch => Some(MatchCommand::DeclineRematch { session_id }),
+        ClientMessage::LeaveRematch => Some(MatchCommand::LeaveRematch { session_id }),
         ClientMessage::Join { .. }
         | ClientMessage::Ping { .. }
         | ClientMessage::Rejoin { .. }
-        | ClientMessage::LeaveQueue
-        | ClientMessage::OfferRematch
-        | ClientMessage::AcceptRematch
-        | ClientMessage::DeclineRematch
-        | ClientMessage::LeaveRematch => None,
+        | ClientMessage::LeaveQueue => None,
     }
 }
 
