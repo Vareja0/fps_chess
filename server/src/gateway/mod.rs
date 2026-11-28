@@ -690,6 +690,49 @@ mod tests {
         );
     }
 
+    // ---- private match (plan private-match G1-G8) ---------------------------
+
+    /// `name` hosts an invite for `tc` on a new socket: the socket and its code.
+    async fn host_invite(url: &str, name: &str, tc: &str) -> (Client, String) {
+        let mut ws = connect(url).await;
+        send(
+            &mut ws,
+            json!({"type": "create_invite", "name": name, "time_control": tc}),
+        )
+        .await;
+        next_of(&mut ws, "welcome").await;
+        let code = next_of(&mut ws, "invite_created").await["code"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        (ws, code)
+    }
+
+    // G1
+    #[tokio::test]
+    async fn a_friend_joins_the_hosts_private_match_by_its_code() {
+        let url = serve().await;
+        let (mut host, code) = host_invite(&url, "alice", "3+2").await;
+        let mut friend = connect(&url).await;
+        send(
+            &mut friend,
+            json!({"type": "join_invite", "name": "bob", "code": code}),
+        )
+        .await;
+        next_of(&mut friend, "welcome").await;
+        let a = next_of(&mut host, "match_started").await;
+        let b = next_of(&mut friend, "match_started").await;
+        assert_eq!(
+            (a["time_control"].as_str(), b["time_control"].as_str()),
+            (Some("3+2"), Some("3+2"))
+        );
+        assert_ne!(a["side"], b["side"]);
+        assert_eq!(
+            (a["opponent_name"].as_str(), b["opponent_name"].as_str()),
+            (Some("bob"), Some("alice"))
+        );
+    }
+
     // ---- rematch (plan rematch G1-G6) ---------------------------------------
 
     /// (white, black) with tokens after white resigned: both on the game

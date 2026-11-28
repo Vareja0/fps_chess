@@ -1,14 +1,19 @@
 //! Matchmaking: one first-come-first-served queue per **Time control** that
 //! pairs players two at a time into their own match (plan time-controls D7).
-//! In memory, one server process.
+//! In memory, one server process. Also holds the open **Invite**s of
+//! **Private match**es (plan private-match D10).
 
 use std::{
     collections::{HashMap, VecDeque},
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
+    time::Duration,
 };
 
-use shared::time_control::TimeControl;
-use tokio::sync::mpsc;
+use shared::{protocol::ServerMessage, time_control::TimeControl};
+use tokio::{sync::mpsc, task::JoinHandle};
 
 use crate::{
     game::{Match, MatchHandle, Seat, SessionEvent, WeakMatchHandle},
@@ -17,6 +22,34 @@ use crate::{
 };
 
 type Coin = Box<dyn Fn() -> bool + Send + Sync>;
+
+/// How long an **Invite** stays open unused (plan private-match D4).
+pub const INVITE_TTL: Duration = Duration::from_secs(10 * 60);
+
+/// The **Invite code** alphabet: no 0, O, 1, I or L (D3).
+const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const CODE_LEN: usize = 8;
+
+/// Why `join_invite` refused (D6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InviteRefused {
+    /// Unknown, expired, used or cancelled code, or a host who is gone.
+    Unavailable,
+    /// The host's own account.
+    OwnInvite,
+}
+
+/// An open invite: the host's seat, waiting.
+struct Invite {
+    /// Tells this invite from a later one under the same code (M10).
+    id: u64,
+    seat: Seat,
+    tc: TimeControl,
+    /// The expiry task; aborted when the invite goes any other way.
+    expiry: JoinHandle<()>,
+}
+
+type Invites = Arc<Mutex<HashMap<String, Invite>>>;
 
 pub struct Matchmaker {
     /// One queue per time control; strict, never mixed (D7).
@@ -28,6 +61,10 @@ pub struct Matchmaker {
     coin: Coin,
     /// Handed to each match so it can record progress (plan accounts D13).
     storage: Storage,
+    /// Open invites by code. Never held together with `queues`.
+    invites: Invites,
+    next_invite: AtomicU64,
+    invite_ttl: Duration,
 }
 
 impl Matchmaker {
@@ -43,6 +80,9 @@ impl Matchmaker {
             rejoin: Mutex::new(HashMap::new()),
             coin: Box::new(coin),
             storage,
+            invites: Arc::new(Mutex::new(HashMap::new())),
+            next_invite: AtomicU64::new(0),
+            invite_ttl: INVITE_TTL,
         }
     }
 
@@ -59,13 +99,7 @@ impl Matchmaker {
         let pair = {
             let mut queues = self.queues.lock().expect("matchmaker queue poisoned");
             let queue = queues.entry(tc).or_default();
-            queue.push_back(Seat {
-                session_id,
-                name: who.display_name,
-                tx,
-                rejoin_token: uuid::Uuid::new_v4().to_string(),
-                account: who.account,
-            });
+            queue.push_back(seat(session_id, who, tx));
             // Sessions whose socket died before they could `leave`.
             queue.retain(|seat| !seat.tx.is_closed());
             // The front seat pairs with the first seat of a different
@@ -86,25 +120,99 @@ impl Matchmaker {
             }
         };
         if let Some((first, second)) = pair {
-            let (white, black) = if (self.coin)() {
-                (first, second)
-            } else {
-                (second, first)
-            };
-            let match_id = uuid::Uuid::new_v4().to_string();
-            tracing::info!(%match_id, white = %white.name, black = %black.name, "match started");
-            let tokens = [white.rejoin_token.clone(), black.rejoin_token.clone()];
-            let handle = Match::new(match_id, white, black)
-                .timed(tc)
-                .recording_to(self.storage.db.clone())
-                .spawn()
-                .downgrade();
-            let mut rejoin = self.rejoin.lock().expect("rejoin registry poisoned");
-            rejoin.retain(|_, h| h.upgrade().is_some());
-            for token in tokens {
-                rejoin.insert(token, handle.clone());
-            }
+            self.start_pair(first, second, tc);
         }
+    }
+
+    /// Start a match for a pair under `tc`; `true` from the coin makes
+    /// `first` white. Queued and private matches alike (D1, D8).
+    fn start_pair(&self, first: Seat, second: Seat, tc: TimeControl) {
+        let (white, black) = if (self.coin)() {
+            (first, second)
+        } else {
+            (second, first)
+        };
+        let match_id = uuid::Uuid::new_v4().to_string();
+        tracing::info!(%match_id, white = %white.name, black = %black.name, "match started");
+        let tokens = [white.rejoin_token.clone(), black.rejoin_token.clone()];
+        let handle = Match::new(match_id, white, black)
+            .timed(tc)
+            .recording_to(self.storage.db.clone())
+            .spawn()
+            .downgrade();
+        let mut rejoin = self.rejoin.lock().expect("rejoin registry poisoned");
+        rejoin.retain(|_, h| h.upgrade().is_some());
+        for token in tokens {
+            rejoin.insert(token, handle.clone());
+        }
+    }
+
+    /// Open an **Invite** for `tc` hosted by this session; its code. It
+    /// closes when used, cancelled (`leave`) or after the TTL, when the host
+    /// is told `InviteExpired` (D4, D10). Must run inside tokio.
+    pub fn create_invite(
+        &self,
+        session_id: String,
+        who: Identity,
+        tc: TimeControl,
+        tx: mpsc::Sender<SessionEvent>,
+    ) -> String {
+        let id = self.next_invite.fetch_add(1, Ordering::Relaxed);
+        let mut invites = self.invites.lock().expect("invites poisoned");
+        let code = loop {
+            let code = new_code();
+            if !invites.contains_key(&code) {
+                break code;
+            }
+        };
+        let expiry = tokio::spawn(expire(
+            self.invites.clone(),
+            code.clone(),
+            id,
+            self.invite_ttl,
+        ));
+        invites.insert(
+            code.clone(),
+            Invite {
+                id,
+                seat: seat(session_id, who, tx),
+                tc,
+                expiry,
+            },
+        );
+        code
+    }
+
+    /// Use invite `code` (case-insensitive, trimmed): pair this session with
+    /// its host (D10). Checked in order: unknown, host gone, own account.
+    pub fn join_invite(
+        &self,
+        session_id: String,
+        who: Identity,
+        code: &str,
+        tx: mpsc::Sender<SessionEvent>,
+    ) -> Result<(), InviteRefused> {
+        let code = code.trim().to_uppercase();
+        let host = {
+            let mut invites = self.invites.lock().expect("invites poisoned");
+            let Some(invite) = invites.get(&code) else {
+                return Err(InviteRefused::Unavailable);
+            };
+            if invite.seat.tx.is_closed() {
+                let gone = invites.remove(&code).expect("just found");
+                gone.expiry.abort();
+                return Err(InviteRefused::Unavailable);
+            }
+            let host_account = invite.seat.account.as_ref().map(|a| a.id);
+            if host_account.is_some() && host_account == who.account.as_ref().map(|a| a.id) {
+                return Err(InviteRefused::OwnInvite);
+            }
+            let used = invites.remove(&code).expect("just found");
+            used.expiry.abort();
+            used
+        };
+        self.start_pair(host.seat, seat(session_id, who, tx), host.tc);
+        Ok(())
     }
 
     /// Route `token` to `handle` (plan rematch D13): every `MatchStarted`
@@ -126,15 +234,69 @@ impl Matchmaker {
         handle
     }
 
-    /// Take a session out of the queue. `true` if it was queued; `false` if
-    /// it was not (or was already paired off — pairing happens inside `join`).
+    /// Take a session out of the queue, or close the invite it hosts.
+    /// `true` if it was queued or hosting; `false` if it was not (or was
+    /// already paired off — pairing happens inside `join` / `join_invite`).
     pub fn leave(&self, session_id: &str) -> bool {
-        let mut queues = self.queues.lock().expect("matchmaker queue poisoned");
-        queues.values_mut().any(|queue| {
-            let before = queue.len();
-            queue.retain(|seat| seat.session_id != session_id);
-            queue.len() < before
-        })
+        let queued = {
+            let mut queues = self.queues.lock().expect("matchmaker queue poisoned");
+            queues.values_mut().any(|queue| {
+                let before = queue.len();
+                queue.retain(|seat| seat.session_id != session_id);
+                queue.len() < before
+            })
+        };
+        let mut invites = self.invites.lock().expect("invites poisoned");
+        let hosted = invites
+            .iter()
+            .find(|(_, invite)| invite.seat.session_id == session_id)
+            .map(|(code, _)| code.clone());
+        let cancelled = hosted.and_then(|code| invites.remove(&code));
+        if let Some(invite) = &cancelled {
+            invite.expiry.abort();
+        }
+        queued || cancelled.is_some()
+    }
+}
+
+/// A new seat for `who`, with a fresh rejoin token (ADR-0006).
+fn seat(session_id: String, who: Identity, tx: mpsc::Sender<SessionEvent>) -> Seat {
+    Seat {
+        session_id,
+        name: who.display_name,
+        tx,
+        rejoin_token: uuid::Uuid::new_v4().to_string(),
+        account: who.account,
+    }
+}
+
+/// A random **Invite code** (D3).
+fn new_code() -> String {
+    use rand::Rng;
+    let mut rng = rand::thread_rng();
+    (0..CODE_LEN)
+        .map(|_| char::from(CODE_ALPHABET[rng.gen_range(0..CODE_ALPHABET.len())]))
+        .collect()
+}
+
+/// The expiry task of invite `id`: after `ttl`, close it if it is still
+/// open and tell its host (D4).
+async fn expire(invites: Invites, code: String, id: u64, ttl: Duration) {
+    tokio::time::sleep(ttl).await;
+    let expired = {
+        let mut invites = invites.lock().expect("invites poisoned");
+        match invites.get(&code) {
+            Some(invite) if invite.id == id => invites.remove(&code),
+            _ => None,
+        }
+    };
+    if let Some(invite) = expired {
+        // An error means the host's session is gone already.
+        let _ = invite
+            .seat
+            .tx
+            .send(SessionEvent::ToClient(ServerMessage::InviteExpired))
+            .await;
     }
 }
 
@@ -272,6 +434,86 @@ mod tests {
             matches!(rx.try_recv(), Err(mpsc::error::TryRecvError::Empty)),
             "a session waiting in the queue must receive nothing"
         );
+    }
+
+    // ---- private match invites (plan private-match) -------------------------
+
+    /// `who` hosts an invite for `tc`; its code and the host's events.
+    fn host(
+        mm: &Matchmaker,
+        session_id: &str,
+        who: auth::Identity,
+        tc: TimeControl,
+    ) -> (String, mpsc::Receiver<SessionEvent>) {
+        let (tx, rx) = mpsc::channel(64);
+        (mm.create_invite(session_id.into(), who, tc, tx), rx)
+    }
+
+    /// `who` uses `code`; the answer and the friend's events.
+    fn use_invite(
+        mm: &Matchmaker,
+        session_id: &str,
+        who: auth::Identity,
+        code: &str,
+    ) -> (Result<(), InviteRefused>, mpsc::Receiver<SessionEvent>) {
+        let (tx, rx) = mpsc::channel(64);
+        (mm.join_invite(session_id.into(), who, code, tx), rx)
+    }
+
+    // M1
+    #[tokio::test]
+    async fn a_friend_with_the_code_is_paired_with_the_host() {
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
+        let (code, mut alice) = host(&mm, "h", auth::guest("alice"), tc("3+2"));
+        assert_eq!(code.len(), 8);
+        assert!(
+            code.bytes()
+                .all(|b| b"ABCDEFGHJKMNPQRSTUVWXYZ23456789".contains(&b)),
+            "{code}"
+        );
+        assert_still_waiting(&mut alice).await;
+        let (answer, mut bob) = use_invite(&mm, "f", auth::guest("bob"), &code);
+        assert_eq!(answer, Ok(()));
+        let (id_a, side_a, opp_a) = paired(&mut alice).await;
+        let (id_b, side_b, opp_b) = paired(&mut bob).await;
+        assert_eq!(id_a, id_b);
+        assert_eq!(
+            (side_a, side_b),
+            (Color::White, Color::Black),
+            "coin true: host is white"
+        );
+        assert_eq!((opp_a.as_str(), opp_b.as_str()), ("bob", "alice"));
+        let (_, mut alice2) = host(&mm, "h2", auth::guest("alice"), tc("3+2"));
+        let code2 = {
+            // A second invite gets its own code.
+            let (c, rx) = host(&mm, "h3", auth::guest("x"), tc("3+2"));
+            drop(rx);
+            c
+        };
+        assert_ne!(code2, code);
+        assert_still_waiting(&mut alice2).await;
+    }
+
+    // M1: the invite's time control is the match's.
+    #[tokio::test]
+    async fn the_private_match_has_the_invites_time_control() {
+        let mm = Matchmaker::with_coin(|| false, Storage::none());
+        let (code, mut alice) = host(&mm, "h", auth::guest("alice"), tc("3+2"));
+        let (_, mut bob) = use_invite(&mm, "f", auth::guest("bob"), &code);
+        assert_eq!(paired_control(&mut alice).await, tc("3+2"));
+        assert_eq!(paired_control(&mut bob).await, tc("3+2"));
+    }
+
+    // M2
+    #[tokio::test]
+    async fn invite_codes_ignore_case_and_spaces() {
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
+        let (code, mut alice) = host(&mm, "h", auth::guest("alice"), tc("5+0"));
+        let typed = format!("  {}  ", code.to_lowercase());
+        let (answer, mut bob) = use_invite(&mm, "f", auth::guest("bob"), &typed);
+        assert_eq!(answer, Ok(()));
+        paired(&mut alice).await;
+        paired(&mut bob).await;
     }
 
     #[tokio::test]

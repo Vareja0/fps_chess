@@ -17,14 +17,14 @@ use axum::extract::ws::{Message, WebSocket};
 use futures_util::{stream::SplitSink, SinkExt, StreamExt};
 use shared::{
     chess::{Color, GameResult, ResultReason},
-    protocol::{AccountSummary, ClientMessage, ServerMessage},
+    protocol::{AccountSummary, ClientMessage, InviteRejectReason, ServerMessage},
     ticks, wire, TICK_RATE_HZ,
 };
 use tokio::sync::mpsc;
 
 use crate::{
     game::{MatchCommand, MatchHandle, SessionEvent},
-    services::auth,
+    services::{auth, matchmaking::InviteRefused},
     AppState,
 };
 
@@ -171,7 +171,17 @@ impl Session {
         send(&mut self.sink, msg).await
     }
 
-    /// A `Join` or `Rejoin` from Idle. `false` if the socket is gone.
+    /// The `welcome` for this session.
+    fn welcome(&self, account: Option<AccountSummary>) -> ServerMessage {
+        ServerMessage::Welcome {
+            session_id: self.id.clone(),
+            tick_rate: TICK_RATE_HZ,
+            account,
+        }
+    }
+
+    /// A `Join`, `CreateInvite`, `JoinInvite` or `Rejoin` from Idle. `false`
+    /// if the socket is gone.
     async fn begin(&mut self, msg: ClientMessage) -> bool {
         match msg {
             ClientMessage::Join {
@@ -181,12 +191,7 @@ impl Session {
             } => match identify(&self.app, &name, token.as_deref()).await {
                 None => self.send(&ServerMessage::AuthFailed).await,
                 Some((who, account)) => {
-                    let welcome = ServerMessage::Welcome {
-                        session_id: self.id.clone(),
-                        tick_rate: TICK_RATE_HZ,
-                        account,
-                    };
-                    if !self.send(&welcome).await {
+                    if !self.send(&self.welcome(account)).await {
                         return false;
                     }
                     let (tx, events) = mpsc::channel(EVENT_BUFFER);
@@ -197,6 +202,53 @@ impl Session {
                     true
                 }
             },
+            ClientMessage::CreateInvite {
+                name,
+                token,
+                time_control,
+            } => match identify(&self.app, &name, token.as_deref()).await {
+                None => self.send(&ServerMessage::AuthFailed).await,
+                Some((who, account)) => {
+                    if !self.send(&self.welcome(account)).await {
+                        return false;
+                    }
+                    // Hosting waits like the queue (plan private-match D11).
+                    let (tx, events) = mpsc::channel(EVENT_BUFFER);
+                    self.state = State::Queued { events };
+                    let code =
+                        self.app
+                            .matchmaker
+                            .create_invite(self.id.clone(), who, time_control, tx);
+                    self.send(&ServerMessage::InviteCreated { code }).await
+                }
+            },
+            ClientMessage::JoinInvite { name, token, code } => {
+                match identify(&self.app, &name, token.as_deref()).await {
+                    None => self.send(&ServerMessage::AuthFailed).await,
+                    Some((who, account)) => {
+                        let (tx, events) = mpsc::channel(EVENT_BUFFER);
+                        match self
+                            .app
+                            .matchmaker
+                            .join_invite(self.id.clone(), who, &code, tx)
+                        {
+                            Ok(()) => {
+                                // Queued before `welcome`: if that send fails the
+                                // receiver drops and the match sees us gone (D11).
+                                self.state = State::Queued { events };
+                                self.send(&self.welcome(account)).await
+                            }
+                            Err(refused) => {
+                                let reason = match refused {
+                                    InviteRefused::Unavailable => InviteRejectReason::Unavailable,
+                                    InviteRefused::OwnInvite => InviteRejectReason::OwnInvite,
+                                };
+                                self.send(&ServerMessage::InviteRejected { reason }).await
+                            }
+                        }
+                    }
+                }
+            }
             ClientMessage::Rejoin { token } => {
                 let (tx, events) = mpsc::channel(EVENT_BUFFER);
                 let cmd = MatchCommand::Rejoin {
@@ -243,12 +295,21 @@ impl Session {
     /// A message from the client. `false` if the socket is gone.
     async fn on_message(&mut self, msg: ClientMessage) -> bool {
         let reply = match (msg, &mut self.state) {
-            (msg @ (ClientMessage::Join { .. } | ClientMessage::Rejoin { .. }), State::Idle) => {
+            (
+                msg @ (ClientMessage::Join { .. }
+                | ClientMessage::CreateInvite { .. }
+                | ClientMessage::JoinInvite { .. }
+                | ClientMessage::Rejoin { .. }),
+                State::Idle,
+            ) => {
                 return self.begin(msg).await;
             }
             // Play again (D8): leave rematch, then queue.
             (
-                msg @ (ClientMessage::Join { .. } | ClientMessage::Rejoin { .. }),
+                msg @ (ClientMessage::Join { .. }
+                | ClientMessage::CreateInvite { .. }
+                | ClientMessage::JoinInvite { .. }
+                | ClientMessage::Rejoin { .. }),
                 State::GameOver(_),
             ) => {
                 let State::GameOver(post) = std::mem::replace(&mut self.state, State::Idle) else {
@@ -258,7 +319,10 @@ impl Session {
             }
             // Main menu, then a join from the menu before the close.
             (
-                msg @ (ClientMessage::Join { .. } | ClientMessage::Rejoin { .. }),
+                msg @ (ClientMessage::Join { .. }
+                | ClientMessage::CreateInvite { .. }
+                | ClientMessage::JoinInvite { .. }
+                | ClientMessage::Rejoin { .. }),
                 State::LeavingGameOver { pending, .. },
             ) if pending.is_none() => {
                 *pending = Some(msg);
@@ -294,11 +358,15 @@ impl Session {
             (ClientMessage::LeaveQueue, _) => Some(ServerMessage::Error {
                 message: "not queued".into(),
             }),
-            (ClientMessage::Join { .. } | ClientMessage::Rejoin { .. }, _) => {
-                Some(ServerMessage::Error {
-                    message: "already joined".into(),
-                })
-            }
+            (
+                ClientMessage::Join { .. }
+                | ClientMessage::CreateInvite { .. }
+                | ClientMessage::JoinInvite { .. }
+                | ClientMessage::Rejoin { .. },
+                _,
+            ) => Some(ServerMessage::Error {
+                message: "already joined".into(),
+            }),
             (ClientMessage::Ping { t }, _) => Some(ServerMessage::Pong { t }),
             // Everything else is for the match; ignored outside one (D15).
             (msg, State::InMatch { handle, side, .. }) => {
@@ -385,6 +453,14 @@ impl Session {
             }
             ServerMessage::RejoinRejected => {
                 self.state = State::Idle;
+                true
+            }
+            // The hosted invite ran out (plan private-match D11): no
+            // `Assigned` can follow, so stop waiting.
+            ServerMessage::InviteExpired => {
+                if matches!(self.state, State::Queued { .. }) {
+                    self.state = State::Idle;
+                }
                 true
             }
             ServerMessage::RematchAvailable => {
@@ -530,6 +606,8 @@ fn to_command(msg: ClientMessage, session_id: &str) -> Option<MatchCommand> {
         ClientMessage::DeclineRematch => Some(MatchCommand::DeclineRematch { session_id }),
         ClientMessage::LeaveRematch => Some(MatchCommand::LeaveRematch { session_id }),
         ClientMessage::Join { .. }
+        | ClientMessage::CreateInvite { .. }
+        | ClientMessage::JoinInvite { .. }
         | ClientMessage::Ping { .. }
         | ClientMessage::Rejoin { .. }
         | ClientMessage::LeaveQueue => None,

@@ -91,7 +91,25 @@ pub enum ClientMessage {
         #[serde(default)]
         time_control: TimeControl,
     },
-    /// Leave the queue before being paired (menu Cancel, plan interface D1).
+    /// First message on a new socket, instead of `Join`: host a **Private
+    /// match** and wait for a friend (plan private-match D9). Fields as `Join`.
+    CreateInvite {
+        name: String,
+        #[serde(default)]
+        token: Option<String>,
+        #[serde(default)]
+        time_control: TimeControl,
+    },
+    /// First message on a new socket, instead of `Join`: play the host of
+    /// **Invite code** `code` (case-insensitive).
+    JoinInvite {
+        name: String,
+        #[serde(default)]
+        token: Option<String>,
+        code: String,
+    },
+    /// Leave the queue before being paired (menu Cancel, plan interface D1);
+    /// also cancels a hosted invite (plan private-match D4).
     LeaveQueue,
     Input(InputFrame),
     Ping {
@@ -115,6 +133,15 @@ pub enum ClientMessage {
     Rejoin {
         token: String,
     },
+}
+
+/// Why a `join_invite` was refused (plan private-match D6): `Unavailable`
+/// covers an unknown, expired, used or cancelled code alike.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InviteRejectReason {
+    Unavailable,
+    OwnInvite,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -157,7 +184,8 @@ pub struct EntityState {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerMessage {
-    /// Reply to `Join`: you are queued for a match. Who you are and how
+    /// Reply to `join`, `create_invite` or a successful `join_invite`: you are
+    /// waiting for a match. Who you are and how
     /// fast the server ticks. `account` is `Some` when the join carried a
     /// valid session token — the cached summary, stale until the next login
     /// (D10); `None` for guests.
@@ -230,6 +258,16 @@ pub enum ServerMessage {
         by: Color,
     },
     RematchClosed,
+    /// Your **Invite** is open under `code` (after `Welcome`, plan private-match D9).
+    InviteCreated {
+        code: String,
+    },
+    /// A `join_invite` was refused, instead of `Welcome`.
+    InviteRejected {
+        reason: InviteRejectReason,
+    },
+    /// Your **Invite** ran out (10 min) unused; you are no longer waiting.
+    InviteExpired,
     Pong {
         t: f64,
     },
@@ -520,6 +558,8 @@ mod tests {
             match m {
                 ClientMessage::Join { .. } => "join",
                 ClientMessage::LeaveQueue => "leave_queue",
+                ClientMessage::CreateInvite { .. } => "create_invite",
+                ClientMessage::JoinInvite { .. } => "join_invite",
                 ClientMessage::Input(InputFrame {
                     seq: _,
                     move_x: _,
@@ -663,6 +703,74 @@ mod tests {
             (
                 ServerMessage::RematchClosed,
                 json(r#"{"type":"rematch_closed"}"#),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(msg).unwrap(), expected);
+        }
+    }
+
+    /// Private match invites (plan private-match D9, W1).
+    #[test]
+    fn invite_messages_have_exact_json_shapes() {
+        let tc: TimeControl = "3+2".parse().unwrap();
+        for (text, msg) in [
+            (
+                r#"{"type":"create_invite","name":"neo","time_control":"3+2"}"#,
+                ClientMessage::CreateInvite {
+                    name: "neo".into(),
+                    token: None,
+                    time_control: tc,
+                },
+            ),
+            (
+                r#"{"type":"create_invite","name":"","token":"abc"}"#,
+                ClientMessage::CreateInvite {
+                    name: "".into(),
+                    token: Some("abc".into()),
+                    time_control: TimeControl::DEFAULT,
+                },
+            ),
+            (
+                r#"{"type":"join_invite","name":"bob","code":"ABCD2345"}"#,
+                ClientMessage::JoinInvite {
+                    name: "bob".into(),
+                    token: None,
+                    code: "ABCD2345".into(),
+                },
+            ),
+            (
+                r#"{"type":"join_invite","name":"","token":"t","code":"ABCD2345"}"#,
+                ClientMessage::JoinInvite {
+                    name: "".into(),
+                    token: Some("t".into()),
+                    code: "ABCD2345".into(),
+                },
+            ),
+        ] {
+            assert_eq!(serde_json::from_str::<ClientMessage>(text).unwrap(), msg);
+        }
+        for (msg, expected) in [
+            (
+                ServerMessage::InviteCreated {
+                    code: "ABCD2345".into(),
+                },
+                json(r#"{"type":"invite_created","code":"ABCD2345"}"#),
+            ),
+            (
+                ServerMessage::InviteRejected {
+                    reason: InviteRejectReason::Unavailable,
+                },
+                json(r#"{"type":"invite_rejected","reason":"unavailable"}"#),
+            ),
+            (
+                ServerMessage::InviteRejected {
+                    reason: InviteRejectReason::OwnInvite,
+                },
+                json(r#"{"type":"invite_rejected","reason":"own_invite"}"#),
+            ),
+            (
+                ServerMessage::InviteExpired,
+                json(r#"{"type":"invite_expired"}"#),
             ),
         ] {
             assert_eq!(serde_json::to_value(msg).unwrap(), expected);

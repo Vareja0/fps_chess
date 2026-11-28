@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { TICK_RATE_HZ, ticks, ticksAt } from "./protocol";
+import { TICK_RATE_HZ, ticks, ticksAt, type ClientMessage, type InviteRejectReason, type ServerMessage } from "./protocol";
 
 test("K1: ticks round a duration to the nearest tick at any rate (mirror of shared::ticks_at)", () => {
   const table: [number, number, number][] = [
@@ -20,4 +20,24 @@ test("K1: ticks round a duration to the nearest tick at any rate (mirror of shar
 
 test("K3: the client ticks at 60 Hz, like the server", () => {
   expect(TICK_RATE_HZ).toBe(60);
+});
+
+test("W1: invite messages have the server's exact JSON shapes (plan private-match D9)", () => {
+  const out: ClientMessage[] = [
+    { type: "create_invite", name: "neo", time_control: "3+2" },
+    { type: "join_invite", name: "", token: "t", code: "ABCD2345" },
+  ];
+  expect(out.map((m) => JSON.stringify(m))).toEqual([
+    '{"type":"create_invite","name":"neo","time_control":"3+2"}',
+    '{"type":"join_invite","name":"","token":"t","code":"ABCD2345"}',
+  ]);
+  const inbound: ServerMessage[] = [
+    JSON.parse('{"type":"invite_created","code":"ABCD2345"}'),
+    JSON.parse('{"type":"invite_rejected","reason":"unavailable"}'),
+    JSON.parse('{"type":"invite_rejected","reason":"own_invite"}'),
+    JSON.parse('{"type":"invite_expired"}'),
+  ];
+  const reasons: InviteRejectReason[] = ["unavailable", "own_invite"];
+  expect(inbound.map((m) => m.type)).toEqual(["invite_created", "invite_rejected", "invite_rejected", "invite_expired"]);
+  expect(inbound.filter((m) => m.type === "invite_rejected").map((m) => (m as { reason: string }).reason)).toEqual(reasons);
 });

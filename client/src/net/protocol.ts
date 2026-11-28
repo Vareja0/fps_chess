@@ -101,6 +101,9 @@ export interface AccountSummary {
   provisional: boolean;
 }
 
+/** Why a `join_invite` was refused (plan private-match D6). */
+export type InviteRejectReason = "unavailable" | "own_invite";
+
 export type ClientMessage =
   | { type: "join"; name: string; token?: string; time_control?: string }
   | ({ type: "input" } & InputFrame)
@@ -114,6 +117,10 @@ export type ClientMessage =
   | { type: "accept_rematch" }
   | { type: "decline_rematch" }
   | { type: "leave_rematch" }
+  /** Host a **Private match** (plan private-match D9): a first message, like `join`. */
+  | { type: "create_invite"; name: string; token?: string; time_control?: string }
+  /** Play the host of an **Invite code** (case-insensitive): a first message, like `join`. */
+  | { type: "join_invite"; name: string; token?: string; code: string }
   | { type: "leave_queue" }
   | { type: "rejoin"; token: string };
 
@@ -231,5 +238,11 @@ export type ServerMessage =
   | { type: "rematch_available" }
   | { type: "rematch_offered"; by: Color }
   | { type: "rematch_closed" }
+  /** Your **Invite** is open under `code` (after `welcome`). */
+  | { type: "invite_created"; code: string }
+  /** A `join_invite` was refused, instead of `welcome`. */
+  | { type: "invite_rejected"; reason: InviteRejectReason }
+  /** Your **Invite** ran out unused; you are no longer waiting. */
+  | { type: "invite_expired" }
   | { type: "pong"; t: number }
   | { type: "error"; message: string };
