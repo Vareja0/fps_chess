@@ -237,6 +237,20 @@ Audio; no recorded samples, no music):
 - A player in the queue can leave any time before being paired (the menu's Cancel,
   `leave_queue`); re-queueing is a fresh wait.
 
+### Rematch
+
+> Built (#61). Plan: `docs/plans/rematch.md`.
+
+- When a match ends with both players still connected (neither away), the **Game over screen** offers a
+  **Rematch** for 30 seconds from game over; offering does not extend that window. Guests and accounts alike.
+- Either player may offer; one offer is open at a time, and only the opponent can accept or decline it.
+- Accepting starts a new match between the two at once, without the queue: the same time control, sides
+  swapped, a fresh board, clocks and duel tally, and a new rejoin token. It is rated and recorded like any
+  match, and when it ends the pair can rematch again.
+- Declining, either player leaving the game over screen (Main menu or Play again; leaving withdraws an own
+  offer) or disconnecting, or the window running out ends rematch for both. There is no rejoin into a finished
+  match. If an accept and a leave cross, the one the server receives first wins.
+
 ### Disconnects
 
 > Built (#7, #15): the duel grace period, the 60 s away budget, and rejoin by a per-match token in any
@@ -257,7 +271,7 @@ Decided to leave for later; not blocking current work.
 
 - More arenas and other ways to choose one (by square, by matchup) (see [Arena](#arena)).
 - Time-control options other than 10 min (e.g. blitz, increment), chosen per match.
-- Spectating, rematch, ranked rating.
+- Spectating, ranked rating.
 - Exact weapon stats, trait cooldowns and distances (playtest tuning; first values in place).
 
 ## Implications for the code
