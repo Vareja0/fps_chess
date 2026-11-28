@@ -98,7 +98,8 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **History screen**: the menu screen listing a logged-in **Account**'s **Match history**, newest first: win, loss or draw, opponent, reason, **Rating** change and when; opening a match shows its **Duel record**s. _Avoid:_ match list, games tab.
 - **Settings**: the player's local preferences, stored in the browser: mouse sensitivity, invert Y, field of view, volume.
 - **Outcome panel**: the screen after a duel saying who won it and what happened to the board. _Avoid:_ result screen (a **Result** is how the match ended).
-- **Game over screen**: the screen after the match ends: the result, the duel tally, and Play again / Main menu. _Avoid:_ end screen, result screen.
+- **Game over screen**: the screen after the match ends: the result, the duel tally, **Rematch**, Play again and Main menu. _Avoid:_ end screen, result screen.
+- **Rematch**: a new match between the same two players, offered from the **Game over screen**; **Guests** and **Accounts** can both take part. It keeps the previous match's **Time control** and swaps **Side**s, and may be repeated after every match. The finished pairing is retained for 30 seconds after game over; offers do not extend that deadline, declining or either player leaving the screen (Main menu or Play again) ends rematch for both players, and either player disconnecting cancels it immediately (there is no rejoin into a finished match).
 - **Muzzle**: the point at the barrel end of the first-person weapon where the client's own shot effects (tracer, muzzle flash) start. _Avoid:_ barrel tip.
 - **Muzzle flash**: the round, inked cartoon "bang" drawn at the muzzle when a gun fires, once per trigger pull (a shotgun's pellets share one), held for three drawings, with the muzzle light.
 - **Tracer**: the short inked streak that flies along a shot from the muzzle to where the shot ended, sized and tinted by the gun; one per pellet for a shotgun.

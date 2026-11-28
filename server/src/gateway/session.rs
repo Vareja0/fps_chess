@@ -300,7 +300,11 @@ fn to_command(msg: ClientMessage, session_id: &str) -> Option<MatchCommand> {
         ClientMessage::Join { .. }
         | ClientMessage::Ping { .. }
         | ClientMessage::Rejoin { .. }
-        | ClientMessage::LeaveQueue => None,
+        | ClientMessage::LeaveQueue
+        | ClientMessage::OfferRematch
+        | ClientMessage::AcceptRematch
+        | ClientMessage::DeclineRematch
+        | ClientMessage::LeaveRematch => None,
     }
 }
 

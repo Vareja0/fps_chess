@@ -106,6 +106,10 @@ pub enum ClientMessage {
     AcceptDraw,
     DeclineDraw,
     Resign,
+    OfferRematch,
+    AcceptRematch,
+    DeclineRematch,
+    LeaveRematch,
     /// First message on a new socket: take back your seat in a duel
     /// (ADR-0006), instead of `Join`.
     Rejoin {
@@ -221,6 +225,11 @@ pub enum ServerMessage {
     MatchEnded {
         result: GameResult,
     },
+    RematchAvailable,
+    RematchOffered {
+        by: Color,
+    },
+    RematchClosed,
     Pong {
         t: f64,
     },
@@ -529,6 +538,10 @@ mod tests {
                 ClientMessage::AcceptDraw => "accept_draw",
                 ClientMessage::DeclineDraw => "decline_draw",
                 ClientMessage::Resign => "resign",
+                ClientMessage::OfferRematch => "offer_rematch",
+                ClientMessage::AcceptRematch => "accept_rematch",
+                ClientMessage::DeclineRematch => "decline_rematch",
+                ClientMessage::LeaveRematch => "leave_rematch",
                 ClientMessage::Rejoin { .. } => "rejoin",
             }
         }
@@ -618,6 +631,32 @@ mod tests {
             (r#"{"type":"resign"}"#, ClientMessage::Resign),
         ] {
             assert_eq!(serde_json::from_str::<ClientMessage>(text).unwrap(), msg);
+        }
+    }
+
+    #[test]
+    fn rematch_messages_have_exact_json_shapes() {
+        for (text, msg) in [
+            (r#"{"type":"offer_rematch"}"#, ClientMessage::OfferRematch),
+            (r#"{"type":"accept_rematch"}"#, ClientMessage::AcceptRematch),
+            (r#"{"type":"decline_rematch"}"#, ClientMessage::DeclineRematch),
+            (r#"{"type":"leave_rematch"}"#, ClientMessage::LeaveRematch),
+        ] {
+            assert_eq!(serde_json::from_str::<ClientMessage>(text).unwrap(), msg);
+        }
+        for (msg, expected) in [
+            (ServerMessage::RematchAvailable, json(r#"{"type":"rematch_available"}"#)),
+            (
+                ServerMessage::RematchOffered { by: Color::White },
+                json(r#"{"type":"rematch_offered","by":"white"}"#),
+            ),
+            (
+                ServerMessage::RematchOffered { by: Color::Black },
+                json(r#"{"type":"rematch_offered","by":"black"}"#),
+            ),
+            (ServerMessage::RematchClosed, json(r#"{"type":"rematch_closed"}"#)),
+        ] {
+            assert_eq!(serde_json::to_value(msg).unwrap(), expected);
         }
     }
 

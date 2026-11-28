@@ -110,6 +110,10 @@ export type ClientMessage =
   | { type: "accept_draw" }
   | { type: "decline_draw" }
   | { type: "resign" }
+  | { type: "offer_rematch" }
+  | { type: "accept_rematch" }
+  | { type: "decline_rematch" }
+  | { type: "leave_rematch" }
   | { type: "leave_queue" }
   | { type: "rejoin"; token: string };
 
@@ -224,5 +228,8 @@ export type ServerMessage =
   | { type: "rejoin_rejected" }
   | { type: "auth_failed" }
   | { type: "match_ended"; result: GameResult }
+  | { type: "rematch_available" }
+  | { type: "rematch_offered"; by: Color }
+  | { type: "rematch_closed" }
   | { type: "pong"; t: number }
   | { type: "error"; message: string };
