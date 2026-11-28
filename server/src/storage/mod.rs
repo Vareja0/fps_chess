@@ -104,6 +104,38 @@ pub mod test_db {
             Some(db)
         }
 
+        /// A fresh database with only the migrations up to `version`
+        /// (D3), to seed rows a later migration must rewrite.
+        pub async fn at(version: i64) -> Option<TestDb> {
+            let db = Self::create().await?;
+            // `Migrator` is not `Clone`: a new one over the first migrations.
+            let all = sqlx::migrate!("./migrations");
+            let first = sqlx::migrate::Migrator {
+                migrations: std::borrow::Cow::Owned(
+                    all.iter()
+                        .filter(|m| m.version <= version)
+                        .cloned()
+                        .collect(),
+                ),
+                ignore_missing: false,
+                locking: true,
+                no_tx: false,
+            };
+            first
+                .run(&db.pool)
+                .await
+                .expect("the first migrations apply");
+            Some(db)
+        }
+
+        /// Apply the migrations [`TestDb::at`] left out.
+        pub async fn migrate_rest(&self) {
+            sqlx::migrate!("./migrations")
+                .run(&self.pool)
+                .await
+                .expect("the remaining migrations apply");
+        }
+
         /// An empty fresh database.
         async fn create() -> Option<TestDb> {
             use sqlx::{postgres::PgConnectOptions, Connection, Executor};
@@ -159,6 +191,83 @@ pub mod test_db {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// H3: 0007 gives every existing account a deviation from its games played.
+    #[tokio::test]
+    async fn pg_0007_backfills_deviation_from_games_played() {
+        let Some(db) = test_db::TestDb::at(6).await else {
+            return;
+        };
+        let mut ids = Vec::new();
+        for (i, played) in [0, 15, 30, 45].into_iter().enumerate() {
+            let id = uuid::Uuid::new_v4();
+            sqlx::query("INSERT INTO accounts (id, username, password_hash) VALUES ($1, $2, 'x')")
+                .bind(id)
+                .bind(format!("player{i}"))
+                .execute(&db.pool)
+                .await
+                .unwrap();
+            sqlx::query(
+                "INSERT INTO progress (account_id, matches_played, matches_won, rating) \
+                 VALUES ($1, $2, 0, 1300)",
+            )
+            .bind(id)
+            .bind(played)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+            ids.push(id);
+        }
+        db.migrate_rest().await;
+        for (id, expected) in ids.into_iter().zip([350.0, 250.0, 150.0, 150.0]) {
+            let (deviation, volatility, last, rating): (
+                f64,
+                f64,
+                Option<chrono::DateTime<chrono::Utc>>,
+                i32,
+            ) = sqlx::query_as(
+                "SELECT rating_deviation, volatility, last_rated_at, rating \
+                     FROM progress WHERE account_id = $1",
+            )
+            .bind(id)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+            assert!(
+                (deviation - expected).abs() < 1e-9,
+                "{deviation} != {expected}"
+            );
+            assert!((volatility - 0.06).abs() < 1e-12);
+            assert_eq!(last, None);
+            assert_eq!(rating, 1300);
+        }
+        db.close().await;
+    }
+
+    /// H4 (time-controls H4): matches from before 0006 read 10+0.
+    #[tokio::test]
+    async fn pg_0006_old_matches_read_10_0() {
+        let Some(db) = test_db::TestDb::at(5).await else {
+            return;
+        };
+        let id = uuid::Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO matches (id, white_name, black_name, winner, reason, started_at, finished_at) \
+             VALUES ($1, 'a', 'b', 'white', 'checkmate', now(), now())",
+        )
+        .bind(id)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+        db.migrate_rest().await;
+        let tc: String = sqlx::query_scalar("SELECT time_control FROM matches WHERE id = $1")
+            .bind(id)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+        assert_eq!(tc, "10+0");
+        db.close().await;
+    }
 
     /// H1: every migration applies to an empty database.
     #[tokio::test]
