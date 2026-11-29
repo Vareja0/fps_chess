@@ -233,6 +233,7 @@
       .m-field.hidden { display: none; }
       .m-field label, .m-label { font: 700 14px var(--m-font); color: var(--m-text); }
       .m-screen input[type="text"], .m-screen input[type="password"] { box-sizing: border-box; width: 100%; min-height: 48px; padding: 0 12px; border: 1px solid var(--m-line); border-radius: 8px; background: var(--m-field); color: var(--m-text); font: 400 15px var(--m-font); clip-path: none; outline: none; }
+      .m-screen select { box-sizing: border-box; width: 100%; min-height: 48px; padding: 0 12px; border: 1px solid var(--m-line); border-radius: 8px; background: var(--m-field); color: var(--m-text); font: 400 15px var(--m-font); }
       .m-screen input[type="text"]:focus-visible, .m-screen input[type="password"]:focus-visible { outline: 2px solid var(--m-focus); outline-offset: 1px; }
       #ready-user { min-height: 48px; display: flex; align-items: center; padding: 0 12px; border: 1px solid var(--m-line); border-radius: 8px; background: var(--m-field); font: 800 15px var(--m-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .m-error { min-height: 16px; font: 600 13px var(--m-font); color: var(--danger); }
@@ -389,39 +390,39 @@
     <div id="status"></div>
     <div id="cards" class="hidden">
       <div class="card" id="card-white">
-        <div class="row1"><span class="side-dot"></span><span class="name"></span><span class="check-badge">Check</span></div>
+        <div class="row1"><span class="side-dot"></span><span class="name"></span><span class="check-badge" data-i18n="check">Check</span></div>
         <div class="captured"></div>
         <div class="clock"></div>
       </div>
       <div id="tc-label"></div>
       <div class="card" id="card-black">
-        <div class="row1"><span class="side-dot"></span><span class="name"></span><span class="check-badge">Check</span></div>
+        <div class="row1"><span class="side-dot"></span><span class="name"></span><span class="check-badge" data-i18n="check">Check</span></div>
         <div class="captured"></div>
         <div class="clock"></div>
       </div>
     </div>
     <div id="buttons" class="hidden">
-      <button id="resign">Resign</button>
-      <button id="offer-draw">Offer draw</button>
-      <button id="draw-pending" disabled>Draw offered…</button>
-      <button id="accept-draw">Accept draw</button>
-      <button id="decline-draw">Decline</button>
+      <button id="resign" data-i18n="resign">Resign</button>
+      <button id="offer-draw" data-i18n="offerDraw">Offer draw</button>
+      <button id="draw-pending" disabled data-i18n="drawOffered">Draw offered…</button>
+      <button id="accept-draw" data-i18n="acceptDraw">Accept draw</button>
+      <button id="decline-draw" data-i18n="decline">Decline</button>
     </div>
     <!-- The practice range (plan practice-range D5, D10); above #overlay so Leave practice is clickable after Escape. -->
     <div id="practice-hud" class="hidden">
       <dl id="practice-stats">
-        <dt>Shots</dt><dd id="ps-shots">0</dd>
-        <dt>Hits</dt><dd id="ps-hits">0</dd>
-        <dt>Accuracy</dt><dd id="ps-accuracy">—</dd>
-        <dt>Last kill</dt><dd id="ps-last">—</dd>
-        <dt>Best</dt><dd id="ps-best">—</dd>
-        <dt>Dummy</dt><dd id="ps-mode">Still (M)</dd>
+        <dt data-i18n="shots">Shots</dt><dd id="ps-shots">0</dd>
+        <dt data-i18n="hits">Hits</dt><dd id="ps-hits">0</dd>
+        <dt data-i18n="accuracy">Accuracy</dt><dd id="ps-accuracy">—</dd>
+        <dt data-i18n="lastKill">Last kill</dt><dd id="ps-last">—</dd>
+        <dt data-i18n="best">Best</dt><dd id="ps-best">—</dd>
+        <dt data-i18n="dummy">Dummy</dt><dd id="ps-mode">Still (M)</dd>
       </dl>
-      <button id="leave-practice" type="button">Leave practice</button>
+      <button id="leave-practice" type="button" data-i18n="leavePractice">Leave practice</button>
     </div>
     <div id="toast"></div>
-    <div id="gameover" class="modal hidden"><div class="box"><div id="gameover-text"></div><div id="gameover-record"></div><div class="row"><button id="rematch" class="m-btn" hidden>Rematch</button><button id="rematch-accept" class="m-btn" hidden>Accept rematch</button><button id="rematch-decline" class="m-btn m-btn-ghost" hidden>Decline</button><button id="play-again" class="m-btn">Play again</button><button id="gameover-menu" class="m-btn m-btn-ghost">Main menu</button></div></div></div>
-    <div id="promotion" class="modal hidden"><div class="box">Promote to<div class="row" id="promotion-options"></div></div></div>
+    <div id="gameover" class="modal hidden"><div class="box"><div id="gameover-text"></div><div id="gameover-record"></div><div class="row"><button id="rematch" class="m-btn" hidden data-i18n="rematch">Rematch</button><button id="rematch-accept" class="m-btn" hidden data-i18n="acceptRematch">Accept rematch</button><button id="rematch-decline" class="m-btn m-btn-ghost" hidden data-i18n="decline">Decline</button><button id="play-again" class="m-btn" data-i18n="playAgain">Play again</button><button id="gameover-menu" class="m-btn m-btn-ghost" data-i18n="mainMenu">Main menu</button></div></div></div>
+    <div id="promotion" class="modal hidden"><div class="box"><span data-i18n="promoteTo">Promote to</span><div class="row" id="promotion-options"></div></div></div>
     <div id="duel-hud" class="hidden">
       <div id="duel-top">
         <div id="duel-banner"><span class="glyph attacker"></span><span class="vs">vs</span><span class="glyph defender"></span></div>
@@ -434,7 +435,7 @@
         <div id="trait-row"><span id="trait-key">SHIFT</span><span id="trait-name"></span><span id="trait-ring" class="hidden"></span></div>
         <div id="weapon-name"></div>
         <div id="ammo-row"><span id="ammo-count"></span><span id="reload-ring" class="hidden"></span></div>
-        <div id="reload-label" class="hidden">Reloading…</div>
+        <div id="reload-label" class="hidden" data-i18n="reloading">Reloading…</div>
       </div>
     </div>
     <div id="net" class="hidden" aria-hidden="true"><span class="bars"><i></i><i></i><i></i></span><span class="ms"></span></div>
@@ -446,113 +447,113 @@
     <div id="m-root" class="m-screen hidden">
       <header class="m-header">
         <div class="m-header-in">
-          <button id="m-wordmark" type="button" aria-label="FPS Chess, play"><span class="pawn" aria-hidden="true">♟</span>fps<span class="chess">chess</span><span class="tag">3D</span></button>
-          <nav id="m-nav" aria-label="Main navigation">
-            <button type="button" data-item="play">Play</button>
-            <button type="button" data-item="practice">Practice</button>
-            <button type="button" data-item="profile">Profile</button>
-            <button type="button" data-item="history">History</button>
-            <button type="button" data-item="leaderboard">Leaderboard</button>
-            <button type="button" data-item="howto">How to play</button>
-            <button type="button" data-item="settings">Settings</button>
+          <button id="m-wordmark" type="button" aria-label="FPS Chess, play" data-i18n-attr="aria-label:fpsChessPlay"><span class="pawn" aria-hidden="true">♟</span>fps<span class="chess">chess</span><span class="tag">3D</span></button>
+          <nav id="m-nav" aria-label="Main navigation" data-i18n-attr="aria-label:mainNavigation">
+            <button type="button" data-item="play" data-i18n="play">Play</button>
+            <button type="button" data-item="practice" data-i18n="practice">Practice</button>
+            <button type="button" data-item="profile" data-i18n="profile">Profile</button>
+            <button type="button" data-item="history" data-i18n="history">History</button>
+            <button type="button" data-item="leaderboard" data-i18n="leaderboard">Leaderboard</button>
+            <button type="button" data-item="howto" data-i18n="howToPlay">How to play</button>
+            <button type="button" data-item="settings" data-i18n="settings">Settings</button>
           </nav>
           <div class="m-who">
-            <span id="m-guest"><span class="dot"></span> Guest player</span>
-            <button id="m-login" type="button">Log in</button>
+            <span id="m-guest"><span class="dot"></span> <span data-i18n="guestPlayer">Guest player</span></span>
+            <button id="m-login" type="button" data-i18n="logIn">Log in</button>
             <span id="m-user" class="hidden"></span>
             <span id="m-rating" class="hidden"></span>
-            <button id="m-logout" type="button" class="hidden">Log out</button>
+            <button id="m-logout" type="button" class="hidden" data-i18n="logOut">Log out</button>
           </div>
         </div>
       </header>
       <main class="m-main">
         <div id="menu" class="m-section hidden">
           <div class="m-title">
-            <p class="m-eyebrow">A DIFFERENT KIND OF CHESS</p>
-            <h1>Small board. Big battles.</h1>
-            <p class="m-sub">Your next move is only the beginning. Step into 3D FPS chess.</p>
+            <p class="m-eyebrow" data-i18n="aDifferentKindOfChess">A DIFFERENT KIND OF CHESS</p>
+            <h1 data-i18n="smallBoardBigBattles">Small board. Big battles.</h1>
+            <p class="m-sub" data-i18n="yourNextMoveIsOnly">Your next move is only the beginning. Step into 3D FPS chess.</p>
           </div>
           <div class="m-play-grid">
             <section class="m-board-card" aria-labelledby="m-board-title">
               <div class="m-board-top">
-                <span id="m-board-title" class="m-board-title"><span class="dot"></span>The board</span>
-                <p>Plan here. Fight in first person.</p>
+                <span id="m-board-title" class="m-board-title"><span class="dot"></span><span data-i18n="theBoard">The board</span></span>
+                <p data-i18n="planHereFightInFirst">Plan here. Fight in first person.</p>
               </div>
               <div id="m-board"></div>
-              <button id="m-board-turn" type="button" aria-label="Turn the board"><svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6" /></svg></button>
+              <button id="m-board-turn" type="button" aria-label="Turn the board" data-i18n-attr="aria-label:turnTheBoard"><svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6" /></svg></button>
             </section>
             <aside id="m-ready" class="m-card">
               <div class="m-ready-head">
-                <h2><svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v4m0 12v4M2 12h4m12 0h4M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z" /></svg>Ready to play?</h2>
-                <p>One game. All the action.</p>
+                <h2><svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v4m0 12v4M2 12h4m12 0h4M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z" /></svg><span data-i18n="readyToPlay">Ready to play?</span></h2>
+                <p data-i18n="oneGameAllTheAction">One game. All the action.</p>
               </div>
               <div id="ready-search" class="m-ready-body hidden">
-                <p id="mm-title" class="m-search-title" aria-live="polite">Searching for an opponent…</p>
+                <p id="mm-title" class="m-search-title" aria-live="polite" data-i18n="searchingForAnOpponent">Searching for an opponent…</p>
                 <div class="m-search-row"><span id="mm-tc"></span><span id="mm-time" aria-live="off">0:00</span></div>
                 <div id="mm-invite" class="m-invite hidden">
-                  <span class="m-label">Invite code</span>
+                  <span class="m-label" data-i18n="inviteCode">Invite code</span>
                   <div id="mm-code" class="m-invite-code">…</div>
-                  <input id="mm-link" type="text" readonly aria-label="Invite link" />
-                  <button id="mm-copy" type="button" class="m-btn">Copy link</button>
+                  <input id="mm-link" type="text" readonly aria-label="Invite link" data-i18n-attr="aria-label:inviteLink" />
+                  <button id="mm-copy" type="button" class="m-btn" data-i18n="copyLink">Copy link</button>
                 </div>
-                <button id="mm-cancel" type="button" class="m-btn m-btn-ghost">Cancel</button>
+                <button id="mm-cancel" type="button" class="m-btn m-btn-ghost" data-i18n="cancel">Cancel</button>
               </div>
               <div id="ready-idle" class="m-ready-body">
                 <div id="menu-guest" class="m-field">
-                  <label for="menu-name">Your name</label>
+                  <label for="menu-name" data-i18n="yourName">Your name</label>
                   <input id="menu-name" type="text" autocomplete="off" spellcheck="false" />
                   <div id="menu-error" class="m-error"></div>
                 </div>
                 <div id="ready-account" class="m-field hidden">
-                  <span class="m-label">Playing as</span>
+                  <span class="m-label" data-i18n="playingAs">Playing as</span>
                   <div id="ready-user"></div>
                 </div>
                 <div id="ready-join" class="m-field hidden">
-                  <span class="m-label">Private match</span>
-                  <div class="m-invite-title">Join private match</div>
-                  <p id="join-preview" class="m-note hidden"><strong id="join-host"></strong> invited you · <span id="join-tc"></span></p>
+                  <span class="m-label" data-i18n="privateMatch">Private match</span>
+                  <div class="m-invite-title" data-i18n="joinPrivateMatch">Join private match</div>
+                  <p id="join-preview" class="m-note hidden"><strong id="join-host"></strong> <span data-i18n="invitedYou">invited you ·</span> <span id="join-tc"></span></p>
                 </div>
                 <div id="menu-tc-field" class="m-field">
-                  <span class="m-label" id="menu-tc-label">Match time</span>
+                  <span class="m-label" id="menu-tc-label" data-i18n="matchTime">Match time</span>
                   <div id="menu-tc" class="tc-picker" role="group" aria-labelledby="menu-tc-label"></div>
                 </div>
-                <button id="menu-play" type="button" class="m-cta"><svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 4 12 8-12 8Z" /></svg>Enter arena<svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></button>
-                <button id="menu-create" type="button" class="m-btn m-btn-ghost">Create private match</button>
-                <button id="menu-join" type="button" class="m-cta hidden">Join match</button>
-                <button id="menu-dismiss" type="button" class="m-btn m-btn-ghost hidden">Dismiss</button>
+                <button id="menu-play" type="button" class="m-cta"><svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 4 12 8-12 8Z" /></svg><span data-i18n="enterArena">Enter arena</span><svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></button>
+                <button id="menu-create" type="button" class="m-btn m-btn-ghost" data-i18n="createPrivateMatch">Create private match</button>
+                <button id="menu-join" type="button" class="m-cta hidden" data-i18n="joinMatch">Join match</button>
+                <button id="menu-dismiss" type="button" class="m-btn m-btn-ghost hidden" data-i18n="dismiss">Dismiss</button>
                 <div id="menu-note" class="m-note"></div>
               </div>
             </aside>
           </div>
           <div id="m-guest-below" class="m-below">
             <div class="m-steps">
-              <div class="m-step"><span class="n">01</span><div><h3>Plan your move</h3><p>Read the board and choose your next move in 3D.</p></div></div>
-              <div class="m-step"><span class="n">02</span><div><h3>Fight for the capture</h3><p>A capture takes you into a first-person duel.</p></div></div>
-              <div class="m-step"><span class="n">03</span><div><h3>Earn your checkmate</h3><p>Win the fight, claim the square. Strategy meets skill.</p></div></div>
+              <div class="m-step"><span class="n">01</span><div><h3 data-i18n="planYourMove">Plan your move</h3><p data-i18n="readTheBoardAndChoose">Read the board and choose your next move in 3D.</p></div></div>
+              <div class="m-step"><span class="n">02</span><div><h3 data-i18n="fightForTheCapture">Fight for the capture</h3><p data-i18n="aCaptureTakesYouInto">A capture takes you into a first-person duel.</p></div></div>
+              <div class="m-step"><span class="n">03</span><div><h3 data-i18n="earnYourCheckmate">Earn your checkmate</h3><p data-i18n="winTheFightClaimThe">Win the fight, claim the square. Strategy meets skill.</p></div></div>
             </div>
             <form id="menu-login" class="m-card m-login">
               <div class="m-login-text">
-                <h3>Save your progress</h3>
-                <p>Log in to keep your rating and match history</p>
+                <h3 data-i18n="saveYourProgress">Save your progress</h3>
+                <p data-i18n="logInToKeepYour">Log in to keep your rating and match history</p>
               </div>
               <div class="m-login-fields">
-                <input id="login-user" type="text" autocomplete="username" spellcheck="false" placeholder="Username" aria-label="Username" />
-                <input id="login-pass" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" />
-                <div class="m-login-buttons"><button id="login-in" type="submit" class="m-btn">Log in</button><button id="login-up" type="button" class="m-btn m-btn-ghost">Sign up</button></div>
+                <input id="login-user" type="text" autocomplete="username" spellcheck="false" placeholder="Username" aria-label="Username" data-i18n-attr="placeholder:username;aria-label:username" />
+                <input id="login-pass" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" data-i18n-attr="placeholder:password;aria-label:password" />
+                <div class="m-login-buttons"><button id="login-in" type="submit" class="m-btn" data-i18n="logIn">Log in</button><button id="login-up" type="button" class="m-btn m-btn-ghost" data-i18n="signUp">Sign up</button></div>
               </div>
               <div id="login-error" class="m-error"></div>
             </form>
           </div>
           <div id="m-home" class="m-below hidden">
             <div class="m-tiles">
-              <div class="m-tile"><span class="k">Rating</span><span id="home-rating" class="v"></span></div>
-              <div class="m-tile"><span class="k">Record</span><span id="home-record" class="v"></span></div>
-              <div class="m-tile"><span class="k">Win rate</span><span id="home-winrate" class="v"></span></div>
-              <div class="m-tile"><span class="k">Played</span><span id="home-played" class="v"></span></div>
+              <div class="m-tile"><span class="k" data-i18n="rating">Rating</span><span id="home-rating" class="v"></span></div>
+              <div class="m-tile"><span class="k" data-i18n="record">Record</span><span id="home-record" class="v"></span></div>
+              <div class="m-tile"><span class="k" data-i18n="winRate">Win rate</span><span id="home-winrate" class="v"></span></div>
+              <div class="m-tile"><span class="k" data-i18n="played">Played</span><span id="home-played" class="v"></span></div>
             </div>
             <div id="home-stats-note" class="m-note"></div>
             <div class="m-card m-recent">
-              <div class="m-recent-head"><h3>Last matches</h3><button id="home-see-all" type="button" class="m-btn m-btn-ghost">See all</button></div>
+              <div class="m-recent-head"><h3 data-i18n="lastMatches">Last matches</h3><button id="home-see-all" type="button" class="m-btn m-btn-ghost" data-i18n="seeAll">See all</button></div>
               <div id="home-recent-status" class="m-note"></div>
               <ul id="home-recent" class="match-list"></ul>
             </div>
@@ -560,51 +561,51 @@
         </div>
         <div id="practice" class="m-section hidden">
           <div class="m-title">
-            <p class="m-eyebrow">PRACTICE RANGE</p>
-            <h1>Try a piece before it counts.</h1>
-            <p class="m-sub">Its weapon and its trait, against a target dummy. Nothing is rated or recorded.</p>
+            <p class="m-eyebrow" data-i18n="practiceRange">PRACTICE RANGE</p>
+            <h1 data-i18n="tryAPieceBeforeIt">Try a piece before it counts.</h1>
+            <p class="m-sub" data-i18n="itsWeaponAndItsTrait">Its weapon and its trait, against a target dummy. Nothing is rated or recorded.</p>
           </div>
           <section class="m-card m-page-card practice-card">
-            <span class="m-label">Piece</span>
-            <div id="practice-pieces" class="practice-pieces" role="group" aria-label="Piece"></div>
-            <span class="m-label">Arena</span>
-            <div id="practice-arenas" class="tc-picker" role="group" aria-label="Arena"></div>
-            <p class="m-sub">In practice: M switches the dummy between standing still and strafing.</p>
-            <button id="practice-start" type="button" class="m-cta">Start practice</button>
+            <span class="m-label" data-i18n="piece">Piece</span>
+            <div id="practice-pieces" class="practice-pieces" role="group" aria-label="Piece" data-i18n-attr="aria-label:piece"></div>
+            <span class="m-label" data-i18n="arena">Arena</span>
+            <div id="practice-arenas" class="tc-picker" role="group" aria-label="Arena" data-i18n-attr="aria-label:arena"></div>
+            <p class="m-sub" data-i18n="inPracticeMSwitchesThe">In practice: M switches the dummy between standing still and strafing.</p>
+            <button id="practice-start" type="button" class="m-cta" data-i18n="startPractice">Start practice</button>
             <div id="practice-note" class="m-note"></div>
           </section>
         </div>
         <div id="howto" class="m-section hidden">
           <div class="m-title">
-            <p class="m-eyebrow">A DIFFERENT KIND OF CHESS</p>
-            <h1>Think like a king. Aim like a pawn.</h1>
-            <p class="m-sub">Classic strategy, with a first-person twist.</p>
+            <p class="m-eyebrow" data-i18n="aDifferentKindOfChess">A DIFFERENT KIND OF CHESS</p>
+            <h1 data-i18n="thinkLikeAKingAim">Think like a king. Aim like a pawn.</h1>
+            <p class="m-sub" data-i18n="classicStrategyWithAFirst">Classic strategy, with a first-person twist.</p>
           </div>
           <section class="m-card m-page-card">
             <div class="m-howto-steps">
-              <article><span class="n">01</span><h2>Plan your move</h2><p>Read the board and choose your next move in 3D.</p></article>
-              <article><span class="n">02</span><h2>Fight for the capture</h2><p>A capture takes you into a first-person duel.</p></article>
-              <article><span class="n">03</span><h2>Earn your checkmate</h2><p>Win the fight, claim the square. Strategy meets skill.</p></article>
+              <article><span class="n">01</span><h2 data-i18n="planYourMove">Plan your move</h2><p data-i18n="readTheBoardAndChoose">Read the board and choose your next move in 3D.</p></article>
+              <article><span class="n">02</span><h2 data-i18n="fightForTheCapture">Fight for the capture</h2><p data-i18n="aCaptureTakesYouInto">A capture takes you into a first-person duel.</p></article>
+              <article><span class="n">03</span><h2 data-i18n="earnYourCheckmate">Earn your checkmate</h2><p data-i18n="winTheFightClaimThe">Win the fight, claim the square. Strategy meets skill.</p></article>
             </div>
             <div class="m-howto-rules">
-              <h2>From the board to the battlefield</h2>
-              <p>Chess as usual — click a piece, then a highlighted square — but every capture is a first-person duel. Win the firefight and the capture happens; lose it and your piece dies instead.</p>
-              <p>Better piece, better gun: pawn pistol, knight shotgun, bishop SMG, rook and king assault rifle, queen LMG. Everyone has 100 health and 60 seconds; cover stops bullets.</p>
-              <p>Every duel opens with a 3 second countdown: look around, but nobody moves or shoots until it ends.</p>
+              <h2 data-i18n="fromTheBoardToThe">From the board to the battlefield</h2>
+              <p data-i18n="chessAsUsualClickA">Chess as usual — click a piece, then a highlighted square — but every capture is a first-person duel. Win the firefight and the capture happens; lose it and your piece dies instead.</p>
+              <p data-i18n="betterPieceBetterGunPawn">Better piece, better gun: pawn pistol, knight shotgun, bishop SMG, rook and king assault rifle, queen LMG. Everyone has 100 health and 60 seconds; cover stops bullets.</p>
+              <p data-i18n="everyDuelOpensWithA">Every duel opens with a 3 second countdown: look around, but nobody moves or shoots until it ends.</p>
               <p id="howto-controls">In a duel: WASD moves, mouse aims, click fires, R reloads, Space jumps, Left Shift uses your piece's trait.</p>
-              <button id="howto-back" type="button" class="m-btn">Back to play<svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></button>
+              <button id="howto-back" type="button" class="m-btn"><span data-i18n="backToPlay">Back to play</span><svg class="m-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></button>
             </div>
           </section>
         </div>
         <div id="leaderboard" class="m-section hidden">
           <div class="m-title">
-            <p class="m-eyebrow">A DIFFERENT KIND OF CHESS</p>
-            <h1>The best players.</h1>
-            <p class="m-sub">Ranked by rating; provisional ratings are not ranked.</p>
+            <p class="m-eyebrow" data-i18n="aDifferentKindOfChess">A DIFFERENT KIND OF CHESS</p>
+            <h1 data-i18n="theBestPlayers">The best players.</h1>
+            <p class="m-sub" data-i18n="rankedByRatingProvisionalRatings">Ranked by rating; provisional ratings are not ranked.</p>
           </div>
           <section class="m-card m-page-card m-narrow">
             <div id="lb-status" class="m-note"></div>
-            <div id="lb-head" class="lb-row lb-head hidden" aria-hidden="true"><span>#</span><span>Player</span><span>Rating</span><span>Played</span><span>Win rate</span></div>
+            <div id="lb-head" class="lb-row lb-head hidden" aria-hidden="true"><span>#</span><span data-i18n="player">Player</span><span data-i18n="rating">Rating</span><span data-i18n="played">Played</span><span data-i18n="winRate">Win rate</span></div>
             <ol id="lb-list" class="lb-list"></ol>
             <div id="lb-gap" class="lb-gap hidden" aria-hidden="true">…</div>
             <ol id="lb-tail" class="lb-list"></ol>
@@ -613,9 +614,9 @@
         </div>
         <div id="history" class="m-section hidden">
           <div class="m-title">
-            <p class="m-eyebrow">A DIFFERENT KIND OF CHESS</p>
-            <h1>Every match you played.</h1>
-            <p class="m-sub">Newest first.</p>
+            <p class="m-eyebrow" data-i18n="aDifferentKindOfChess">A DIFFERENT KIND OF CHESS</p>
+            <h1 data-i18n="everyMatchYouPlayed">Every match you played.</h1>
+            <p class="m-sub" data-i18n="newestFirst">Newest first.</p>
           </div>
           <section class="m-card m-page-card m-narrow">
             <div id="history-status" class="m-note"></div>
@@ -624,9 +625,9 @@
         </div>
         <div id="profile" class="m-section hidden">
           <div class="m-title">
-            <p class="m-eyebrow">A DIFFERENT KIND OF CHESS</p>
-            <h1>Your game, in numbers.</h1>
-            <p class="m-sub">Rating, record and how it moved.</p>
+            <p class="m-eyebrow" data-i18n="aDifferentKindOfChess">A DIFFERENT KIND OF CHESS</p>
+            <h1 data-i18n="yourGameInNumbers">Your game, in numbers.</h1>
+            <p class="m-sub" data-i18n="ratingRecordAndHowIt">Rating, record and how it moved.</p>
           </div>
           <section class="m-card m-page-card m-narrow">
             <h2 id="profile-name"></h2>
@@ -640,25 +641,25 @@
             <div id="profile-status" class="m-note"></div>
           </section>
           <section id="account-settings" class="m-card m-page-card m-narrow" aria-labelledby="account-settings-title">
-            <h2 id="account-settings-title">Account settings</h2>
+            <h2 id="account-settings-title" data-i18n="accountSettings">Account settings</h2>
             <form id="acct-password" class="m-acct-card">
-              <h3>Change password</h3>
-              <p class="m-sub">Your other devices will be logged out.</p>
-              <input id="acct-current" type="password" autocomplete="current-password" placeholder="Current password" aria-label="Current password" />
-              <input id="acct-new" type="password" autocomplete="new-password" placeholder="New password" aria-label="New password" />
-              <input id="acct-repeat" type="password" autocomplete="new-password" placeholder="Repeat new password" aria-label="Repeat new password" />
-              <button type="submit" class="m-btn">Change password</button>
+              <h3 data-i18n="changePassword">Change password</h3>
+              <p class="m-sub" data-i18n="yourOtherDevicesWillBe">Your other devices will be logged out.</p>
+              <input id="acct-current" type="password" autocomplete="current-password" placeholder="Current password" aria-label="Current password" data-i18n-attr="placeholder:currentPassword;aria-label:currentPassword" />
+              <input id="acct-new" type="password" autocomplete="new-password" placeholder="New password" aria-label="New password" data-i18n-attr="placeholder:newPassword;aria-label:newPassword" />
+              <input id="acct-repeat" type="password" autocomplete="new-password" placeholder="Repeat new password" aria-label="Repeat new password" data-i18n-attr="placeholder:repeatNewPassword;aria-label:repeatNewPassword" />
+              <button type="submit" class="m-btn" data-i18n="changePassword">Change password</button>
             </form>
             <div class="m-acct-card">
-              <h3>Log out everywhere</h3>
-              <p class="m-sub">Ends every login of this account, this one too.</p>
-              <button id="acct-logout-all" type="button" class="m-btn m-btn-ghost">Log out everywhere</button>
+              <h3 data-i18n="logOutEverywhere">Log out everywhere</h3>
+              <p class="m-sub" data-i18n="endsEveryLoginOfThis">Ends every login of this account, this one too.</p>
+              <button id="acct-logout-all" type="button" class="m-btn m-btn-ghost" data-i18n="logOutEverywhere">Log out everywhere</button>
             </div>
             <form id="acct-delete" class="m-acct-card">
-              <h3>Delete account</h3>
-              <p class="m-sub">Your rating and progress go for good. Past matches stay in your opponents' history under your name.</p>
-              <input id="acct-delete-password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password to delete the account" />
-              <button id="acct-delete-btn" type="submit" class="m-btn m-btn-danger">Delete account</button>
+              <h3 data-i18n="deleteAccount">Delete account</h3>
+              <p class="m-sub" data-i18n="yourRatingAndProgressGo">Your rating and progress go for good. Past matches stay in your opponents' history under your name.</p>
+              <input id="acct-delete-password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password to delete the account" data-i18n-attr="placeholder:password;aria-label:passwordToDeleteTheAccount" />
+              <button id="acct-delete-btn" type="submit" class="m-btn m-btn-danger" data-i18n="deleteAccount">Delete account</button>
             </form>
             <div id="acct-error" class="m-error" role="alert"></div>
             <div id="acct-done" class="m-note" role="status"></div>
@@ -666,47 +667,50 @@
         </div>
         <div id="settings" class="m-section hidden">
           <div class="m-title">
-            <p class="m-eyebrow">A DIFFERENT KIND OF CHESS</p>
-            <h1>Make it feel like your game.</h1>
-            <p class="m-sub">A few simple preferences for your next match.</p>
+            <p class="m-eyebrow" data-i18n="aDifferentKindOfChess">A DIFFERENT KIND OF CHESS</p>
+            <h1 data-i18n="makeItFeelLikeYour">Make it feel like your game.</h1>
+            <p class="m-sub" data-i18n="aFewSimplePreferencesFor">A few simple preferences for your next match.</p>
           </div>
           <section class="m-card m-page-card m-narrow">
-            <h2>Game preferences</h2>
-            <p class="m-sub">Saved on this device and applied at once.</p>
+            <h2 data-i18n="gamePreferences">Game preferences</h2>
+            <p class="m-sub" data-i18n="savedOnThisDeviceAnd">Saved on this device and applied at once.</p>
             <div class="m-settings">
-              <div class="m-themes"><span class="m-themes-label" id="set-theme-label">Board theme</span>
+              <div class="m-themes"><span class="m-themes-label" id="set-theme-label" data-i18n="boardTheme">Board theme</span>
                 <div id="set-theme" class="m-theme-row" role="group" aria-labelledby="set-theme-label"></div>
               </div>
-              <label class="m-range" for="set-sens"><span class="row">Mouse sensitivity<span id="set-sens-val" class="val"></span></span>
+              <label class="m-range" for="set-sens"><span class="row"><span data-i18n="mouseSensitivity">Mouse sensitivity</span><span id="set-sens-val" class="val"></span></span>
                 <input id="set-sens" type="range" min="0.2" max="2" step="0.05" />
               </label>
-              <label class="m-range" for="set-fov"><span class="row">Field of view<span id="set-fov-val" class="val"></span></span>
+              <label class="m-range" for="set-fov"><span class="row"><span data-i18n="fieldOfView">Field of view</span><span id="set-fov-val" class="val"></span></span>
                 <input id="set-fov" type="range" min="60" max="100" step="1" />
               </label>
-              <label class="m-check" for="set-invert"><input id="set-invert" type="checkbox" /> Invert Y</label>
-              <label class="m-range" for="set-vol"><span class="row">Volume<span id="set-vol-val" class="val"></span></span>
+              <label class="m-range" for="set-lang"><span class="row"><span data-i18n="language">Language</span></span>
+                <select id="set-lang"><option value="" data-i18n="languageAuto">Automatic (browser)</option><option value="en">English</option><option value="pt-BR">Português (Brasil)</option></select>
+              </label>
+              <label class="m-check" for="set-invert"><input id="set-invert" type="checkbox" /> <span data-i18n="invertY">Invert Y</span></label>
+              <label class="m-range" for="set-vol"><span class="row"><span data-i18n="volume">Volume</span><span id="set-vol-val" class="val"></span></span>
                 <input id="set-vol" type="range" min="0" max="100" step="1" />
               </label>
               <div class="m-controls" role="group" aria-labelledby="set-controls-label">
-                <div class="m-controls-head"><span class="m-themes-label" id="set-controls-label">Controls</span><button id="controls-reset" type="button" class="m-link">Reset controls</button></div>
+                <div class="m-controls-head"><span class="m-themes-label" id="set-controls-label" data-i18n="controls">Controls</span><button id="controls-reset" type="button" class="m-link" data-i18n="resetControls">Reset controls</button></div>
                 <div id="set-controls" class="m-controls-list"></div>
                 <div id="controls-note" class="m-note" role="status"></div>
               </div>
               <div class="m-settings-foot">
-                <button id="settings-restore" type="button" class="m-link">Restore defaults</button>
-                <button id="settings-back" type="button" class="m-btn">Done</button>
+                <button id="settings-restore" type="button" class="m-link" data-i18n="restoreDefaults">Restore defaults</button>
+                <button id="settings-back" type="button" class="m-btn" data-i18n="done">Done</button>
               </div>
             </div>
           </section>
         </div>
       </main>
       <footer class="m-footer">
-        <span>fpschess · Strategy meets instinct.</span>
-        <button id="m-learn" type="button">New here? Learn the basics</button>
+        <span data-i18n="fpschessStrategyMeetsInstinct">fpschess · Strategy meets instinct.</span>
+        <button id="m-learn" type="button" data-i18n="newHereLearnTheBasics">New here? Learn the basics</button>
       </footer>
     </div>
     <div id="splash" class="m-screen m-overlay m-cover hidden"><div class="m-card m-overlay-card" id="splash-text"></div></div>
-    <div id="rejoining" class="m-screen m-overlay hidden"><div class="m-card m-overlay-card" role="status">Rejoining match…</div></div>
+    <div id="rejoining" class="m-screen m-overlay hidden"><div class="m-card m-overlay-card" role="status" data-i18n="rejoiningMatch">Rejoining match…</div></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

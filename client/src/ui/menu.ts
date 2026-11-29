@@ -3,7 +3,7 @@
 // Profile and History, plus the splash and rejoining cards. DOM only: it
 // renders the flow's view (plan client-flow D20) and turns clicks into flow
 // events. Text is always set with textContent (names are user-supplied).
-import { tr, type Language } from "../i18n/i18n";
+import { parseLanguage, tr, type Language } from "../i18n/i18n";
 import type { FlowEvent, FlowView, Half, InviteView, OpenMatch, Screen } from "../game/clientFlow";
 import { inviteLink } from "../game/inviteLink";
 import { PRACTICE_PIECES } from "../game/practice";
@@ -104,6 +104,7 @@ export class Menu {
   private fovVal = byId("set-fov-val");
   private invert = byId("set-invert") as HTMLInputElement;
   private vol = byId("set-vol") as HTMLInputElement;
+  private lang = byId("set-lang") as HTMLSelectElement;
   private volVal = byId("set-vol-val");
   private guest = byId("menu-guest");
   private readyAccount = byId("ready-account");
@@ -272,6 +273,11 @@ export class Menu {
         h.onSettings(this.readSettings());
       });
     }
+    // The language applies at once, like the other settings (plan translations D9).
+    this.lang.addEventListener("change", () => {
+      this.languageChoice = parseLanguage(this.lang.value);
+      h.onSettings(this.readSettings());
+    });
     byId("mm-cancel").addEventListener("click", () => h.dispatch({ type: "cancel" }));
     this.buildPicker();
     this.buildPractice();
@@ -280,6 +286,19 @@ export class Menu {
       this.boardFlipped = !this.boardFlipped;
       this.drawBoard();
     });
+  }
+
+  /** The language changed (plan translations D9): the texts built once, then every part of the view, drawn again. */
+  relabel(): void {
+    for (const card of this.practicePieces.querySelectorAll<HTMLElement>("[data-piece]")) card.textContent = practicePieceText(card.dataset.piece as PieceKind);
+    const random = this.practiceArenas.querySelector<HTMLElement>('[data-arena=""]');
+    if (random) random.textContent = tr().menu.random;
+    for (const name of document.querySelectorAll<HTMLElement>("[data-theme-name]")) name.textContent = tr().theme[name.dataset.themeName as ThemeId];
+    for (const name of byId("set-controls").querySelectorAll<HTMLElement>("[data-action]")) name.textContent = actionName(name.dataset.action as Action);
+    this.drawControls();
+    const view = this.last;
+    this.last = null;
+    if (view) this.render(view);
   }
 
   /** Draw `view`; only what changed since the last render is touched (plan client-flow D20). */
@@ -372,7 +391,8 @@ export class Menu {
         swatch.append(cell);
       }
       const name = document.createElement("span");
-      name.textContent = t.name;
+      name.dataset.themeName = t.id;
+      name.textContent = tr().theme[t.id];
       button.append(swatch, name);
       // Applied and stored at once, like the sliders (D3, D8).
       button.addEventListener("click", () => {
@@ -497,6 +517,7 @@ export class Menu {
     const list = byId("set-controls");
     for (const action of ACTIONS) {
       const name = document.createElement("span");
+      name.dataset.action = action;
       name.textContent = actionName(action);
       const button = document.createElement("button");
       button.type = "button";
@@ -590,6 +611,7 @@ export class Menu {
     this.vol.value = String(current.volume);
     this.showTheme(current.theme);
     this.languageChoice = current.language;
+    this.lang.value = current.language ?? "";
     this.bindings = { ...current.bindings };
     this.drawControls();
     this.updateSettingLabels();

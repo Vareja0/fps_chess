@@ -50,7 +50,8 @@ import { changePassword, deleteAccount, logoutAll } from "./net/account";
 import { fetchLeaderboard } from "./net/leaderboard";
 import { ACTIONS, keyLabel, traitChipLabel } from "./game/keyBindings";
 import { fetchProfile } from "./net/profile";
-import { tr } from "./i18n/i18n";
+import { detectLanguage, language, setLanguage, tr } from "./i18n/i18n";
+import { applyStatic } from "./i18n/static";
 
 const container = document.getElementById("app")!;
 const scene = new GameScene(container);
@@ -199,9 +200,19 @@ for (const type of ["pointerdown", "keydown", "touchend"] as const) {
 const settingsStorage = keyStorage(() => localStorage, SETTINGS_KEY);
 let settings: Settings = loadSettings(settingsStorage.get());
 
+/** The **Language** (plan translations D2, D9, D10): the saved choice or the browser's; the page's static text, `lang` and title follow it. */
+function applyLanguage(choice: Settings["language"]): void {
+  setLanguage(detectLanguage(choice, navigator.languages ?? []));
+  applyStatic(document);
+  document.documentElement.lang = language();
+  document.title = tr().title;
+}
+
 /** Settings take effect immediately (a control change mid-duel applies next mouse move / frame). */
 function applySettings(next: Settings): void {
+  const relabel = next.language !== settings.language;
   settings = next;
+  if (relabel) applyLanguage(next.language);
   controls.configure(next);
   audio.setVolume(next.volume);
   scene.setBaseFov(next.fov);
@@ -210,6 +221,7 @@ function applySettings(next: Settings): void {
   // The page's surface and brand colours follow the theme (plan board-themes D13).
   applyUiVars(document.documentElement.style, theme);
   showKeyLabels();
+  if (relabel && menuBuilt) menu.relabel();
 }
 
 // ---- key labels (plan key-bindings D3): the player's layout where the browser reports it ----
@@ -232,6 +244,7 @@ function showKeyLabels(): void {
   if (!duel) hud.setOverlayText(overlayText(labels));
   if (menuBuilt) menu.setKeyLabels(keyLayout, howToPlayControls(labels));
 }
+applyLanguage(settings.language);
 applySettings(settings);
 
 // ---- the client stage (plan client-flow): ClientFlow decides, this adapter does ----
