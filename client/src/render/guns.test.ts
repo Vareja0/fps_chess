@@ -50,13 +50,13 @@ describe("gun models", () => {
 
   test("a gun whose barrel is not mid-height: the muzzle sits at its bore (the pistol's slide is high)", () => {
     // printed by assets-src/kit-clean/build_guns.py for each gun's barrel axis
-    expect(BORE_HEIGHT).toEqual({ pistol: 0.841, shotgun: 0.737, smg: 0.879, assault_rifle: 0.515, heavy: 0.402 });
+    expect(BORE_HEIGHT).toEqual({ pistol: 0.828, shotgun: 0.748, smg: 0.795, assault_rifle: 0.655, heavy: 0.365 });
     // A 10-unit gun along +x, 3 high: the bore at 0.684 of the height is 0.552 above mid-height.
     const fitted = fitGun(new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(10, 3, 1))), "pistol");
     const s = (weaponModelSize("pistol")[2] * GUN_SCALE) / 10;
     const m = gunMuzzle(fitted);
     expect(m[0]).toBeCloseTo(0, 5);
-    expect(m[1]).toBeCloseTo((0.841 - 0.5) * 3 * s, 3);
+    expect(m[1]).toBeCloseTo((0.828 - 0.5) * 3 * s, 3);
     expect(m[2]).toBeCloseTo(-5 * s, 5);
   });
 
@@ -67,7 +67,7 @@ describe("gun models", () => {
     const ar = weaponModelSize("assault_rifle");
     const mm = gunMuzzle(fitted);
     expect(mm[0]).toBeCloseTo(0, 5);
-    expect(mm[1]).toBeCloseTo((0.515 - 0.5) * 3 * ((ar[2] * GUN_SCALE) / 10), 5); // at the rifle's bore height
+    expect(mm[1]).toBeCloseTo((0.655 - 0.5) * 3 * ((ar[2] * GUN_SCALE) / 10), 5); // at the rifle's bore height
     expect(mm[2]).toBeCloseTo((-ar[2] * GUN_SCALE) / 2, 5);
     // The placeholder box is centred too: its front face centre is -size/2.
     const mb = gunMuzzle(weaponMesh("pistol"));

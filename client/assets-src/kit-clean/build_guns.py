@@ -1,9 +1,13 @@
-# Build (and optionally export) the clean first-person guns, in the arena kit's style: bevelled blocks, flat colours,
-# a thin brass accent. Each gun stands upright with its muzzle along +x (client/src/render/guns.ts fits it to the view:
-# only proportions matter), and uses three materials the game recolours: body (the weapon's colour), metal, brass.
+# Build (and optionally export) the first-person guns: realistic shapes in the arena kit's flat colours.
+# Parts are lofts (rounded cross-sections changing along a path: stocks, receivers, grips, magazines) and sweeps
+# (thin tubes along a path: trigger guards, carry handles), with boolean cuts (ejection ports, serrations, grooves).
+# Real-world sizes in metres (a striker pistol, a humpback pump shotgun, a compact SMG, a bullpup rifle, a top-fed
+# LMG); each gun stands upright with its muzzle along +x (client/src/render/guns.ts fits it to the view).
+# Three materials the game recolours: body (the weapon's colour), metal, brass.
 # Prints each gun's bore height as a fraction of its height (BORE_HEIGHT in guns.ts).
 # Preview inside Blender: p = "<repo>/client/assets-src/kit-clean/build_guns.py"; exec(open(p).read(), {"__file__": p}).
 # Export: blender -b --factory-startup --python client/assets-src/kit-clean/build_guns.py -- --export
+import math
 import os
 import sys
 
@@ -20,178 +24,274 @@ else:  # background export: build in the current (factory) scene
 BODY, METAL, BRASS = material("gun_body"), material("gun_metal"), material("brass")
 
 
-def outline(points, steps=3):
-    """A profile [(x, z) or (x, z, r)...]: a point with r is a rounded corner (a curve cutting it, r its reach)."""
+# ---- shape helpers ----
+
+def rounded_path(points, steps=4):
+    """An open path [(x, z) or (x, z, r)...]: an inner point with r becomes a curve (r its reach)."""
     out = []
-    n = len(points)
     for i, p in enumerate(points):
-        if len(p) == 2:
-            out.append(p)
+        if len(p) == 2 or i == 0 or i == len(points) - 1:
+            out.append(p[:2])
             continue
-        (x, z, r), a, b = p, points[i - 1], points[(i + 1) % n]
+        (x, z, r), a, b = p, points[i - 1], points[i + 1]
+
         def toward(q):
             dx, dz = q[0] - x, q[1] - z
-            d = (dx * dx + dz * dz) ** 0.5
+            d = math.hypot(dx, dz)
             t = min(r, d * 0.45) / d
             return (x + dx * t, z + dz * t)
         p0, p2 = toward(a), toward(b)
-        for k in range(steps + 1):  # quadratic Bezier p0 -> (x, z) -> p2
+        for k in range(steps + 1):
             t = k / steps
             out.append(((1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * x + t * t * p2[0],
                         (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * z + t * t * p2[1]))
     return out
 
 
-def shaped(c, name, points, half, mat, bevel=None, y=0.0, taper=None):
-    """A contoured part: a side profile (rounded corners allowed) extruded either side of `y`, its outline edges
-    rounded over (`bevel`, default 40% of the half thickness: a pillowed, not slab-like, cross-section);
-    `taper(x, z)` scales the thickness along the part (a stock's wrist, a forend's nose)."""
-    o = prism(c, name, outline(points), y - half, y + half, mat, axis="y")
-    bm = bmesh.new()
-    bm.from_mesh(o.data)
-    if taper is not None:
-        for v in bm.verts:
-            v.co.y = y + (v.co.y - y) * taper(v.co.x, v.co.z)
-    r = 0.4 * half if bevel is None else bevel
-    if r > 0:
-        caps = [e for e in bm.edges if abs(e.verts[0].co.y - e.verts[1].co.y) < 1e-9]
-        bmesh.ops.bevel(bm, geom=caps, offset=r, segments=2, affect="EDGES", profile=0.5, clamp_overlap=True)
-    bm.to_mesh(o.data)
-    bm.free()
-    for p in o.data.polygons:
-        p.use_smooth = False
+def _ring(cx, cz, ux, uz, h, w, n, y, ring):
+    pts = []
+    for i in range(ring):
+        a = 2 * math.pi * i / ring
+        ca, sa = math.cos(a), math.sin(a)
+        c = math.copysign(abs(ca) ** (2 / n), ca)
+        s = math.copysign(abs(sa) ** (2 / n), sa)
+        pts.append((cx + ux * h / 2 * c, y + w / 2 * s, cz + uz * h / 2 * c))
+    return pts
+
+
+def loft(c, name, sections, mat, ring=20, vertical=False, y=0.0, smooth=True):
+    """A loft through sections (cx, cz, h, w, n): a superellipse (n=2 ellipse, larger = boxier) of height h (across
+    the path, in the side plane) and width w (sideways), centred on the path point. `vertical` keeps every ring
+    upright (a receiver along x) instead of square to the path."""
+    verts, faces_ = [], []
+    m = len(sections)
+    for i, (cx, cz, h, w, n) in enumerate(sections):
+        if vertical:
+            ux, uz = 0.0, 1.0
+        else:
+            a = sections[max(i - 1, 0)]
+            b = sections[min(i + 1, m - 1)]
+            tx, tz = b[0] - a[0], b[1] - a[1]
+            d = math.hypot(tx, tz) or 1.0
+            ux, uz = -tz / d, tx / d
+        verts += _ring(cx, cz, ux, uz, h, w, n, y, ring)
+    for i in range(m - 1):
+        for k in range(ring):
+            a, b = i * ring + k, i * ring + (k + 1) % ring
+            faces_.append([a, b, b + ring, a + ring])
+    faces_.append(list(range(ring))[::-1])
+    faces_.append(list(range((m - 1) * ring, m * ring)))
+    o = mesh(c, name, verts, faces_, mat)
+    if smooth:
+        for p in o.data.polygons:
+            p.use_smooth = len(p.vertices) == 4
     return o
 
 
-def narrow(at, width, by):
-    """A taper: thinner by `by` (a fraction) around x = `at`, over `width` either side."""
-    return lambda x, z: 1.0 - by * max(0.0, 1.0 - abs(x - at) / width)
+def loft_x(c, name, sections, mat, ring=20, y=0.0):
+    """A loft along +x with upright rings: sections (x, z_bottom, z_top, w, n)."""
+    return loft(c, name, [(x, (z0 + z1) / 2, z1 - z0, w, n) for x, z0, z1, w, n in sections], mat, ring=ring,
+                vertical=True, y=y)
 
 
-def beyond(x0, by):
-    """A taper: thinner by `by` for x past `x0` (a forend)."""
-    return lambda x, z: 1.0 - by if x > x0 else 1.0
+def sweep(c, name, path, h, w, mat, n=2.4, y=0.0, ring=10):
+    """A thin tube (h across, w sideways) along a rounded open path."""
+    pts = rounded_path(path)
+    return loft(c, name, [(x, z, h, w, n) for x, z in pts], mat, ring=ring, y=y)
 
 
-def guard(c, x, z, length, depth, mat):
-    """A trigger guard: a U-shaped loop hanging below `z` from `x` to `x + length`, and the trigger inside it."""
-    t = 0.005
-    shaped(c, "guard", [(x, z), (x + t, z), (x + t, z - depth + t, 0.006), (x + length - t, z - depth + t, 0.006),
-                        (x + length - t * 0.4, z), (x + length + t * 0.6, z), (x + length, z - depth, 0.01),
-                        (x, z - depth, 0.008)], 0.004, METAL, bevel=0.0018)
-    shaped(c, "trigger", [(x + length * 0.45, z), (x + length * 0.6, z), (x + length * 0.5, z - depth * 0.6, 0.006),
-                          (x + length * 0.36, z - depth * 0.7)], 0.003, METAL, bevel=0.0)
+def tube(c, name, r, x0, x1, z, mat, r1=None, y=0.0, segments=20):
+    """A smooth cylinder or cone along +x."""
+    o = rod(c, name, r, x0, x1, z, mat, segments=segments, y=y, r1=r1)
+    for p in o.data.polygons:
+        p.use_smooth = len(p.vertices) == 4
+    return o
 
+
+def block(c, name, mn, mx, mat, bevel=0.0015):
+    return box(c, name, mn, mx, mat, bevel=bevel, segments=2)
+
+
+def cut(o, mn, mx):
+    """Carve an axis-aligned box out of `o` (an ejection port, a groove)."""
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    for v in bm.verts:
+        v.co = Vector([mn[i] if v.co[i] < 0 else mx[i] for i in range(3)])
+    me = bpy.data.meshes.new("cutter")
+    bm.to_mesh(me)
+    bm.free()
+    cutter = bpy.data.objects.new("cutter", me)
+    o.users_collection[0].objects.link(cutter)
+    mod = o.modifiers.new("cut", "BOOLEAN")
+    mod.operation = "DIFFERENCE"
+    mod.solver = "EXACT"
+    mod.object = cutter
+    dg = bpy.context.evaluated_depsgraph_get()
+    new = bpy.data.meshes.new_from_object(o.evaluated_get(dg))
+    o.modifiers.remove(mod)
+    old = o.data
+    o.data = new
+    bpy.data.meshes.remove(old)
+    bpy.data.objects.remove(cutter, do_unlink=True)
+    bpy.data.meshes.remove(me)
+    return o
+
+
+# ---- the guns ----
 
 def pistol(c):
-    # a striker pistol: flat-topped slide rounded over, angled grip with a beavertail, a short rail under the dust cover
-    shaped(c, "slide", [(-0.093, 0.098), (0.093, 0.098), (0.093, 0.122, 0.004), (0.088, 0.128, 0.003),
-                        (-0.09, 0.128, 0.003), (-0.093, 0.123)], 0.0128, METAL, bevel=0.0045)
-    shaped(c, "frame", [(0.09, 0.098), (-0.088, 0.098), (-0.1, 0.092, 0.005), (-0.094, 0.08, 0.006),
-                        (-0.1, 0.05, 0.01), (-0.112, 0.006, 0.006), (-0.106, 0.0), (-0.072, 0.0),
-                        (-0.066, 0.004, 0.004), (-0.056, 0.045, 0.012), (-0.05, 0.074, 0.004), (0.0, 0.076),
-                        (0.02, 0.078), (0.028, 0.083), (0.088, 0.084, 0.004)], 0.0145, BODY, bevel=0.005,
-           taper=beyond(-0.045, 0.15))
-    guard(c, -0.05, 0.076, 0.056, 0.03, METAL)
-    shaped(c, "base_plate", [(-0.114, -0.004), (-0.07, -0.004), (-0.071, 0.004), (-0.112, 0.007)], 0.0155, BRASS,
-           bevel=0.002)
-    shaped(c, "rear_sight", [(-0.088, 0.127), (-0.077, 0.127), (-0.078, 0.134, 0.002), (-0.087, 0.134)], 0.008,
-           METAL, bevel=0.0015)
-    shaped(c, "front_sight", [(0.082, 0.127), (0.09, 0.127), (0.088, 0.134, 0.002), (0.084, 0.134)], 0.0025, BRASS,
-           bevel=0.0)
-    rod(c, "barrel", 0.0068, 0.093, 0.0955, 0.112, METAL, segments=16)
+    # a striker pistol (about 186 x 138 mm): squared slide with chamfered top, ejection port, rear serrations,
+    # polymer frame with a rail, a 22-degree grip, a squared trigger guard
+    slide = loft_x(c, "slide", [(-0.093, 0.1, 0.129, 0.0245, 5), (-0.09, 0.1, 0.131, 0.0255, 6),
+                                (0.082, 0.1, 0.131, 0.0255, 6), (0.093, 0.101, 0.126, 0.0235, 5)], METAL)
+    for k in range(7):
+        x = -0.086 + k * 0.0045
+        cut(slide, (x, -0.02, 0.105), (x + 0.0018, -0.0118, 0.128))
+        cut(slide, (x, 0.0118, 0.105), (x + 0.0018, 0.02, 0.128))
+    cut(slide, (0.0, 0.004, 0.118), (0.046, 0.02, 0.14))  # ejection port (right side)
+    block(c, "hood", (0.001, -0.0075, 0.112), (0.045, 0.0075, 0.127), METAL, bevel=0.002)
+    tube(c, "barrel", 0.0068, 0.088, 0.0935, 0.112, METAL)
+    block(c, "rear_sight", (-0.087, -0.0085, 0.13), (-0.077, 0.0085, 0.1365), METAL, bevel=0.0012)
+    block(c, "front_sight", (0.082, -0.0018, 0.13), (0.089, 0.0018, 0.1365), BRASS, bevel=0.0008)
+    frame = loft_x(c, "frame", [(-0.09, 0.088, 0.1005, 0.026, 4), (-0.04, 0.084, 0.1005, 0.026, 4),
+                                (0.0, 0.082, 0.1005, 0.023, 4), (0.088, 0.082, 0.1005, 0.023, 4),
+                                (0.091, 0.086, 0.1, 0.021, 3)], BODY)
+    for k in range(3):  # rail slots
+        x = 0.035 + k * 0.016
+        cut(frame, (x, -0.02, 0.081), (x + 0.006, 0.02, 0.085))
+    # the grip: fuller at the top (the beavertail), a palm swell, slimmer above the magazine base
+    loft(c, "grip", [(-0.0665, 0.092, 0.054, 0.026, 3), (-0.068, 0.084, 0.056, 0.028, 3), (-0.073, 0.062, 0.05, 0.03, 2.8),
+                     (-0.08, 0.04, 0.051, 0.031, 2.8), (-0.087, 0.018, 0.049, 0.03, 3), (-0.09, 0.008, 0.049, 0.031, 3)],
+         BODY)
+    loft(c, "base_plate", [(-0.0905, 0.006, 0.055, 0.033, 4), (-0.0918, 0.001, 0.055, 0.033, 4)], BRASS, ring=12)
+    sweep(c, "guard", [(-0.05, 0.07), (-0.044, 0.058, 0.006), (0.006, 0.056, 0.008), (0.012, 0.07, 0.004),
+                       (0.012, 0.083)], 0.0055, 0.01, METAL)
+    sweep(c, "trigger", [(-0.016, 0.082), (-0.014, 0.072, 0.004), (-0.019, 0.063)], 0.004, 0.006, METAL)
     return 0.112
 
 
 def shotgun(c):
-    # a humpback pump gun: a rounded walnut stock narrowing at the wrist, the receiver highest at its rear,
-    # a long barrel over the magazine tube, a round pump
-    shaped(c, "stock", [(0.0, -0.052, 0.006), (0.03, -0.048), (0.17, -0.016, 0.02), (0.19, -0.03, 0.01),
-                        (0.205, -0.042, 0.008), (0.225, -0.036, 0.008), (0.24, -0.008), (0.24, 0.036),
-                        (0.2, 0.026, 0.02), (0.06, 0.036, 0.03), (0.0, 0.037, 0.006)], 0.02, BODY, bevel=0.009,
-           taper=narrow(0.19, 0.08, 0.25))
-    shaped(c, "butt_pad", [(-0.012, -0.054), (0.0, -0.052), (0.0, 0.037), (-0.012, 0.038)], 0.021, METAL,
-           bevel=0.004)
-    shaped(c, "receiver", [(0.24, -0.01), (0.39, -0.01), (0.39, 0.04, 0.004), (0.38, 0.046), (0.28, 0.064, 0.02),
-                           (0.25, 0.066, 0.008), (0.24, 0.05, 0.006)], 0.019, METAL, bevel=0.006)
-    guard(c, 0.25, -0.01, 0.055, 0.03, METAL)
-    rod(c, "barrel", 0.0115, 0.39, 0.73, 0.034, METAL, segments=16, r1=0.0105)
-    rod(c, "tube", 0.0105, 0.39, 0.58, 0.01, METAL, segments=16)
-    rod(c, "tube_cap", 0.0112, 0.58, 0.59, 0.01, BRASS, segments=16)
-    shaped(c, "pump", [(0.42, -0.008, 0.012), (0.54, -0.008, 0.012), (0.548, 0.011), (0.54, 0.03, 0.012),
-                       (0.42, 0.03, 0.012), (0.412, 0.011)], 0.019, BODY, bevel=0.012)
-    rod(c, "bead", 0.0028, 0.722, 0.728, 0.0465, BRASS, segments=8)
-    return 0.034
+    # a humpback pump shotgun (about 1.12 m): walnut stock with a pistol-grip wrist and a rubber pad, a receiver
+    # that is highest at its rear, a long barrel with a brass bead, a grooved pump on the magazine tube
+    loft_x(c, "stock", [(0.0, -0.088, 0.035, 0.04, 2.6), (0.08, -0.078, 0.037, 0.04, 2.6),
+                        (0.2, -0.055, 0.032, 0.036, 2.4), (0.27, -0.038, 0.026, 0.031, 2.2),
+                        (0.31, -0.05, 0.026, 0.033, 2.3), (0.34, -0.052, 0.03, 0.036, 2.6),
+                        (0.36, -0.032, 0.036, 0.04, 3)], BODY)
+    loft_x(c, "butt_pad", [(-0.016, -0.089, 0.036, 0.04, 2.8), (0.0, -0.089, 0.036, 0.041, 2.8)], METAL, ring=16)
+    rec = loft_x(c, "receiver", [(0.358, -0.03, 0.05, 0.041, 5), (0.44, -0.03, 0.054, 0.042, 5),
+                                 (0.5, -0.028, 0.04, 0.041, 5), (0.56, -0.024, 0.03, 0.038, 4)], METAL)
+    cut(rec, (0.43, 0.012, 0.0), (0.5, 0.03, 0.03))  # ejection port (right)
+    cut(rec, (0.4, -0.012, -0.04), (0.5, 0.012, -0.024))  # loading port (bottom)
+    sweep(c, "guard", [(0.37, -0.026), (0.372, -0.052, 0.008), (0.43, -0.054, 0.01), (0.44, -0.026)], 0.006,
+          0.011, METAL)
+    sweep(c, "trigger", [(0.402, -0.027), (0.4, -0.04, 0.005), (0.394, -0.048)], 0.005, 0.006, METAL)
+    tube(c, "barrel", 0.0108, 0.56, 1.12, 0.018, METAL, r1=0.0102)
+    tube(c, "bead", 0.0022, 1.105, 1.11, 0.0302, BRASS, segments=8)
+    tube(c, "tube", 0.0112, 0.56, 0.95, -0.008, METAL)
+    tube(c, "tube_cap", 0.0118, 0.95, 0.965, -0.008, BRASS)
+    pump = loft_x(c, "pump", [(0.62, -0.032, 0.012, 0.04, 2.4), (0.625, -0.034, 0.014, 0.045, 2.4),
+                              (0.795, -0.034, 0.014, 0.045, 2.4), (0.8, -0.032, 0.012, 0.04, 2.4)], BODY)
+    for k in range(7):  # grooves round the pump
+        x = 0.645 + k * 0.021
+        cut(pump, (x, -0.04, -0.045), (x + 0.005, 0.04, 0.03))
+        block(c, f"groove_{k}", (x, -0.019, -0.031), (x + 0.005, 0.019, 0.011), BODY, bevel=0.0)
+    return 0.018
 
 
 def smg(c):
-    shaped(c, "receiver", [(0.06, 0.004, 0.006), (0.24, 0.0), (0.244, 0.045, 0.006), (0.225, 0.062, 0.012),
-                           (0.08, 0.062, 0.012), (0.06, 0.05, 0.006)], 0.02, BODY, bevel=0.008)
-    rod(c, "shroud", 0.015, 0.24, 0.31, 0.04, METAL, segments=16, r1=0.012)
-    rod(c, "muzzle", 0.009, 0.31, 0.338, 0.04, METAL, segments=16)
-    rod(c, "band", 0.016, 0.24, 0.247, 0.04, BRASS, segments=16)
-    shaped(c, "grip", [(0.085, 0.0), (0.124, 0.0), (0.112, -0.035, 0.012), (0.11, -0.07, 0.006),
-                       (0.072, -0.072, 0.006), (0.078, -0.03, 0.015)], 0.015, BODY, bevel=0.006)
-    guard(c, 0.124, 0.0, 0.045, 0.026, METAL)
-    shaped(c, "magazine", [(0.15, 0.0), (0.18, 0.0), (0.184, -0.06, 0.02), (0.18, -0.12, 0.004),
-                           (0.152, -0.12, 0.004), (0.155, -0.06, 0.02)], 0.012, METAL, bevel=0.0045)
-    shaped(c, "stock", [(0.062, 0.05), (0.0, 0.05, 0.008), (-0.01, 0.02), (0.0, -0.012, 0.008), (0.062, 0.004),
-                        (0.062, 0.012), (0.008, 0.0, 0.004), (0.002, 0.02), (0.008, 0.042, 0.004), (0.062, 0.042)],
-           0.006, METAL, bevel=0.0024)
-    return 0.04
+    # a compact SMG (about 0.55 m, stock collapsed): round receiver tube, cocking tube over the barrel, a curved
+    # magazine ahead of the grip, a slim handguard, a retractable stock on two rails
+    tube(c, "receiver", 0.021, 0.17, 0.4, 0.012, METAL)
+    tube(c, "end_cap", 0.022, 0.16, 0.17, 0.012, METAL)
+    tube(c, "cocking_tube", 0.011, 0.4, 0.5, 0.024, METAL)
+    loft_x(c, "lower", [(0.17, -0.032, -0.004, 0.032, 4), (0.31, -0.032, -0.004, 0.032, 4),
+                        (0.32, -0.02, -0.004, 0.03, 3)], BODY)
+    loft(c, "grip", [(0.215, -0.03, 0.036, 0.029, 3), (0.208, -0.07, 0.038, 0.03, 3), (0.198, -0.11, 0.036, 0.031, 3)],
+         BODY)
+    sweep(c, "guard", [(0.232, -0.031), (0.236, -0.055, 0.006), (0.288, -0.056, 0.008), (0.296, -0.031)], 0.0055,
+          0.01, METAL)
+    sweep(c, "trigger", [(0.256, -0.032), (0.255, -0.042, 0.004), (0.25, -0.05)], 0.004, 0.006, METAL)
+    loft_x(c, "mag_well", [(0.325, -0.03, 0.0, 0.03, 4), (0.37, -0.03, 0.0, 0.03, 4)], METAL, ring=16)
+    loft(c, "magazine", [(0.347, -0.025, 0.032, 0.019, 4), (0.35, -0.07, 0.033, 0.019, 4),
+                         (0.36, -0.115, 0.033, 0.019, 4), (0.378, -0.16, 0.032, 0.019, 4)], METAL)
+    loft(c, "mag_plate", [(0.379, -0.163, 0.036, 0.022, 4), (0.381, -0.168, 0.036, 0.022, 4)], BRASS, ring=12)
+    loft_x(c, "handguard", [(0.4, -0.03, 0.012, 0.04, 2.6), (0.49, -0.028, 0.012, 0.038, 2.6),
+                            (0.5, -0.02, 0.01, 0.03, 2.4)], BODY)
+    tube(c, "barrel", 0.0075, 0.5, 0.548, 0.004, METAL)
+    tube(c, "band", 0.0095, 0.53, 0.538, 0.004, BRASS)
+    block(c, "front_sight", (0.475, -0.009, 0.034), (0.488, 0.009, 0.05), METAL, bevel=0.002)
+    rs = tube(c, "rear_sight", 0.009, -0.009, 0.009, 0.0, METAL, segments=12)  # a drum, turned sideways
+    rs.rotation_euler = (0, 0, math.radians(90))
+    rs.location = (0.19, 0.0, 0.042)
+    for sgn in (-1, 1):  # stock rails
+        tube(c, f"rail_{sgn}", 0.004, 0.02, 0.17, 0.012, METAL, y=sgn * 0.016, segments=10)
+    loft_x(c, "butt", [(0.0, -0.045, 0.035, 0.04, 3), (0.02, -0.045, 0.035, 0.038, 3)], METAL, ring=16)
+    return 0.004
 
 
 def assault_rifle(c):
-    # a bullpup: the stock is the body (a cheek rest at the rear), a long carry-handle loop over the top, the
-    # magazine behind the grip, a large trigger guard
-    shaped(c, "body", [(0.0, -0.03, 0.006), (0.07, -0.03, 0.01), (0.1, -0.006, 0.012), (0.36, -0.004),
-                       (0.38, 0.006, 0.01), (0.5, 0.012, 0.006), (0.505, 0.05, 0.006), (0.36, 0.058), (0.1, 0.058),
-                       (0.08, 0.07, 0.01), (0.02, 0.07, 0.01), (0.0, 0.062, 0.006)], 0.021, BODY, bevel=0.008,
-           taper=beyond(0.38, 0.15))
-    shaped(c, "butt_pad", [(-0.01, -0.03), (0.0, -0.03), (0.0, 0.062), (-0.01, 0.062)], 0.021, METAL, bevel=0.004)
-    shaped(c, "handle", [(0.085, 0.068), (0.1, 0.14, 0.014), (0.46, 0.14, 0.014), (0.49, 0.054), (0.47, 0.056),
-                         (0.448, 0.122, 0.01), (0.116, 0.122, 0.01), (0.103, 0.066)], 0.009, METAL, bevel=0.004)
-    shaped(c, "grip", [(0.26, -0.004), (0.296, -0.004), (0.29, -0.04, 0.012), (0.288, -0.07, 0.006),
-                       (0.254, -0.07, 0.006), (0.252, -0.03, 0.014)], 0.016, METAL, bevel=0.007)
-    guard(c, 0.296, -0.004, 0.06, 0.066, METAL)
-    shaped(c, "magazine", [(0.14, -0.004), (0.176, -0.004), (0.182, -0.04, 0.02), (0.192, -0.075, 0.004),
-                           (0.156, -0.08, 0.004), (0.146, -0.042, 0.02)], 0.012, METAL, bevel=0.004)
-    shaped(c, "mag_plate", [(0.155, -0.08), (0.193, -0.074), (0.195, -0.081), (0.157, -0.087)], 0.0135, BRASS,
-           bevel=0.002)
-    rod(c, "barrel", 0.0075, 0.505, 0.585, 0.03, METAL, segments=16)
-    rod(c, "band", 0.0098, 0.585, 0.592, 0.03, BRASS, segments=16)
-    rod(c, "flash_hider", 0.009, 0.592, 0.62, 0.03, METAL, segments=16, r1=0.0095)
-    return 0.03
+    # a bullpup rifle (about 0.76 m): a deep body that is its own stock (cheek rest, rubber pad), the magazine
+    # behind the grip, a long carry handle over the top, a full-hand trigger guard, a ringed muzzle
+    body = loft_x(c, "body", [(0.0, -0.068, 0.04, 0.046, 4), (0.03, -0.072, 0.056, 0.048, 4),
+                              (0.15, -0.065, 0.058, 0.048, 4), (0.18, -0.06, 0.05, 0.048, 4),
+                              (0.27, -0.048, 0.048, 0.046, 4), (0.3, -0.022, 0.045, 0.044, 4),
+                              (0.44, -0.022, 0.04, 0.044, 4), (0.47, -0.03, 0.038, 0.046, 3),
+                              (0.6, -0.028, 0.032, 0.04, 3), (0.615, -0.018, 0.024, 0.03, 2.6)], BODY)
+    cut(body, (0.2, 0.016, 0.005), (0.26, 0.03, 0.03))  # ejection port (right)
+    loft_x(c, "butt_pad", [(-0.014, -0.069, 0.041, 0.046, 4), (0.0, -0.069, 0.041, 0.047, 4)], METAL, ring=16)
+    sweep(c, "handle", [(0.09, 0.05), (0.11, 0.094, 0.012), (0.52, 0.094, 0.012), (0.56, 0.035)], 0.016, 0.02,
+          METAL, n=3)
+    loft(c, "grip", [(0.335, -0.02, 0.036, 0.029, 3), (0.328, -0.06, 0.038, 0.03, 3), (0.318, -0.105, 0.036, 0.031, 3)],
+         METAL)
+    sweep(c, "guard", [(0.31, -0.11), (0.41, -0.112, 0.012), (0.43, -0.03)], 0.007, 0.022, METAL)
+    sweep(c, "trigger", [(0.365, -0.024), (0.364, -0.036, 0.004), (0.358, -0.045)], 0.004, 0.006, METAL)
+    loft(c, "magazine", [(0.21, -0.06, 0.06, 0.024, 4), (0.214, -0.1, 0.06, 0.024, 4), (0.225, -0.14, 0.059, 0.024, 4),
+                         (0.243, -0.175, 0.058, 0.024, 4)], METAL)
+    loft(c, "mag_plate", [(0.244, -0.177, 0.064, 0.027, 4), (0.247, -0.183, 0.064, 0.027, 4)], BRASS, ring=12)
+    tube(c, "barrel", 0.009, 0.6, 0.7, 0.004, METAL)
+    tube(c, "band", 0.0125, 0.69, 0.7, 0.004, BRASS)
+    tube(c, "muzzle", 0.011, 0.7, 0.757, 0.004, METAL)
+    for k in range(3):
+        tube(c, f"ring_{k}", 0.013, 0.71 + k * 0.014, 0.716 + k * 0.014, 0.004, METAL)
+    block(c, "front_sight", (0.52, -0.004, 0.096), (0.53, 0.004, 0.11), METAL, bevel=0.001)
+    return 0.004
 
 
 def heavy(c):
-    # a top-fed light machine gun: a rounded stock, a magazine curving up and forward, a barrel handle,
-    # a gas tube, a folded bipod and a cone flash hider
-    shaped(c, "stock", [(0.0, -0.045, 0.008), (0.05, -0.04), (0.19, 0.0), (0.22, 0.0), (0.22, 0.066),
-                        (0.19, 0.068), (0.12, 0.062, 0.03), (0.0, 0.058, 0.008)], 0.022, BODY, bevel=0.009,
-           taper=narrow(0.2, 0.08, 0.2))
-    shaped(c, "butt_pad", [(-0.012, -0.046), (0.0, -0.045), (0.0, 0.058), (-0.012, 0.058)], 0.023, METAL,
-           bevel=0.004)
-    shaped(c, "grip", [(0.225, 0.0), (0.262, 0.0), (0.252, -0.04, 0.012), (0.25, -0.074, 0.006),
-                       (0.216, -0.075, 0.006), (0.218, -0.03, 0.015)], 0.017, BODY, bevel=0.007)
-    guard(c, 0.262, 0.0, 0.05, 0.03, METAL)
-    shaped(c, "receiver", [(0.22, 0.0), (0.43, 0.0, 0.01), (0.445, 0.015), (0.445, 0.06, 0.008), (0.425, 0.072),
-                           (0.22, 0.072)], 0.025, BODY, bevel=0.007)
-    shaped(c, "magazine", [(0.305, 0.07), (0.35, 0.07), (0.38, 0.14, 0.03), (0.41, 0.19, 0.004),
-                           (0.37, 0.203, 0.004), (0.335, 0.142, 0.03)], 0.015, METAL, bevel=0.005)
-    shaped(c, "mag_cap", [(0.369, 0.203), (0.411, 0.189), (0.415, 0.196), (0.372, 0.211)], 0.017, BRASS,
-           bevel=0.002)
-    rod(c, "barrel", 0.0125, 0.445, 0.73, 0.04, METAL, segments=16, r1=0.011)
-    shaped(c, "barrel_handle", [(0.47, 0.05), (0.483, 0.05), (0.522, 0.09, 0.004), (0.51, 0.097)], 0.0055, METAL,
-           bevel=0.002)
-    rod(c, "gas_tube", 0.007, 0.445, 0.63, 0.014, METAL, segments=12)
-    shaped(c, "gas_block", [(0.62, 0.004), (0.64, 0.004), (0.64, 0.05, 0.004), (0.62, 0.05, 0.004)], 0.012,
-           METAL, bevel=0.004)
-    shaped(c, "bipod", [(0.635, 0.0, 0.004), (0.71, 0.0), (0.722, -0.008, 0.004), (0.722, 0.01),
-                        (0.635, 0.01, 0.004)], 0.014, METAL, bevel=0.003)  # folded, under the gas block
-    rod(c, "band", 0.0125, 0.72, 0.73, 0.04, BRASS, segments=16)
-    rod(c, "flash_hider", 0.011, 0.73, 0.78, 0.04, METAL, segments=16, r1=0.017)
-    return 0.04
+    # a top-fed light machine gun (about 1.16 m): a butt narrowing to the receiver, a long boxy receiver, a magazine
+    # curving up and forward, a barrel with a carrying handle, a gas cylinder underneath, a folded bipod, a cone
+    # flash hider
+    loft_x(c, "butt", [(0.0, -0.09, 0.022, 0.044, 3.5), (0.04, -0.09, 0.026, 0.045, 3.5),
+                       (0.12, -0.075, 0.03, 0.043, 3.2), (0.2, -0.05, 0.033, 0.04, 3), (0.24, -0.036, 0.033, 0.036, 2.8),
+                       (0.28, -0.034, 0.04, 0.046, 4)], BODY)
+    loft_x(c, "butt_pad", [(-0.014, -0.091, 0.023, 0.044, 3.5), (0.0, -0.091, 0.023, 0.045, 3.5)], METAL, ring=16)
+    rec = loft_x(c, "receiver", [(0.28, -0.035, 0.042, 0.05, 6), (0.56, -0.035, 0.042, 0.05, 6),
+                                 (0.59, -0.026, 0.034, 0.044, 4)], BODY)
+    cut(rec, (0.4, -0.012, -0.04), (0.47, 0.012, -0.028))  # ejection opening (bottom)
+    loft(c, "grip", [(0.345, -0.03, 0.04, 0.03, 3), (0.336, -0.07, 0.042, 0.031, 3), (0.325, -0.115, 0.04, 0.032, 3)],
+         BODY)
+    sweep(c, "guard", [(0.362, -0.034), (0.366, -0.062, 0.006), (0.42, -0.064, 0.008), (0.428, -0.034)], 0.006,
+          0.011, METAL)
+    sweep(c, "trigger", [(0.388, -0.036), (0.386, -0.048, 0.005), (0.38, -0.056)], 0.0045, 0.006, METAL)
+    loft(c, "magazine", [(0.43, 0.035, 0.075, 0.03, 4), (0.432, 0.08, 0.075, 0.03, 4), (0.445, 0.13, 0.074, 0.03, 4),
+                         (0.472, 0.18, 0.072, 0.03, 4)], METAL)
+    loft(c, "mag_cap", [(0.474, 0.182, 0.078, 0.033, 4), (0.478, 0.189, 0.078, 0.033, 4)], BRASS, ring=12)
+    tube(c, "barrel", 0.0135, 0.59, 1.1, 0.0, METAL, r1=0.012)
+    tube(c, "barrel_nut", 0.02, 0.59, 0.625, 0.0, METAL)
+    sweep(c, "handle", [(0.64, 0.012), (0.648, 0.062, 0.01), (0.72, 0.062, 0.01), (0.728, 0.012)], 0.012, 0.016,
+          METAL, n=3)
+    tube(c, "gas_cylinder", 0.011, 0.6, 0.94, -0.032, METAL)
+    block(c, "gas_block", (0.93, -0.012, -0.045), (0.96, 0.012, 0.012), METAL, bevel=0.004)
+    tube(c, "bipod_clamp", 0.016, 0.84, 0.86, -0.032, METAL)
+    for sgn in (-1, 1):  # bipod legs folded back along the gas cylinder
+        sweep(c, f"bipod_{sgn}", [(0.85, -0.036), (0.64, -0.05)], 0.009, 0.008, METAL, y=sgn * 0.019)
+        block(c, f"foot_{sgn}", (0.625, sgn * 0.019 - 0.007, -0.06), (0.645, sgn * 0.019 + 0.007, -0.042), METAL,
+              bevel=0.002)
+    block(c, "front_sight", (1.06, -0.004, 0.012), (1.07, 0.004, 0.034), METAL, bevel=0.001)
+    tube(c, "band", 0.0135, 1.09, 1.1, 0.0, BRASS)
+    tube(c, "flash_hider", 0.013, 1.1, 1.156, 0.0, METAL, r1=0.021)
+    return 0.0
 
 
 GUNS = {
