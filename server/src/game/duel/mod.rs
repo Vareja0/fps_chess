@@ -343,20 +343,17 @@ impl Duel {
         let move_x = match p.mode {
             PracticeMode::Static => 0.0,
             PracticeMode::Strafe => {
-                // Across the spawn-to-spawn line, on the floor.
-                let (dx, dz) = (white[0] - black[0], white[2] - black[2]);
-                let len = dx.hypot(dz).max(1e-6);
-                let across = (-dz / len, dx / len);
-                let offset =
-                    (pos[0] - spawn_pos[0]) * across.0 + (pos[2] - spawn_pos[2]) * across.1;
-                let along = vel[0] * across.0 + vel[2] * across.1;
-                let speed = vel[0].hypot(vel[2]);
-                let outward = offset.abs() >= STRAFE_REACH && along * offset > 0.0;
-                let blocked = p.up_to_speed && speed < STRAFE_STUCK;
-                if outward || blocked {
+                // Its right, as the movement step turns `move_x` (D8).
+                let right = (yaw.cos(), -yaw.sin());
+                let offset = (pos[0] - spawn_pos[0]) * right.0 + (pos[2] - spawn_pos[2]) * right.1;
+                // Speed along the current direction.
+                let ahead = (vel[0] * right.0 + vel[2] * right.1) * p.dir;
+                let at_reach = offset * p.dir >= STRAFE_REACH;
+                let blocked = p.up_to_speed && ahead < STRAFE_STUCK;
+                if at_reach || blocked {
                     p.dir = -p.dir;
                     p.up_to_speed = false;
-                } else if speed >= STRAFE_STUCK {
+                } else if ahead >= STRAFE_STUCK {
                     p.up_to_speed = true;
                 }
                 p.dir * STRAFE_INPUT

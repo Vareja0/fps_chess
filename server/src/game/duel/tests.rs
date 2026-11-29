@@ -1208,3 +1208,255 @@ fn a_practice_has_no_countdown_and_no_time_limit() {
     let dummy = entities.iter().find(|e| e.id == 2).expect("the dummy");
     assert!(matches!(&dummy.kind, EntityKind::Player { name, .. } if name == DUMMY_NAME));
 }
+
+/// A practice driver: one tick per call, time advancing one tick each.
+struct Range {
+    duel: Duel,
+    t0: Instant,
+    tick: u64,
+    seq: u32,
+}
+
+impl Range {
+    fn new(kind: PieceKind) -> Self {
+        Self::in_arena(kind, shared::arena::crypt())
+    }
+
+    fn in_arena(kind: PieceKind, arena: Arena) -> Self {
+        let t0 = Instant::now();
+        Self {
+            duel: Duel::practice(kind, "neo".into(), arena, t0),
+            t0,
+            tick: 0,
+            seq: 0,
+        }
+    }
+
+    fn now(&self) -> Instant {
+        self.t0 + Duration::from_secs_f64(self.tick as f64 * f64::from(TICK_DT))
+    }
+
+    /// One tick with the player's `frame` (seq and view tick filled in), or none.
+    fn step(&mut self, frame: Option<InputFrame>) -> (Vec<EntityState>, Vec<ShotEvent>) {
+        self.tick += 1;
+        if let Some(mut f) = frame {
+            self.seq += 1;
+            f.seq = self.seq;
+            if f.view_tick == 0 {
+                f.view_tick = self.tick;
+            }
+            self.duel.input(Color::White, f);
+        }
+        let now = self.now();
+        snapshot(self.duel.tick(self.tick, now))
+    }
+
+    /// Walk the player to about 5 m from the dummy (4.33 s, as the queen test).
+    fn close_in(&mut self) -> f32 {
+        let mut z = -20.0;
+        for _ in 0..ticks(4333) {
+            let (entities, _) = self.step(Some(frame(0, 1.0, PI, false)));
+            z = pos_of(&entities, 1)[2];
+        }
+        z
+    }
+
+    /// Hold fire at the dummy's chest from `z` until it is down; the shots.
+    fn shoot_down(&mut self, z: f32) -> Vec<ShotEvent> {
+        let mut all = Vec::new();
+        for _ in 0..ticks(10_000) {
+            let mut f = frame(0, 0.0, PI, true);
+            f.pitch = -(0.7_f32 / (20.0 - z)).atan();
+            let (entities, shots) = self.step(Some(f));
+            all.extend(shots);
+            if !entities.iter().any(|e| e.id == 2) {
+                return all;
+            }
+        }
+        panic!("the dummy never went down");
+    }
+}
+
+fn health_of(entities: &[EntityState], id: u64) -> u32 {
+    match &entities.iter().find(|e| e.id == id).expect("entity").kind {
+        EntityKind::Player { health, .. } => *health,
+    }
+}
+
+// D2, D3
+#[test]
+fn a_downed_dummy_is_out_of_reach_then_respawns_at_full_health() {
+    let mut r = Range::new(PieceKind::Queen);
+    let z = r.close_in();
+    r.shoot_down(z);
+    let down_tick = r.tick;
+    // Down: absent, and even an old view tick (before the kill) hits nothing.
+    let mut late = frame(0, 0.0, PI, true);
+    late.pitch = -(0.7_f32 / (20.0 - z)).atan();
+    late.view_tick = down_tick - 5;
+    let mut saw_shot = false;
+    let mut before = None;
+    while r.now()
+        < r.t0 + Duration::from_secs_f64(down_tick as f64 * f64::from(TICK_DT)) + DUMMY_RESPAWN
+            - Duration::from_millis(50)
+    {
+        let (entities, shots) = r.step(Some(late.clone()));
+        assert!(
+            !entities.iter().any(|e| e.id == 2),
+            "down at tick {}",
+            r.tick
+        );
+        assert!(shots.iter().all(|s| s.hit.is_none()), "{shots:?}");
+        saw_shot |= !shots.is_empty();
+        before = entities.into_iter().find(|e| e.id == 1);
+    }
+    assert!(saw_shot, "the queen kept firing while it was down");
+    // Back: at its spawn, full health; the player was not touched by it.
+    let (entities, _) = loop {
+        let step = r.step(None);
+        if step.0.iter().any(|e| e.id == 2) {
+            break step;
+        }
+    };
+    assert_eq!(pos_of(&entities, 2), shared::arena::crypt().spawns[1]);
+    assert_eq!(health_of(&entities, 2), shared::DUEL_HEALTH);
+    let player = entities.iter().find(|e| e.id == 1).unwrap();
+    let before = before.unwrap();
+    assert_eq!(player.pos, before.pos);
+    assert!(matches!(
+        (&player.kind, &before.kind),
+        (EntityKind::Player { ammo: a, .. }, EntityKind::Player { ammo: b, .. }) if a == b
+    ));
+}
+
+// D4, D6
+#[test]
+fn practice_stats_count_shots_hits_and_times_to_kill() {
+    let mut r = Range::new(PieceKind::Queen);
+    assert_eq!(r.duel.practice_stats(), Some(PracticeStats::default()));
+    let z = r.close_in();
+    let shots = r.shoot_down(z);
+    assert!(
+        shots.iter().all(|s| s.shooter == 1),
+        "the dummy never fires"
+    );
+    let stats = r.duel.practice_stats().unwrap();
+    assert_eq!(stats.shots as usize, shots.len());
+    assert_eq!(
+        stats.hits as usize,
+        shots.iter().filter(|s| s.hit.is_some()).count()
+    );
+    let first_hit = shots.iter().position(|s| s.hit.is_some()).unwrap();
+    assert!(first_hit < shots.len());
+    let first = stats.last_ttk.expect("a kill has a time");
+    assert_eq!(stats.best_ttk, Some(first));
+    // A second, slower kill keeps the best.
+    for _ in 0..ticks(2100) {
+        r.step(None);
+    }
+    for _ in 0..ticks(1000) {
+        r.step(Some(frame(0, 0.0, PI, false)));
+    }
+    r.shoot_down(z);
+    let again = r.duel.practice_stats().unwrap();
+    let second = again.last_ttk.unwrap();
+    assert_eq!(again.best_ttk, Some(first.min(second)));
+    assert!(again.shots > stats.shots);
+}
+
+/// The dummy's offset across the spawn line (crypt: spawns on the z axis, so x).
+fn dummy_x(entities: &[EntityState]) -> f32 {
+    pos_of(entities, 2)[0]
+}
+
+// D5, D5b
+#[test]
+fn a_strafing_dummy_runs_across_and_turns_within_its_reach() {
+    let mut r = Range::new(PieceKind::Rook);
+    let (entities, _) = r.step(None);
+    let start = dummy_x(&entities);
+    for _ in 0..ticks(2000) {
+        let (entities, _) = r.step(None);
+        assert_eq!(dummy_x(&entities), start, "static stands still");
+    }
+    r.duel.set_mode(PracticeMode::Strafe);
+    let mut xs = Vec::new();
+    for _ in 0..ticks(6000) {
+        let (entities, _) = r.step(None);
+        xs.push(dummy_x(&entities) - start);
+    }
+    // From rest it keeps its first direction until the reach (no flip).
+    let first_turn = (1..xs.len())
+        .find(|&i| (xs[i] - xs[i - 1]) * (xs[1] - xs[0]) < 0.0)
+        .unwrap();
+    assert!(
+        xs[first_turn - 1].abs() >= 2.9,
+        "turned early at {}",
+        xs[first_turn - 1]
+    );
+    // It brakes past the reach (about 0.25 m at 5 m/s) before coming back.
+    assert!(xs.iter().all(|x| x.abs() <= 3.5), "{xs:?}");
+    assert!(
+        xs.iter().any(|x| *x < -2.9) && xs.iter().any(|x| *x > 2.9),
+        "both ways"
+    );
+    // Up to speed: 4-6 m/s.
+    let v = (xs[ticks(500) as usize] - xs[ticks(300) as usize]).abs() / 0.2;
+    assert!((4.0..=6.0).contains(&v), "{v} m/s");
+}
+
+// D5: a wall turns it early.
+#[test]
+fn a_strafing_dummy_turns_at_cover() {
+    let mut arena = shared::arena::crypt();
+    let [_, black] = arena.spawns;
+    for side in [-1.0, 1.0] {
+        let x = black[0] + side * 1.5;
+        arena.boxes.push(shared::arena::Aabb {
+            min: [x.min(x + side), 0.0, black[2] - 2.0],
+            max: [x.max(x + side), 3.0, black[2] + 2.0],
+        });
+    }
+    let mut r = Range::in_arena(PieceKind::Rook, arena);
+    r.duel.set_mode(PracticeMode::Strafe);
+    let mut turns = 0;
+    let mut last = None;
+    let mut prev_x = None;
+    for _ in 0..ticks(6000) {
+        let (entities, _) = r.step(None);
+        let x = dummy_x(&entities);
+        if let Some(p) = prev_x {
+            let d: f32 = x - p;
+            if d.abs() > 1e-4 {
+                let s = d.signum();
+                if last.is_some_and(|l: f32| l != s) {
+                    turns += 1;
+                }
+                last = Some(s);
+            }
+        }
+        prev_x = Some(x);
+        assert!((x - black[0]).abs() < 1.5, "never through the wall: {x}");
+    }
+    assert!(
+        turns >= 2,
+        "it turns at the walls, not only at the reach: {turns}"
+    );
+}
+
+// D5c
+#[test]
+fn a_shotgun_overkill_counts_each_pellet_once_and_downs_the_dummy_once() {
+    let mut r = Range::new(PieceKind::Knight);
+    let z = r.close_in();
+    let shots = r.shoot_down(z);
+    let stats = r.duel.practice_stats().unwrap();
+    assert_eq!(
+        stats.hits as usize,
+        shots.iter().filter(|s| s.hit.is_some()).count()
+    );
+    assert!(stats.last_ttk.is_some());
+    // Still down on the next tick: one kill, one respawn timer.
+    let (entities, _) = r.step(None);
+    assert!(!entities.iter().any(|e| e.id == 2));
+}
