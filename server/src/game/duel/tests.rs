@@ -1137,18 +1137,34 @@ fn h7_a_walking_duelist_leans_and_hops_in_its_snapshots() {
         duel.input(Color::White, frame(seq, 1.0, PI, false));
         let (entities, _) = snapshot(duel.tick(u64::from(seq), t0));
         let w = body(&entities, 1).pose;
-        hopped |= w.hop > 100;
-        assert_eq!(
-            body(&entities, 2).pose,
-            Pose::default(),
-            "black stands still"
-        );
+        hopped |= w.offset_y() > 0.04;
+        assert!(only_breathes(body(&entities, 2).pose), "black stands still");
         last = Some(w);
     }
     let w = last.unwrap();
-    assert!(w.forward > 100, "{w:?}");
+    assert!(w.forward_rad() > 8f32.to_radians(), "{w:?}");
     assert!(w.right.abs() <= 2, "{w:?}");
     assert!(hopped);
+}
+
+#[test]
+fn h7d_each_duelist_moves_in_its_own_piece_style() {
+    // White attacks with its piece, black defends with its own: each body hops as its piece (plan
+    // duel-board-animations D2).
+    let t0 = Instant::now();
+    let mut duel = start_with(t0, PieceKind::Knight, [0, 0]);
+    let white_kind = duel.attacker.kind;
+    let mut highest = 0.0f32;
+    for seq in 1..=120 {
+        duel.input(Color::White, frame(seq, 1.0, PI, false));
+        let (entities, _) = snapshot(duel.tick(u64::from(seq), t0));
+        highest = highest.max(body(&entities, 1).pose.offset_y());
+    }
+    let expected = shared::pose::style_for(white_kind).hop;
+    assert!(
+        (highest - expected).abs() < 0.01,
+        "{white_kind:?}: {highest} vs {expected}"
+    );
 }
 
 #[test]
@@ -1166,14 +1182,22 @@ fn h7b_combat_checks_shots_against_the_pose_the_snapshot_shows() {
     assert_eq!(duel.combat.latest_pose(white), Some(shown));
 }
 
+/// A standing duelist's pose: no lean, only the breath's bob and height (plan duel-board-animations D4).
+fn only_breathes(p: Pose) -> bool {
+    p.forward == 0
+        && p.right == 0
+        && p.offset_y() <= shared::pose::BREATH_BOB + 0.001
+        && (p.scale_y() - 1.0).abs() <= shared::pose::BREATH_SQUASH + 0.001
+}
+
 #[test]
-fn h7c_during_the_countdown_the_pose_stays_at_rest() {
+fn h7c_during_the_countdown_the_pose_only_breathes() {
     let t0 = Instant::now();
     let mut duel = open(t0);
     for seq in 1..=30 {
         duel.input(Color::White, frame(seq, 1.0, PI, false));
         let w = white(&mut duel, t0 + secs(1), u64::from(seq));
-        assert_eq!(w.pose, Pose::default(), "tick {seq}");
+        assert!(only_breathes(w.pose), "tick {seq}: {:?}", w.pose);
     }
 }
 

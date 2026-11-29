@@ -196,8 +196,9 @@ impl Duel {
                     motion: MotionState::at_rest(pos),
                     yaw,
                 },
-                // The body pose, stepped once per tick (plan hitbox-pose D5).
-                PoseState::default(),
+                // The body pose, stepped once per tick (plan hitbox-pose D5), in its piece's style
+                // (plan duel-board-animations D2).
+                PoseState::for_piece(piece.kind),
                 Player {
                     name: e.name,
                     role,
