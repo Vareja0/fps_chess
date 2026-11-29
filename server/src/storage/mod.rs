@@ -234,6 +234,9 @@ pub mod test_db {
 }
 
 #[cfg(test)]
+mod balance_report;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -1,0 +1,325 @@
+//! Tests of the **Balance report** script (plan balance-report): each of
+//! `docs/balance/duel-report.sql`'s queries run against known duels.
+
+use super::test_db::TestDb;
+use shared::chess::PieceKind;
+use shared::weapons::{stats, weapon_for};
+use sqlx::Row;
+
+const SCRIPT: &str = include_str!("../../../docs/balance/duel-report.sql");
+
+/// The script's sections in order: `(name, statement)`, split on the
+/// `-- report: <name>` markers, then stripped of `--` comments (D8).
+fn sections() -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for line in SCRIPT.lines() {
+        if let Some(name) = line.strip_prefix("-- report: ") {
+            out.push((name.trim().to_string(), String::new()));
+        } else if let Some((_, sql)) = out.last_mut() {
+            let code = line.split("--").next().unwrap_or("");
+            sql.push_str(code);
+            sql.push('\n');
+        }
+    }
+    out
+}
+
+fn section(name: &str) -> String {
+    sections()
+        .into_iter()
+        .find(|(n, _)| n == name)
+        .unwrap_or_else(|| panic!("section {name}"))
+        .1
+}
+
+/// Every row of a section, each column as text (the script casts them).
+async fn run(db: &TestDb, name: &str) -> Vec<Vec<Option<String>>> {
+    sqlx::query(&section(name))
+        .fetch_all(&db.pool)
+        .await
+        .unwrap_or_else(|e| panic!("{name}: {e}"))
+        .iter()
+        .map(|row| {
+            (0..row.len())
+                .map(|i| row.try_get::<Option<String>, _>(i).expect("text column"))
+                .collect()
+        })
+        .collect()
+}
+
+fn row(cells: &[Option<&str>]) -> Vec<Option<String>> {
+    cells.iter().map(|c| c.map(str::to_string)).collect()
+}
+
+/// One recorded duel of the fixture.
+struct Duel {
+    attacker: &'static str,
+    defender: &'static str,
+    attacker_color: &'static str,
+    winner: &'static str,
+    reason: &'static str,
+    duration_ms: i32,
+    arena: &'static str,
+    /// Attacker's then defender's shots and hits.
+    shots: [i32; 2],
+    hits: [i32; 2],
+    promotion: Option<&'static str>,
+}
+
+const fn duel(
+    attacker: &'static str,
+    defender: &'static str,
+    winner: &'static str,
+    reason: &'static str,
+) -> Duel {
+    Duel {
+        attacker,
+        defender,
+        attacker_color: "white",
+        winner,
+        reason,
+        duration_ms: 10_000,
+        arena: "crucible",
+        shots: [0, 0],
+        hits: [0, 0],
+        promotion: None,
+    }
+}
+
+/// A fresh database holding one match with `duels` (or `None`: skip).
+async fn with_duels(duels: &[Duel]) -> Option<TestDb> {
+    let db = TestDb::fresh().await?;
+    let id = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO matches (id, white_name, black_name, winner, reason, started_at, finished_at) \
+         VALUES ($1, 'a', 'b', 'white', 'checkmate', now(), now())",
+    )
+    .bind(id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    for (seq, d) in duels.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO duels (match_id, seq, from_file, from_rank, to_file, to_rank, promotion, \
+             arena, attacker_color, attacker_piece, defender_piece, winner, reason, duration_ms, \
+             attacker_health, defender_health, attacker_shots, defender_shots, attacker_hits, \
+             defender_hits) \
+             VALUES ($1, $2, 0, 0, 0, 0, $3, $4, $5, $6, $7, $8, $9, $10, 0, 0, $11, $12, $13, $14)",
+        )
+        .bind(id)
+        .bind(i16::try_from(seq + 1).unwrap())
+        .bind(d.promotion)
+        .bind(d.arena)
+        .bind(d.attacker_color)
+        .bind(d.attacker)
+        .bind(d.defender)
+        .bind(d.winner)
+        .bind(d.reason)
+        .bind(d.duration_ms)
+        .bind(d.shots[0])
+        .bind(d.shots[1])
+        .bind(d.hits[0])
+        .bind(d.hits[1])
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    }
+    Some(db)
+}
+
+/// `n` copies of a duel.
+fn times(n: usize, d: impl Fn() -> Duel) -> Vec<Duel> {
+    (0..n).map(|_| d()).collect()
+}
+
+/// R1: per unordered piece pair, the better piece's win rate against its band.
+#[tokio::test]
+async fn pg_report_pairings() {
+    let mut duels = vec![
+        // Pawn vs queen: the queen wins both eliminations, the pawn the timeout.
+        duel("pawn", "queen", "defender", "eliminated"),
+        duel("queen", "pawn", "attacker", "eliminated"),
+        duel("pawn", "queen", "attacker", "timeout"),
+        duel("pawn", "queen", "attacker", "abandoned"),
+        // A promoting capture counts as the pawn that moved.
+        Duel {
+            promotion: Some("queen"),
+            ..duel("pawn", "knight", "attacker", "eliminated")
+        },
+        // Rook vs rook: one win each way.
+        duel("rook", "rook", "attacker", "eliminated"),
+        duel("rook", "rook", "defender", "eliminated"),
+    ];
+    // Rook vs bishop: the rook wins 18 of 30.
+    duels.extend(times(9, || {
+        duel("rook", "bishop", "attacker", "eliminated")
+    }));
+    duels.extend(times(9, || {
+        duel("bishop", "rook", "defender", "eliminated")
+    }));
+    duels.extend(times(12, || {
+        duel("bishop", "rook", "attacker", "eliminated")
+    }));
+    // Knight vs bishop: the bishop wins 21 of 30.
+    duels.extend(times(21, || {
+        duel("knight", "bishop", "defender", "eliminated")
+    }));
+    duels.extend(times(9, || {
+        duel("knight", "bishop", "attacker", "eliminated")
+    }));
+    let Some(db) = with_duels(&duels).await else {
+        return;
+    };
+    let s = Some;
+    assert_eq!(
+        run(&db, "pairings").await,
+        vec![
+            row(&[
+                s("queen"),
+                s("pawn"),
+                s("3"),
+                s("3"),
+                s("2"),
+                s("66.7"),
+                s("1"),
+                s("100.0"),
+                s("50.0"),
+                s("75-85"),
+                s("low sample")
+            ]),
+            row(&[
+                s("rook"),
+                s("bishop"),
+                s("1"),
+                s("30"),
+                s("18"),
+                s("60.0"),
+                s("9"),
+                s("100.0"),
+                s("42.9"),
+                s("55-65"),
+                s("in band")
+            ]),
+            row(&[
+                s("rook"),
+                s("rook"),
+                s("0"),
+                s("2"),
+                s("1"),
+                s("50.0"),
+                s("2"),
+                None,
+                None,
+                s("45-55"),
+                s("low sample")
+            ]),
+            row(&[
+                s("bishop"),
+                s("knight"),
+                s("0"),
+                s("30"),
+                s("21"),
+                s("70.0"),
+                s("0"),
+                None,
+                s("70.0"),
+                s("45-55"),
+                s("out of band")
+            ]),
+            row(&[
+                s("knight"),
+                s("pawn"),
+                s("1"),
+                s("1"),
+                s("0"),
+                s("0.0"),
+                s("0"),
+                None,
+                s("0.0"),
+                s("55-65"),
+                s("low sample")
+            ]),
+        ]
+    );
+    db.close().await;
+}
+
+/// The piece table at the head of a query: `(piece, tier, weapon)` rows.
+fn piece_tables() -> Vec<Vec<(String, u8, String)>> {
+    let mut tables = Vec::new();
+    for (_, sql) in sections() {
+        let Some(start) = sql.find("piece (piece, tier, weapon) AS (VALUES") else {
+            continue;
+        };
+        let rest = &sql[start..];
+        let body = &rest[rest.find("VALUES").unwrap() + 6..rest.find("))").unwrap() + 1];
+        let rows = body
+            .split("),")
+            .map(|r| {
+                let cells: Vec<&str> = r
+                    .trim()
+                    .trim_matches(|c| c == '(' || c == ')')
+                    .split(',')
+                    .map(|c| c.trim().trim_matches('\''))
+                    .collect();
+                (
+                    cells[0].to_string(),
+                    cells[1].parse().unwrap(),
+                    cells[2].to_string(),
+                )
+            })
+            .collect();
+        tables.push(rows);
+    }
+    tables
+}
+
+/// R9: every piece table in the script matches `shared::weapons`.
+#[test]
+fn report_piece_tables_match_the_weapons() {
+    let expected: Vec<(String, u8, String)> = [
+        ("pawn", PieceKind::Pawn),
+        ("knight", PieceKind::Knight),
+        ("bishop", PieceKind::Bishop),
+        ("rook", PieceKind::Rook),
+        ("king", PieceKind::King),
+        ("queen", PieceKind::Queen),
+    ]
+    .into_iter()
+    .map(|(name, kind)| {
+        let weapon = weapon_for(kind);
+        let wire = serde_json::to_value(weapon).unwrap();
+        (
+            name.to_string(),
+            stats(weapon).tier,
+            wire.as_str().unwrap().to_string(),
+        )
+    })
+    .collect();
+    let tables = piece_tables();
+    assert!(!tables.is_empty());
+    for table in tables {
+        assert_eq!(table, expected);
+    }
+}
+
+/// R7: the script holds only the marked, read-only sections, in order.
+#[test]
+fn report_script_is_read_only_sections() {
+    let names: Vec<String> = sections().into_iter().map(|(n, _)| n).collect();
+    assert_eq!(names, ["pairings"]);
+    assert!(SCRIPT.lines().all(|l| !l.trim_start().starts_with('\\')));
+    for (name, sql) in sections() {
+        let statements: Vec<&str> = sql
+            .split(';')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
+        assert_eq!(statements.len(), 1, "{name}: one statement");
+        let head = statements[0].to_uppercase();
+        assert!(
+            head.starts_with("SELECT") || head.starts_with("WITH"),
+            "{name}"
+        );
+    }
+}
