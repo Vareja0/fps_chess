@@ -51,7 +51,7 @@
       @keyframes lowtime { 50% { opacity: .5; } }
       #crosshair.hidden { display: none; }
       #crosshair.hit { background: var(--accent); transform: scale(2.5); }
-      #practice-hud { position: fixed; top: 70px; right: 14px; display: grid; gap: 8px; justify-items: end; }
+      #practice-hud { position: fixed; top: 70px; right: 14px; z-index: 7; display: grid; gap: 8px; justify-items: end; }
       #practice-hud.hidden { display: none; }
       #practice-stats { display: grid; grid-template-columns: auto auto; gap: 2px 12px; margin: 0; padding: 8px 12px; background: var(--m-card); border: 1px solid var(--m-line); font: 600 13px system-ui, sans-serif; }
       #practice-stats dt { color: var(--muted); }
@@ -406,7 +406,7 @@
       <button id="accept-draw">Accept draw</button>
       <button id="decline-draw">Decline</button>
     </div>
-    <!-- The practice range (plan practice-range D5, D10). -->
+    <!-- The practice range (plan practice-range D5, D10); above #overlay so Leave practice is clickable after Escape. -->
     <div id="practice-hud" class="hidden">
       <dl id="practice-stats">
         <dt>Shots</dt><dd id="ps-shots">0</dd>
