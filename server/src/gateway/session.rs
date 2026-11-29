@@ -23,7 +23,10 @@ use shared::{
 use tokio::sync::mpsc;
 
 use crate::{
-    game::{MatchCommand, MatchHandle, SessionEvent},
+    game::{
+        practice::{self, PracticeCommand, PracticeHandle},
+        MatchCommand, MatchHandle, SessionEvent,
+    },
     services::{auth, matchmaking::InviteRefused},
     AppState,
 };
@@ -55,6 +58,11 @@ enum State {
         handle: MatchHandle,
         side: Color,
     },
+    /// In a **Practice range** session (plan practice-range D12).
+    Practicing {
+        events: mpsc::Receiver<SessionEvent>,
+        handle: PracticeHandle,
+    },
     /// On the **Game over screen** (plan rematch D9).
     GameOver(PostMatch),
     /// Left the game over screen; waiting for the pairing to close, then
@@ -74,6 +82,7 @@ impl State {
             State::Queued { events }
             | State::Rejoining { events }
             | State::InMatch { events, .. }
+            | State::Practicing { events, .. }
             | State::GameOver(PostMatch { events, .. })
             | State::LeavingGameOver {
                 post: PostMatch { events, .. },
@@ -249,6 +258,39 @@ impl Session {
                     }
                 }
             }
+            ClientMessage::StartPractice {
+                name,
+                token,
+                piece,
+                arena,
+            } => {
+                let Some((who, account)) = identify(&self.app, &name, token.as_deref()).await
+                else {
+                    return self.send(&ServerMessage::AuthFailed).await;
+                };
+                let pool = shared::arena::pool();
+                let chosen = match &arena {
+                    Some(wanted) => pool.into_iter().find(|a| &a.name == wanted),
+                    None => {
+                        use rand::seq::IteratorRandom;
+                        pool.into_iter().choose(&mut rand::thread_rng())
+                    }
+                };
+                let Some(arena) = chosen else {
+                    return self
+                        .send(&ServerMessage::Error {
+                            message: "unknown arena".into(),
+                        })
+                        .await;
+                };
+                if !self.send(&self.welcome(account)).await {
+                    return false;
+                }
+                let (tx, events) = mpsc::channel(EVENT_BUFFER);
+                let handle = practice::spawn(who.display_name, piece, arena, tx);
+                self.state = State::Practicing { events, handle };
+                true
+            }
             ClientMessage::Rejoin { token } => {
                 let (tx, events) = mpsc::channel(EVENT_BUFFER);
                 let cmd = MatchCommand::Rejoin {
@@ -299,6 +341,7 @@ impl Session {
                 msg @ (ClientMessage::Join { .. }
                 | ClientMessage::CreateInvite { .. }
                 | ClientMessage::JoinInvite { .. }
+                | ClientMessage::StartPractice { .. }
                 | ClientMessage::Rejoin { .. }),
                 State::Idle,
             ) => {
@@ -309,6 +352,7 @@ impl Session {
                 msg @ (ClientMessage::Join { .. }
                 | ClientMessage::CreateInvite { .. }
                 | ClientMessage::JoinInvite { .. }
+                | ClientMessage::StartPractice { .. }
                 | ClientMessage::Rejoin { .. }),
                 State::GameOver(_),
             ) => {
@@ -322,6 +366,7 @@ impl Session {
                 msg @ (ClientMessage::Join { .. }
                 | ClientMessage::CreateInvite { .. }
                 | ClientMessage::JoinInvite { .. }
+                | ClientMessage::StartPractice { .. }
                 | ClientMessage::Rejoin { .. }),
                 State::LeavingGameOver { pending, .. },
             ) if pending.is_none() => {
@@ -362,12 +407,30 @@ impl Session {
                 ClientMessage::Join { .. }
                 | ClientMessage::CreateInvite { .. }
                 | ClientMessage::JoinInvite { .. }
+                | ClientMessage::StartPractice { .. }
                 | ClientMessage::Rejoin { .. },
                 _,
             ) => Some(ServerMessage::Error {
                 message: "already joined".into(),
             }),
             (ClientMessage::Ping { t }, _) => Some(ServerMessage::Pong { t }),
+            // The practice's own messages (plan practice-range D12).
+            (ClientMessage::Input(frame), State::Practicing { handle, .. }) => {
+                handle.send(PracticeCommand::Input(frame)).await;
+                None
+            }
+            (ClientMessage::SetPracticeMode { mode }, State::Practicing { handle, .. }) => {
+                handle.send(PracticeCommand::SetMode(mode)).await;
+                None
+            }
+            (ClientMessage::LeavePractice, State::Practicing { .. }) => {
+                if let State::Practicing { handle, .. } =
+                    std::mem::replace(&mut self.state, State::Idle)
+                {
+                    handle.send(PracticeCommand::Leave).await;
+                }
+                Some(ServerMessage::PracticeEnded)
+            }
             // Everything else is for the match; ignored outside one (D15).
             (msg, State::InMatch { handle, side, .. }) => {
                 let side = *side;
@@ -421,6 +484,11 @@ impl Session {
                 self.send(&err).await
             }
             Some(SessionEvent::ToClient(msg)) => self.forward(msg).await,
+            // The practice task stopped (D12): say so, back to Idle.
+            None if matches!(self.state, State::Practicing { .. }) => {
+                self.state = State::Idle;
+                self.send(&ServerMessage::PracticeEnded).await
+            }
             None => self.exhausted().await,
         }
     }
@@ -515,7 +583,7 @@ impl Session {
                     None => true,
                 };
             }
-            State::Queued { .. } | State::Idle => None,
+            State::Queued { .. } | State::Practicing { .. } | State::Idle => None,
         };
         match reply {
             Some(reply) => self.send(&reply).await,
@@ -556,7 +624,8 @@ impl Session {
                     }
                 };
             }
-            State::Idle | State::Rejoining { .. } => {}
+            // Dropping the handle stops the practice task (D12).
+            State::Idle | State::Rejoining { .. } | State::Practicing { .. } => {}
         }
         tracing::debug!(session_id = %self.id, "session closed");
     }
@@ -608,6 +677,9 @@ fn to_command(msg: ClientMessage, session_id: &str) -> Option<MatchCommand> {
         ClientMessage::Join { .. }
         | ClientMessage::CreateInvite { .. }
         | ClientMessage::JoinInvite { .. }
+        | ClientMessage::StartPractice { .. }
+        | ClientMessage::SetPracticeMode { .. }
+        | ClientMessage::LeavePractice
         | ClientMessage::Ping { .. }
         | ClientMessage::Rejoin { .. }
         | ClientMessage::LeaveQueue => None,

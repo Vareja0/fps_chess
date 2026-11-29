@@ -34,6 +34,7 @@ use crate::{
 };
 
 mod duel;
+pub mod practice;
 
 use duel::{Due, Duel, Entrant, Outcome, Tick};
 
@@ -563,23 +564,7 @@ impl Match {
         };
         let phase = match &self.phase {
             MatchPhase::Chess => PhaseView::Chess,
-            MatchPhase::Duel { duel, .. } => {
-                let v = duel.view(client.side, now);
-                PhaseView::Duel {
-                    attacker: v.attacker,
-                    defender: v.defender,
-                    arena: v.arena,
-                    entity_id: v.entity_id,
-                    spawn_pos: v.spawn_pos,
-                    spawn_yaw: v.spawn_yaw,
-                    time_left_ms: v.time_left.as_millis() as u64,
-                    countdown_ms: v.countdown.as_millis() as u64,
-                    waiting_for: v.waiting.map(|(side, _)| side),
-                    grace_ms: v.waiting.map(|(_, grace)| grace.as_millis() as u64),
-                    weapon: WeaponView::of(v.weapon),
-                    enemy_weapon: WeaponView::of(v.enemy_weapon),
-                }
-            }
+            MatchPhase::Duel { duel, .. } => duel_phase(duel.view(client.side, now)),
         };
         ServerMessage::MatchState {
             phase,
@@ -1223,6 +1208,24 @@ impl Match {
             Ok(()) => Flow::Continue,
             Err(e) => self.seats_failed(vec![(side, Failure::from(&e))], now),
         }
+    }
+}
+
+/// A duel as one side's `PhaseView` (matches and practice alike).
+fn duel_phase(v: duel::DuelView) -> PhaseView {
+    PhaseView::Duel {
+        attacker: v.attacker,
+        defender: v.defender,
+        arena: v.arena,
+        entity_id: v.entity_id,
+        spawn_pos: v.spawn_pos,
+        spawn_yaw: v.spawn_yaw,
+        time_left_ms: v.time_left.as_millis() as u64,
+        countdown_ms: v.countdown.as_millis() as u64,
+        waiting_for: v.waiting.map(|(side, _)| side),
+        grace_ms: v.waiting.map(|(_, grace)| grace.as_millis() as u64),
+        weapon: WeaponView::of(v.weapon),
+        enemy_weapon: WeaponView::of(v.enemy_weapon),
     }
 }
 

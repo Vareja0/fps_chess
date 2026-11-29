@@ -9,9 +9,9 @@ use std::collections::VecDeque;
 
 use shared::{
     arena::Arena,
-    chess::{ChessMove, Color, Piece},
+    chess::{ChessMove, Color, Piece, PieceKind},
     movement::{self, AbilityState, MotionState, Trait},
-    protocol::{DuelRole, EntityKind, EntityState, InputFrame, ShotEvent},
+    protocol::{DuelRole, EntityKind, EntityState, InputFrame, PracticeMode, ShotEvent},
     ticks,
     weapons::WeaponKind,
     TICK_DT,
@@ -45,6 +45,42 @@ pub(crate) const MAX_PENDING_INPUTS: usize = ticks(1067) as usize;
 /// changes.
 pub(crate) const INPUT_BUDGET_CAP: u8 = ticks(267) as u8;
 const _: () = assert!(ticks(267) <= u8::MAX as u32);
+
+/// How long a downed **Target dummy** stays down (plan practice-range D3).
+pub const DUMMY_RESPAWN: Duration = Duration::from_secs(2);
+/// The dummy's strafe input: 5 m/s of the step's 8 m/s (practice-range D8).
+const STRAFE_INPUT: f32 = 0.625;
+/// How far the strafing dummy goes either side of its spawn.
+const STRAFE_REACH: f32 = 3.0;
+/// Below this the strafing dummy counts as blocked (once it was faster).
+const STRAFE_STUCK: f32 = 0.5;
+/// The dummy's name tag.
+pub const DUMMY_NAME: &str = "Target dummy";
+
+/// A practice session's shots, hits and times to kill (practice-range D4).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PracticeStats {
+    pub shots: u32,
+    pub hits: u32,
+    pub last_ttk: Option<Duration>,
+    pub best_ttk: Option<Duration>,
+}
+
+/// What a practice duel adds (practice-range D3, D8).
+struct PracticeState {
+    mode: PracticeMode,
+    /// Strafe direction: +1 or -1 on `move_x`.
+    dir: f32,
+    /// The dummy reached `STRAFE_STUCK` in the current direction.
+    up_to_speed: bool,
+    /// Dummy input frames made so far.
+    seq: u32,
+    down_until: Option<Instant>,
+    /// When the dummy took its first hit since it (re)spawned.
+    first_hit_at: Option<Instant>,
+    last_ttk: Option<Duration>,
+    best_ttk: Option<Duration>,
+}
 
 /// A player entering the duel.
 pub struct Entrant {
@@ -131,6 +167,9 @@ pub struct Duel {
     countdown_on_resume: bool,
     /// Bumped at start and at each resume, so the ticker restarts.
     runs: u64,
+    /// A **Practice range** session (plan practice-range): no countdown, no
+    /// time limit, a dummy defender that respawns.
+    practice: Option<PracticeState>,
 }
 
 impl Duel {
@@ -196,6 +235,141 @@ impl Duel {
             fight_at: now + DUEL_COUNTDOWN,
             countdown_on_resume: false,
             runs: 1,
+            practice: None,
+        }
+    }
+
+    /// A practice session from `now` (plan practice-range D1, D7): `name`
+    /// plays `piece` as White, the attacker (net id 1); the **Target dummy**
+    /// is a black pawn, the defender (net id 2). No countdown, no time limit.
+    pub fn practice(piece: PieceKind, name: String, arena: Arena, now: Instant) -> Self {
+        let attacker = Piece {
+            color: Color::White,
+            kind: piece,
+        };
+        let defender = Piece {
+            color: Color::Black,
+            kind: PieceKind::Pawn,
+        };
+        let entrants = [
+            Entrant {
+                side: Color::White,
+                name,
+                net_id: 1,
+                ack: 0,
+            },
+            Entrant {
+                side: Color::Black,
+                name: DUMMY_NAME.into(),
+                net_id: 2,
+                ack: 0,
+            },
+        ];
+        Self {
+            combat: Combat::practice(attacker.kind, defender.kind),
+            ends_at: None,
+            time_left: Duration::ZERO,
+            fight_at: now,
+            practice: Some(PracticeState {
+                mode: PracticeMode::Static,
+                dir: 1.0,
+                up_to_speed: false,
+                seq: 0,
+                down_until: None,
+                first_hit_at: None,
+                last_ttk: None,
+                best_ttk: None,
+            }),
+            ..Self::start(attacker, defender, entrants, arena, now)
+        }
+    }
+
+    /// Set the **Target dummy**'s mode (practice only).
+    pub fn set_mode(&mut self, mode: PracticeMode) {
+        if let Some(p) = &mut self.practice {
+            if p.mode != mode {
+                p.mode = mode;
+                p.up_to_speed = false;
+            }
+        }
+    }
+
+    /// The practice session's stats; `None` for a real duel.
+    pub fn practice_stats(&self) -> Option<PracticeStats> {
+        let p = self.practice.as_ref()?;
+        let count = self.combat.shot_count(DuelRole::Attacker);
+        Some(PracticeStats {
+            shots: count.shots,
+            hits: count.hits,
+            last_ttk: p.last_ttk,
+            best_ttk: p.best_ttk,
+        })
+    }
+
+    /// Practice, before the inputs: respawn a dummy that is due, and queue
+    /// the dummy's own frame (D3b, D8).
+    fn drive_dummy(&mut self, match_tick: u64, now: Instant) {
+        let Some(p) = &mut self.practice else {
+            return;
+        };
+        let dummy = &mut self.seats[DuelRole::Defender.index()];
+        if p.down_until.is_some_and(|at| now >= at) {
+            p.down_until = None;
+            p.first_hit_at = None;
+            p.dir = 1.0;
+            p.up_to_speed = false;
+            dummy.pending.clear();
+            self.combat.revive(DuelRole::Defender);
+            let (pos, yaw) = spawn(&self.arena, Color::Black);
+            if let Ok((t, pose)) = self
+                .world
+                .query_one_mut::<(&mut Transform, &mut PoseState)>(dummy.entity)
+            {
+                t.motion = MotionState::at_rest(pos);
+                t.yaw = yaw;
+                *pose = PoseState::default();
+            }
+        }
+        if p.down_until.is_some() {
+            dummy.pending.clear();
+            return;
+        }
+        let [white, black] = self.arena.spawns;
+        let (spawn_pos, yaw) = (black, spawn_yaw(black, white));
+        let (pos, vel) = match self.world.get::<&Transform>(dummy.entity) {
+            Ok(t) => (t.motion.pos, t.motion.vel),
+            Err(_) => return,
+        };
+        let move_x = match p.mode {
+            PracticeMode::Static => 0.0,
+            PracticeMode::Strafe => {
+                // Across the spawn-to-spawn line, on the floor.
+                let (dx, dz) = (white[0] - black[0], white[2] - black[2]);
+                let len = dx.hypot(dz).max(1e-6);
+                let across = (-dz / len, dx / len);
+                let offset =
+                    (pos[0] - spawn_pos[0]) * across.0 + (pos[2] - spawn_pos[2]) * across.1;
+                let along = vel[0] * across.0 + vel[2] * across.1;
+                let speed = vel[0].hypot(vel[2]);
+                let outward = offset.abs() >= STRAFE_REACH && along * offset > 0.0;
+                let blocked = p.up_to_speed && speed < STRAFE_STUCK;
+                if outward || blocked {
+                    p.dir = -p.dir;
+                    p.up_to_speed = false;
+                } else if speed >= STRAFE_STUCK {
+                    p.up_to_speed = true;
+                }
+                p.dir * STRAFE_INPUT
+            }
+        };
+        p.seq += 1;
+        let frame = InputFrame {
+            move_x,
+            view_tick: match_tick,
+            ..InputFrame::neutral(p.seq, yaw, 0.0)
+        };
+        if frame.seq > dummy.ack {
+            dummy.pending.push_back(frame);
         }
     }
 
@@ -316,7 +490,7 @@ impl Duel {
 
     /// The ticker runs only while nobody is away.
     pub fn ticking(&self) -> bool {
-        self.ends_at.is_some()
+        self.ends_at.is_some() || self.practice.is_some()
     }
 
     /// Changes whenever the ticker must restart (start, resume), so the
@@ -328,6 +502,9 @@ impl Duel {
     /// The next instant something becomes due: the time limit, or the
     /// earliest grace expiry.
     pub fn deadline(&self) -> Option<Instant> {
+        if self.practice.is_some() {
+            return None;
+        }
         self.seats
             .iter()
             .filter_map(|s| s.away_since.map(|since| since + s.grace_left))
@@ -338,6 +515,9 @@ impl Duel {
     /// What is due at `now`, if anything: a grace expiry first, then the
     /// time limit.
     pub fn due(&self, now: Instant) -> Option<Due> {
+        if self.practice.is_some() {
+            return None;
+        }
         let expired = self.seats.iter().find_map(|s| {
             let since = s.away_since?;
             (now >= since + s.grace_left).then_some(s.side)
@@ -358,6 +538,7 @@ impl Duel {
     /// rewinds to it (plan lag-compensation). Before `fight_at` (the
     /// countdown) inputs only aim (plan duel-countdown D2).
     pub fn tick(&mut self, match_tick: u64, now: Instant) -> Tick {
+        self.drive_dummy(match_tick, now);
         let aim_only = now < self.fight_at;
         let mut bodies = [Placed::default(); 2];
         let mut frames: [Vec<Fired>; 2] = Default::default();
@@ -386,6 +567,21 @@ impl Duel {
         );
         if let Some(outcome) = step.outcome {
             return Tick::Over(outcome);
+        }
+        if let Some(p) = &mut self.practice {
+            let hit_dummy = step
+                .shots
+                .iter()
+                .any(|s| s.shooter == DuelRole::Attacker && s.hit);
+            if hit_dummy && p.first_hit_at.is_none() {
+                p.first_hit_at = Some(now);
+            }
+            if step.downed == Some(DuelRole::Defender) {
+                let ttk = now - p.first_hit_at.unwrap_or(now);
+                p.last_ttk = Some(ttk);
+                p.best_ttk = Some(p.best_ttk.map_or(ttk, |b| b.min(ttk)));
+                p.down_until = Some(now + DUMMY_RESPAWN);
+            }
         }
         let net_id = |role: DuelRole| self.seats[role.index()].net_id;
         let shots = step
@@ -469,6 +665,10 @@ impl Duel {
             .query::<(&NetId, &Transform, &PoseState, &Player)>()
             .iter()
         {
+            // A downed dummy is out of the world until it respawns (D3b).
+            if self.combat.is_down(player.role) {
+                continue;
+            }
             let v = self.combat.view(player.role);
             out.push(EntityState {
                 id: id.0,

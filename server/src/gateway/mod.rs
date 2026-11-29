@@ -906,6 +906,54 @@ mod tests {
         next_of(&mut black, "rematch_closed").await;
     }
 
+    // ---- practice range (plan practice-range T1-T8) ------------------------
+
+    // T1
+    #[tokio::test]
+    async fn a_practice_starts_with_its_duel_state_and_snapshots() {
+        let url = serve().await;
+        let mut ws = connect(&url).await;
+        send(
+            &mut ws,
+            json!({"type": "start_practice", "name": "neo", "piece": "rook", "arena": "crossroads"}),
+        )
+        .await;
+        next_of(&mut ws, "welcome").await;
+        let started = next_of(&mut ws, "practice_started").await;
+        assert_eq!(
+            started,
+            json!({"type": "practice_started", "piece": "rook", "arena": "crossroads"})
+        );
+        let stats = next_of(&mut ws, "practice_stats").await;
+        assert_eq!(
+            stats,
+            json!({"type": "practice_stats", "shots": 0, "hits": 0, "last_ttk_ms": null, "best_ttk_ms": null})
+        );
+        let state = next_of(&mut ws, "match_state").await;
+        let phase = &state["phase"];
+        assert_eq!(phase["type"], "duel");
+        assert_eq!(phase["attacker"], json!({"color": "white", "kind": "rook"}));
+        assert_eq!(phase["defender"], json!({"color": "black", "kind": "pawn"}));
+        assert_eq!(phase["arena"]["name"], "crossroads");
+        assert_eq!(
+            (
+                phase["time_left_ms"].as_u64(),
+                phase["countdown_ms"].as_u64()
+            ),
+            (Some(0), Some(0))
+        );
+        // Snapshots follow (binary frames).
+        timeout(Duration::from_secs(2), async {
+            loop {
+                if let Message::Binary(_) = ws.next().await.unwrap().unwrap() {
+                    return;
+                }
+            }
+        })
+        .await
+        .expect("a snapshot");
+    }
+
     // ---- rematch (plan rematch G1-G6) ---------------------------------------
 
     /// (white, black) with tokens after white resigned: both on the game

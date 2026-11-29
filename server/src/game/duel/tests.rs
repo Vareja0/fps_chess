@@ -1176,3 +1176,35 @@ fn h7c_during_the_countdown_the_pose_stays_at_rest() {
         assert_eq!(w.pose, Pose::default(), "tick {seq}");
     }
 }
+
+// ---- practice range (plan practice-range D1-D6) ------------------------------
+
+/// A practice as a rook in the crypt, from `now`.
+fn practice(now: Instant, kind: PieceKind) -> Duel {
+    Duel::practice(kind, "neo".into(), shared::arena::crypt(), now)
+}
+
+// D1
+#[test]
+fn a_practice_has_no_countdown_and_no_time_limit() {
+    let now = Instant::now();
+    let mut d = practice(now, PieceKind::Rook);
+    let v = d.view(Color::White, now);
+    assert_eq!(
+        (v.attacker, v.defender),
+        (
+            piece(Color::White, PieceKind::Rook),
+            piece(Color::Black, PieceKind::Pawn)
+        )
+    );
+    assert_eq!((v.countdown, v.time_left), (Duration::ZERO, Duration::ZERO));
+    assert!(d.ticking());
+    assert_eq!(d.deadline(), None);
+    assert_eq!(d.due(now + secs(3600)), None);
+    // No aim-only phase: the very first tick moves the player.
+    d.input(Color::White, frame(1, 1.0, 0.0, false));
+    let (entities, _) = snapshot(d.tick(1, now));
+    assert_ne!(pos_of(&entities, 1), shared::arena::crypt().spawns[0]);
+    let dummy = entities.iter().find(|e| e.id == 2).expect("the dummy");
+    assert!(matches!(&dummy.kind, EntityKind::Player { name, .. } if name == DUMMY_NAME));
+}

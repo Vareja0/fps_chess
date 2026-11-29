@@ -101,6 +101,9 @@ export interface AccountSummary {
   provisional: boolean;
 }
 
+/** What the **Target dummy** does (plan practice-range D2). */
+export type PracticeMode = "static" | "strafe";
+
 /** Why a `join_invite` was refused (plan private-match D6). */
 export type InviteRejectReason = "unavailable" | "own_invite";
 
@@ -121,6 +124,10 @@ export type ClientMessage =
   | { type: "create_invite"; name: string; token?: string; time_control?: string }
   /** Play the host of an **Invite code** (case-insensitive): a first message, like `join`. */
   | { type: "join_invite"; name: string; token?: string; code: string }
+  /** A **Practice range** session (plan practice-range D11): a first message, like `join`; `arena` null = random. */
+  | { type: "start_practice"; name: string; token?: string; piece: PieceKind; arena: string | null }
+  | { type: "set_practice_mode"; mode: PracticeMode }
+  | { type: "leave_practice" }
   | { type: "leave_queue" }
   | { type: "rejoin"; token: string };
 
@@ -244,5 +251,9 @@ export type ServerMessage =
   | { type: "invite_rejected"; reason: InviteRejectReason }
   /** Your **Invite** ran out unused; you are no longer waiting. */
   | { type: "invite_expired" }
+  /** The practice runs; a duel-phase `match_state` and snapshots follow (plan practice-range D11). */
+  | { type: "practice_started"; piece: PieceKind; arena: string }
+  | { type: "practice_stats"; shots: number; hits: number; last_ttk_ms: number | null; best_ttk_ms: number | null }
+  | { type: "practice_ended" }
   | { type: "pong"; t: number }
   | { type: "error"; message: string };

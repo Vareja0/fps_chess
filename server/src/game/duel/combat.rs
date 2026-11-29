@@ -62,8 +62,11 @@ pub struct Shot {
 #[derive(Debug, Clone, Default)]
 pub struct DuelStep {
     pub shots: Vec<Shot>,
-    /// Set when someone reached 0 health.
+    /// Set when someone reached 0 health (never in practice).
     pub outcome: Option<Outcome>,
+    /// Practice only: the duelist that reached 0 health this tick and is now
+    /// down (plan practice-range D3b).
+    pub downed: Option<DuelRole>,
 }
 
 /// One applied input frame as combat sees it (plan per-frame-fire D5).
@@ -119,6 +122,8 @@ struct Duelist {
     /// carry, oldest first (plans lag-compensation D5, tighter-hitboxes D8).
     history: std::collections::VecDeque<(u64, Placed)>,
     count: ShotCount,
+    /// Practice: brought down, waiting to respawn; not a target (D3b).
+    down: bool,
 }
 
 impl Duelist {
@@ -134,6 +139,7 @@ impl Duelist {
             ready_at: 1,
             history: std::collections::VecDeque::new(),
             count: ShotCount::default(),
+            down: false,
         }
     }
 
@@ -177,6 +183,9 @@ pub struct Combat {
     duelists: [Duelist; 2],
     /// Rolls the spread of single-shot weapons.
     rng: StdRng,
+    /// A **Practice range** session: nobody wins; a duelist at 0 health goes
+    /// down instead (plan practice-range D3b).
+    practice: bool,
 }
 
 pub(super) const ROLES: [DuelRole; 2] = [DuelRole::Attacker, DuelRole::Defender];
@@ -192,7 +201,30 @@ impl Combat {
         Self {
             duelists: [Duelist::new(attacker), Duelist::new(defender)],
             rng: StdRng::seed_from_u64(seed),
+            practice: false,
         }
+    }
+
+    /// A practice session's combat (plan practice-range D3b).
+    pub fn practice(attacker: PieceKind, defender: PieceKind) -> Self {
+        Self {
+            practice: true,
+            ..Self::new(attacker, defender)
+        }
+    }
+
+    /// `role` is down (practice): out of reach until revived.
+    pub fn is_down(&self, role: DuelRole) -> bool {
+        self.duelists[role.index()].down
+    }
+
+    /// Back at full health, a target again, its old bodies forgotten (so no
+    /// shot rewinds into them, practice-range D3b).
+    pub fn revive(&mut self, role: DuelRole) {
+        let d = &mut self.duelists[role.index()];
+        d.health = DUEL_HEALTH;
+        d.down = false;
+        d.history.clear();
     }
 
     pub fn health(&self, role: DuelRole) -> u32 {
@@ -246,6 +278,10 @@ impl Combat {
         // Push this tick's positions before any pull resolves, so a view tick
         // of `match_tick` finds the just-pushed present position (D5).
         for (i, d) in self.duelists.iter_mut().enumerate() {
+            // A down duelist has no body to shoot (practice-range D3b).
+            if d.down {
+                continue;
+            }
             d.history.push_back((match_tick, bodies[i]));
             if d.history.len() > HISTORY_TICKS {
                 d.history.pop_front();
@@ -261,6 +297,7 @@ impl Combat {
                 if !self.duelists[shooter].step_weapon(f.fire, f.reload) {
                     continue;
                 }
+                let target_down = self.duelists[target].down;
                 let at = self.rewound(target, match_tick, f.view_tick, bodies[target]);
                 let origin = eye(f.feet);
                 let distance = dist(origin, eye(at.feet));
@@ -268,8 +305,11 @@ impl Combat {
                 for dir in dirs {
                     // What the shot meets first: cover, the floor, or the target.
                     let blocked = obstacle_distance(origin, dir, boxes, ramps);
-                    let to_target =
-                        hit_distance(f.feet, dir, at.feet, at.yaw, at.pose, hitboxes[target]);
+                    let to_target = if target_down {
+                        None
+                    } else {
+                        hit_distance(f.feet, dir, at.feet, at.yaw, at.pose, hitboxes[target])
+                    };
                     let hit = to_target.is_some_and(|t| blocked.is_none_or(|b| t < b));
                     let length = match (hit, to_target, blocked) {
                         (true, Some(t), _) => t,
@@ -299,6 +339,23 @@ impl Combat {
         for (d, dmg) in self.duelists.iter_mut().zip(damage) {
             d.health = d.health.saturating_sub(dmg);
         }
+        if self.practice {
+            // Nobody wins a practice: whoever reaches 0 goes down (D3b).
+            let downed = self
+                .duelists
+                .iter_mut()
+                .zip(ROLES)
+                .find(|(d, _)| d.health == 0 && !d.down)
+                .map(|(d, role)| {
+                    d.down = true;
+                    role
+                });
+            return DuelStep {
+                shots,
+                outcome: None,
+                downed,
+            };
+        }
         let winner = match (self.duelists[0].health, self.duelists[1].health) {
             (0, _) => Some(DuelRole::Defender),
             (_, 0) => Some(DuelRole::Attacker),
@@ -307,6 +364,7 @@ impl Combat {
         DuelStep {
             shots,
             outcome: winner.map(|w| self.outcome(w, DuelEndReason::Eliminated)),
+            downed: None,
         }
     }
 

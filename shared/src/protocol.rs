@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     arena::Arena,
-    chess::{Board, ChessMove, Color, GameResult, Piece},
+    chess::{Board, ChessMove, Color, GameResult, Piece, PieceKind},
     time_control::TimeControl,
     weapons::{stats, WeaponKind},
 };
@@ -108,6 +108,23 @@ pub enum ClientMessage {
         token: Option<String>,
         code: String,
     },
+    /// First message on a new socket, instead of `Join`: a **Practice range**
+    /// session as `piece` in arena `arena` (a pool name; `None` = random),
+    /// plan practice-range D11. `name` and `token` as `Join`.
+    StartPractice {
+        name: String,
+        #[serde(default)]
+        token: Option<String>,
+        piece: PieceKind,
+        #[serde(default)]
+        arena: Option<String>,
+    },
+    /// The **Target dummy** stands still or strafes (practice-range D2).
+    SetPracticeMode {
+        mode: PracticeMode,
+    },
+    /// End the practice session (practice-range D5).
+    LeavePractice,
     /// Leave the queue before being paired (menu Cancel, plan interface D1);
     /// also cancels a hosted invite (plan private-match D4).
     LeaveQueue,
@@ -133,6 +150,15 @@ pub enum ClientMessage {
     Rejoin {
         token: String,
     },
+}
+
+/// What the **Target dummy** does (plan practice-range D2).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PracticeMode {
+    #[default]
+    Static,
+    Strafe,
 }
 
 /// Why a `join_invite` was refused (plan private-match D6): `Unavailable`
@@ -268,6 +294,21 @@ pub enum ServerMessage {
     },
     /// Your **Invite** ran out (10 min) unused; you are no longer waiting.
     InviteExpired,
+    /// The practice session runs (plan practice-range D11); a duel-phase
+    /// `MatchState` and snapshots follow.
+    PracticeStarted {
+        piece: PieceKind,
+        arena: String,
+    },
+    /// The session's shots, hits and times to kill (ms) so far.
+    PracticeStats {
+        shots: u32,
+        hits: u32,
+        last_ttk_ms: Option<u64>,
+        best_ttk_ms: Option<u64>,
+    },
+    /// The practice session is over (`LeavePractice`, or its task stopped).
+    PracticeEnded,
     Pong {
         t: f64,
     },
@@ -405,7 +446,7 @@ pub enum RejectReason {
 mod tests {
     use super::*;
     use crate::arena::{Aabb, Arena};
-    use crate::chess::{PieceKind, ResultReason, Square};
+    use crate::chess::{ResultReason, Square};
     use crate::weapons::WeaponKind;
 
     #[test]
@@ -560,6 +601,9 @@ mod tests {
                 ClientMessage::LeaveQueue => "leave_queue",
                 ClientMessage::CreateInvite { .. } => "create_invite",
                 ClientMessage::JoinInvite { .. } => "join_invite",
+                ClientMessage::StartPractice { .. } => "start_practice",
+                ClientMessage::SetPracticeMode { .. } => "set_practice_mode",
+                ClientMessage::LeavePractice => "leave_practice",
                 ClientMessage::Input(InputFrame {
                     seq: _,
                     move_x: _,
@@ -771,6 +815,72 @@ mod tests {
             (
                 ServerMessage::InviteExpired,
                 json(r#"{"type":"invite_expired"}"#),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(msg).unwrap(), expected);
+        }
+    }
+
+    /// Practice range messages (plan practice-range D11, W1).
+    #[test]
+    fn practice_messages_have_exact_json_shapes() {
+        for (text, msg) in [
+            (
+                r#"{"type":"start_practice","name":"neo","piece":"rook","arena":"crossroads"}"#,
+                ClientMessage::StartPractice {
+                    name: "neo".into(),
+                    token: None,
+                    piece: PieceKind::Rook,
+                    arena: Some("crossroads".into()),
+                },
+            ),
+            (
+                r#"{"type":"start_practice","name":"","token":"t","piece":"pawn","arena":null}"#,
+                ClientMessage::StartPractice {
+                    name: "".into(),
+                    token: Some("t".into()),
+                    piece: PieceKind::Pawn,
+                    arena: None,
+                },
+            ),
+            (
+                r#"{"type":"set_practice_mode","mode":"strafe"}"#,
+                ClientMessage::SetPracticeMode {
+                    mode: PracticeMode::Strafe,
+                },
+            ),
+            (
+                r#"{"type":"set_practice_mode","mode":"static"}"#,
+                ClientMessage::SetPracticeMode {
+                    mode: PracticeMode::Static,
+                },
+            ),
+            (r#"{"type":"leave_practice"}"#, ClientMessage::LeavePractice),
+        ] {
+            assert_eq!(serde_json::from_str::<ClientMessage>(text).unwrap(), msg);
+        }
+        for (msg, expected) in [
+            (
+                ServerMessage::PracticeStarted {
+                    piece: PieceKind::Rook,
+                    arena: "crossroads".into(),
+                },
+                json(r#"{"type":"practice_started","piece":"rook","arena":"crossroads"}"#),
+            ),
+            (
+                ServerMessage::PracticeStats {
+                    shots: 12,
+                    hits: 7,
+                    last_ttk_ms: Some(1240),
+                    best_ttk_ms: None,
+                },
+                json(
+                    r#"{"type":"practice_stats","shots":12,"hits":7,"last_ttk_ms":1240,"best_ttk_ms":null}"#,
+                ),
+            ),
+            (
+                ServerMessage::PracticeEnded,
+                json(r#"{"type":"practice_ended"}"#),
             ),
         ] {
             assert_eq!(serde_json::to_value(msg).unwrap(), expected);

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { TICK_RATE_HZ, ticks, ticksAt, type ClientMessage, type InviteRejectReason, type ServerMessage } from "./protocol";
+import { TICK_RATE_HZ, ticks, ticksAt, type ClientMessage, type InviteRejectReason, type PracticeMode, type ServerMessage } from "./protocol";
 
 test("K1: ticks round a duration to the nearest tick at any rate (mirror of shared::ticks_at)", () => {
   const table: [number, number, number][] = [
@@ -40,4 +40,27 @@ test("W1: invite messages have the server's exact JSON shapes (plan private-matc
   const reasons: InviteRejectReason[] = ["unavailable", "own_invite"];
   expect(inbound.map((m) => m.type)).toEqual(["invite_created", "invite_rejected", "invite_rejected", "invite_expired"]);
   expect(inbound.filter((m) => m.type === "invite_rejected").map((m) => (m as { reason: string }).reason)).toEqual(reasons);
+});
+
+test("W1: practice messages have the server's exact JSON shapes (plan practice-range D11)", () => {
+  const modes: PracticeMode[] = ["static", "strafe"];
+  const out: ClientMessage[] = [
+    { type: "start_practice", name: "neo", piece: "rook", arena: "crossroads" },
+    { type: "start_practice", name: "", token: "t", piece: "pawn", arena: null },
+    ...modes.map((mode): ClientMessage => ({ type: "set_practice_mode", mode })),
+    { type: "leave_practice" },
+  ];
+  expect(out.map((m) => JSON.stringify(m))).toEqual([
+    '{"type":"start_practice","name":"neo","piece":"rook","arena":"crossroads"}',
+    '{"type":"start_practice","name":"","token":"t","piece":"pawn","arena":null}',
+    '{"type":"set_practice_mode","mode":"static"}',
+    '{"type":"set_practice_mode","mode":"strafe"}',
+    '{"type":"leave_practice"}',
+  ]);
+  const inbound: ServerMessage[] = [
+    JSON.parse('{"type":"practice_started","piece":"rook","arena":"crossroads"}'),
+    JSON.parse('{"type":"practice_stats","shots":12,"hits":7,"last_ttk_ms":1240,"best_ttk_ms":null}'),
+    JSON.parse('{"type":"practice_ended"}'),
+  ];
+  expect(inbound.map((m) => m.type)).toEqual(["practice_started", "practice_stats", "practice_ended"]);
 });
