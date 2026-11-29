@@ -575,6 +575,9 @@ function apply(effect: Effect): void {
       // Inputs sent before the pause were dropped by the server.
       duel?.resumed();
       break;
+    case "duelEnded":
+      duelEnd = { won: effect.won, at: performance.now() };
+      break;
     case "leaveDuel":
       leaveFirstPerson();
       break;
@@ -656,11 +659,22 @@ function playFrameSounds(now: number, alpha: number, view: ReturnType<ClientMatc
   audio.playAll(requests);
 }
 
-/** Back to the board view: stop inputs, drop duel bodies, free the mouse. */
+/** The last duel's end (`duel_ended`), for its **Elimination** in the outro (plan duel-board-animations D5). */
+let duelEnd: { won: boolean; at: number } | null = null;
+
+/**
+ * Back to the board view: stop inputs, free the mouse. After a duel's end the **Duel outro** plays first (the
+ * elimination, then the board fades in), with board input live from its first frame (D6); otherwise at once.
+ */
 function leaveFirstPerson(): void {
   duel = null; // its prediction, feel, interpolation, arena, weapon and trait go with it (plan first-person D3)
-  scene.sync([]);
-  scene.leaveFirstPerson();
+  const now = performance.now();
+  const ending = duelEnd && now - duelEnd.at < 3000 ? duelEnd : null;
+  duelEnd = null;
+  if (!ending || !scene.beginOutro(ending.won, now)) {
+    scene.sync([]);
+    scene.leaveFirstPerson();
+  }
   hud.setCrosshair(false);
   if (document.pointerLockElement) document.exitPointerLock();
   updateOverlay();
@@ -732,6 +746,7 @@ function frame(now: number): void {
   playFrameSounds(now, frameStep.alpha, view, seen.entities, shotsThisFrame);
   // The own reload drives the gun's reload animation (plan reload-animation).
   if (!menu.coversGame()) scene.render(now, view.duelHud?.weapon.reloadProgress ?? null);
+  hud.setFade(menu.coversGame() ? 0 : scene.fadeLevel(now));
   // Null clears the line: the player cards replaced it, so it is not rewritten every frame (plan hud, D12).
   hud.setStatus(view.status ?? "");
   hud.setCards(view.cards);

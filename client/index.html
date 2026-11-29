@@ -28,6 +28,7 @@
       #app { position: fixed; inset: 0; }
       #hud { position: fixed; top: 8px; left: 8px; font: 12px/1.4 monospace; color: var(--muted); pointer-events: none; white-space: pre; }
       #hud.hidden { display: none; }
+      #fade { position: fixed; inset: 0; z-index: 4; background: var(--ink); opacity: 0; pointer-events: none; }
       #crosshair { position: fixed; top: 50%; left: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 1px var(--ink); pointer-events: none; }
       #status { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); font: 600 16px/1.4 system-ui, sans-serif; padding: 4px 14px; background: color-mix(in srgb, var(--bg) 82%, transparent); border-bottom: 2px solid var(--accent); clip-path: var(--cut-sm); pointer-events: none; }
       #status:empty { display: none; }
@@ -439,6 +440,7 @@
     <div id="net" class="hidden" aria-hidden="true"><span class="bars"><i></i><i></i><i></i></span><span class="ms"></span></div>
     <div id="outcome" class="hidden"><div id="outcome-headline"></div><div id="outcome-board"></div></div>
     <div id="damage"></div>
+    <div id="fade" aria-hidden="true"></div>
     <div id="crosshair"></div>
     <div id="overlay">Click to play (WASD + mouse)</div>
     <div id="m-root" class="m-screen hidden">

@@ -44,6 +44,7 @@ import { loadArena } from "../assets/arenas";
 import { Effects, type ImpactOn, type ImpactOptions } from "./effects";
 import { hitboxFor, hitboxOutline } from "./hitboxOutline";
 import { renderQuality } from "./quality";
+import { fadeIn, OUTRO_MS, outroFrame } from "./elimination";
 
 /** `?hitboxes` in the page URL draws the opponent's hitbox (plan tighter-hitboxes D9). */
 const SHOW_HITBOXES = typeof location !== "undefined" && new URLSearchParams(location.search).has("hitboxes");
@@ -134,6 +135,17 @@ export class GameScene {
   private orbit: OrbitControls;
   /** Orbit camera position saved when a duel starts. */
   private savedOrbit: THREE.Vector3 | null = null;
+  /** The **Duel outro** running (plan duel-board-animations D6): who won, when it began, and where things stood. */
+  private outro: {
+    won: boolean;
+    start: number;
+    body: { obj: THREE.Object3D; pos: THREE.Vector3; yaw: number; axis: THREE.Vector3 } | null;
+    camY: number;
+    camRoll: number;
+  } | null = null;
+  /** When the board began fading in after an outro. */
+  private fadeInStart: number | null = null;
+  private pickCamera = new THREE.PerspectiveCamera();
   /** Muzzle flashes, tracers, sparks and puffs, with the muzzle light (plan gunfire-effects D16). */
   private effects = new Effects();
   /** First-person weapon model, a child of the camera (plan: duel-view.md, D3). */
@@ -297,6 +309,8 @@ export class GameScene {
    * The board (tiles, frame, pieces, highlights) gives way to the arena.
    */
   enterFirstPerson(): void {
+    if (this.outro) this.endOutro(performance.now());
+    this.fadeInStart = null;
     this.weapon.visible = true;
     this.tiles.visible = false;
     if (this.frame) this.frame.visible = false;
@@ -324,6 +338,81 @@ export class GameScene {
     this.savedOrbit = null;
     this.orbit.enabled = true;
     this.orbit.update();
+  }
+
+  /**
+   * The duel ended (plan duel-board-animations D5, D6): stay in the arena for the **Duel outro** while the
+   * **Elimination** plays (`won`: the opponent's piece topples away from you; otherwise your view falls and the
+   * opponent hops), then the board fades in. Board clicks already pick through the board camera. False (nothing
+   * started) when not in first person.
+   */
+  beginOutro(won: boolean, now = performance.now()): boolean {
+    if (!this.savedOrbit) return false;
+    const obj = this.meshes.values().next().value ?? null;
+    let body = null;
+    if (obj) {
+      // Topple away from the viewer: the top goes along viewer -> body.
+      const away = new THREE.Vector3(obj.position.x - this.camera.position.x, 0, obj.position.z - this.camera.position.z);
+      if (away.lengthSq() < 1e-6) away.set(0, 0, -1);
+      away.normalize();
+      const axis = new THREE.Vector3(0, 1, 0).cross(away).normalize();
+      body = { obj, pos: obj.position.clone(), yaw: obj.rotation.y, axis };
+    }
+    this.outro = { won, start: now, body, camY: this.camera.position.y, camRoll: this.camera.rotation.z };
+    return true;
+  }
+
+  /** How dark the screen is this frame (the outro's fade, then the board's fade-in), 0..1. */
+  fadeLevel(now = performance.now()): number {
+    if (this.outro) return outroFrame(now - this.outro.start, this.outro.won).fade;
+    if (this.fadeInStart === null) return 0;
+    const v = fadeIn(now - this.fadeInStart);
+    if (v === 0) this.fadeInStart = null;
+    return v;
+  }
+
+  private updateOutro(now: number): void {
+    const o = this.outro;
+    if (!o) return;
+    const ms = now - o.start;
+    if (ms >= OUTRO_MS) {
+      this.endOutro(now);
+      return;
+    }
+    const f = outroFrame(ms, o.won);
+    if (o.body) {
+      const { obj, pos, yaw, axis } = o.body;
+      obj.position.set(pos.x, pos.y - f.sink + f.hop, pos.z);
+      obj.quaternion
+        .setFromAxisAngle(axis, f.topple)
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw));
+    }
+    this.camera.position.y = o.camY - f.camDrop;
+    this.camera.rotation.z = o.camRoll + f.camRoll;
+  }
+
+  /** The outro is over: drop the bodies, back to the board, which fades in. */
+  private endOutro(now: number): void {
+    this.outro = null;
+    this.dropBodies();
+    this.leaveFirstPerson();
+    this.fadeInStart = now;
+  }
+
+  /** The camera the board is seen (and picked) through: the orbit view, even while an outro still shows the arena. */
+  private boardCamera(): THREE.PerspectiveCamera {
+    if (!this.outro || !this.savedOrbit) return this.camera;
+    const c = this.pickCamera;
+    c.fov = BASE_FOV;
+    c.aspect = this.camera.aspect;
+    c.near = this.camera.near;
+    c.far = this.camera.far;
+    c.position.copy(this.savedOrbit);
+    c.up.set(0, 1, 0);
+    c.lookAt(this.orbit.target);
+    c.updateProjectionMatrix();
+    c.updateMatrixWorld();
+    return c;
   }
 
   /**
@@ -401,7 +490,7 @@ export class GameScene {
       ((clientX - rect.left) / rect.width) * 2 - 1,
       -((clientY - rect.top) / rect.height) * 2 + 1,
     );
-    this.raycaster.setFromCamera(ndc, this.camera);
+    this.raycaster.setFromCamera(ndc, this.boardCamera());
     for (const hit of this.raycaster.intersectObjects(this.pieces.children, true)) {
       let obj: THREE.Object3D | null = hit.object;
       while (obj && obj.parent !== this.pieces) obj = obj.parent;
@@ -439,6 +528,8 @@ export class GameScene {
    * `now` times their dust (plan walk-dust D6).
    */
   sync(entities: EntityState[], skip?: NetId, dtMs = 0, now = performance.now()): void {
+    // The outro keeps the last bodies where they were; the elimination moves them (D5).
+    if (this.outro) return;
     const seen = new Set<NetId>();
     for (const e of entities) {
       if (e.id === skip) continue;
@@ -562,6 +653,7 @@ export class GameScene {
   /** `reloadProgress`: the own reload's progress (0..1), null when not reloading (plan reload-animation). */
   render(now = performance.now(), reloadProgress: number | null = null): void {
     this.updateSlides(now);
+    this.updateOutro(now);
     // The kick first, so an attached flash sits on the kicked gun (D16).
     this.weapon.position.z = WEAPON_POS.z + kickOffset(now - this.lastKick);
     // The reload animation adds on top of the kick; written every frame so no

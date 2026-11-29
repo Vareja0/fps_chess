@@ -45,6 +45,9 @@ export class Hud {
   private promotion = document.getElementById("promotion")!;
   private promotionOptions = document.getElementById("promotion-options")!;
   private crosshair = document.getElementById("crosshair")!;
+  /** The duel intro / outro's full-screen fade (plan duel-board-animations D6, D7). */
+  private fade = document.getElementById("fade")!;
+  private fadeShown = -1;
   private buttons = byId("buttons");
   private resign = byId("resign") as HTMLButtonElement;
   private offerDraw = byId("offer-draw");
@@ -419,6 +422,14 @@ export class Hud {
     clearTimeout(this.hitTimer);
     this.crosshair.classList.add("hit");
     this.hitTimer = window.setTimeout(() => this.crosshair.classList.remove("hit"), 120);
+  }
+
+  /** How dark the screen is (0 clear .. 1 dark), for the duel intro and outro; written only on a change. */
+  setFade(level: number): void {
+    const v = Math.round(level * 100) / 100;
+    if (v === this.fadeShown) return;
+    this.fadeShown = v;
+    this.fade.style.opacity = String(v);
   }
 
   /** The crosshair belongs to the first-person view only (plan D18). */
