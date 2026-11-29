@@ -307,7 +307,17 @@ fn report_piece_tables_match_the_weapons() {
 #[test]
 fn report_script_is_read_only_sections() {
     let names: Vec<String> = sections().into_iter().map(|(n, _)| n).collect();
-    assert_eq!(names, ["pairings", "pieces", "weapons"]);
+    assert_eq!(
+        names,
+        [
+            "pairings",
+            "pieces",
+            "weapons",
+            "fight_time",
+            "timeouts",
+            "arena_sides"
+        ]
+    );
     assert!(SCRIPT.lines().all(|l| !l.trim_start().starts_with('\\')));
     for (name, sql) in sections() {
         let statements: Vec<&str> = sql
@@ -412,6 +422,143 @@ async fn pg_report_weapons() {
     assert_eq!(
         run(&db, "weapons").await,
         vec![row(&[s("pistol"), s("5"), s("1"), s("20.0")])]
+    );
+    db.close().await;
+}
+
+fn lasting(d: Duel, duration_ms: i32) -> Duel {
+    Duel { duration_ms, ..d }
+}
+
+/// Four eliminations, a timeout and an abandoned duel.
+fn timed() -> Vec<Duel> {
+    vec![
+        lasting(duel("pawn", "pawn", "attacker", "eliminated"), 10_000),
+        lasting(duel("pawn", "pawn", "attacker", "eliminated"), 20_000),
+        lasting(duel("pawn", "pawn", "attacker", "eliminated"), 20_001),
+        lasting(duel("pawn", "pawn", "attacker", "eliminated"), 45_000),
+        lasting(duel("pawn", "pawn", "attacker", "timeout"), 60_000),
+        lasting(duel("pawn", "pawn", "attacker", "abandoned"), 5_000),
+    ]
+}
+
+/// R4: average and median length of the eliminations only, whole ms.
+#[tokio::test]
+async fn pg_report_fight_time() {
+    let Some(db) = with_duels(&timed()).await else {
+        return;
+    };
+    let s = Some;
+    assert_eq!(
+        run(&db, "fight_time").await,
+        vec![row(&[s("4"), s("23750"), s("20001")])]
+    );
+    db.close().await;
+}
+
+/// R5: timeouts over counted duels (abandoned left out); `high` from 10%.
+#[tokio::test]
+async fn pg_report_timeouts() {
+    let s = Some;
+    let Some(db) = with_duels(&timed()).await else {
+        return;
+    };
+    assert_eq!(
+        run(&db, "timeouts").await,
+        vec![row(&[s("5"), s("1"), s("20.0"), s("high")])]
+    );
+    db.close().await;
+    for (eliminations, pct, verdict) in [(9, "10.0", "high"), (10, "9.1", "ok")] {
+        let mut duels = times(eliminations, || {
+            duel("pawn", "pawn", "attacker", "eliminated")
+        });
+        duels.push(duel("pawn", "pawn", "attacker", "timeout"));
+        let Some(db) = with_duels(&duels).await else {
+            return;
+        };
+        let counted = (eliminations + 1).to_string();
+        assert_eq!(
+            run(&db, "timeouts").await,
+            vec![row(&[Some(counted.as_str()), s("1"), s(pct), s(verdict)])]
+        );
+        db.close().await;
+    }
+}
+
+fn at(d: Duel, arena: &'static str, attacker_color: &'static str) -> Duel {
+    Duel {
+        arena,
+        attacker_color,
+        ..d
+    }
+}
+
+/// R6: per arena (retired ones too), the duelist at White's spawn's win rate.
+#[tokio::test]
+async fn pg_report_arena_sides() {
+    let duels = [
+        at(
+            duel("pawn", "pawn", "attacker", "eliminated"),
+            "crucible",
+            "white",
+        ),
+        at(
+            duel("pawn", "pawn", "attacker", "eliminated"),
+            "crucible",
+            "black",
+        ),
+        at(
+            duel("pawn", "pawn", "defender", "timeout"),
+            "crucible",
+            "black",
+        ),
+        at(
+            duel("pawn", "pawn", "defender", "eliminated"),
+            "crypt",
+            "white",
+        ),
+        at(
+            duel("pawn", "pawn", "attacker", "abandoned"),
+            "monolith",
+            "white",
+        ),
+    ];
+    let Some(db) = with_duels(&duels).await else {
+        return;
+    };
+    let s = Some;
+    assert_eq!(
+        run(&db, "arena_sides").await,
+        vec![
+            row(&[s("crucible"), s("3"), s("2"), s("66.7")]),
+            row(&[s("crypt"), s("1"), s("0"), s("0.0")]),
+        ]
+    );
+    db.close().await;
+}
+
+/// R8: with no duels on record every section runs; the one-row sections
+/// give zero counts and NULLs.
+#[tokio::test]
+async fn pg_report_on_no_duels() {
+    let Some(db) = with_duels(&[]).await else {
+        return;
+    };
+    let s = Some;
+    for name in ["pairings", "pieces", "weapons", "arena_sides"] {
+        assert_eq!(
+            run(&db, name).await,
+            Vec::<Vec<Option<String>>>::new(),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        run(&db, "fight_time").await,
+        vec![row(&[s("0"), None, None])]
+    );
+    assert_eq!(
+        run(&db, "timeouts").await,
+        vec![row(&[s("0"), s("0"), None, None])]
     );
     db.close().await;
 }

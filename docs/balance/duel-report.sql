@@ -125,3 +125,39 @@ SELECT
     round(100.0 * hits / shots, 1)::text AS accuracy_pct
 FROM grouped
 ORDER BY ord;
+
+-- report: fight_time
+-- How long the eliminations took, ms (timeouts all last the time limit).
+SELECT
+    count(*)::text AS eliminations,
+    round(avg(duration_ms))::text AS avg_ms,
+    round((percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms))::numeric)::text AS median_ms
+FROM duels
+WHERE reason = 'eliminated';
+
+-- report: timeouts
+-- Timeouts over counted duels. Target: under 10% (at or over: damage too
+-- low, or the arenas too safe).
+SELECT
+    count(*)::text AS counted,
+    count(*) FILTER (WHERE reason = 'timeout')::text AS timeouts,
+    round(100.0 * count(*) FILTER (WHERE reason = 'timeout') / nullif(count(*), 0), 1)::text AS timeout_pct,
+    CASE WHEN count(*) = 0 THEN NULL
+        WHEN 100.0 * count(*) FILTER (WHERE reason = 'timeout') / count(*) >= 10 THEN 'high'
+        ELSE 'ok' END AS verdict
+FROM duels
+WHERE reason IN ('eliminated', 'timeout');
+
+-- report: arena_sides
+-- Per arena (retired arenas too), how often the duelist at White's spawn
+-- wins: the attacker when White attacked, else the defender.
+SELECT
+    arena,
+    count(*)::text AS duels,
+    count(*) FILTER (WHERE (winner = 'attacker') = (attacker_color = 'white'))::text AS white_spawn_wins,
+    round(100.0 * count(*) FILTER (WHERE (winner = 'attacker') = (attacker_color = 'white')) / count(*), 1)::text
+        AS white_spawn_win_pct
+FROM duels
+WHERE reason IN ('eliminated', 'timeout')
+GROUP BY arena
+ORDER BY arena;
