@@ -47,7 +47,7 @@ Server (Rust):
 - V1. Username validation: `ab` too short; 21 valid characters too long; `bad name`/`josé` bad charset; `ok_Name-1` ok. Password: 7 chars rejected, 8 accepted.
 - H1. Argon2: `hash_password` produces a PHC string that `verify_password` accepts; wrong password fails; two hashes of the same password differ (random salt).
 - S1. Token: 64 lowercase hex chars, two generated tokens differ.
-- S2. `SessionStore` contract via the in-memory test impl (the Redis impl's TTL/EXPIRE behaviour is a manual check with `docker compose up`): `account_for_token` returns the account; unknown token → `None`; `delete` → subsequent `account_for_token` is `None`.
+- S2. `SessionStore` contract via the in-memory test impl (the Redis impl's TTL/EXPIRE behaviour is a manual check with `docker compose up`): `account_for_token` returns the account; unknown token → `None`; `delete` → subsequent `account_for_token` is `None`. Automated (Redis): `redis_session_create_stores_the_payload_and_its_index`, `redis_session_use_slides_both_ttls`, `redis_session_delete_removes_token_and_index_entry` (#80).
 - E1. `elo(1200, 1200, 1.0)` → `(1216, 1184)`; `elo(1200, 1200, 0.5)` → unchanged; `elo(1216, 1200, 0.0)` → `(1199, 1217)` (rounding exercised); a loss floors at 0 for a 0-rated account; guest counts as 1200 (`elo(1200, 1200, …)` used for the guest side).
 - R1. `progress::scores(result, accounts)` maps a win to `(1.0, 0.0)` per side, a draw to `(0.5, 0.5)`, and drops guests (`None` accounts produce no rows).
 - M1. Same-account guard: with seats `[A₁, A₂]` carrying the same `AccountIdentity.id`, A₁ + A₂ alone never pair; when a different account B joins, the matchmaker pairs the front seat (A₁) with B and leaves A₂ queued.

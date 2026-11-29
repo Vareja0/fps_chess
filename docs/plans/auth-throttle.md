@@ -72,7 +72,7 @@ Client IP (`client_ip` pure function tests):
 
 Redis store:
 
-- **R1** `RedisAttemptStore`, `#[ignore]`d (CI has no Redis; run with `REDIS_URL=redis://127.0.0.1:6379 cargo test -p server -- --ignored redis_attempt` against `docker compose up -d`). The Lua scripts are only exercised here, so the implementer runs it locally before committing slices 1 and 3; CI never runs it: first `hit` opens a window with TTL ≈ window; a second `hit` does not refresh it; `refund` decrements; `clear` deletes; `refund` on a missing key creates nothing.
+- **R1** `RedisAttemptStore`, since #80 four gated tests that CI runs (`redis_attempt_hit_opens_one_window`, `redis_attempt_refund_takes_one_back`, `redis_attempt_refund_of_a_missing_key_creates_nothing`, `redis_attempt_clear_forgets_the_count`; locally with `TEST_REDIS_URL`, `docs/plans/redis-ci-tests.md`): first `hit` opens a window with TTL ≈ window; a second `hit` does not refresh it; `refund` decrements; `clear` deletes; `refund` on a missing key creates nothing.
 
 Client (`client/src/net/auth.test.ts`):
 

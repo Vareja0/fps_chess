@@ -61,7 +61,7 @@ Server, match write (`progress.rs`):
 - P1: `drop_deleted([A, B], {B})` → `[guest, B]` (scores kept); both existing → unchanged; `drop_deleted([A, B], {})` → two guests; guests stay guests.
 - Manual (Postgres): a match whose white account is deleted before it ends → the `matches` row is written with `white_account NULL`, the white name, NULL white ratings; black's progress and rating updated. Automated: `pg_record_result_writes_a_deleted_account_as_a_guest` (#60).
 - Manual (Postgres, concurrency): open a `psql` transaction holding `SELECT id FROM accounts WHERE id = $A FOR KEY SHARE`, run the delete route in parallel → it waits until the transaction ends. Automated: `pg_account_deletion_waits_for_a_recording_match` (#60).
-- Manual (Redis): with tokens created before this change, restart → `account_sessions:{id}` lists them; logout-all removes them.
+- Manual (Redis): with tokens created before this change, restart → `account_sessions:{id}` lists them; logout-all removes them. Automated: `redis_session_index_existing_indexes_old_tokens`, `redis_session_delete_all_revokes_every_token` (#80).
 
 Client (`client/src/net/account.test.ts`, `client/src/game/clientFlow.test.ts`):
 
@@ -91,7 +91,7 @@ Slices 1b, 1c, 2 (Pg impls) and 3 (the locking query) are checked by the manual 
 
 
 1a. Sessions: trait + memory index, `delete_all` / `delete_others` (S1–S4).
-1b. Sessions: Redis impl (atomic `create`, index, refresh, `delete_all`/`delete_others`) (manual).
+1b. Sessions: Redis impl (atomic `create`, index, refresh, `delete_all`/`delete_others`) (manual). Automated: the `redis_session_` tests (#80).
 1c. Sessions: `index_existing` + awaited startup call (manual).
 2. Accounts: `change_password` (A1, A2), then `delete` (A3); Pg impls (manual).
 3. Match write: `drop_deleted` (P1) + `record_result` locking query (manual) — before any delete route ships.
