@@ -1,6 +1,7 @@
 // Match history over REST (plan history-screen D8, D9). Pure apart from the
 // injected `fetch`, so it is tested in node, like `auth.ts`.
 import type { ChessMove, Color, DuelEndReason, DuelRole, PieceKind, ResultReason, Square } from "./protocol";
+import { tr } from "../i18n/i18n";
 
 /**
  * One match from the caller's side. Mirrors the server's
@@ -193,13 +194,13 @@ export async function fetchHistory(
   try {
     res = await fetchImpl(url, { headers: { authorization: `Bearer ${token}` } });
   } catch {
-    return failed("Can't reach the server");
+    return failed(tr().net.unreachable);
   }
   if (res.status === 401) return { ok: false, expired: true };
-  if (res.status === 503) return failed("Match history is unavailable");
-  if (!res.ok) return failed("Something went wrong");
+  if (res.status === 503) return failed(tr().net.historyDown);
+  if (!res.ok) return failed(tr().net.generic);
   const matches = parseHistory(await res.json().catch(() => null));
-  return matches ? { ok: true, matches } : failed("Something went wrong");
+  return matches ? { ok: true, matches } : failed(tr().net.generic);
 }
 
 /** Fetch one of the logged-in player's matches with its duels; never throws (plan history-duels D5, D6). */
@@ -209,12 +210,12 @@ export async function fetchMatchDetail(token: string, id: string, fetchImpl: typ
   try {
     res = await fetchImpl(`/api/me/matches/${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${token}` } });
   } catch {
-    return failed("Can't reach the server");
+    return failed(tr().net.unreachable);
   }
   if (res.status === 401) return { ok: false, expired: true };
-  if (res.status === 404) return failed("Match not found");
-  if (res.status === 503) return failed("Match history is unavailable");
-  if (!res.ok) return failed("Something went wrong");
+  if (res.status === 404) return failed(tr().net.matchNotFound);
+  if (res.status === 503) return failed(tr().net.historyDown);
+  if (!res.ok) return failed(tr().net.generic);
   const detail = parseMatchDetail(await res.json().catch(() => null));
-  return detail ? { ok: true, detail } : failed("Something went wrong");
+  return detail ? { ok: true, detail } : failed(tr().net.generic);
 }

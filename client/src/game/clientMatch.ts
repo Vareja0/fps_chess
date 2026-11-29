@@ -34,6 +34,7 @@ import { MAX_SHOT_RANGE } from "./arena";
 import { capturedBy } from "./captured";
 import { damageFlash } from "./damage";
 import { WeaponModel } from "./weapon";
+import { tr } from "../i18n/i18n";
 
 type DuelPhase = Extract<PhaseView, { type: "duel" }>;
 
@@ -231,7 +232,7 @@ export class ClientMatch {
         this.reset();
         this._practice = true;
         this._mySide = "white";
-        this.opponentName = "Target dummy";
+        this.opponentName = tr().flow.dummy;
         return [{ type: "practiceStarted", piece: msg.piece, arena: msg.arena }];
       case "practice_stats":
         return [{ type: "practiceStats", shots: msg.shots, hits: msg.hits, lastTtkMs: msg.last_ttk_ms, bestTtkMs: msg.best_ttk_ms }];
@@ -325,7 +326,7 @@ export class ClientMatch {
   /** What to show at `now` (clocks and timers count down locally). */
   view(now: number): MatchView {
     const s = this.shown;
-    if (this.rejoining) return { status: "Connection lost, rejoining…", cards: null, duelHud: null, buttons: "hidden" };
+    if (this.rejoining) return { status: tr().flow.rejoining, cards: null, duelHud: null, buttons: "hidden" };
     if (!s || !this._mySide) return { status: null, cards: null, duelHud: null, buttons: "hidden" };
     const elapsed = now - s.at;
     // No draw or resign-confirm controls in practice (plan practice-range D14).

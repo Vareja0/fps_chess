@@ -1,14 +1,15 @@
 // Account settings over REST (plan account-settings D11): change the
 // password, **Log out everywhere**, **Account deletion**. Pure apart from the
 // injected `fetch`, so tested in node, like `auth.ts`.
+import { tr } from "../i18n/i18n";
 
 export type AccountActionResult = { ok: true } | { ok: false; expired: true } | { ok: false; expired: false; error: string };
 
 /** `POST /api/me/password`; the other devices are logged out (D3). */
 export function changePassword(token: string, current: string, next: string, fetchImpl: typeof fetch = fetch): Promise<AccountActionResult> {
   return send("/api/me/password", "POST", token, { current, new: next }, fetchImpl, {
-    400: "Password must be 8-128 characters",
-    500: "Password changed, but other devices could not be logged out",
+    400: tr().net.passwordLength,
+    500: tr().net.othersNotLoggedOut,
   });
 }
 
@@ -38,7 +39,7 @@ async function send(
   try {
     res = await fetchImpl(url, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}) });
   } catch {
-    return failed("Can't reach the server");
+    return failed(tr().net.unreachable);
   }
   if (res.ok) return { ok: true };
   const routeError = routeErrors[res.status];
@@ -47,10 +48,10 @@ async function send(
     case 401:
       return { ok: false, expired: true };
     case 403:
-      return failed("Wrong password");
+      return failed(tr().net.wrongPassword);
     case 503:
-      return failed("Accounts are unavailable");
+      return failed(tr().net.accountsDown);
     default:
-      return failed("Something went wrong");
+      return failed(tr().net.generic);
   }
 }

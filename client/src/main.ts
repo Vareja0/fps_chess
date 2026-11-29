@@ -50,6 +50,7 @@ import { changePassword, deleteAccount, logoutAll } from "./net/account";
 import { fetchLeaderboard } from "./net/leaderboard";
 import { ACTIONS, keyLabel, traitChipLabel } from "./game/keyBindings";
 import { fetchProfile } from "./net/profile";
+import { tr } from "./i18n/i18n";
 
 const container = document.getElementById("app")!;
 const scene = new GameScene(container);
@@ -384,7 +385,7 @@ function render(): void {
   menu.render(view);
   hud.setPractice(
     view.stage === "practice"
-      ? { ...practiceStatsText(view.practice.stats), mode: view.practice.mode === "strafe" ? "Strafing (M)" : "Still (M)" }
+      ? { ...practiceStatsText(view.practice.stats), mode: tr().practiceMode[view.practice.mode === "strafe" ? "strafe" : "still"] }
       : null,
   );
   if (view.gameOver !== shownGameOver) {

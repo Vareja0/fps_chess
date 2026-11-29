@@ -1,5 +1,6 @@
 // The caller's profile over REST (plan player-hub D4): `GET /api/me`. Pure
 // apart from the injected `fetch`, so it is tested in node.
+import { tr } from "../i18n/i18n";
 
 /**
  * What the Profile page and Home show about the account. Mirrors the
@@ -48,11 +49,11 @@ export async function fetchProfile(token: string, fetchImpl: typeof fetch = fetc
   try {
     res = await fetchImpl("/api/me", { headers: { authorization: `Bearer ${token}` } });
   } catch {
-    return failed("Can't reach the server");
+    return failed(tr().net.unreachable);
   }
   if (res.status === 401) return { ok: false, expired: true };
-  if (res.status === 503) return failed("Your profile is unavailable");
-  if (!res.ok) return failed("Something went wrong");
+  if (res.status === 503) return failed(tr().net.profileDown);
+  if (!res.ok) return failed(tr().net.generic);
   const profile = parseProfile(await res.json().catch(() => null));
-  return profile ? { ok: true, profile } : failed("Something went wrong");
+  return profile ? { ok: true, profile } : failed(tr().net.generic);
 }

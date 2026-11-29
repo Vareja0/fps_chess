@@ -2,6 +2,7 @@
 // injected `fetch`, so it is tested in node. The session token it returns is
 // what `join` carries; it is a different thing from the rejoin token.
 import type { AccountSummary } from "./protocol";
+import { tr } from "../i18n/i18n";
 
 /** A logged-in session: the token for `join`, and the cached summary (D10). */
 export interface Auth {
@@ -43,24 +44,29 @@ function waitMinutes(retryAfter: string | null): number | null {
 }
 
 /** What the player reads for a failed signup/login (T2; 429: plan auth-throttle D12). */
-export function authErrorText(status: number, body: unknown, retryAfter: string | null = null): string {
+export function authErrorText(
+  status: number,
+  attempt: { username: string; password: string } | null,
+  retryAfter: string | null = null,
+): string {
+  const t = tr().net;
   switch (status) {
-    case 429: {
-      const minutes = waitMinutes(retryAfter);
-      return minutes === null
-        ? "Too many attempts, try again later"
-        : `Too many attempts, try again in ${minutes} min`;
+    case 429:
+      return t.tooMany(waitMinutes(retryAfter));
+    case 400: {
+      // The server's rules (accounts D2), told in the client's words (plan translations D5).
+      if (attempt === null) return t.generic;
+      const length = [...attempt.password].length;
+      return length < 8 || length > 128 ? t.passwordLength : t.usernameRules;
     }
-    case 400:
-      return isObject(body) && typeof body.error === "string" ? body.error : "Something went wrong";
     case 401:
-      return "Wrong username or password";
+      return t.wrongLogin;
     case 409:
-      return "Username is taken";
+      return t.usernameTaken;
     case 503:
-      return "Accounts are unavailable";
+      return t.accountsDown;
     default:
-      return "Something went wrong";
+      return t.generic;
   }
 }
 
@@ -79,12 +85,12 @@ export async function authenticate(
       body: JSON.stringify({ username, password }),
     });
   } catch {
-    return { ok: false, error: "Can't reach the server" };
+    return { ok: false, error: tr().net.unreachable };
   }
   const body: unknown = await res.json().catch(() => null);
-  if (!res.ok) return { ok: false, error: authErrorText(res.status, body, res.headers.get("retry-after")) };
+  if (!res.ok) return { ok: false, error: authErrorText(res.status, { username, password }, res.headers.get("retry-after")) };
   const auth = parseAuth(body);
-  return auth ? { ok: true, auth } : { ok: false, error: "Something went wrong" };
+  return auth ? { ok: true, auth } : { ok: false, error: tr().net.generic };
 }
 
 /** Invalidate the token on the server; best effort, never throws (logout is idempotent, D1). */

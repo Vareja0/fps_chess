@@ -1,6 +1,7 @@
 // The **Leaderboard** over REST (plan leaderboard D5, D10). Mirrors the JSON
 // of `server/src/gateway/leaderboard.rs` by hand. Pure apart from the
 // injected `fetch`, so tested in node.
+import { tr } from "../i18n/i18n";
 
 /** One ranked **Account**; `rank` shared by equal ratings (1, 2, 2, 4). */
 export interface LeaderboardEntry {
@@ -50,10 +51,10 @@ export async function fetchLeaderboard(token: string | null, fetchImpl: typeof f
   try {
     res = await fetchImpl("/api/leaderboard", { headers: token === null ? {} : { authorization: `Bearer ${token}` } });
   } catch {
-    return failed("Can't reach the server");
+    return failed(tr().net.unreachable);
   }
-  if (res.status === 503) return failed("Leaderboard is unavailable");
-  if (!res.ok) return failed("Something went wrong");
+  if (res.status === 503) return failed(tr().net.leaderboardDown);
+  if (!res.ok) return failed(tr().net.generic);
   const board = parseLeaderboard(await res.json().catch(() => null));
-  return board ? { ok: true, board } : failed("Something went wrong");
+  return board ? { ok: true, board } : failed(tr().net.generic);
 }

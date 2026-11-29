@@ -1,6 +1,7 @@
 // **Key binding**s (plan key-bindings D1-D9): which physical key
 // (`KeyboardEvent.code`) each duel action uses. Pure: `Controls` and the
 // Settings page use it, tests drive it.
+import { tr } from "../i18n/i18n";
 
 /** The rebindable duel actions, in the order the Controls list shows them (D1). */
 export const ACTIONS = ["forward", "back", "left", "right", "jump", "trait", "reload"] as const;
@@ -141,17 +142,8 @@ export function pressedAction(code: string, keys: Readonly<KeyBindings>): "jump"
   return null;
 }
 
-const ACTION_NAMES: Record<Action, string> = {
-  forward: "Move forward",
-  back: "Move back",
-  left: "Move left",
-  right: "Move right",
-  jump: "Jump",
-  trait: "Trait",
-  reload: "Reload",
-};
 
 /** An action's name in the Controls list (D9). */
 export function actionName(action: Action): string {
-  return ACTION_NAMES[action];
+  return tr().action[action];
 }

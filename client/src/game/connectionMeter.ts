@@ -1,6 +1,7 @@
 // The **Connection indicator**'s reading (plan connection-indicator D9): the
 // median of the last pongs' round-trip times, graded good, fair or poor.
 // Pure: time comes in as `now` (performance.now() ms).
+import { tr } from "../i18n/i18n";
 
 export type ConnectionTier = "good" | "fair" | "poor";
 
@@ -70,7 +71,7 @@ export class ConnectionMeter {
     this.poorSince ??= now;
     if (!this.armed || now - this.poorSince < STREAK_MS) return null;
     this.armed = false;
-    return `Poor connection: ${ms === null ? "no response" : `${ms} ms`}`;
+    return tr().connection.poor(ms);
   }
 }
 

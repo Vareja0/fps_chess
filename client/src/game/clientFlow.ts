@@ -16,6 +16,7 @@ import { rejoinFailedText, sideName } from "../ui/text";
 import { inviteLink } from "./inviteLink";
 import { validateName } from "./name";
 import { storedTimeControl, timeControlLabel } from "./timeControl";
+import { tr } from "../i18n/i18n";
 
 /** `practiceStarting` waits for `practice_started`; `practice` is in it (plan practice-range D5a). */
 export type Stage = "menu" | "queued" | "splash" | "inMatch" | "rejoining" | "gameOver" | "practiceStarting" | "practice";
@@ -60,11 +61,11 @@ export interface AccountForm {
 /** Why `action` is not sent, or null (D12): an empty password, then the new one's checks (D3). */
 export function accountActionError(action: AccountAction): string | null {
   if (action.kind === "logoutAll") return null;
-  if ((action.kind === "password" ? action.current : action.password) === "") return "Enter your password";
+  if ((action.kind === "password" ? action.current : action.password) === "") return tr().account.enterPassword;
   if (action.kind === "delete") return null;
-  if (action.next !== action.repeat) return "Passwords don't match";
+  if (action.next !== action.repeat) return tr().account.mismatch;
   const length = [...action.next].length;
-  return length < 8 || length > 128 ? "Password must be 8-128 characters" : null;
+  return length < 8 || length > 128 ? tr().net.passwordLength : null;
 }
 
 /**
@@ -261,12 +262,12 @@ export class ClientFlow {
         if (this.stage === "practiceStarting" || this.stage === "practice") {
           // No rejoin into a practice (plan practice-range D6).
           this.dropQueue();
-          this.endPractice("Connection lost");
+          this.endPractice(tr().flow.connectionLost);
           this.out.push({ type: "resetGame" });
         } else if (this.stage === "queued") {
           this.dropQueue();
           this.invite = null;
-          this.enterMenu(true, "Connection lost");
+          this.enterMenu(true, tr().flow.connectionLost);
         } else if (this.stage === "splash" || this.stage === "inMatch") {
           // The server keeps the seat in either phase (plan reconnect D6, D15).
           this.out.push({ type: "cancelTimer", id: "splash" });
@@ -298,7 +299,7 @@ export class ClientFlow {
         if (this.stage !== "queued" || this.invite?.mode !== "host") break;
         this.dropQueue();
         this.invite = null;
-        this.enterMenu(true, "Invite expired");
+        this.enterMenu(true, tr().flow.inviteExpired);
         break;
       case "copyLink":
         if (this.invite?.mode === "host" && this.invite.code) this.out.push({ type: "copy", text: inviteLink(event.origin, this.invite.code) });
@@ -324,7 +325,7 @@ export class ClientFlow {
         if (this.stage !== "queued" || this.invite?.mode !== "join") break;
         this.dropQueue();
         this.invite = null;
-        this.enterMenu(true, event.reason === "own_invite" ? "You can't join your own invite" : "This invite has expired or was already used");
+        this.enterMenu(true, event.reason === "own_invite" ? tr().flow.ownInvite : tr().flow.inviteGone);
         break;
       case "cancel":
         // A join from a link has no Cancel: the server answers at once (D12).
@@ -359,7 +360,7 @@ export class ClientFlow {
         if (this.stage === "practiceStarting") {
           this.dropQueue();
           this.setAuth(null);
-          this.endPractice(EXPIRED_NOTE);
+          this.endPractice(tr().account.expired);
           break;
         }
         this.expired(false);
@@ -401,7 +402,7 @@ export class ClientFlow {
       case "serverError":
         if (this.stage !== "practiceStarting") break;
         this.dropQueue();
-        this.endPractice("Couldn't start practice");
+        this.endPractice(tr().flow.practiceFailed);
         break;
       case "openPage":
         if (this.stage === "menu") this.openPage(event.page);
@@ -525,7 +526,7 @@ export class ClientFlow {
     this.screen = "splash";
     this.side = event.side;
     const control = timeControlLabel(event.timeControl);
-    this.splash = `You are ${sideName(event.side)} vs ${event.opponentName} · ${control}`;
+    this.splash = tr().flow.splash(sideName(event.side), event.opponentName, control);
     this.out.push({ type: "startTimer", id: "splash", at: now + SPLASH_MS });
     this.out.push({ type: "matchInfo", name: this.auth ? this.auth.account.username : this.name, control });
   }
@@ -602,7 +603,7 @@ export class ClientFlow {
    * menu with the note; elsewhere the logout is all. `leave` = tell the
    * server to drop a join it accepted (not for its own `auth_failed`).
    */
-  private expired(leave: boolean, note = EXPIRED_NOTE): void {
+  private expired(leave: boolean, note = tr().account.expired): void {
     this.setAuth(null);
     // The Leaderboard shows the login's own row, so it counts too (plan leaderboard D6).
     const accountPage =
@@ -663,7 +664,7 @@ export class ClientFlow {
     if (!result.ok && "expired" in result && result.expired) {
       if (current) {
         this.setAuth(null);
-        this.enterMenu(true, EXPIRED_NOTE);
+        this.enterMenu(true, tr().account.expired);
       } else this.expired(true);
       return;
     }
@@ -712,9 +713,9 @@ export class ClientFlow {
       this.accountForm = { busy: false, error: result.error, done: "" };
       return;
     }
-    if (kind === "password") this.accountForm = { busy: false, error: "", done: "Password changed" };
+    if (kind === "password") this.accountForm = { busy: false, error: "", done: tr().account.changed };
     // Every token is gone: logged out like an expired login, with its own note (D5, D6).
-    else this.expired(true, kind === "delete" ? "Account deleted" : "Logged out everywhere");
+    else this.expired(true, kind === "delete" ? tr().account.deleted : tr().account.loggedOutAll);
   }
 
   /**
@@ -787,7 +788,7 @@ export class ClientFlow {
       this.invite = { ...this.invite, preview: { state: "none" } };
     } else if (this.stage === "menu") {
       this.invite = null;
-      this.note = "This invite has expired or was already used";
+      this.note = tr().flow.inviteGone;
     } else if (this.stage !== "queued") {
       // Rejoining or on its game over text (plan private-match D13): no join mode to come back to.
       this.invite = null;
@@ -889,7 +890,6 @@ export class ClientFlow {
   }
 }
 
-export const EXPIRED_NOTE = "Login expired — play as guest";
 
 /**
  * How long a rejoin is worth trying: the server's away budget (D16; plan

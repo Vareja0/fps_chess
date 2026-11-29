@@ -3,6 +3,7 @@
 import { boardPreview, PREVIEW_VIEWBOX, type PreviewPiece } from "./boardPreview";
 import { cssHex, type BoardTheme } from "../render/theme";
 import { headPath, KNIGHT_EYE } from "./pieceHeads";
+import { tr } from "../i18n/i18n";
 
 const SVG = "http://www.w3.org/2000/svg";
 /** An SVG element with attributes. */
@@ -21,7 +22,7 @@ const LINE = "#050408";
  */
 export function boardSvg(flipped: boolean, theme: BoardTheme): SVGSVGElement {
   const { squares, pieces } = boardPreview(flipped);
-  const svg = svgEl("svg", { viewBox: PREVIEW_VIEWBOX, role: "img", "aria-label": "Chess board preview" });
+  const svg = svgEl("svg", { viewBox: PREVIEW_VIEWBOX, role: "img", "aria-label": tr().menu.boardLabel });
   const pts = (points: [number, number][]) => points.map(([x, y]) => `${x},${y}`).join(" ");
   svg.append(
     svgEl("ellipse", { cx: 370, cy: 466, rx: 278, ry: 40, fill: LINE, opacity: 0.5 }),

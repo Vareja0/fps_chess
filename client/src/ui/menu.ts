@@ -3,7 +3,7 @@
 // Profile and History, plus the splash and rejoining cards. DOM only: it
 // renders the flow's view (plan client-flow D20) and turns clicks into flow
 // events. Text is always set with textContent (names are user-supplied).
-import type { Language } from "../i18n/i18n";
+import { tr, type Language } from "../i18n/i18n";
 import type { FlowEvent, FlowView, Half, InviteView, OpenMatch, Screen } from "../game/clientFlow";
 import { inviteLink } from "../game/inviteLink";
 import { PRACTICE_PIECES } from "../game/practice";
@@ -182,7 +182,7 @@ export class Menu {
       e.preventDefault();
       // An empty password is refused at once, before arming (the flow says why).
       if (this.deleteTimer === undefined && this.acctDeletePassword.value !== "") {
-        this.acctDeleteBtn.textContent = "Confirm delete?";
+        this.acctDeleteBtn.textContent = tr().menu.confirmDelete;
         this.deleteTimer = window.setTimeout(() => this.disarmDelete(), DELETE_CONFIRM_MS);
         return;
       }
@@ -342,7 +342,7 @@ export class Menu {
     for (const id of ["m-guest", "m-login"]) byId(id).classList.toggle("hidden", account !== null);
     for (const id of ["m-user", "m-rating", "m-logout"]) byId(id).classList.toggle("hidden", account === null);
     byId("m-user").textContent = account?.username ?? "";
-    byId("m-rating").textContent = account ? `Rating ${ratingText(account.rating, account.provisional)}` : "";
+    byId("m-rating").textContent = account ? tr().menu.rating(ratingText(account.rating, account.provisional)) : "";
   }
 
   /** One button per **Board theme** with its name and a 2×2 swatch (plan board-themes D4). */
@@ -412,7 +412,7 @@ export class Menu {
       const chip = document.createElement("button");
       chip.type = "button";
       chip.dataset.arena = name ?? "";
-      chip.textContent = name === null ? "Random" : name[0].toUpperCase() + name.slice(1);
+      chip.textContent = name === null ? tr().menu.random : name[0].toUpperCase() + name.slice(1);
       chip.addEventListener("click", () => this.pickPractice({ arena: name }));
       this.practiceArenas.append(chip);
     }
@@ -436,7 +436,7 @@ export class Menu {
     for (const b of this.practicePieces.querySelectorAll<HTMLButtonElement>("button")) b.setAttribute("aria-pressed", String(b.dataset.piece === pick.piece));
     for (const b of this.practiceArenas.querySelectorAll<HTMLButtonElement>("button")) b.setAttribute("aria-pressed", String((b.dataset.arena || null) === pick.arena));
     this.practiceStart.disabled = view.stage === "practiceStarting";
-    this.practiceStart.textContent = view.stage === "practiceStarting" ? "Starting…" : "Start practice";
+    this.practiceStart.textContent = view.stage === "practiceStarting" ? tr().menu.starting : tr().menu.startPractice;
     this.practiceNote.textContent = view.screen === "practice" ? view.note : "";
   }
 
@@ -519,7 +519,7 @@ export class Menu {
   private drawControls(): void {
     for (const [action, button] of this.controlButtons) {
       const armed = this.armed?.action === action;
-      button.textContent = armed ? "Press a key…" : keyLabel(this.bindings[action], this.layout);
+      button.textContent = armed ? tr().menu.pressKey : keyLabel(this.bindings[action], this.layout);
       button.setAttribute("aria-pressed", String(armed));
       button.setAttribute("aria-label", `${actionName(action)}: ${button.textContent}`);
       button.disabled = this.armed !== null && !armed;
@@ -541,12 +541,12 @@ export class Menu {
       this.swallowed.add(e.code);
       const result = armKey(this.bindings, action, e.code);
       if (result.kind === "refused") {
-        this.controlsNote.textContent = "That key can't be used";
+        this.controlsNote.textContent = tr().menu.keyRefused;
         return;
       }
       this.disarm();
       if (result.kind === "cancelled") return;
-      this.setBindings(result.keys, result.kind === "swapped" ? `Swapped with ${actionName(result.with)}` : "");
+      this.setBindings(result.keys, result.kind === "swapped" ? tr().menu.swapped(actionName(result.with)) : "");
     };
     const onPointer = (e: Event) => {
       if (e.target !== this.controlButtons.get(action)) this.disarm();
@@ -628,7 +628,7 @@ export class Menu {
     const hosting = invite?.mode === "host";
     this.mmInvite.classList.toggle("hidden", !hosting);
     this.mmCancel.classList.toggle("hidden", joining);
-    this.mmTitle.textContent = hosting ? "Waiting for your friend…" : joining ? "Joining…" : "Searching for an opponent…";
+    this.mmTitle.textContent = hosting ? tr().menu.waitingFriend : joining ? tr().menu.joining : tr().menu.searching;
     const code = hosting ? invite.code : null;
     this.mmCode.textContent = code ?? "…";
     this.mmLink.value = code ? inviteLink(location.origin, code) : "";
@@ -665,12 +665,12 @@ export class Menu {
   private renderList(half: Half<HistoryEntry[]>, list: HTMLElement, status: HTMLElement): void {
     if (half.state === "ok") {
       const rows: HistoryRow[] = half.value.map((m) => historyRow(m));
-      status.textContent = rows.length === 0 ? "No matches yet" : "";
+      status.textContent = rows.length === 0 ? tr().menu.noMatches : "";
       list.replaceChildren(...rows.map((r) => historyItem(r)));
       return;
     }
     list.replaceChildren();
-    status.textContent = half.state === "loading" ? "Loading…" : half.text;
+    status.textContent = half.state === "loading" ? tr().history.loading : half.text;
   }
 
   /** Account settings (D1, D12): busy, error, done; fields cleared on success and on opening the page. */
@@ -691,7 +691,7 @@ export class Menu {
   private disarmDelete(): void {
     clearTimeout(this.deleteTimer);
     this.deleteTimer = undefined;
-    this.acctDeleteBtn.textContent = "Delete account";
+    this.acctDeleteBtn.textContent = tr().menu.deleteAccount;
   }
 
   /** The Leaderboard (D6): loading or its error, else the rows, the own row below them, and the lines. */
@@ -701,7 +701,7 @@ export class Menu {
     this.lbTail.replaceChildren(...(view?.tail ? [leaderboardItem(view.tail)] : []));
     this.lbHead.classList.toggle("hidden", !view || view.rows.length === 0);
     this.lbGap.classList.toggle("hidden", !view?.tail);
-    this.lbStatus.textContent = half.state === "loading" ? "Loading…" : half.state === "error" ? half.text : (view?.empty ?? "");
+    this.lbStatus.textContent = half.state === "loading" ? tr().history.loading : half.state === "error" ? half.text : (view?.empty ?? "");
     this.lbNote.textContent = view?.note ?? "";
   }
 
@@ -709,7 +709,7 @@ export class Menu {
   private renderHistory(half: Half<HistoryEntry[]>, open: OpenMatch): void {
     if (half.state !== "ok") return this.renderList(half, this.historyList, this.historyStatus);
     const focused = document.activeElement?.closest<HTMLElement>("#history-list li")?.dataset.id;
-    this.historyStatus.textContent = half.value.length === 0 ? "No matches yet" : "";
+    this.historyStatus.textContent = half.value.length === 0 ? tr().menu.noMatches : "";
     this.historyList.replaceChildren(
       ...half.value.map((m, i) => historyMatchItem(historyRow(m), m.id, i, open?.id === m.id ? open.detail : null)),
     );
@@ -724,21 +724,21 @@ export class Menu {
     if (half.state === "ok") {
       const p = half.value;
       this.profileName.textContent = p.username;
-      this.profileSince.textContent = `Member since ${memberSinceText(p.member_since)}`;
-      this.profileRating.textContent = `Rating ${ratingText(p.rating, p.provisional)}`;
+      this.profileSince.textContent = tr().menu.memberSince(memberSinceText(p.member_since));
+      this.profileRating.textContent = tr().menu.rating(ratingText(p.rating, p.provisional));
       this.profileRecord.textContent = accountRecordText(p);
-      this.profileWinRate.textContent = `${playedText(p.matches_played)} · ${winRateText(p)} win rate`;
+      this.profileWinRate.textContent = `${playedText(p.matches_played)} · ${tr().menu.winRate(winRateText(p))}`;
       this.profileStatus.textContent = "";
       return;
     }
     if (half.state === "loading") {
       this.profileName.textContent = cached.username;
-      this.profileSince.textContent = "Member since —";
-      this.profileRating.textContent = `Rating ${ratingText(cached.rating, cached.provisional)}`;
+      this.profileSince.textContent = tr().menu.memberSince("—");
+      this.profileRating.textContent = tr().menu.rating(ratingText(cached.rating, cached.provisional));
       this.profileRecord.textContent = "—";
-      this.profileWinRate.textContent = "— win rate";
+      this.profileWinRate.textContent = tr().menu.winRate("—");
     }
-    this.profileStatus.textContent = half.state === "loading" ? "Loading…" : half.text;
+    this.profileStatus.textContent = half.state === "loading" ? tr().history.loading : half.text;
   }
 
   /** The **Rating graph** (D12), or its note with fewer than 2 points, or the graph half's own error. */
@@ -749,7 +749,7 @@ export class Menu {
       return;
     }
     const points = ratingPoints(half.value);
-    if (points.length < 2) this.profileGraph.textContent = "Play a match to see your rating over time";
+    if (points.length < 2) this.profileGraph.textContent = tr().menu.graphEmpty;
     else this.profileGraph.replaceChildren(ratingGraph(points));
   }
 
@@ -818,7 +818,7 @@ function historyMatchItem(row: HistoryRow, id: string, index: number, detail: Ha
   region.id = `duels-${index}`;
   region.className = "duels";
   region.setAttribute("role", "region");
-  region.setAttribute("aria-label", "Duels");
+  region.setAttribute("aria-label", tr().menu.duelsLabel);
   button.setAttribute("aria-controls", region.id);
   const status = openMatchText(detail);
   if (status !== null) region.append(span("m-note", status));
@@ -846,7 +846,7 @@ function ratingGraph(points: number[]): SVGSVGElement {
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "Rating over recent matches");
+  svg.setAttribute("aria-label", tr().menu.graphLabel);
   const line = document.createElementNS(SVG, "polyline");
   line.setAttribute("points", graphLine(points, width - gutter, height, pad).map(([x, y]) => `${x},${y}`).join(" "));
   svg.append(line);

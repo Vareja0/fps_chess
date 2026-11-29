@@ -36,26 +36,27 @@ describe("parseAuth (plan accounts T1)", () => {
 });
 
 describe("error text (plan accounts T2)", () => {
+  test("L5: a refused signup names the rule it broke, in the client's words (plan translations D5)", () => {
+    expect(authErrorText(400, { username: "neo", password: "short" })).toBe("Password must be 8-128 characters");
+    expect(authErrorText(400, { username: "n", password: "long enough" })).toBe("Username: 3-20 characters, letters A-Z, digits, _ and -");
+  });
+
   test("each status maps to its message", () => {
-    expect(authErrorText(400, { error: "password must be at least 8 characters" })).toBe(
-      "password must be at least 8 characters",
-    );
-    expect(authErrorText(409, { error: "x" })).toBe("Username is taken");
-    expect(authErrorText(401, { error: "x" })).toBe("Wrong username or password");
-    expect(authErrorText(503, { error: "x" })).toBe("Accounts are unavailable");
+    expect(authErrorText(409, null)).toBe("Username is taken");
+    expect(authErrorText(401, null)).toBe("Wrong username or password");
+    expect(authErrorText(503, null)).toBe("Accounts are unavailable");
     expect(authErrorText(500, null)).toBe("Something went wrong");
     expect(authErrorText(400, null)).toBe("Something went wrong");
   });
 
   test("too many attempts says how many minutes to wait (plan auth-throttle F1, F2)", () => {
-    const body = { error: "too many attempts" };
-    expect(authErrorText(429, body, "120")).toBe("Too many attempts, try again in 2 min");
-    expect(authErrorText(429, body, "61")).toBe("Too many attempts, try again in 2 min");
-    expect(authErrorText(429, body, "1")).toBe("Too many attempts, try again in 1 min");
-    expect(authErrorText(429, body, "0")).toBe("Too many attempts, try again in 1 min");
-    expect(authErrorText(429, body, null)).toBe("Too many attempts, try again later");
-    expect(authErrorText(429, body, "soon")).toBe("Too many attempts, try again later");
-    expect(authErrorText(429, body)).toBe("Too many attempts, try again later");
+    expect(authErrorText(429, null, "120")).toBe("Too many attempts, try again in 2 min");
+    expect(authErrorText(429, null, "61")).toBe("Too many attempts, try again in 2 min");
+    expect(authErrorText(429, null, "1")).toBe("Too many attempts, try again in 1 min");
+    expect(authErrorText(429, null, "0")).toBe("Too many attempts, try again in 1 min");
+    expect(authErrorText(429, null, null)).toBe("Too many attempts, try again later");
+    expect(authErrorText(429, null, "soon")).toBe("Too many attempts, try again later");
+    expect(authErrorText(429, null)).toBe("Too many attempts, try again later");
   });
 
   test("a network failure says the server can't be reached", async () => {
