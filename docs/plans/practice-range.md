@@ -26,7 +26,7 @@ From a **Practice** page in the Header, any player (guest or account) picks a pi
 | D5 (Q5) | **Practice page in the Header** for guests and accounts (a new Header item "Practice" after "Play"): a piece picker, an arena picker (each arena of the **Arena pool**, plus "Random", the default) and **Start practice**. In practice, the HUD's Resign button reads **Leave practice** (one click, no confirm timer: `hud.setPractice(true)` switches its text and its handler to `h.leavePractice()`); it is shown, like Resign, while the pointer is free. Esc only frees the pointer, as in a duel; it never leaves. Key **M** toggles the mode only while the pointer is locked in practice. Leaving returns to the Practice page. |
 | D6 (Q6) | **You cannot die**; the session ends only by leaving or a dropped socket. A dropped socket ends it (the practice task stops when its session is gone) and the client returns to the Practice page with `Connection lost`. No rejoin. |
 | D7 (Q8) | **The dummy is a pawn** (`Piece { color: Black, kind: Pawn }`, its hitbox and body), named `Target dummy`. The player plays their chosen piece as White, as the attacker; the dummy is the defender. |
-| D8 (Q9) | **Dummy inputs** live in `Duel` (so the synchronous tests drive them): each practice tick, before the inputs are applied, `Duel` queues one frame for the dummy (`seq` counting up, `view_tick` the tick, `fire`, `reload`, `jump` and `ability` false). **Strafe**: the dummy faces the player's spawn and strafes perpendicular to the spawn-to-spawn line, `move_x = ±STRAFE_INPUT` with `STRAFE_INPUT = 0.625` (5 m/s of the shared step's 8 m/s at steady state; tests assert 4–6 m/s once up to speed), through the shared movement step (it collides like a player). It turns around at ±3 m from its spawn along that line, or early when it was wishing to move but its horizontal speed is below 0.5 m/s (blocked by cover). Static: zero movement input, facing the player's spawn. |
+| D8 (Q9) | **Dummy inputs** live in `Duel` (so the synchronous tests drive them): each practice tick, before the inputs are applied, `Duel` queues one frame for the dummy (`seq` counting up, `view_tick` the tick, `fire`, `reload`, `jump` and `ability` false). **Strafe**: the dummy faces the player's spawn and strafes perpendicular to the spawn-to-spawn line, `move_x = ±STRAFE_INPUT` with `STRAFE_INPUT = 0.625` (5 m/s of the shared step's 8 m/s at steady state; tests assert 4–6 m/s once up to speed), through the shared movement step (it collides like a player). It turns around at ±3 m from its spawn along that line, or early when blocked by cover: once its horizontal speed has reached 0.5 m/s in the current direction, a later tick below 0.5 m/s turns it (so the acceleration after a mode switch or a respawn never flips it). Static: zero movement input, facing the player's spawn. |
 | D9 (Q10) | **Respawn**: only the dummy is reset (health, position at its spawn, motion at rest). The player keeps position, ammo, reload and trait cooldown. |
 | D10 (Q11) | **HUD**: the duel HUD as in a duel (health, ammo, reload, trait chip, crosshair, hit markers); the duel timer, the countdown and the duel tally are hidden; a stats panel shows `Shots`, `Hits`, `Accuracy`, `Last kill`, `Best` (`—` when none; times as `1.24 s`). The dummy's name tag is `Target dummy`. |
 | D11 (Q12) | **Protocol** (shared `protocol.rs` ↔ `client/src/net/protocol.ts`, ADR-0002). Client → server: `{"type":"start_practice","name":…,"token"?:…,"piece":"rook","arena":"crossroads"}`, a first message like `join`: the gateway `identify`s it (a bad token → `auth_failed`), sends `welcome`, then starts the practice under that display name (`arena` null or absent = random from the pool; a name not in the pool → `error {"unknown arena"}`, nothing starts); `{"type":"set_practice_mode","mode":"static"\|"strafe"}`; `{"type":"leave_practice"}`. Server → client: `{"type":"practice_started","piece":"rook","arena":"crossroads"}`, then one duel-phase `match_state` (`board` empty, `side_to_move` White, `clocks` 0/0 with `running` none, `legal_moves` empty, `draw_offer`, `check`, `last_move`, `opponent_away_ms` none; the phase's `time_left_ms` 0, `countdown_ms` 0, `waiting_for` and `grace_ms` none), then binary snapshots each tick as in a duel; `{"type":"practice_stats","shots":n,"hits":n,"last_ttk_ms":n\|null,"best_ttk_ms":n\|null}` after every tick that changed them, and once right after `practice_started` (all zero / null); `{"type":"practice_ended"}` in answer to `leave_practice`. No `match_started`, no rejoin token, no `match_ended`, no `duel_ended`. |
@@ -44,6 +44,8 @@ Duel in practice mode (`server/src/game/duel/tests.rs`, synchronous with `Instan
 - **D3** The player's ammo, position and trait cooldown are unchanged by a respawn.
 - **D4** Stats: `practice_stats()` counts the player's shots and hits (a shotgun pull counts every pellet); `last_ttk` = time from the first hit to the kill; `best_ttk` = the lowest over two kills; both `None` before a kill.
 - **D5** Strafe: after `set_mode(Strafe)` the dummy moves along the perpendicular at about 5 m/s, turns at ±3 m (its offset from spawn never exceeds 3 m plus one tick's travel), and turns early against a wall (an arena with a box 1 m to its side: it reverses before 3 m). Static: its position does not change.
+- **D5b** Switching to strafe from rest: the dummy accelerates and keeps its first direction (no immediate flip).
+- **D5c** A shotgun pull that overkills the dummy reports `downed` once, and `hits` counts only the pellets that hit before the down mark.
 - **D6** The dummy never fires (no shot from the defender in any snapshot).
 
 Practice task and gateway (`server/src/game/practice.rs` tests with paused time; `server/src/gateway/mod.rs` real sockets):
@@ -55,6 +57,7 @@ Practice task and gateway (`server/src/game/practice.rs` tests with paused time;
 - **T5** `leave_practice` → `practice_ended`; snapshots stop; the socket can `join` the queue.
 - **T6** While practicing, `join` → `error {"already joined"}`; `start_practice` likewise.
 - **T7** The socket closes → the practice task stops (its command channel's receiver is dropped: the test observes the task's `JoinHandle` finishing, or the handle's `closed()`).
+- **T7b** `start_practice` with a bad token → `auth_failed`, no `welcome`, the session stays Idle (it can `join`).
 - **T8** No match is recorded: a practice never calls `record_result` (no `db` is handed to it; asserted by construction: `Practice::spawn` takes no storage).
 - **W1** Wire shapes of the five messages, both sides (shared test + TS test with the same literals).
 
@@ -63,7 +66,7 @@ Client match (`clientMatch.test.ts`):
 - **C1** `practice_started` then a duel `match_state` → `enterDuel` with my piece the chosen one and opponent a black pawn; `practice` true; the opponent name is `Target dummy`.
 - **C2** `practice_stats` → an effect `{type:"practiceStats", shots, hits, lastTtkMs, bestTtkMs}`.
 - **C3** `practice_ended` → `leaveDuel` and `{type:"practiceEnded"}`.
-- **C4** In practice the duel HUD has no timer (`duelHud.timeLeft` null), and the practice `match_state` (empty board, no `last_move`) shows no outcome panel.
+- **C4** In practice the duel HUD has no timer: `ClientMatch` forces `timeLeft` to null whenever `practice` is true (the server's `time_left_ms` 0 is not shown as time over), and the practice `match_state` (empty board, no `last_move`) shows no outcome panel.
 - **C5** A snapshot without the opponent entity (the dummy down) is handled: no enemy health shown, nothing thrown.
 - **C6** `socketClosed` in practice does not mark a rejoin; `practice_ended` / `reset` clear `practice`.
 
@@ -91,6 +94,8 @@ Manual (browser): each piece and arena starts; M toggles strafe; the dummy falls
 - `start_practice` while the socket is closed: the flow reconnects and sends it on open (as `join`).
 - Leaving while the dummy is down: fine, the task just stops.
 - A flood of `set_practice_mode`: each applies on the next tick; harmless.
+- **No idle limit**: a practice runs until its socket closes or it is left. The client sends an input frame every duel tick while the tab is open, so a no-input timeout would not fire anyway; accepted (ADR-0014: no cap).
+- `practice_stats` arrives on every shot: the client only updates the panel (no toast, no sound, no log).
 - The player's inputs follow the duel's input budget and queue limits (unchanged `Duel` code).
 - Snapshots use the same reserve rule as the match (a full session queue just drops them).
 
@@ -108,6 +113,6 @@ Manual (browser): each piece and arena starts; M toggles strafe; the dummy falls
 `server` is a bin crate: the practice `Duel` API lands with its caller (the task and the gateway).
 
 1. **Server end to end**: protocol messages (W1, both sides: `protocol.rs` and `protocol.ts` with their shape tests, ADR-0002), `Duel` practice mode (D1–D6), the practice task, the gateway state (T1–T8). Commits in order, each clippy-clean: (a) all production code (incl. stats emission, `set_practice_mode` routing, `PracticeMode` and every new `ClientMessage` variant constructed, so nothing is unused) with D1, T1, W1; (b) D2–D6; (c) T2–T8.
-2. **Client match, flow and helpers** (one slice, so the new effects have their consumer): C1–C6, F1–F9, H1, H2.
-3. **Client UI**: Practice page, stats panel, Leave practice, key M; `npm run build`; manual checks.
-4. **Docs** (incl. the `PRACTICE_WEAPON` mirror in the CLAUDE.md = AGENTS.md Rules).
+2. **Client match, flow and helpers**: C1–C6, F1–F9, H1, H2. `main.ts` gets no-op cases for the new effects and commands (its switches have no exhaustiveness check); the `practice` `Screen` and `HeaderItem` types land here, but the Header item itself (and F8's item-list assertions) lands in slice 3 with the page, so no blank page is ever reachable.
+3. **Client UI**: the Header item (F8), Practice page, stats panel, Leave practice, key M; `npm run build`; manual checks.
+4. **Docs**: `docs/game-design.md`, `docs/architecture/README.md`, and `CLAUDE.md` = `AGENTS.md` (the Current code paragraph and the `PRACTICE_WEAPON` mirror in the Rules).
