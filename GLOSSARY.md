@@ -25,6 +25,9 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Duelist**: either player in a duel (the attacker or the defender). _Avoid:_ fighter, combatant.
 - **Health**: a duelist's hit points; full and equal for both at the start of every duel, never carried over. _Avoid:_ HP, life.
 - **Duel countdown**: the 3 s that open every duel, when both duelists can only aim (no moving, traits, shooting or reloading); the **Time limit** starts when it ends. Restarts in full if a duelist drops during it. _Avoid:_ warmup, freeze time, prep.
+- **Duel intro**: the short move from the board into a duel's **Arena** when it starts: the board view closes in on the capture's square while the captured piece tips over, then the arena fades in; it plays inside the **Duel countdown**. _Avoid:_ cutscene, transition.
+- **Duel outro**: the short move from the arena back to the board when a duel ends, during which the **Elimination** plays; the board takes input from its first moment. _Avoid:_ cutscene, transition.
+- **Elimination**: how the losing duelist goes down at the end of a duel: the opponent's piece topples, or your own view falls. Only shown; it changes nothing. _Avoid:_ death, kill animation.
 - **Time limit**: the 60 s a duel is fought at most, counted from the end of the **Duel countdown**; on expiry more health wins, an exact tie goes to the defender. Paused while a duelist is away.
 - **Result**: how a match's chess game ended: the winning side (or a draw) and the reason. _Avoid:_ outcome (used for a single duel).
 - **Failed capture**: a capture whose attacker lost the duel; the attacking piece is removed and the defender stays.
