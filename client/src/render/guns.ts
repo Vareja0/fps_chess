@@ -22,10 +22,10 @@ export const GUN_MODEL: Record<WeaponKind, string | null> = {
  * keeps the front face centre (plan muzzle D1).
  */
 export const BORE_HEIGHT: Partial<Record<WeaponKind, number>> = {
-  pistol: 0.847,
-  shotgun: 0.765,
+  pistol: 0.841,
+  shotgun: 0.737,
   smg: 0.879,
-  assault_rifle: 0.536,
+  assault_rifle: 0.515,
   heavy: 0.402, // the top-fed magazine stands above the barrel
 };
 
