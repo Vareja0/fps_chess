@@ -632,6 +632,7 @@ function apply(effect: Effect): void {
       dispatch({ type: "practiceEnded" });
       break;
     case "gameOver":
+      if (effect.mated) scene.toppleKing(effect.mated);
       dispatch({ type: "gameOver", text: effect.text, record: effect.record });
       break;
   }
@@ -751,6 +752,8 @@ function frame(now: number): void {
   // Null clears the line: the player cards replaced it, so it is not rewritten every frame (plan hud, D12).
   hud.setStatus(view.status ?? "");
   hud.setCards(view.cards);
+  // The checked king rocks on the board (plan duel-board-animations D10).
+  scene.setCheck(view.cards ? (view.cards.white.checked ? "white" : view.cards.black.checked ? "black" : null) : null, now);
   hud.setDuelHud(view.duelHud);
   hud.setTrait(view.duelHud && duel ? traitHud(duel.trait, duel.motion.ability) : null);
   if (view.buttons !== shownButtons) hud.setButtons((shownButtons = view.buttons));

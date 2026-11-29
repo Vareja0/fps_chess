@@ -46,6 +46,7 @@ import { Effects, type ImpactOn, type ImpactOptions } from "./effects";
 import { hitboxFor, hitboxOutline } from "./hitboxOutline";
 import { renderQuality } from "./quality";
 import { fadeIn, OUTRO_MS, outroFrame } from "./elimination";
+import { checkRock, LAND_MS, landSquash, liftArc, topple } from "./boardAnim";
 
 /** `?hitboxes` in the page URL draws the opponent's hitbox (plan tighter-hitboxes D9). */
 const SHOW_HITBOXES = typeof location !== "undefined" && new URLSearchParams(location.search).has("hitboxes");
@@ -89,7 +90,12 @@ interface Slide {
   from: THREE.Vector3;
   to: THREE.Vector3;
   start: number;
+  /** A knight jumps higher (plan duel-board-animations D10). */
+  knight: boolean;
 }
+
+/** How long a checkmated king takes to fall over, ms (plan duel-board-animations D10). */
+const MATE_TOPPLE_MS = 600;
 
 export class GameScene {
   /** Sized for the screen at startup (plan render-performance D3). */
@@ -112,6 +118,10 @@ export class GameScene {
   private pieces = new THREE.Group();
   private pieceAt = new Map<string, THREE.Object3D>();
   private slides: Slide[] = [];
+  /** Board animations (plan duel-board-animations D10): landings springing back, toppling pieces, the checked king. */
+  private landings: { obj: THREE.Object3D; at: number }[] = [];
+  private topples: { obj: THREE.Object3D; start: number; ms: number }[] = [];
+  private check: { color: Color; since: number } | null = null;
   private highlights = new THREE.Group();
   private raycaster = new THREE.Raycaster();
   private boardPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -281,6 +291,7 @@ export class GameScene {
 
   /** Board view from behind `side` (every match start, rejoin included). */
   startBoardView(side: Color): void {
+    this.standPiecesUp();
     this.camera.position.set(0, 25, side === "white" ? -30 : 30);
     this.orbit.update();
   }
@@ -435,7 +446,8 @@ export class GameScene {
       if (victim) this.pieces.remove(victim);
       this.pieceAt.set(squareKey(m.to), obj);
       obj.userData.square = m.to;
-      this.slides.push({ obj, from: obj.position.clone(), to: squareCenter(m.to), start: now });
+      const knight = String(obj.userData.pieceKey ?? "").startsWith("knight");
+      this.slides.push({ obj, from: obj.position.clone(), to: squareCenter(m.to), start: now, knight });
     }
     board.forEach((rank, r) =>
       rank.forEach((piece, f) => {
@@ -508,6 +520,8 @@ export class GameScene {
 
   /** Remove every piece (Play again). */
   clearBoard(): void {
+    this.standPiecesUp();
+    this.check = null;
     this.slides = [];
     this.highlights.clear();
     this.pieces.clear();
@@ -519,12 +533,55 @@ export class GameScene {
     this.slides = [];
   }
 
+  /** Slides lift in an arc and land with a squash (plan duel-board-animations D10). */
   private updateSlides(now: number): void {
     this.slides = this.slides.filter((s) => {
       const t = Math.min(1, (now - s.start) / SLIDE_MS);
       s.obj.position.lerpVectors(s.from, s.to, t);
+      s.obj.position.y += liftArc(t, s.knight);
+      if (t >= 1) this.landings.push({ obj: s.obj, at: now });
       return t < 1;
     });
+    this.landings = this.landings.filter((l) => {
+      const ms = now - l.at;
+      l.obj.scale.y = landSquash(ms);
+      return ms < LAND_MS;
+    });
+    for (const t of this.topples) t.obj.rotation.z = topple(now - t.start, t.ms);
+    const king = this.check && this.kingOf(this.check.color);
+    if (king && this.check && !this.topples.some((t) => t.obj === king)) king.rotation.z = checkRock(now - this.check.since);
+  }
+
+  private kingOf(color: Color): THREE.Object3D | null {
+    return this.pieces.children.find((h) => h.userData.pieceKey === `king_${color}`) ?? null;
+  }
+
+  /** The side in check (its king rocks), or null (plan duel-board-animations D10). */
+  setCheck(color: Color | null, now = performance.now()): void {
+    if ((this.check?.color ?? null) === color) return;
+    const was = this.check && this.kingOf(this.check.color);
+    if (was && !this.topples.some((t) => t.obj === was)) was.rotation.z = 0;
+    this.check = color ? { color, since: now } : null;
+  }
+
+  /** `color`'s king was checkmated: it falls over and stays down (plan duel-board-animations D10). */
+  toppleKing(color: Color, now = performance.now()): void {
+    const king = this.kingOf(color);
+    if (king) this.topples.push({ obj: king, start: now, ms: MATE_TOPPLE_MS });
+  }
+
+  /** The piece on `square` falls over in `ms` (a captured piece in the duel intro, D7). */
+  tipPiece(square: Square, ms: number, now = performance.now()): void {
+    const obj = this.pieceAt.get(squareKey(square));
+    if (obj) this.topples.push({ obj, start: now, ms });
+  }
+
+  /** Stand every toppled piece back up (a new match or board). */
+  private standPiecesUp(): void {
+    for (const t of this.topples) t.obj.rotation.z = 0;
+    this.topples = [];
+    for (const l of this.landings) l.obj.scale.y = 1;
+    this.landings = [];
   }
 
   /**

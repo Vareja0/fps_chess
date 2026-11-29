@@ -89,7 +89,7 @@ export type Effect =
       mine: boolean;
     }
   | { type: "toast"; text: string }
-  | { type: "gameOver"; text: string; record: { won: number; lost: number }; result: MatchResult }
+  | { type: "gameOver"; text: string; record: { won: number; lost: number }; result: MatchResult; mated: Color | null }
   /** A duel of mine ended (plan game-audio D7). */
   | { type: "duelEnded"; won: boolean }
   /** A **Practice range** session runs (plan practice-range D14). */
@@ -265,6 +265,8 @@ export class ClientMatch {
           text: resultText(msg.result, this._mySide),
           record: { ...this.tally },
           result: resultFor(msg.result, this._mySide),
+          // The checkmated side, whose king falls over on the board (plan duel-board-animations D10).
+          mated: msg.result.reason === "checkmate" && msg.result.winner ? (msg.result.winner === "white" ? "black" : "white") : null,
         });
         return fx;
       }
