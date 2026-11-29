@@ -6,14 +6,16 @@ Third-party 3D models used by the game. Keep this file in sync when adding or re
 
 The first-person guns are the project owner's own work, under the project's licence: built in Blender by
 `kit-clean/build_guns.py` in the clean gothic kit's style (bevelled blocks, flat colours, a thin brass accent).
-They replaced the CC BY low-poly models by TastyTony (#25), which are no longer shipped or kept.
+They replaced the CC BY low-poly models by TastyTony (#25), which are no longer shipped or kept; the new guns
+follow the same real-world types (a striker pistol, a humpback pump shotgun, a bullpup rifle, a top-fed LMG), modelled
+from scratch.
 
 | File | Weapon (pieces), shipped as |
 | --- | --- |
-| `Pistola_Limpo.glb` | pistol (pawn), `public/models/guns/pistol.glb` |
-| `Escopeta_Limpo.glb` | pump shotgun (knight), `public/models/guns/shotgun.glb` |
+| `Pistola_Limpo.glb` | boxy striker pistol (pawn), `public/models/guns/pistol.glb` |
+| `Escopeta_Limpo.glb` | humpback pump shotgun (knight), `public/models/guns/shotgun.glb` |
 | `Submetralhadora_Limpo.glb` | SMG (bishop), `public/models/guns/smg.glb` |
-| `Fuzil_Limpo.glb` | assault rifle (rook, king), `public/models/guns/assault_rifle.glb` |
+| `Fuzil_Limpo.glb` | bullpup assault rifle with a carry-handle loop (rook, king), `public/models/guns/assault_rifle.glb` |
 | `Metralhadora_Limpo.glb` | top-fed LMG (queen), `public/models/guns/heavy.glb` |
 
 ## Arena
