@@ -15,7 +15,7 @@ goes in, slides, pumps and handles rack. First person only; the opponent's gun i
 | D1 | **Authored in Blender, shipped in the gun's .glb**: `build_guns.py` keys the moving parts and exports one clip per gun (scene range, frames 0..100 at 100 fps = one second). |
 | D2 | **Progress, not time**: the client samples the clip at the reload's progress (0..1, the same value as the dip), so one clip stretches to every weapon's reload time and stays in step with the server's reload; no mixer clock. |
 | D3 | **Rest at both ends**: every clip starts and ends at the rest pose; no reload (null progress) shows the rest pose, so a cancelled or finished reload never leaves a part out. |
-| D4 | **On top of the dip**: the whole-gun dip and roll (`reloadPose`) stay as they are; the clip moves parts inside the gun. |
+| D4 | **On top of a lighter dip**: the whole-gun dip (`reloadPose`) is cut to 5 cm, 0.15 rad of roll and 0.1 rad of pitch (was 12 cm, 0.5 and 0.25) and loses its 2 cm magazine bump, so the tilt no longer hides the clip's parts; the clip moves parts inside the gun. |
 | D5 | **Moving parts**: a part that hides (a magazine thrown away, a shell loaded) scales to zero about its own centre; parts that ride on another (a base plate, the slide's sights) are its children. |
 
 Per gun (progress):

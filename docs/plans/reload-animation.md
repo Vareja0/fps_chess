@@ -85,3 +85,5 @@ gun starts at rest.
 
 1. `reloadPose` (R1–R6), red then green.
 2. Scene and main wiring; typecheck and build; manual checks M1–M4.
+
+Superseded in part by [reload-clips](reload-clips.md) D4: the dip is lighter (5 cm, 0.15 rad roll, 0.1 rad pitch) and the magazine bump is gone, since each gun's own reload clip now shows the magazine.

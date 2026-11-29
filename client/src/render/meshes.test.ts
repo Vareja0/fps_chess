@@ -334,23 +334,17 @@ describe("reload animation (plan reload-animation D2, D3)", () => {
     close(1, 0, 0, 0);
   });
 
-  test("held down and tilted mid-reload", () => {
-    close(0.3, -0.12, 0.5, 0.25);
-  });
-
-  test("the magazine seats with a 2 cm bump at 55%", () => {
-    close(0.55, -0.1, 0.5, 0.25);
+  test("held a little down and tilted mid-reload, so the gun's own parts stay in view (plan reload-clips D4)", () => {
+    close(0.3, -0.05, 0.15, 0.1);
   });
 
   test("half way down at 10% and half way up at 90%", () => {
-    close(0.1, -0.06, 0.25, 0.125);
-    close(0.9, -0.06, 0.25, 0.125);
+    close(0.1, -0.025, 0.075, 0.05);
+    close(0.9, -0.025, 0.075, 0.05);
   });
 
-  test("held flat through the hold outside the bump; the bump starts and ends at the hold", () => {
-    for (const p of [0.2, 0.3, 0.45, 0.65, 0.7, 0.8]) close(p, -0.12, 0.5, 0.25);
-    expect(reloadPose(0.46).y).toBeGreaterThan(-0.12);
-    expect(reloadPose(0.64).y).toBeGreaterThan(-0.12);
+  test("held flat through the whole hold: the magazine's seating is the clip's, not a bump", () => {
+    for (const p of [0.2, 0.3, 0.45, 0.55, 0.65, 0.7, 0.8]) close(p, -0.05, 0.15, 0.1);
   });
 
   test("progress out of range is clamped to rest", () => {

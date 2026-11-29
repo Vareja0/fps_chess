@@ -386,13 +386,14 @@ export function weaponMesh(kind: WeaponKind): THREE.Object3D {
 const KICK_M = 0.05;
 const KICK_MS = 60;
 
-/** Reload animation (plan reload-animation D2): ease down over the first and up over the last 20%. */
+/**
+ * Reload animation (plan reload-animation D2): ease down over the first and up over the last 20%. A light dip and
+ * tilt, so the gun's own reload clip (magazine, slide, pump: plan reload-clips D4) stays in view.
+ */
 const RELOAD_EASE = 0.2;
-const RELOAD_DIP_M = 0.12;
-const RELOAD_ROLL = 0.5;
-const RELOAD_PITCH = 0.25;
-/** The magazine seats: a bump of 2 cm between 45% and 65%, peaking at 55%. */
-const RELOAD_BUMP = { from: 0.45, to: 0.65, m: 0.02 };
+const RELOAD_DIP_M = 0.05;
+const RELOAD_ROLL = 0.15;
+const RELOAD_PITCH = 0.1;
 
 export interface ReloadPose {
   /** Metres added to the weapon's height, camera space. */
@@ -424,11 +425,7 @@ export function reloadPose(progress: number | null): ReloadPose {
   if (progress === null) return { y: 0, roll: 0, pitch: 0 };
   const p = Math.min(1, Math.max(0, progress));
   const w = reloadWeight(p);
-  const bump =
-    p >= RELOAD_BUMP.from && p <= RELOAD_BUMP.to
-      ? RELOAD_BUMP.m * Math.sin((Math.PI * (p - RELOAD_BUMP.from)) / (RELOAD_BUMP.to - RELOAD_BUMP.from))
-      : 0;
-  return { y: -RELOAD_DIP_M * w + bump, roll: RELOAD_ROLL * w, pitch: RELOAD_PITCH * w };
+  return { y: -RELOAD_DIP_M * w, roll: RELOAD_ROLL * w, pitch: RELOAD_PITCH * w };
 }
 
 /** How far the weapon is pushed back `ms` after a shot. */
