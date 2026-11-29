@@ -1023,6 +1023,52 @@ mod tests {
         until_acked(&mut ws, 1).await;
         let stats = next_of(&mut ws, "practice_stats").await;
         assert!(stats["shots"].as_u64().unwrap() >= 1, "{stats}");
+        // Movement reaches the practice: the player's entity moves.
+        let first = player_pos(&mut ws).await;
+        for seq in 2..40 {
+            let mut walk = shared::protocol::InputFrame::neutral(seq, 0.0, 0.0);
+            walk.move_z = 1.0;
+            let bytes = shared::wire::encode_input(&walk).unwrap();
+            ws.send(Message::Binary(bytes.into())).await.unwrap();
+        }
+        until_acked(&mut ws, 39).await;
+        assert_ne!(player_pos(&mut ws).await, first);
+    }
+
+    /// The player's (net id 1) position in the next snapshot.
+    async fn player_pos(ws: &mut Client) -> [f32; 3] {
+        timeout(Duration::from_secs(2), async {
+            loop {
+                let Message::Binary(bytes) = ws.next().await.unwrap().unwrap() else {
+                    continue;
+                };
+                if let Ok(shared::protocol::ServerMessage::Snapshot { entities, .. }) =
+                    shared::wire::decode_snapshot(&bytes)
+                {
+                    if let Some(e) = entities.iter().find(|e| e.id == 1) {
+                        return e.pos;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("a snapshot with the player")
+    }
+
+    // D12: from the game over screen, like Play again.
+    #[tokio::test]
+    async fn the_game_over_screen_can_start_a_practice() {
+        let url = serve().await;
+        let ((mut white, _), (mut black, _)) = finished_sides(&url).await;
+        send(
+            &mut white,
+            json!({"type": "start_practice", "name": "alice", "piece": "rook"}),
+        )
+        .await;
+        next_of(&mut white, "rematch_closed").await;
+        next_of(&mut white, "welcome").await;
+        next_of(&mut white, "practice_started").await;
+        next_of(&mut black, "rematch_closed").await;
     }
 
     // T4

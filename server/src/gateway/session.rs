@@ -423,12 +423,9 @@ impl Session {
                 handle.send(PracticeCommand::SetMode(mode)).await;
                 None
             }
-            (ClientMessage::LeavePractice, State::Practicing { .. }) => {
-                if let State::Practicing { handle, .. } =
-                    std::mem::replace(&mut self.state, State::Idle)
-                {
-                    handle.send(PracticeCommand::Leave).await;
-                }
+            (ClientMessage::LeavePractice, State::Practicing { handle, .. }) => {
+                handle.send(PracticeCommand::Leave).await;
+                self.state = State::Idle;
                 Some(ServerMessage::PracticeEnded)
             }
             // Everything else is for the match; ignored outside one (D15).

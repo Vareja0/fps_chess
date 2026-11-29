@@ -447,7 +447,7 @@ export class ClientMatch {
       }
     }
     // A downed dummy is out of the snapshots: no enemy health (practice-range C5).
-    if (this._practice && !msg.entities.some((e) => e.id !== this.myId && e.kind.type === "player")) this.healths.enemy = null;
+    if (this._practice && this.myId !== undefined && !msg.entities.some((e) => e.id !== this.myId && e.kind.type === "player")) this.healths.enemy = null;
     return fx;
   }
 

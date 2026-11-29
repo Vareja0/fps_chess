@@ -153,6 +153,8 @@ addEventListener("keydown", (e) => {
 // The practice dummy's mode: M, only in a practice with the pointer locked (plan practice-range D2, D5).
 addEventListener("keydown", (e) => {
   if (e.code !== "KeyM" || e.repeat || !controls.locked || flow.view().stage !== "practice") return;
+  // A duel key rebound to M keeps its duel meaning (plan key-bindings #66).
+  if (Object.values(settings.bindings).includes("KeyM")) return;
   dispatch({ type: "togglePracticeMode" });
 });
 // Debug stats are hidden by default; F3 toggles them (plan hud, D10).

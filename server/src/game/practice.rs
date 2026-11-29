@@ -29,7 +29,9 @@ pub struct PracticeHandle {
 
 impl PracticeHandle {
     pub async fn send(&self, cmd: PracticeCommand) {
-        // A stopped task says so through the event channel closing.
+        // Never blocks for long: the task only awaits in its three opening
+        // sends, and drains commands every loop otherwise. A stopped task
+        // says so through the event channel closing.
         let _ = self.tx.send(cmd).await;
     }
 
@@ -106,9 +108,13 @@ async fn run(
                     }));
                 }
                 let now_stats = duel.practice_stats().unwrap_or_default();
-                if now_stats != stats {
+                // Only a delivered update counts: a full queue retries next tick.
+                if now_stats != stats
+                    && events
+                        .try_send(SessionEvent::ToClient(stats_message(now_stats)))
+                        .is_ok()
+                {
                     stats = now_stats;
-                    let _ = events.try_send(SessionEvent::ToClient(stats_message(stats)));
                 }
             }
         }

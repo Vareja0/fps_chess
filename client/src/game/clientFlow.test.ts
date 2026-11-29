@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ClientFlow, rematchControls, type AccountAction, type Command, type FetchRequest, type FlowEvent, type Stored } from "./clientFlow";
+import { ClientFlow, EXPIRED_NOTE, rematchControls, type AccountAction, type Command, type FetchRequest, type FlowEvent, type Stored } from "./clientFlow";
 import type { Auth } from "../net/auth";
 import type { AccountActionResult } from "../net/account";
 import type { Board } from "../net/protocol";
@@ -1389,7 +1389,7 @@ describe("practice range (plan practice-range F1–F7, F9)", () => {
     expect([err.view().stage, err.view().screen, err.view().note]).toEqual(["menu", "practice", "Couldn't start practice"]);
     const expired = onPage({ auth: NEO });
     run(expired, 10, { type: "startPractice", name: "", piece: "rook", arena: null }, { type: "authFailed" });
-    expect([expired.view().stage, expired.view().screen, expired.view().account]).toEqual(["menu", "practice", null]);
+    expect([expired.view().stage, expired.view().screen, expired.view().account, expired.view().note]).toEqual(["menu", "practice", null, EXPIRED_NOTE]);
     const dropped = onPage();
     run(dropped, 10, { type: "startPractice", name: "neo", piece: "rook", arena: null }, { type: "socketClosed" });
     expect([dropped.view().screen, dropped.view().note]).toEqual(["practice", "Connection lost"]);

@@ -816,7 +816,6 @@ export class ClientFlow {
     else this.out.push({ type: "reconnect" });
   }
 
-  /** The login decides who we are at send time (D9, D12). */
   /** Back on the Practice page, the session's stats gone (plan practice-range D5a). */
   private endPractice(note: string): void {
     this.stage = "menu";
@@ -825,6 +824,7 @@ export class ClientFlow {
     this.practice = { ...this.practice, stats: null, mode: "static" };
   }
 
+  /** The login decides who we are at send time (D9, D12). */
   private sendJoin(): void {
     if (this.start === "practice") {
       const { piece, arena } = this.practice;
