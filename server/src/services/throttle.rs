@@ -415,6 +415,8 @@ mod tests {
         assert!(parse_trusted("10.0.0.0/33").is_err());
     }
 
+    use redis::AsyncCommands;
+
     /// A Redis attempt store and a fresh key (plan redis-ci-tests D2), or
     /// `None` to skip.
     async fn redis_store() -> Option<(RedisAttemptStore, redis::aio::MultiplexedConnection, String)>
@@ -425,11 +427,11 @@ mod tests {
     }
 
     async fn exists(conn: &mut redis::aio::MultiplexedConnection, key: &str) -> bool {
-        redis::AsyncCommands::exists(conn, key).await.unwrap()
+        conn.exists(key).await.unwrap()
     }
 
     async fn del(conn: &mut redis::aio::MultiplexedConnection, key: &str) {
-        let _: () = redis::AsyncCommands::del(conn, key).await.unwrap();
+        let _: () = conn.del(key).await.unwrap();
     }
 
     // A1
@@ -445,7 +447,7 @@ mod tests {
         let (n, again) = store.hit(&key, Duration::from_secs(600)).await.unwrap();
         assert_eq!(n, 2);
         assert!(again <= left, "a second hit does not refresh the window");
-        let pttl: i64 = redis::AsyncCommands::pttl(&mut conn, &key).await.unwrap();
+        let pttl: i64 = conn.pttl(&key).await.unwrap();
         assert!(pttl > 0, "the key always has a TTL: {pttl}");
         del(&mut conn, &key).await;
     }

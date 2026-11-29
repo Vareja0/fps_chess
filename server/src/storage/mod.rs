@@ -88,7 +88,7 @@ pub mod test_db {
         }
     }
 
-    /// `name`'s URL, or `None` (skipped) under the skip rule.
+    /// `name`'s URL, or `None` under the skip rule, after printing `skipped: <name> unset`.
     fn url_of(name: &str) -> Option<String> {
         let env = std::env::var(name).ok();
         let ci = std::env::var("CI").is_ok_and(|v| !v.is_empty());

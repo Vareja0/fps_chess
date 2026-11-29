@@ -432,6 +432,15 @@ mod tests {
             (30 * DAY - 5..=30 * DAY).contains(&seconds)
         }
 
+        /// `n` tokens for `account`.
+        async fn create_n(store: &RedisSessionStore, account: Uuid, n: usize) -> Vec<String> {
+            let mut tokens = Vec::new();
+            for _ in 0..n {
+                tokens.push(store.create(&payload_for(account)).await.unwrap());
+            }
+            tokens
+        }
+
         async fn store(db: i64) -> Option<(RedisSessionStore, MultiplexedConnection)> {
             let conn = crate::storage::test_db::redis(db).await?;
             Some((RedisSessionStore::new(conn.clone()), conn))
@@ -451,6 +460,7 @@ mod tests {
             );
             assert!(near_thirty_days(ttl(&mut conn, &key(&token)).await));
             assert!(in_set(&mut conn, account, &token).await);
+            assert!(near_thirty_days(ttl(&mut conn, &set_key(account)).await));
             store.delete_all(account).await.unwrap();
         }
 
@@ -493,10 +503,7 @@ mod tests {
                 return;
             };
             let (account, other) = (Uuid::new_v4(), Uuid::new_v4());
-            let mut tokens = Vec::new();
-            for _ in 0..3 {
-                tokens.push(store.create(&payload_for(account)).await.unwrap());
-            }
+            let tokens = create_n(&store, account, 3).await;
             let kept = store.create(&payload_for(other)).await.unwrap();
             store.delete_all(account).await.unwrap();
             for t in &tokens {
@@ -515,10 +522,7 @@ mod tests {
                 return;
             };
             let account = Uuid::new_v4();
-            let mut tokens = Vec::new();
-            for _ in 0..3 {
-                tokens.push(store.create(&payload_for(account)).await.unwrap());
-            }
+            let tokens = create_n(&store, account, 3).await;
             let keep = tokens[1].clone();
             store.delete_others(account, &keep).await.unwrap();
             for t in &tokens {
