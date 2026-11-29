@@ -162,6 +162,30 @@ the client predicts it. Numbers are _tuning_ (`shared/src/movement.rs`, plan [tr
 
 Dashes and charges slide along walls and end when fully blocked; momentum after them fades normally.
 
+## Balance tuning
+
+The _tuning_ numbers above (weapons, traits) are adjusted from recorded duels (#67, plan
+[balance-report](plans/balance-report.md)) with the **balance report**: [`docs/balance/duel-report.sql`](balance/duel-report.sql),
+read-only, run with `psql` against the database (locally:
+`docker compose exec -T postgres psql -U fps_chess -d fps_chess -f - < docs/balance/duel-report.sql`; in production
+the same inside the stack's Postgres container). Its sections: win rate per piece pair (whoever attacked), per piece
+(attacking and defending), accuracy per weapon, fight time, timeout rate, and the win rate at White's spawn per arena.
+
+- **Counted duels**: eliminated or timed out; abandoned duels say nothing about the guns and are left out.
+- **Tiers**: pawn 1, knight 2, bishop 2, rook 3, king 3, queen 4 (the weapon table). The better piece of a pair should
+  win, whoever attacks, by its **tier gap**: 0 → 45–55%, 1 → 55–65%, 2 → 65–75%, 3 (pawn vs queen) → 75–85%. A
+  piece against itself reads as attacker bias; rook vs king (one weapon) tests only the traits.
+- **Timeout rate** under 10% of counted duels (above: damage too low, or the arenas too safe).
+- **Minimum sample**: no tuning pass before 300 counted duels; a weapon changes only on pairs with at least 30 counted
+  duels each (the report marks the rest `low sample`).
+- **Procedure**: run the report; take the pairs `out of band`; change one weapon at a time, in `shared/src/weapons.rs`
+  (and this page's weapon table); traits are not recorded, so a trait is judged only by its piece's win rate once its
+  weapon's pairs are in band, and changed in `shared/src/movement.rs` one at a time. Mind the skill confound: only
+  matches with an account are recorded, friends play private matches, and the duelists' ratings differ. Record each
+  change and its reason in the log below.
+
+Change log: none yet (4 duels on record when the report was built, 2026-11-29).
+
 ## Arena
 
 - **An arena pool** (#27, plan [arena-pool](plans/arena-pool.md); maps since plan [map-pool](plans/map-pool.md)):
@@ -299,7 +323,8 @@ Decided to leave for later; not blocking current work.
 - More arenas and other ways to choose one (by square, by matchup) (see [Arena](#arena)).
 - Time-control options other than 10 min (e.g. blitz, increment), chosen per match.
 - Spectating, ranked rating.
-- Exact weapon stats, trait cooldowns and distances (playtest tuning; first values in place).
+- Exact weapon stats, trait cooldowns and distances (playtest tuning; first values in place; the targets and
+  procedure are in [Balance tuning](#balance-tuning)).
 
 ## Implications for the code
 
