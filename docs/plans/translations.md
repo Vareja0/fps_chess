@@ -53,3 +53,16 @@ HUD, toasts, How to play, game over, History, errors.
 3. Net and flow texts (L4, L5); name rules; key action names; connection toast.
 4. `index.html` static text and `applyStatic` (L2 html, L6); title and `lang`.
 5. The Settings select and live switch (L7); docs.
+
+## As built
+
+- D2: the choice is the Settings field `language` (null = follow the browser), stored with the other settings, not
+  a key of its own; the select also offers "Automatic (browser)".
+- D7: month names and date/decimal formats are catalogue entries (`date`, `decimal`); `Intl` gives only the numeric
+  parts in the player's time zone, so output never depends on the runtime's ICU data.
+- D5: a refused signup (400) is explained from the attempt itself: a password outside 8–128 characters, else the
+  username rules.
+- Board theme names are translated too (`theme`); key labels and Bullet / Blitz / Rapid stay as they are.
+- Elements whose text the code rewrites (the overlay, How to play's controls line, the practice dummy mode, the
+  trait key) carry no `data-i18n`; on a language change `Menu.relabel()` redraws the menu's built-once texts and the
+  whole view.
