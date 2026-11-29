@@ -307,7 +307,7 @@ fn report_piece_tables_match_the_weapons() {
 #[test]
 fn report_script_is_read_only_sections() {
     let names: Vec<String> = sections().into_iter().map(|(n, _)| n).collect();
-    assert_eq!(names, ["pairings"]);
+    assert_eq!(names, ["pairings", "pieces", "weapons"]);
     assert!(SCRIPT.lines().all(|l| !l.trim_start().starts_with('\\')));
     for (name, sql) in sections() {
         let statements: Vec<&str> = sql
@@ -322,4 +322,96 @@ fn report_script_is_read_only_sections() {
             "{name}"
         );
     }
+}
+
+/// Shots and hits on a fixture duel: attacker's then defender's.
+fn fired(d: Duel, shots: [i32; 2], hits: [i32; 2]) -> Duel {
+    Duel { shots, hits, ..d }
+}
+
+/// A small mixed fixture for the per-piece and per-weapon sections.
+fn mixed() -> Vec<Duel> {
+    vec![
+        fired(
+            duel("pawn", "queen", "defender", "eliminated"),
+            [10, 20],
+            [2, 10],
+        ),
+        fired(
+            duel("queen", "pawn", "defender", "timeout"),
+            [30, 8],
+            [12, 4],
+        ),
+        fired(
+            duel("rook", "king", "attacker", "eliminated"),
+            [25, 25],
+            [10, 8],
+        ),
+        fired(
+            duel("king", "rook", "attacker", "abandoned"),
+            [100, 100],
+            [50, 50],
+        ),
+        fired(
+            duel("knight", "bishop", "attacker", "eliminated"),
+            [16, 40],
+            [8, 12],
+        ),
+    ]
+}
+
+/// R2: per piece, as either side; a piece that never fought is absent.
+#[tokio::test]
+async fn pg_report_pieces() {
+    let Some(db) = with_duels(&mixed()).await else {
+        return;
+    };
+    let s = Some;
+    assert_eq!(
+        run(&db, "pieces").await,
+        vec![
+            row(&[s("pawn"), s("2"), s("1"), s("50.0"), s("0.0"), s("100.0")]),
+            row(&[s("bishop"), s("1"), s("0"), s("0.0"), None, s("0.0")]),
+            row(&[s("knight"), s("1"), s("1"), s("100.0"), s("100.0"), None]),
+            row(&[s("king"), s("1"), s("0"), s("0.0"), None, s("0.0")]),
+            row(&[s("rook"), s("1"), s("1"), s("100.0"), s("100.0"), None]),
+            row(&[s("queen"), s("2"), s("1"), s("50.0"), s("0.0"), s("100.0")]),
+        ]
+    );
+    db.close().await;
+}
+
+/// R3: accuracy per weapon, rook and king pooled; abandoned duels and
+/// weapons that never fired are left out.
+#[tokio::test]
+async fn pg_report_weapons() {
+    let Some(db) = with_duels(&mixed()).await else {
+        return;
+    };
+    let s = Some;
+    assert_eq!(
+        run(&db, "weapons").await,
+        vec![
+            row(&[s("pistol"), s("18"), s("6"), s("33.3")]),
+            row(&[s("shotgun"), s("16"), s("8"), s("50.0")]),
+            row(&[s("smg"), s("40"), s("12"), s("30.0")]),
+            row(&[s("assault_rifle"), s("50"), s("18"), s("36.0")]),
+            row(&[s("heavy"), s("50"), s("22"), s("44.0")]),
+        ]
+    );
+    db.close().await;
+    let Some(db) = with_duels(&[fired(
+        duel("pawn", "rook", "attacker", "eliminated"),
+        [5, 0],
+        [1, 0],
+    )])
+    .await
+    else {
+        return;
+    };
+    assert_eq!(
+        run(&db, "weapons").await,
+        vec![row(&[s("pistol"), s("5"), s("1"), s("20.0")])]
+    );
+    db.close().await;
 }

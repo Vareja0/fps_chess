@@ -65,3 +65,63 @@ SELECT
         ELSE 'out of band' END AS verdict
 FROM banded
 ORDER BY better_tier DESC, better, other;
+
+-- report: pieces
+-- Per piece over its counted duels, as attacker and as defender. Each piece
+-- has one weapon and one trait: a trait is judged here, once its weapon's
+-- pairs are in band.
+WITH piece (piece, tier, weapon) AS (VALUES
+    ('pawn', 1, 'pistol'), ('knight', 2, 'shotgun'), ('bishop', 2, 'smg'),
+    ('rook', 3, 'assault_rifle'), ('king', 3, 'assault_rifle'), ('queen', 4, 'heavy')),
+side AS (
+    SELECT attacker_piece AS piece, true AS attacking, winner = 'attacker' AS won
+    FROM duels WHERE reason IN ('eliminated', 'timeout')
+    UNION ALL
+    SELECT defender_piece, false, winner = 'defender'
+    FROM duels WHERE reason IN ('eliminated', 'timeout')),
+grouped AS (
+    SELECT s.piece, p.tier,
+        count(*) AS duels,
+        count(*) FILTER (WHERE won) AS wins,
+        count(*) FILTER (WHERE attacking) AS attacking,
+        count(*) FILTER (WHERE attacking AND won) AS attacking_wins,
+        count(*) FILTER (WHERE NOT attacking AND won) AS defending_wins
+    FROM side s JOIN piece p ON p.piece = s.piece
+    GROUP BY s.piece, p.tier)
+SELECT
+    piece,
+    duels::text AS duels,
+    wins::text AS wins,
+    round(100.0 * wins / duels, 1)::text AS win_pct,
+    CASE WHEN attacking = 0 THEN NULL
+        ELSE round(100.0 * attacking_wins / attacking, 1)::text END AS attacking_win_pct,
+    CASE WHEN duels = attacking THEN NULL
+        ELSE round(100.0 * defending_wins / (duels - attacking), 1)::text END AS defending_win_pct
+FROM grouped
+ORDER BY tier, piece;
+
+-- report: weapons
+-- Accuracy per weapon: hits over shots, both sides (every shotgun pellet is
+-- a shot). The rook and the king both fire the assault rifle.
+WITH piece (piece, tier, weapon) AS (VALUES
+    ('pawn', 1, 'pistol'), ('knight', 2, 'shotgun'), ('bishop', 2, 'smg'),
+    ('rook', 3, 'assault_rifle'), ('king', 3, 'assault_rifle'), ('queen', 4, 'heavy')),
+fired AS (
+    SELECT attacker_piece AS piece, attacker_shots AS shots, attacker_hits AS hits
+    FROM duels WHERE reason IN ('eliminated', 'timeout')
+    UNION ALL
+    SELECT defender_piece, defender_shots, defender_hits
+    FROM duels WHERE reason IN ('eliminated', 'timeout')),
+grouped AS (
+    SELECT p.weapon, sum(f.shots) AS shots, sum(f.hits) AS hits,
+        array_position(ARRAY['pistol', 'shotgun', 'smg', 'assault_rifle', 'heavy'], p.weapon) AS ord
+    FROM fired f JOIN piece p ON p.piece = f.piece
+    GROUP BY p.weapon
+    HAVING sum(f.shots) > 0)
+SELECT
+    weapon,
+    shots::text AS shots,
+    hits::text AS hits,
+    round(100.0 * hits / shots, 1)::text AS accuracy_pct
+FROM grouped
+ORDER BY ord;
