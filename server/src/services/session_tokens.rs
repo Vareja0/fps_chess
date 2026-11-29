@@ -412,4 +412,153 @@ mod tests {
         assert_eq!(store.account_for_token(&a2).await, None);
         store.delete_all(uuid::Uuid::from_u128(9)).await.unwrap();
     }
+
+    /// `RedisSessionStore` against a real Redis (plan redis-ci-tests S1–S6).
+    mod redis_store {
+        use super::*;
+        use redis::aio::MultiplexedConnection;
+
+        const DAY: i64 = 24 * 60 * 60;
+
+        async fn ttl(conn: &mut MultiplexedConnection, key: &str) -> i64 {
+            conn.ttl(key).await.unwrap()
+        }
+
+        async fn in_set(conn: &mut MultiplexedConnection, account: Uuid, token: &str) -> bool {
+            conn.sismember(set_key(account), token).await.unwrap()
+        }
+
+        fn near_thirty_days(seconds: i64) -> bool {
+            (30 * DAY - 5..=30 * DAY).contains(&seconds)
+        }
+
+        async fn store(db: i64) -> Option<(RedisSessionStore, MultiplexedConnection)> {
+            let conn = crate::storage::test_db::redis(db).await?;
+            Some((RedisSessionStore::new(conn.clone()), conn))
+        }
+
+        // S1
+        #[tokio::test]
+        async fn redis_session_create_stores_the_payload_and_its_index() {
+            let Some((store, mut conn)) = store(0).await else {
+                return;
+            };
+            let account = Uuid::new_v4();
+            let token = store.create(&payload_for(account)).await.unwrap();
+            assert_eq!(
+                store.account_for_token(&token).await,
+                Some(payload_for(account))
+            );
+            assert!(near_thirty_days(ttl(&mut conn, &key(&token)).await));
+            assert!(in_set(&mut conn, account, &token).await);
+            store.delete_all(account).await.unwrap();
+        }
+
+        // S2
+        #[tokio::test]
+        async fn redis_session_use_slides_both_ttls() {
+            let Some((store, mut conn)) = store(0).await else {
+                return;
+            };
+            let account = Uuid::new_v4();
+            let token = store.create(&payload_for(account)).await.unwrap();
+            let _: () = conn.expire(key(&token), 60).await.unwrap();
+            let _: () = conn.expire(set_key(account), 60).await.unwrap();
+            assert!(store.account_for_token(&token).await.is_some());
+            assert!(near_thirty_days(ttl(&mut conn, &key(&token)).await));
+            assert!(near_thirty_days(ttl(&mut conn, &set_key(account)).await));
+            assert_eq!(store.account_for_token(&new_token()).await, None);
+            store.delete_all(account).await.unwrap();
+        }
+
+        // S3
+        #[tokio::test]
+        async fn redis_session_delete_removes_token_and_index_entry() {
+            let Some((store, mut conn)) = store(0).await else {
+                return;
+            };
+            let account = Uuid::new_v4();
+            let token = store.create(&payload_for(account)).await.unwrap();
+            store.delete(&token).await;
+            assert_eq!(store.account_for_token(&token).await, None);
+            assert!(!in_set(&mut conn, account, &token).await);
+            store.delete(&new_token()).await;
+            store.delete_all(account).await.unwrap();
+        }
+
+        // S4
+        #[tokio::test]
+        async fn redis_session_delete_all_revokes_every_token() {
+            let Some((store, mut conn)) = store(0).await else {
+                return;
+            };
+            let (account, other) = (Uuid::new_v4(), Uuid::new_v4());
+            let mut tokens = Vec::new();
+            for _ in 0..3 {
+                tokens.push(store.create(&payload_for(account)).await.unwrap());
+            }
+            let kept = store.create(&payload_for(other)).await.unwrap();
+            store.delete_all(account).await.unwrap();
+            for t in &tokens {
+                assert_eq!(store.account_for_token(t).await, None);
+            }
+            let left: Vec<String> = conn.smembers(set_key(account)).await.unwrap();
+            assert!(left.is_empty(), "{left:?}");
+            assert!(store.account_for_token(&kept).await.is_some());
+            store.delete_all(other).await.unwrap();
+        }
+
+        // S5
+        #[tokio::test]
+        async fn redis_session_delete_others_keeps_one() {
+            let Some((store, mut conn)) = store(0).await else {
+                return;
+            };
+            let account = Uuid::new_v4();
+            let mut tokens = Vec::new();
+            for _ in 0..3 {
+                tokens.push(store.create(&payload_for(account)).await.unwrap());
+            }
+            let keep = tokens[1].clone();
+            store.delete_others(account, &keep).await.unwrap();
+            for t in &tokens {
+                assert_eq!(
+                    store.account_for_token(t).await.is_some(),
+                    *t == keep,
+                    "{t}"
+                );
+            }
+            let left: Vec<String> = conn.smembers(set_key(account)).await.unwrap();
+            assert_eq!(left, vec![keep]);
+            store.delete_all(account).await.unwrap();
+        }
+
+        // S6
+        #[tokio::test]
+        async fn redis_session_index_existing_indexes_old_tokens() {
+            // Alone on database 15: it scans every `session:` key there.
+            let Some((store, mut conn)) = store(15).await else {
+                return;
+            };
+            let _: () = redis::cmd("FLUSHDB").query_async(&mut conn).await.unwrap();
+            let (x, y) = (Uuid::new_v4(), Uuid::new_v4());
+            let old = [new_token(), new_token()];
+            let json = serde_json::to_string(&payload_for(x)).unwrap();
+            for t in &old {
+                let _: () = conn.set_ex(key(t), &json, 3600).await.unwrap();
+            }
+            let created = store.create(&payload_for(y)).await.unwrap();
+            let _: () = conn.set(key("junk"), "nope").await.unwrap();
+            assert_eq!(store.index_existing().await, Ok(3));
+            for t in &old {
+                assert!(in_set(&mut conn, x, t).await, "{t}");
+            }
+            assert!(in_set(&mut conn, y, &created).await);
+            store.delete_all(x).await.unwrap();
+            for t in &old {
+                assert_eq!(store.account_for_token(t).await, None);
+            }
+            let _: () = redis::cmd("FLUSHDB").query_async(&mut conn).await.unwrap();
+        }
+    }
 }
