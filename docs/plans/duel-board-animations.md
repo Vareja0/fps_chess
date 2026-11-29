@@ -56,3 +56,13 @@ Client (pure modules):
 - New pure modules in `client/src/render/` (`elimination.ts`, `duelTransition.ts`, `boardAnim.ts`) and their use in
   `scene.ts`; `cameraFeel.ts` (trait kick); `meshes.ts` (gun draw); `main.ts` (wiring); `index.html` (the fade).
 - `GLOSSARY.md` (Duel intro, Duel outro, Elimination); `docs/game-design.md` if a rule's wording changes.
+
+## As built
+
+- D10's "the captured piece tips over again after the duel if it lost" is left out: the outro's **Elimination**
+  already shows the loss, and the board then shows the result at once.
+- The duel state gains an optional `capture_square` (both mirrors, `shared/src/protocol.rs` ↔
+  `client/src/net/protocol.ts`; absent in a practice) for the intro: during a duel the last move is still the one
+  before the capture. En passant names the taken pawn's square.
+- A duel state with less than 2.5 s of countdown left (a rejoin, a resend) cuts straight in, without the intro.
+- The gun draw restarts when the intro hands over to the arena, so it is seen.
