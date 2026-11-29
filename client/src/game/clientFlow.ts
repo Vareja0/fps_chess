@@ -9,14 +9,17 @@ import type { HistoryEntry, HistoryResult, MatchDetail, MatchDetailResult } from
 import type { Leaderboard, LeaderboardResult } from "../net/leaderboard";
 import type { Profile, ProfileResult } from "../net/profile";
 import type { InvitePreviewResult } from "../net/invites";
-import type { AccountSummary, ClientMessage, Color, InviteRejectReason } from "../net/protocol";
+import type { AccountSummary, ClientMessage, Color, InviteRejectReason, PieceKind, PracticeMode } from "../net/protocol";
+import type { PracticeStatsView } from "../ui/text";
+import { PRACTICE_PIECES } from "./practice";
 import { rejoinFailedText, sideName } from "../ui/text";
 import { inviteLink } from "./inviteLink";
 import { validateName } from "./name";
 import { storedTimeControl, timeControlLabel } from "./timeControl";
 
-export type Stage = "menu" | "queued" | "splash" | "inMatch" | "rejoining" | "gameOver";
-export type Screen = "menu" | "profile" | "history" | "leaderboard" | "howto" | "settings" | "matchmaking" | "splash" | "rejoining" | null;
+/** `practiceStarting` waits for `practice_started`; `practice` is in it (plan practice-range D5a). */
+export type Stage = "menu" | "queued" | "splash" | "inMatch" | "rejoining" | "gameOver" | "practiceStarting" | "practice";
+export type Screen = "menu" | "profile" | "history" | "leaderboard" | "howto" | "settings" | "practice" | "matchmaking" | "splash" | "rejoining" | null;
 export type Half<T> = { state: "loading" } | { state: "ok"; value: T } | { state: "error"; text: string };
 export type Page = "menu" | "profile" | "history" | "leaderboard";
 export type HalfName = "stats" | "recent" | "profile" | "graph" | "list";
@@ -28,6 +31,9 @@ export interface Stored {
   timeControl: string | null;
   auth: Auth | null;
   rejoinToken: string | null;
+  /** The last practice choice (plan practice-range D13); absent = never chosen. */
+  practicePiece?: string | null;
+  practiceArena?: string | null;
 }
 
 /** One hub fetch (D6): `half` decides where the answer goes, `what` which endpoint the adapter calls. */
@@ -99,6 +105,8 @@ export interface FlowView {
   gameOver: { text: string; record: Tally; rematch: RematchView } | null;
   /** Bumped on every menu entry that resets the name field (D20). */
   menuEntry: number;
+  /** The **Practice range** page and session (plan practice-range D5a, D13): `arena` null = Random. */
+  practice: { piece: PieceKind; arena: string | null; stats: PracticeStatsView | null; mode: PracticeMode };
   /** A **Private match** being hosted (`code` null until the server sends it) or joined from a link (plan private-match D12). */
   invite: InviteView;
 }
@@ -116,7 +124,16 @@ export type FlowEvent =
   | { type: "auth"; kind: "login" | "signup"; username: string; password: string }
   | { type: "authAnswered"; result: AuthResult }
   | { type: "logout" }
-  | { type: "openPage"; page: "menu" | "profile" | "history" | "leaderboard" | "howto" | "settings" }
+  | { type: "openPage"; page: "menu" | "profile" | "history" | "leaderboard" | "howto" | "settings" | "practice" }
+  /** Plan practice-range D5a, D11. */
+  | { type: "startPractice"; name: string; piece: PieceKind; arena: string | null }
+  | { type: "practiceStarted" }
+  | ({ type: "practiceStats" } & PracticeStatsView)
+  | { type: "practiceEnded" }
+  | { type: "leavePractice" }
+  | { type: "togglePracticeMode" }
+  /** A server `error` (plan practice-range D5a: a refused start). */
+  | { type: "serverError"; message: string }
   | { type: "answered"; request: FetchRequest; result: HubResult }
   | { type: "toggleMatch"; id: string }
   | { type: "accountAction"; action: AccountAction }
@@ -152,7 +169,7 @@ export type FlowEvent =
   | { type: "invitePreviewed"; code: string; result: InvitePreviewResult };
 
 export type TimerId = "splash" | "rejoin";
-export type PersistKey = "name" | "timeControl" | "auth" | "rejoinToken";
+export type PersistKey = "name" | "timeControl" | "auth" | "rejoinToken" | "practicePiece" | "practiceArena";
 
 export type Command =
   | { type: "send"; msg: ClientMessage }
@@ -195,7 +212,8 @@ export class ClientFlow {
   private joinSent = false;
   private queuedAt: number | null = null;
   /** What the pending first message is: the queue, or hosting an invite (plan private-match D12). */
-  private start: "join" | "create" | "joinInvite" = "join";
+  private start: "join" | "create" | "joinInvite" | "practice" = "join";
+  private practice: FlowView["practice"] = { piece: "pawn", arena: null, stats: null, mode: "static" };
   private invite: InviteView = null;
   private login = { busy: false, error: "" };
   private side: Color = "white";
@@ -222,6 +240,8 @@ export class ClientFlow {
     this.timeControl = storedTimeControl(stored.timeControl);
     this.auth = stored.auth;
     this.rejoinToken = stored.rejoinToken;
+    const piece = PRACTICE_PIECES.find((p) => p === stored.practicePiece);
+    this.practice = { ...this.practice, piece: piece ?? "pawn", arena: stored.practiceArena || null };
   }
 
   dispatch(event: FlowEvent, now: number): Command[] {
@@ -238,7 +258,12 @@ export class ClientFlow {
         break;
       case "socketClosed":
         this.socketOpen = false;
-        if (this.stage === "queued") {
+        if (this.stage === "practiceStarting" || this.stage === "practice") {
+          // No rejoin into a practice (plan practice-range D6).
+          this.dropQueue();
+          this.endPractice("Connection lost");
+          this.out.push({ type: "resetGame" });
+        } else if (this.stage === "queued") {
           this.dropQueue();
           this.invite = null;
           this.enterMenu(true, "Connection lost");
@@ -331,7 +356,52 @@ export class ClientFlow {
         this.enterMenu(true);
         break;
       case "authFailed":
+        if (this.stage === "practiceStarting") {
+          this.dropQueue();
+          this.setAuth(null);
+          this.endPractice(EXPIRED_NOTE);
+          break;
+        }
         this.expired(false);
+        break;
+      case "startPractice":
+        if (this.screen !== "practice" || !this.takeName(event.name)) break;
+        this.practice = { ...this.practice, piece: event.piece, arena: event.arena, stats: null, mode: "static" };
+        this.persist("practicePiece", event.piece);
+        this.persist("practiceArena", event.arena);
+        this.start = "practice";
+        this.joinSent = false;
+        this.joinPending = true;
+        this.stage = "practiceStarting";
+        if (this.socketOpen) this.sendJoin();
+        else this.out.push({ type: "reconnect" });
+        break;
+      case "practiceStarted":
+        if (this.stage !== "practiceStarting") break;
+        this.stage = "practice";
+        this.screen = null;
+        break;
+      case "practiceStats":
+        if (this.stage !== "practice") break;
+        this.practice = { ...this.practice, stats: { shots: event.shots, hits: event.hits, lastTtkMs: event.lastTtkMs, bestTtkMs: event.bestTtkMs } };
+        break;
+      case "leavePractice":
+        if (this.stage === "practice") this.send({ type: "leave_practice" });
+        break;
+      case "practiceEnded":
+        if (this.stage === "practice" || this.stage === "practiceStarting") this.endPractice("");
+        break;
+      case "togglePracticeMode": {
+        if (this.stage !== "practice") break;
+        const mode = this.practice.mode === "static" ? "strafe" : "static";
+        this.practice = { ...this.practice, mode };
+        this.send({ type: "set_practice_mode", mode });
+        break;
+      }
+      case "serverError":
+        if (this.stage !== "practiceStarting") break;
+        this.dropQueue();
+        this.endPractice("Couldn't start practice");
         break;
       case "openPage":
         if (this.stage === "menu") this.openPage(event.page);
@@ -418,6 +488,7 @@ export class ClientFlow {
     return {
       stage: this.stage,
       invite: this.invite,
+      practice: this.practice,
       screen: this.screen,
       account: this.auth?.account ?? null,
       prefill: this.name,
@@ -545,9 +616,9 @@ export class ClientFlow {
     this.enterMenu(true, note);
   }
 
-  private openPage(page: "menu" | "profile" | "history" | "leaderboard" | "howto" | "settings"): void {
+  private openPage(page: "menu" | "profile" | "history" | "leaderboard" | "howto" | "settings" | "practice"): void {
     if (page === "menu") return this.enterMenu(false);
-    if (page === "howto" || page === "settings") {
+    if (page === "howto" || page === "settings" || page === "practice") {
       this.screen = page;
       return;
     }
@@ -746,7 +817,22 @@ export class ClientFlow {
   }
 
   /** The login decides who we are at send time (D9, D12). */
+  /** Back on the Practice page, the session's stats gone (plan practice-range D5a). */
+  private endPractice(note: string): void {
+    this.stage = "menu";
+    this.screen = "practice";
+    this.note = note;
+    this.practice = { ...this.practice, stats: null, mode: "static" };
+  }
+
   private sendJoin(): void {
+    if (this.start === "practice") {
+      const { piece, arena } = this.practice;
+      this.send(this.auth ? { type: "start_practice", name: "", token: this.auth.token, piece, arena } : { type: "start_practice", name: this.name, piece, arena });
+      this.joinPending = false;
+      this.joinSent = true;
+      return;
+    }
     if (this.start === "joinInvite" && this.invite?.mode === "join") {
       const code = this.invite.code;
       this.send(this.auth ? { type: "join_invite", name: "", token: this.auth.token, code } : { type: "join_invite", name: this.name, code });

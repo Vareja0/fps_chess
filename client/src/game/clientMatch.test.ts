@@ -609,3 +609,67 @@ describe("match boundary (plan rematch F7)", () => {
     expect(over && "record" in over ? over.record : undefined).toEqual({ won: 0, lost: 0 });
   });
 });
+
+describe("practice range (plan practice-range C1–C6)", () => {
+  const started: ServerMessage = { type: "practice_started", piece: "rook", arena: "crossroads" };
+  const practicePhase = () =>
+    duelPhase({ attacker: { color: "white", kind: "rook" }, time_left_ms: 0, countdown_ms: 0 });
+
+  function practicing(): ClientMatch {
+    const m = new ClientMatch();
+    m.receive(started, 0);
+    m.receive(state(practicePhase()), 0);
+    return m;
+  }
+
+  test("C1 practice_started, then the duel state, enters first person against the dummy", () => {
+    const m = new ClientMatch();
+    expect(m.receive(started, 0)).toEqual([{ type: "practiceStarted", piece: "rook", arena: "crossroads" }]);
+    const fx = m.receive(state(practicePhase()), 0);
+    expect(fx).toContainEqual(expect.objectContaining({ type: "enterDuel", myPiece: "rook", opponent: { color: "black", kind: "pawn" } }));
+    expect(m.practice).toBe(true);
+    expect(m.myId).toBe(1);
+  });
+
+  test("C2 practice_stats become an effect", () => {
+    const m = practicing();
+    expect(m.receive({ type: "practice_stats", shots: 12, hits: 7, last_ttk_ms: 1240, best_ttk_ms: null }, 0)).toEqual([
+      { type: "practiceStats", shots: 12, hits: 7, lastTtkMs: 1240, bestTtkMs: null },
+    ]);
+  });
+
+  test("C3 practice_ended leaves first person", () => {
+    const m = practicing();
+    const fx = m.receive({ type: "practice_ended" }, 0);
+    expect(fx).toContainEqual({ type: "leaveDuel" });
+    expect(fx).toContainEqual({ type: "practiceEnded" });
+    expect([m.myId, m.practice]).toEqual([undefined, false]);
+  });
+
+  test("C4 no timer, no draw buttons and no outcome panel in practice", () => {
+    const m = new ClientMatch();
+    m.receive(started, 0);
+    const fx = m.receive(state(practicePhase()), 0);
+    expect(fx.some((e) => e.type === "outcome")).toBe(false);
+    const v = m.view(5_000);
+    expect(v.duelHud).toMatchObject({ timer: "", urgent: false });
+    expect(v.buttons).toBe("hidden");
+  });
+
+  test("C5 a snapshot without the dummy (it is down) shows no enemy health", () => {
+    const m = practicing();
+    m.receive(snapshot([player(1, 100, 8), player(2, 40)]), 0);
+    expect(m.view(0).duelHud?.enemyHealth).toBe(40);
+    expect(() => m.receive(snapshot([player(1, 100, 8)]), 0)).not.toThrow();
+    expect(m.view(0).duelHud?.enemyHealth).toBeNull();
+  });
+
+  test("C6 a dropped socket in practice arms no rejoin; reset clears practice", () => {
+    const m = practicing();
+    m.socketClosed();
+    expect(m.view(0).status).not.toBe("Connection lost, rejoining…");
+    expect(m.myId).toBeUndefined();
+    m.reset();
+    expect(m.practice).toBe(false);
+  });
+});

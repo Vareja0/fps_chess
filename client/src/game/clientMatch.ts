@@ -91,7 +91,11 @@ export type Effect =
   | { type: "toast"; text: string }
   | { type: "gameOver"; text: string; record: { won: number; lost: number }; result: MatchResult }
   /** A duel of mine ended (plan game-audio D7). */
-  | { type: "duelEnded"; won: boolean };
+  | { type: "duelEnded"; won: boolean }
+  /** A **Practice range** session runs (plan practice-range D14). */
+  | { type: "practiceStarted"; piece: PieceKind; arena: string }
+  | { type: "practiceStats"; shots: number; hits: number; lastTtkMs: number | null; bestTtkMs: number | null }
+  | { type: "practiceEnded" };
 
 /** One player's board-view card (plan hud, D3). */
 export interface PlayerCardView {
@@ -157,6 +161,11 @@ export class ClientMatch {
   }
   /** Our socket dropped in a duel and we are trying to rejoin. */
   private rejoining = false;
+  private _practice = false;
+  /** In a **Practice range** session (plan practice-range D14). */
+  get practice(): boolean {
+    return this._practice;
+  }
   private _mySide: Color | undefined;
   private opponentName = "";
   /** Own display name for the player card; set by the adapter on match start (plan hud, D3). */
@@ -209,6 +218,22 @@ export class ClientMatch {
       }
       case "match_state":
         return this.onState(msg, now);
+      case "practice_started":
+        // A practice is a duel with no match around it (plan practice-range D14).
+        this.reset();
+        this._practice = true;
+        this._mySide = "white";
+        this.opponentName = "Target dummy";
+        return [{ type: "practiceStarted", piece: msg.piece, arena: msg.arena }];
+      case "practice_stats":
+        return [{ type: "practiceStats", shots: msg.shots, hits: msg.hits, lastTtkMs: msg.last_ttk_ms, bestTtkMs: msg.best_ttk_ms }];
+      case "practice_ended": {
+        const fx = this.leaveDuel();
+        this.shown = undefined;
+        this._practice = false;
+        fx.push({ type: "practiceEnded" });
+        return fx;
+      }
       case "duel_ended": {
         const p = this.duelPhase();
         if (p) {
@@ -255,6 +280,8 @@ export class ClientMatch {
   socketClosed(): void {
     // Rejoined in either phase (plan reconnect D15); a duel's id is forgotten.
     if (this.duelPhase() !== null) this._myId = undefined;
+    // A practice cannot be rejoined (plan practice-range D6).
+    if (this._practice) return;
     this.rejoining = true;
   }
 
@@ -265,6 +292,7 @@ export class ClientMatch {
 
   /** Forget the match (Play again, failed rejoin). */
   reset(): void {
+    this._practice = false;
     this._myId = undefined;
     this._paused = false;
     this.rejoining = false;
@@ -290,7 +318,8 @@ export class ClientMatch {
     if (this.rejoining) return { status: "Connection lost, rejoining…", cards: null, duelHud: null, buttons: "hidden" };
     if (!s || !this._mySide) return { status: null, cards: null, duelHud: null, buttons: "hidden" };
     const elapsed = now - s.at;
-    const buttons = drawButtons({ inMatch: true, phase: s.phase.type, drawOffer: s.drawOffer, mySide: this._mySide });
+    // No draw or resign-confirm controls in practice (plan practice-range D14).
+    const buttons = this._practice ? "hidden" : drawButtons({ inMatch: true, phase: s.phase.type, drawOffer: s.drawOffer, mySide: this._mySide });
     if (s.phase.type === "duel") return { status: "", cards: null, duelHud: this.hud(s.phase, s.awayMs, elapsed, now), buttons };
     const left = (c: Color) => {
       const base = c === "white" ? s.clocks.white_ms : s.clocks.black_ms;
@@ -367,6 +396,7 @@ export class ClientMatch {
   }
 
   private leaveDuel(): Effect[] {
+    this._practice = false;
     this._myId = undefined;
     this.weapon = null;
     this.gunfire = null;
@@ -416,12 +446,14 @@ export class ClientMatch {
         this.healths.enemy = e.kind.health;
       }
     }
+    // A downed dummy is out of the snapshots: no enemy health (practice-range C5).
+    if (this._practice && !msg.entities.some((e) => e.id !== this.myId && e.kind.type === "player")) this.healths.enemy = null;
     return fx;
   }
 
   private hud(p: DuelPhase, awayMs: number | null, elapsed: number, now: number): DuelHudView | null {
     if (!this.weapon) return null;
-    return duelHud({
+    const view = duelHud({
       attacker: p.attacker,
       defender: p.defender,
       myHealth: this.healths.me,
@@ -438,6 +470,8 @@ export class ClientMatch {
         reloadProgress: this.weapon.reloadProgress,
       },
     });
+    // No time limit in practice: no timer (plan practice-range D10).
+    return this._practice ? { ...view, timer: "", urgent: false } : view;
   }
 
   private duelPhase(): DuelPhase | null {

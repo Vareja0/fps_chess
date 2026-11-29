@@ -1302,3 +1302,100 @@ describe("invite preview (plan invite-preview F1–F5, F7)", () => {
     expect(f.view().invite).toEqual({ mode: "join", code: "ABCD2345", preview: { state: "ok", host: "neo", timeControl: "3+2" } });
   });
 });
+
+describe("practice range (plan practice-range F1–F7, F9)", () => {
+  const STATS = { shots: 12, hits: 7, lastTtkMs: 1240, bestTtkMs: 1100 };
+
+  /** On the Practice page with the socket open. */
+  function onPage(stored: Partial<Stored> = {}): ClientFlow {
+    const f = booted({ name: "neo", ...stored }, true);
+    run(f, 0, { type: "openPage", page: "practice" });
+    return f;
+  }
+
+  /** Practicing as a rook in Crossroads. */
+  function practicing(): ClientFlow {
+    const f = onPage();
+    run(f, 0, { type: "startPractice", name: "neo", piece: "rook", arena: "crossroads" }, { type: "practiceStarted" });
+    return f;
+  }
+
+  test("F1 the Practice page shows the stored piece and arena, or pawn and Random", () => {
+    const f = onPage();
+    expect([f.view().stage, f.view().screen]).toEqual(["menu", "practice"]);
+    expect(f.view().practice).toMatchObject({ piece: "pawn", arena: null, stats: null, mode: "static" });
+    const stored = onPage({ practicePiece: "queen", practiceArena: "monolith" });
+    expect(stored.view().practice).toMatchObject({ piece: "queen", arena: "monolith" });
+    const bad = onPage({ practicePiece: "dragon" });
+    expect(bad.view().practice.piece).toBe("pawn");
+  });
+
+  test("F2 Start practice sends start_practice and remembers the choice", () => {
+    const f = onPage();
+    expect(run(f, 10, { type: "startPractice", name: "neo", piece: "rook", arena: "crossroads" })).toEqual([
+      { type: "persist", key: "practicePiece", value: "rook" },
+      { type: "persist", key: "practiceArena", value: "crossroads" },
+      { type: "send", msg: { type: "start_practice", name: "neo", piece: "rook", arena: "crossroads" } },
+    ]);
+    expect([f.view().stage, f.view().screen]).toEqual(["practiceStarting", "practice"]);
+    const offline = booted({ name: "neo", auth: NEO });
+    run(offline, 0, { type: "openPage", page: "practice" });
+    expect(run(offline, 10, { type: "startPractice", name: "", piece: "pawn", arena: null })).toContainEqual({ type: "reconnect" });
+    expect(run(offline, 20, { type: "socketOpen" })).toEqual([
+      { type: "send", msg: { type: "start_practice", name: "", token: "tok-neo", piece: "pawn", arena: null } },
+    ]);
+    const badName = onPage();
+    expect(run(badName, 10, { type: "startPractice", name: "a<b>", piece: "rook", arena: null })).toEqual([]);
+  });
+
+  test("F3 practice_started goes into the game", () => {
+    const f = practicing();
+    expect([f.view().stage, f.view().screen]).toEqual(["practice", null]);
+  });
+
+  test("F4 stats reach the view", () => {
+    const f = practicing();
+    run(f, 10, { type: "practiceStats", ...STATS });
+    expect(f.view().practice.stats).toEqual(STATS);
+  });
+
+  test("F5 Leave practice sends leave_practice; its end goes back to the page with the stats cleared", () => {
+    const f = practicing();
+    run(f, 10, { type: "practiceStats", ...STATS });
+    expect(run(f, 20, { type: "leavePractice" })).toEqual([{ type: "send", msg: { type: "leave_practice" } }]);
+    run(f, 30, { type: "practiceEnded" });
+    expect([f.view().stage, f.view().screen, f.view().practice.stats]).toEqual(["menu", "practice", null]);
+  });
+
+  test("F6 a dropped socket while practicing goes back to the page", () => {
+    const f = practicing();
+    run(f, 10, { type: "practiceStats", ...STATS });
+    expect(run(f, 20, { type: "socketClosed" })).toContainEqual({ type: "resetGame" });
+    const v = f.view();
+    expect([v.stage, v.screen, v.note, v.practice.stats]).toEqual(["menu", "practice", "Connection lost", null]);
+  });
+
+  test("F7 M toggles the dummy between static and strafe", () => {
+    const f = practicing();
+    expect(run(f, 10, { type: "togglePracticeMode" })).toEqual([{ type: "send", msg: { type: "set_practice_mode", mode: "strafe" } }]);
+    expect(f.view().practice.mode).toBe("strafe");
+    expect(run(f, 20, { type: "togglePracticeMode" })).toEqual([{ type: "send", msg: { type: "set_practice_mode", mode: "static" } }]);
+    expect(run(onPage(), 0, { type: "togglePracticeMode" })).toEqual([]);
+  });
+
+  test("F9 a refused start goes back to the page with a note", () => {
+    const err = onPage();
+    run(err, 10, { type: "startPractice", name: "neo", piece: "rook", arena: "nowhere" }, { type: "serverError", message: "unknown arena" });
+    expect([err.view().stage, err.view().screen, err.view().note]).toEqual(["menu", "practice", "Couldn't start practice"]);
+    const expired = onPage({ auth: NEO });
+    run(expired, 10, { type: "startPractice", name: "", piece: "rook", arena: null }, { type: "authFailed" });
+    expect([expired.view().stage, expired.view().screen, expired.view().account]).toEqual(["menu", "practice", null]);
+    const dropped = onPage();
+    run(dropped, 10, { type: "startPractice", name: "neo", piece: "rook", arena: null }, { type: "socketClosed" });
+    expect([dropped.view().screen, dropped.view().note]).toEqual(["practice", "Connection lost"]);
+    // An error outside a start does nothing.
+    const idle = onPage();
+    run(idle, 10, { type: "serverError", message: "not queued" });
+    expect(idle.view().note).toBe("");
+  });
+});

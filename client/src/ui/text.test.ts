@@ -529,3 +529,25 @@ describe("help texts from the key bindings (plan key-bindings T1)", () => {
     expect(howToPlayControls(numpad)).toBe("In a duel: Num 8/Num 4/Num 5/Num 6 moves, mouse aims, click fires, E reloads, Space jumps, Left Shift uses your piece's trait.");
   });
 });
+
+describe("practice stats text (plan practice-range H2)", () => {
+  test("accuracy as a whole percent, times in seconds, dashes when none", async () => {
+    const { practiceStatsText } = await import("./text");
+    expect(practiceStatsText(null)).toEqual({ shots: "0", hits: "0", accuracy: "—", last: "—", best: "—" });
+    expect(practiceStatsText({ shots: 0, hits: 0, lastTtkMs: null, bestTtkMs: null })).toEqual({ shots: "0", hits: "0", accuracy: "—", last: "—", best: "—" });
+    expect(practiceStatsText({ shots: 12, hits: 7, lastTtkMs: 1240, bestTtkMs: 1100 })).toEqual({
+      shots: "12",
+      hits: "7",
+      accuracy: "58%",
+      last: "1.24 s",
+      best: "1.10 s",
+    });
+    expect(practiceStatsText({ shots: 3, hits: 3, lastTtkMs: 0, bestTtkMs: 0 })).toMatchObject({ accuracy: "100%", last: "0.00 s" });
+  });
+
+  test("a piece card names its weapon and trait", async () => {
+    const { practicePieceText } = await import("./text");
+    expect(practicePieceText("rook")).toBe("Rook: Assault rifle · Sprint");
+    expect(practicePieceText("knight")).toBe(`Knight: ${weaponName("shotgun")} · ${traitName("double_jump")}`);
+  });
+});

@@ -66,7 +66,7 @@ Client match (`clientMatch.test.ts`):
 - **C1** `practice_started` then a duel `match_state` → `enterDuel` with my piece the chosen one and opponent a black pawn; `practice` true; the opponent name is `Target dummy`.
 - **C2** `practice_stats` → an effect `{type:"practiceStats", shots, hits, lastTtkMs, bestTtkMs}`.
 - **C3** `practice_ended` → `leaveDuel` and `{type:"practiceEnded"}`.
-- **C4** In practice the duel HUD has no timer: `ClientMatch` forces `timeLeft` to null whenever `practice` is true (the server's `time_left_ms` 0 is not shown as time over), and the practice `match_state` (empty board, no `last_move`) shows no outcome panel.
+- **C4** In practice the duel HUD has no timer: `ClientMatch` sets the duel HUD's `timer` to `""` and `urgent` false whenever `practice` is true (the server's `time_left_ms` 0 is not shown as time over), and its buttons are `hidden`, and the practice `match_state` (empty board, no `last_move`) shows no outcome panel.
 - **C5** A snapshot without the opponent entity (the dummy down) is handled: no enemy health shown, nothing thrown.
 - **C6** `socketClosed` in practice does not mark a rejoin; `practice_ended` / `reset` clear `practice`.
 

@@ -1,6 +1,7 @@
 // Player-facing text and button states. Pure: no DOM, no three.js.
 import { timeControlLabel } from "../game/timeControl";
-import { traitCooldown, type AbilityState, type Trait } from "../game/movement";
+import { traitCooldown, traitFor, type AbilityState, type Trait } from "../game/movement";
+import { PRACTICE_WEAPON } from "../game/practice";
 import type {
   AccountSummary,
   Color,
@@ -481,4 +482,35 @@ export function overlayText(labels: KeyLabels): string {
 /** How to play's controls line (plan key-bindings D3). */
 export function howToPlayControls(l: KeyLabels): string {
   return `In a duel: ${moveKeys(l)} moves, mouse aims, click fires, ${l.reload} reloads, ${l.jump} jumps, ${l.trait} uses your piece's trait.`;
+}
+
+// ---- practice range (plan practice-range D4, D10, D13) ----
+
+/** The practice stats as the flow holds them. */
+export interface PracticeStatsView {
+  shots: number;
+  hits: number;
+  lastTtkMs: number | null;
+  bestTtkMs: number | null;
+}
+
+const seconds = (ms: number | null) => (ms === null ? "—" : `${(ms / 1000).toFixed(2)} s`);
+
+/** The stats panel's texts: accuracy a whole percent (— with no shots), times like `1.24 s` (— before a kill). */
+export function practiceStatsText(s: PracticeStatsView | null): { shots: string; hits: string; accuracy: string; last: string; best: string } {
+  const shots = s?.shots ?? 0;
+  const hits = s?.hits ?? 0;
+  return {
+    shots: String(shots),
+    hits: String(hits),
+    accuracy: shots === 0 ? "—" : `${Math.round((hits / shots) * 100)}%`,
+    last: seconds(s?.lastTtkMs ?? null),
+    best: seconds(s?.bestTtkMs ?? null),
+  };
+}
+
+/** A practice piece card: `Rook: Assault rifle · Sprint`. */
+export function practicePieceText(kind: PieceKind): string {
+  const name = kind[0].toUpperCase() + kind.slice(1);
+  return `${name}: ${weaponName(PRACTICE_WEAPON[kind])} · ${traitName(traitFor(kind))}`;
 }

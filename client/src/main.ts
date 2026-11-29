@@ -232,6 +232,9 @@ const stores: Record<PersistKey, ReturnType<typeof keyStorage>> = {
   timeControl: keyStorage(() => localStorage, "fps-chess-time-control"),
   auth: keyStorage(() => localStorage, "fps-chess-auth"),
   rejoinToken: keyStorage(() => sessionStorage, "fps-chess-rejoin-token"),
+  // The last practice choice (plan practice-range D13).
+  practicePiece: keyStorage(() => localStorage, "fps-chess-practice-piece"),
+  practiceArena: keyStorage(() => localStorage, "fps-chess-practice-arena"),
 };
 
 /** The stored login, parsed (D23); anything unreadable is no login. */
@@ -250,6 +253,8 @@ const flow = new ClientFlow({
   timeControl: stores.timeControl.get(),
   auth: storedAuth(),
   rejoinToken: stores.rejoinToken.get(),
+  practicePiece: stores.practicePiece.get(),
+  practiceArena: stores.practiceArena.get(),
 });
 const timers: Partial<Record<TimerId, number>> = {};
 /** The game over screen last shown, so it is drawn once per result. */
@@ -510,6 +515,7 @@ conn.onMessage((msg) => {
       return;
     case "error":
       console.warn("server:", msg.message);
+      dispatch({ type: "serverError", message: msg.message });
       return;
   }
   for (const effect of match.receive(msg, performance.now())) apply(effect);
@@ -596,6 +602,17 @@ function apply(effect: Effect): void {
     }
     case "toast":
       hud.showToast(effect.text);
+      break;
+    // The practice range (plan practice-range D14): the flow decides the stage.
+    case "practiceStarted":
+      match.setName(flow.view().account?.username ?? flow.view().prefill);
+      dispatch({ type: "practiceStarted" });
+      break;
+    case "practiceStats":
+      dispatch({ type: "practiceStats", shots: effect.shots, hits: effect.hits, lastTtkMs: effect.lastTtkMs, bestTtkMs: effect.bestTtkMs });
+      break;
+    case "practiceEnded":
+      dispatch({ type: "practiceEnded" });
       break;
     case "gameOver":
       dispatch({ type: "gameOver", text: effect.text, record: effect.record });
