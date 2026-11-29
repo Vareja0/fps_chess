@@ -97,3 +97,19 @@ export function gunMuzzle(obj: THREE.Object3D): Vec3 {
   const y = typeof obj.userData.muzzleY === "number" ? (obj.userData.muzzleY as number) : center.y;
   return [center.x, y, box.min.z];
 }
+
+/**
+ * The gun's reload clip (plan reload-clips): authored in Blender over one second, rest pose at both ends, and
+ * sampled at the reload's progress, so it stretches to every weapon's reload time. Returns the pose setter (null
+ * progress: the rest pose), or null for a model without a clip.
+ */
+export function rigReload(gun: THREE.Object3D, clips: THREE.AnimationClip[]): ((progress: number | null) => void) | null {
+  const clip = clips[0];
+  if (!clip) return null;
+  const mixer = new THREE.AnimationMixer(gun);
+  mixer.clipAction(clip).play();
+  return (progress) => {
+    const p = progress === null ? 0 : Math.min(1, Math.max(0, progress));
+    mixer.setTime(p * clip.duration); // the clip ends at rest, so a wrap at the very end changes nothing
+  };
+}

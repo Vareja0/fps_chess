@@ -109,15 +109,18 @@ def faces(coll):
     return sum(len(o.data.polygons) for o in coll.objects if o.type == "MESH")
 
 
-def export(coll, path):
-    """Export only this collection's objects as one .glb (Y up), materials as flat factors."""
+def export(coll, path, animations=False):
+    """Export only this collection's objects as one .glb (Y up), materials as flat factors; with `animations`, the
+    scene's frame range as one clip (every animated object in it)."""
     vl = bpy.context.view_layer
     lc = next(l for l in vl.layer_collection.children if l.collection == coll)
     lc.exclude = False
     vl.active_layer_collection = lc
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_active_collection=True,
                               use_active_collection_with_nested=False, export_yup=True, export_apply=True,
-                              export_materials="EXPORT")
+                              export_materials="EXPORT", export_animations=animations,
+                              export_animation_mode="SCENE", export_anim_scene_split_object=False,
+                              export_force_sampling=True, export_optimize_animation_size=False)
 
 
 def mesh(coll, name, verts, faces_, mat):

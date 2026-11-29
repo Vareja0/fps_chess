@@ -36,7 +36,7 @@ import {
   TARGET_DISC_MATERIAL,
 } from "./meshes";
 import { HIGHLIGHT, PALETTE } from "./palette";
-import { fitGun, GUN_MODEL, gunMuzzle, toonifyGun } from "./guns";
+import { fitGun, GUN_MODEL, gunMuzzle, rigReload, toonifyGun } from "./guns";
 import { DEFAULT_THEME_ID, themeById, type BoardTheme } from "./theme";
 import { toonify } from "./toon";
 import { loadArenaModel } from "./arenaModel";
@@ -144,7 +144,9 @@ export class GameScene {
   /** Barrel-end point in weapon-group space (plan muzzle D1), set with every weapon change. */
   private muzzleLocal: Vec3 = [0, 0, -0.1];
   /** Fitted, toon-coloured gun models by weapon, loaded once. */
-  private guns = new Map<WeaponKind, Promise<THREE.Object3D | null>>();
+  private guns = new Map<WeaponKind, Promise<{ gun: THREE.Object3D; reload: ((p: number | null) => void) | null } | null>>();
+  /** The shown gun's reload clip (plan reload-clips); null for the placeholder box or a model without one. */
+  private gunReload: ((progress: number | null) => void) | null = null;
   /** The piece the opponent duels as; its body is drawn as that piece. */
   private opponent: Piece = { color: "white", kind: "pawn" };
 
@@ -498,22 +500,25 @@ export class GameScene {
     const box = weaponMesh(kind);
     this.muzzleLocal = gunMuzzle(box); // detached: local space is the weapon-group space (D1)
     this.weapon.clear().add(box);
+    this.gunReload = null;
     const path = GUN_MODEL[kind];
     if (!path) return;
     let model = this.guns.get(kind);
     if (!model) {
       model = loadModel(path)
-        .then((gltf) => fitGun(toonifyGun(gltf.scene, kind), kind))
+        .then((gltf) => ({ gun: fitGun(toonifyGun(gltf.scene, kind), kind), reload: rigReload(gltf.scene, gltf.animations) }))
         .catch((err) => {
           console.warn(`gun model ${path} failed to load, keeping the box`, err);
           return null;
         });
       this.guns.set(kind, model);
     }
-    void model.then((gun) => {
-      if (gun && this.weaponKind === kind) {
-        this.muzzleLocal = gunMuzzle(gun);
-        this.weapon.clear().add(gun);
+    void model.then((loaded) => {
+      if (loaded && this.weaponKind === kind) {
+        loaded.reload?.(null); // the muzzle is measured at rest
+        this.muzzleLocal = gunMuzzle(loaded.gun);
+        this.weapon.clear().add(loaded.gun);
+        this.gunReload = loaded.reload;
       }
     });
   }
@@ -564,6 +569,8 @@ export class GameScene {
     const pose = reloadPose(reloadProgress);
     this.weapon.position.y = WEAPON_POS.y + pose.y;
     this.weapon.rotation.set(pose.pitch, 0, pose.roll);
+    // The gun's own parts (magazine, slide, pump, handle) follow its reload clip (plan reload-clips).
+    this.gunReload?.(reloadProgress);
     this.effects.update(now, this.camera);
     // The opponent's body flashes white on a hit (plan bullet-effects D8); only on a change, or a body built since.
     const flashing = this.effects.bodyFlashing(now);

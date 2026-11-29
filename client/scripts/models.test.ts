@@ -45,3 +45,33 @@ describe("the arena pool (plan render-performance D5)", () => {
     });
   }
 });
+
+describe("reload clips (plan reload-clips)", () => {
+  for (const kind of ["pistol", "shotgun", "smg", "assault_rifle", "heavy"]) {
+    test(`R4: guns/${kind}.glb has one one-second reload clip that starts and ends at the rest pose`, async () => {
+      const { NodeIO } = await import("@gltf-transform/core");
+      const { ALL_EXTENSIONS } = await import("@gltf-transform/extensions");
+      const { MeshoptDecoder } = await import("meshoptimizer");
+      await MeshoptDecoder.ready;
+      const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ "meshopt.decoder": MeshoptDecoder });
+      const doc = await io.read(shipped(`guns/${kind}.glb`));
+      const clips = doc.getRoot().listAnimations();
+      expect(clips).toHaveLength(1);
+      const channels = clips[0].listChannels();
+      expect(channels.length).toBeGreaterThan(0);
+      for (const ch of channels) {
+        const node = ch.getTargetNode()!;
+        const times = ch.getSampler()!.getInput()!.getArray()!;
+        expect(times[0]).toBeCloseTo(0, 3);
+        expect(times[times.length - 1]).toBeCloseTo(1, 3);
+        const out = ch.getSampler()!.getOutput()!;
+        const n = out.getElementSize();
+        const first = Array.from(out.getElement(0, new Array(n)));
+        const last = Array.from(out.getElement(out.getCount() - 1, new Array(n)));
+        const rest = ch.getTargetPath() === "translation" ? node.getTranslation() : ch.getTargetPath() === "scale" ? node.getScale() : node.getRotation();
+        first.forEach((v, i) => expect(v, `${node.getName()} ${ch.getTargetPath()} start`).toBeCloseTo(rest[i], 3)); // meshopt quantizes keys (~0.1 mm)
+        last.forEach((v, i) => expect(v, `${node.getName()} ${ch.getTargetPath()} end`).toBeCloseTo(rest[i], 3));
+      }
+    });
+  }
+});

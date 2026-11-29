@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
-import { BORE_HEIGHT, fitGun, GUN_SCALE, gunMaterialColor, gunMuzzle, GUN_MODEL } from "./guns";
+import { BORE_HEIGHT, fitGun, GUN_SCALE, gunMaterialColor, gunMuzzle, GUN_MODEL, rigReload } from "./guns";
 import { weaponMesh, weaponModelSize } from "./meshes";
 
 describe("gun models", () => {
@@ -74,5 +74,42 @@ describe("gun models", () => {
     expect(mb[0]).toBeCloseTo(0, 5);
     expect(mb[1]).toBeCloseTo(0, 5);
     expect(mb[2]).toBeCloseTo(-weaponModelSize("pistol")[2] / 2, 5);
+  });
+});
+
+describe("reload clips (plan reload-clips)", () => {
+  /** A gun with a magazine node and a one-second clip that drops it 10 cm by the middle and brings it back. */
+  function gunWithClip(): { gun: THREE.Group; mag: THREE.Object3D; clip: THREE.AnimationClip } {
+    const mag = new THREE.Object3D();
+    mag.name = "magazine";
+    mag.position.set(0.2, -0.05, 0);
+    const gun = new THREE.Group().add(mag);
+    const track = new THREE.VectorKeyframeTrack("magazine.position", [0, 0.5, 1], [0.2, -0.05, 0, 0.2, -0.15, 0, 0.2, -0.05, 0]);
+    return { gun, mag, clip: new THREE.AnimationClip("reload", 1, [track]) };
+  }
+
+  test("R1: the clip follows the reload's progress, whatever the reload's length", () => {
+    const { gun, mag, clip } = gunWithClip();
+    const pose = rigReload(gun, [clip])!;
+    pose(0.5);
+    expect(mag.position.y).toBeCloseTo(-0.15, 5);
+    pose(0.25);
+    expect(mag.position.y).toBeCloseTo(-0.1, 5);
+  });
+
+  test("R2: no reload (null) and both ends are the rest pose", () => {
+    const { gun, mag, clip } = gunWithClip();
+    const pose = rigReload(gun, [clip])!;
+    pose(0.5);
+    pose(null);
+    expect(mag.position.y).toBeCloseTo(-0.05, 5);
+    pose(1);
+    expect(mag.position.y).toBeCloseTo(-0.05, 5);
+    pose(1.7); // clamped
+    expect(mag.position.y).toBeCloseTo(-0.05, 5);
+  });
+
+  test("R3: a model without a clip has no reload rig (only the whole-gun dip)", () => {
+    expect(rigReload(new THREE.Group(), [])).toBeNull();
   });
 });

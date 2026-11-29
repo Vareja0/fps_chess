@@ -9,6 +9,8 @@
 # Export: blender -b --factory-startup --python client/assets-src/kit-clean/build_guns.py -- --export
 import math
 import os
+
+from mathutils import Matrix, Vector
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -168,6 +170,9 @@ def pistol(c):
     sweep(c, "guard", [(-0.05, 0.07), (-0.044, 0.058, 0.006), (0.006, 0.056, 0.008), (0.012, 0.07, 0.004),
                        (0.012, 0.083)], 0.0055, 0.01, METAL)
     sweep(c, "trigger", [(-0.016, 0.082), (-0.014, 0.072, 0.004), (-0.019, 0.063)], 0.004, 0.006, METAL)
+    # the magazine body, hidden inside the grip until it drops (the base plate rides on it)
+    loft(c, "magazine", [(-0.069, 0.078, 0.04, 0.021, 4), (-0.08, 0.04, 0.04, 0.022, 4), (-0.089, 0.008, 0.04, 0.022, 4)],
+         METAL)
     return 0.112
 
 
@@ -190,6 +195,7 @@ def shotgun(c):
     tube(c, "bead", 0.0022, 1.105, 1.11, 0.0302, BRASS, segments=8)
     tube(c, "tube", 0.0112, 0.56, 0.95, -0.008, METAL)
     tube(c, "tube_cap", 0.0118, 0.95, 0.965, -0.008, BRASS)
+    tube(c, "shell", 0.0095, 0.42, 0.49, -0.045, BRASS, segments=12)  # loaded through the port; hidden at rest
     pump = loft_x(c, "pump", [(0.62, -0.032, 0.012, 0.04, 2.4), (0.625, -0.034, 0.014, 0.045, 2.4),
                               (0.795, -0.034, 0.014, 0.045, 2.4), (0.8, -0.032, 0.012, 0.04, 2.4)], BODY)
     for k in range(7):  # grooves round the pump
@@ -205,6 +211,7 @@ def smg(c):
     tube(c, "receiver", 0.021, 0.17, 0.4, 0.012, METAL)
     tube(c, "end_cap", 0.022, 0.16, 0.17, 0.012, METAL)
     tube(c, "cocking_tube", 0.011, 0.4, 0.5, 0.024, METAL)
+    block(c, "cocking_handle", (0.47, -0.026, 0.018), (0.478, -0.01, 0.03), METAL, bevel=0.0015)
     loft_x(c, "lower", [(0.17, -0.032, -0.004, 0.032, 4), (0.31, -0.032, -0.004, 0.032, 4),
                         (0.32, -0.02, -0.004, 0.03, 3)], BODY)
     loft(c, "grip", [(0.215, -0.03, 0.036, 0.029, 3), (0.208, -0.07, 0.038, 0.03, 3), (0.198, -0.11, 0.036, 0.031, 3)],
@@ -255,6 +262,7 @@ def assault_rifle(c):
     for k in range(3):
         tube(c, f"ring_{k}", 0.013, 0.71 + k * 0.014, 0.716 + k * 0.014, 0.004, METAL)
     block(c, "front_sight", (0.52, -0.004, 0.096), (0.53, 0.004, 0.11), METAL, bevel=0.001)
+    block(c, "charging_handle", (0.4, -0.005, 0.04), (0.412, 0.005, 0.072), METAL, bevel=0.0015)  # under the handle
     return 0.004
 
 
@@ -289,9 +297,129 @@ def heavy(c):
         block(c, f"foot_{sgn}", (0.625, sgn * 0.019 - 0.007, -0.06), (0.645, sgn * 0.019 + 0.007, -0.042), METAL,
               bevel=0.002)
     block(c, "front_sight", (1.06, -0.004, 0.012), (1.07, 0.004, 0.034), METAL, bevel=0.001)
+    block(c, "cocking_handle", (0.5, 0.024, -0.006), (0.52, 0.042, 0.01), METAL, bevel=0.002)  # right side
     tube(c, "band", 0.0135, 1.09, 1.1, 0.0, BRASS)
     tube(c, "flash_hider", 0.013, 1.1, 1.156, 0.0, METAL, r1=0.021)
     return 0.0
+
+
+# ---- the reload clips: one per gun, frames 0..100 = reload progress 0..1, rest pose at both ends ----
+
+FRAMES = 100
+
+
+def part(c, name):
+    """The collection's object called `name` (Blender may have suffixed it)."""
+    return next(o for o in c.objects if o.name == name or o.name.startswith(name + "."))
+
+
+def pivot_at_centre(o):
+    """Move the object's origin to its bounding-box centre, the mesh staying put (so scaling hides it in place)."""
+    pts = [Vector(v) for v in o.bound_box]
+    centre = sum(pts, Vector()) / 8
+    o.data.transform(Matrix.Translation(-centre))
+    o.location = o.location + centre
+
+
+def ride(child, parent):
+    """`child` moves with `parent` (a base plate on its magazine, sights on the slide)."""
+    bpy.context.view_layer.update()
+    child.parent = parent
+    child.matrix_parent_inverse = parent.matrix_world.inverted()
+
+
+def keys(o, frames, rest_scale=1.0):
+    """Keyframes [(progress, (dx, dy, dz), scale)...] relative to the rest pose; the clip starts and ends at rest."""
+    rest = o.location.copy()
+    for t, d, s in [(0.0, (0, 0, 0), rest_scale)] + frames + [(1.0, (0, 0, 0), rest_scale)]:
+        f = round(t * FRAMES)
+        o.location = rest + Vector(d)
+        o.scale = (s, s, s)
+        o.keyframe_insert("location", frame=f)
+        o.keyframe_insert("scale", frame=f)
+    o.location = rest
+    o.scale = (rest_scale,) * 3
+
+
+def along(axis, dist):
+    n = math.hypot(axis[0], axis[1])
+    return (axis[0] / n * dist, 0.0, axis[1] / n * dist)
+
+
+def swap(o, axis, t0, out_at, gone_at, back_at, in_at):
+    """A magazine swap: out along `axis` (x, z), away and hidden, a fresh one appears below and slides home."""
+    keys(o, [(t0, (0, 0, 0), 1.0), (out_at, along(axis, 0.08), 1.0), (gone_at, along(axis, 0.2), 0.0),
+             (back_at - 0.04, along(axis, 0.12), 0.0), (back_at, along(axis, 0.12), 1.0),
+             (in_at - 0.03, along(axis, 0.004), 1.0), (in_at, (0, 0, 0), 1.0)])
+
+
+def rack(o, t0, back_at, home_at, dist, lift=0.0):
+    """A slide, pump or handle pulled back `dist` (and lifted into a notch), then let go."""
+    frames = [(t0, (0, 0, 0), 1.0), (back_at, (-dist, 0, 0), 1.0)]
+    if lift:
+        frames.append((back_at + 0.03, (-dist, 0, lift), 1.0))
+    frames.append((home_at, (0, 0, 0), 1.0))
+    keys(o, frames)
+
+
+def anim_pistol(c):
+    mag, slide = part(c, "magazine"), part(c, "slide")
+    pivot_at_centre(mag)
+    ride(part(c, "base_plate"), mag)
+    for n in ("hood", "barrel", "rear_sight", "front_sight"):
+        ride(part(c, n), slide)
+    swap(mag, (-0.0235, -0.084), 0.1, 0.24, 0.3, 0.4, 0.56)
+    rack(slide, 0.64, 0.71, 0.75, 0.024)
+
+
+def anim_shotgun(c):
+    shell, pump = part(c, "shell"), part(c, "pump")
+    pivot_at_centre(shell)
+    for k in range(7):
+        ride(part(c, f"groove_{k}"), pump)
+    frames = [(0.1, (0, 0, -0.05), 0.0)]
+    for k in range(4):  # four shells: up from below into the port, pushed forward into the tube
+        t = 0.12 + k * 0.15
+        frames += [(t, (0, 0, -0.05), 0.0), (t + 0.02, (0, 0, -0.05), 1.0), (t + 0.07, (0, 0, 0.0), 1.0),
+                   (t + 0.12, (0.05, 0, 0.03), 1.0), (t + 0.13, (0.05, 0, 0.03), 0.0)]
+    keys(shell, frames, rest_scale=0.0)  # hidden at rest
+    rack(pump, 0.78, 0.85, 0.91, 0.08)
+
+
+def anim_smg(c):
+    mag, handle = part(c, "magazine"), part(c, "cocking_handle")
+    pivot_at_centre(mag)
+    ride(part(c, "mag_plate"), mag)
+    keys(handle, [(0.05, (0, 0, 0), 1.0), (0.13, (-0.07, 0, 0), 1.0), (0.16, (-0.07, 0, 0.008), 1.0),
+                  (0.74, (-0.07, 0, 0.008), 1.0), (0.77, (-0.07, 0, 0), 1.0), (0.8, (0, 0, 0), 1.0)])
+    swap(mag, (0.031, -0.135), 0.22, 0.34, 0.4, 0.5, 0.66)
+
+
+def anim_rifle(c):
+    mag, handle = part(c, "magazine"), part(c, "charging_handle")
+    pivot_at_centre(mag)
+    ride(part(c, "mag_plate"), mag)
+    swap(mag, (0.033, -0.115), 0.12, 0.27, 0.33, 0.44, 0.62)
+    rack(handle, 0.7, 0.78, 0.83, 0.09)
+
+
+def anim_heavy(c):
+    mag, handle = part(c, "magazine"), part(c, "cocking_handle")
+    pivot_at_centre(mag)
+    ride(part(c, "mag_cap"), mag)
+    swap(mag, (0.042, 0.145), 0.1, 0.26, 0.32, 0.45, 0.62)  # lifted up off the top, a fresh one seated
+    rack(handle, 0.7, 0.8, 0.86, 0.14)
+
+
+ANIMS = {
+    "Pistola_Limpo": anim_pistol,
+    "Escopeta_Limpo": anim_shotgun,
+    "Submetralhadora_Limpo": anim_smg,
+    "Fuzil_Limpo": anim_rifle,
+    "Metralhadora_Limpo": anim_heavy,
+}
+scene.render.fps = FRAMES
+scene.frame_start, scene.frame_end = 0, FRAMES
 
 
 GUNS = {
@@ -305,8 +433,10 @@ GUNS = {
 for name, build in GUNS.items():
     c = collection(name, scene)
     bore = build(c)
-    mn, mx = bounds(c)
+    mn, mx = bounds(c)  # the rest pose (before the clip's keys)
+    ANIMS[name](c)
+    scene.frame_set(0)
     print(f"{name}: faces {faces(c)}, size {[round(mx[i] - mn[i], 3) for i in range(3)]}, "
           f"bore height {round((bore - mn[2]) / (mx[2] - mn[2]), 3)}")
     if EXPORT:
-        export(c, os.path.join(ASSETS, name + ".glb"))
+        export(c, os.path.join(ASSETS, name + ".glb"), animations=True)
