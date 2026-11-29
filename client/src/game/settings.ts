@@ -4,6 +4,7 @@
 // storage can never produce garbage in the game.
 import { DEFAULT_THEME_ID, themeById, type ThemeId } from "../render/theme";
 import { DEFAULT_KEYS, loadKeys, type KeyBindings } from "./keyBindings";
+import { parseLanguage, type Language } from "../i18n/i18n";
 
 export interface Settings {
   /** Multiplier on the base look rate, 0.2..2.0. */
@@ -17,6 +18,8 @@ export interface Settings {
   theme: ThemeId;
   /** The duel actions' keys (plan key-bindings D6). */
   bindings: KeyBindings;
+  /** The chosen **Language**; null follows the browser (plan translations D2). */
+  language: Language | null;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
@@ -26,6 +29,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   volume: 80,
   theme: DEFAULT_THEME_ID,
   bindings: DEFAULT_KEYS as KeyBindings,
+  language: null,
 });
 
 /** The defaults as a fresh object, bindings included (never shared, plan key-bindings S1). */
@@ -35,7 +39,7 @@ export function defaultSettings(): Settings {
 
 export const SETTINGS_KEY = "fps-chess-settings";
 
-const RANGES: Record<Exclude<keyof Settings, "invertY" | "theme" | "bindings">, readonly [number, number]> = {
+const RANGES: Record<Exclude<keyof Settings, "invertY" | "theme" | "bindings" | "language">, readonly [number, number]> = {
   sensitivity: [0.2, 2],
   fov: [60, 100],
   volume: [0, 100],
@@ -67,6 +71,7 @@ export function loadSettings(raw: string | null): Settings {
     // Unknown or non-string ids are the default theme (D5).
     theme: themeById(typeof obj.theme === "string" ? obj.theme : DEFAULT_THEME_ID).id,
     bindings: loadKeys(obj.bindings),
+    language: parseLanguage(obj.language),
   };
 }
 

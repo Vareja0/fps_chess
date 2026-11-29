@@ -3,6 +3,7 @@
 // Profile and History, plus the splash and rejoining cards. DOM only: it
 // renders the flow's view (plan client-flow D20) and turns clicks into flow
 // events. Text is always set with textContent (names are user-supplied).
+import type { Language } from "../i18n/i18n";
 import type { FlowEvent, FlowView, Half, InviteView, OpenMatch, Screen } from "../game/clientFlow";
 import { inviteLink } from "../game/inviteLink";
 import { PRACTICE_PIECES } from "../game/practice";
@@ -155,6 +156,8 @@ export class Menu {
   private boardFlipped = false;
   /** The **Board theme** shown and kept with the other settings (plan board-themes D8). */
   private theme: ThemeId = DEFAULT_THEME_ID;
+  /** The Settings language choice; null follows the browser (plan translations D9). */
+  private languageChoice: Language | null = null;
   /** The **Key binding**s shown and kept with the other settings (plan key-bindings D4, D6). */
   private bindings: KeyBindings = { ...DEFAULT_KEYS };
   /** The player's keyboard layout, once the browser reports it (plan key-bindings D3). */
@@ -479,6 +482,7 @@ export class Menu {
       // A slider change never resets the stored theme (D8).
       theme: this.theme,
       bindings: { ...this.bindings },
+      language: this.languageChoice,
     };
   }
 
@@ -585,6 +589,7 @@ export class Menu {
     this.invert.checked = current.invertY;
     this.vol.value = String(current.volume);
     this.showTheme(current.theme);
+    this.languageChoice = current.language;
     this.bindings = { ...current.bindings };
     this.drawControls();
     this.updateSettingLabels();

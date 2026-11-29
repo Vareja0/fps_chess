@@ -13,7 +13,7 @@ describe("loadSettings", () => {
     const loaded = loadSettings(
       JSON.stringify({ sensitivity: "high", invertY: "yes", fov: 90, volume: 10 }),
     );
-    expect(loaded).toEqual({ sensitivity: DEFAULT_SETTINGS.sensitivity, invertY: false, fov: 90, volume: 10, theme: "crypt", bindings: DEFAULT_KEYS });
+    expect(loaded).toEqual({ sensitivity: DEFAULT_SETTINGS.sensitivity, invertY: false, fov: 90, volume: 10, theme: "crypt", bindings: DEFAULT_KEYS, language: null });
   });
 
   test("out-of-range numbers are clamped into range", () => {
@@ -24,11 +24,12 @@ describe("loadSettings", () => {
       volume: 0,
       theme: "crypt",
       bindings: DEFAULT_KEYS,
+      language: null,
     });
   });
 
   test("serialize and load round-trip", () => {
-    const settings = { sensitivity: 1.5, invertY: true, fov: 90, volume: 40, theme: "green" as const, bindings: { ...DEFAULT_KEYS, reload: "KeyE" } };
+    const settings = { sensitivity: 1.5, invertY: true, fov: 90, volume: 40, theme: "green" as const, bindings: { ...DEFAULT_KEYS, reload: "KeyE" }, language: "pt-BR" as const };
     expect(loadSettings(serializeSettings(settings))).toEqual(settings);
   });
 
@@ -54,5 +55,13 @@ describe("key bindings in the settings (plan key-bindings S1)", () => {
     const stored = loadSettings(JSON.stringify({ bindings: { forward: "KeyZ", jump: "Escape" } }));
     expect(stored.bindings).toEqual({ ...DEFAULT_KEYS, forward: "KeyZ" });
     expect(loadSettings(serializeSettings(stored)).bindings).toEqual(stored.bindings);
+  });
+
+  test("L7 the language: absent or unknown follows the browser (null); a known one is kept", () => {
+    expect(loadSettings(null).language).toBeNull();
+    expect(loadSettings(JSON.stringify({ language: "fr" })).language).toBeNull();
+    const stored = loadSettings(JSON.stringify({ language: "pt-BR" }));
+    expect(stored.language).toBe("pt-BR");
+    expect(loadSettings(serializeSettings(stored)).language).toBe("pt-BR");
   });
 });

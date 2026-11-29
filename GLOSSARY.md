@@ -125,6 +125,7 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Debug stats**: the readout of tick, round-trip time and connection state; hidden by default, F3 toggles it. _Avoid:_ debug block, net graph.
 - **Connection indicator**: the in-match readout of the smoothed round-trip time, graded good, fair or poor, with a warning when it stays poor. _Avoid:_ net graph (that is the **Debug stats**), lag meter.
 
+- **Language**: the language the client's text is shown in (English or Brazilian Portuguese), from the player's choice in Settings, else the browser's preference. Player and arena names are never translated. _Avoid:_ locale (in prose), translation (for the setting).
 ## Networking
 
 - **Session**: one WebSocket connection on the server, identified by a `session_id`. _Avoid:_ connection (client-side only).
