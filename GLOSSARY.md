@@ -28,6 +28,8 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Duel intro**: the short move from the board into a duel's **Arena** when it starts: the board view closes in on the capture's square while the captured piece tips over, then the arena fades in; it plays inside the **Duel countdown**. _Avoid:_ cutscene, transition.
 - **Duel outro**: the short move from the arena back to the board when a duel ends, during which the **Elimination** plays; the board takes input from its first moment. _Avoid:_ cutscene, transition.
 - **Elimination**: how the losing duelist goes down at the end of a duel: the opponent's piece topples, or your own view falls. Only shown; it changes nothing. _Avoid:_ death, kill animation.
+- **Tier gap**: how many weapon tiers apart a duel's two pieces are (pawn 1; knight and bishop 2; rook and king 3; queen 4), 0 to 3; the better piece is the higher tier's. _Avoid:_ value difference, rank gap.
+- **Balance report**: the read-out of recorded duels used to tune weapons and traits: win rates per piece pairing, per piece and per arena side, accuracy per weapon, fight times and the timeout rate. Only for tuning; players never see it. _Avoid:_ stats, analytics, telemetry.
 - **Time limit**: the 60 s a duel is fought at most, counted from the end of the **Duel countdown**; on expiry more health wins, an exact tie goes to the defender. Paused while a duelist is away.
 - **Result**: how a match's chess game ended: the winning side (or a draw) and the reason. _Avoid:_ outcome (used for a single duel).
 - **Failed capture**: a capture whose attacker lost the duel; the attacking piece is removed and the defender stays.
