@@ -32,6 +32,12 @@ impl PracticeHandle {
         // A stopped task says so through the event channel closing.
         let _ = self.tx.send(cmd).await;
     }
+
+    /// The practice task has stopped (T7).
+    #[cfg(test)]
+    pub async fn closed(&self) {
+        self.tx.closed().await
+    }
 }
 
 /// Start a practice as `piece` in `arena` for the session behind `events`
@@ -135,5 +141,29 @@ fn state(duel: &Duel, now: Instant) -> ServerMessage {
         check: None,
         last_move: None,
         opponent_away_ms: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::time::{timeout, Duration};
+
+    // T7, T8: the task stops when its session is gone; `spawn` takes no
+    // storage, so a practice can never record a match.
+    #[tokio::test]
+    async fn a_practice_stops_when_its_session_is_gone() {
+        let (tx, mut rx) = mpsc::channel(256);
+        let handle = spawn("neo".into(), PieceKind::Rook, shared::arena::crypt(), tx);
+        assert!(matches!(
+            rx.recv().await,
+            Some(SessionEvent::ToClient(
+                ServerMessage::PracticeStarted { .. }
+            ))
+        ));
+        drop(rx);
+        timeout(Duration::from_secs(2), handle.closed())
+            .await
+            .expect("the task stopped");
     }
 }

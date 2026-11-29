@@ -954,6 +954,127 @@ mod tests {
         .expect("a snapshot");
     }
 
+    /// Start a practice with `extra` fields on a new socket; past its opening
+    /// messages. Returns the socket and the `practice_started` arena.
+    async fn practicing(url: &str, extra: Value) -> (Client, String) {
+        let mut ws = connect(url).await;
+        let mut msg = json!({"type": "start_practice", "name": "neo", "piece": "queen"});
+        for (k, v) in extra.as_object().unwrap() {
+            msg[k] = v.clone();
+        }
+        send(&mut ws, msg).await;
+        next_of(&mut ws, "welcome").await;
+        let arena = next_of(&mut ws, "practice_started").await["arena"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        next_of(&mut ws, "practice_stats").await;
+        next_of(&mut ws, "match_state").await;
+        (ws, arena)
+    }
+
+    /// The dummy's position in the next snapshot that has it.
+    async fn dummy_pos(ws: &mut Client) -> [f32; 3] {
+        timeout(Duration::from_secs(2), async {
+            loop {
+                let Message::Binary(bytes) = ws.next().await.unwrap().unwrap() else {
+                    continue;
+                };
+                if let Ok(shared::protocol::ServerMessage::Snapshot { entities, .. }) =
+                    shared::wire::decode_snapshot(&bytes)
+                {
+                    if let Some(e) = entities.iter().find(|e| e.id == 2) {
+                        return e.pos;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("a snapshot with the dummy")
+    }
+
+    // T2
+    #[tokio::test]
+    async fn a_practice_picks_a_pool_arena_and_refuses_an_unknown_one() {
+        let url = serve().await;
+        let (_ws, arena) = practicing(&url, json!({})).await;
+        let names: Vec<String> = shared::arena::pool().into_iter().map(|a| a.name).collect();
+        assert!(names.contains(&arena), "{arena} in {names:?}");
+        let mut ws = connect(&url).await;
+        send(
+            &mut ws,
+            json!({"type": "start_practice", "name": "neo", "piece": "pawn", "arena": "nowhere"}),
+        )
+        .await;
+        assert_eq!(next_of(&mut ws, "error").await["message"], "unknown arena");
+        send(&mut ws, json!({"type": "join", "name": "neo"})).await;
+        next_of(&mut ws, "welcome").await;
+    }
+
+    // T3
+    #[tokio::test]
+    async fn practice_inputs_move_the_player_and_shots_count() {
+        let url = serve().await;
+        let (mut ws, _) = practicing(&url, json!({})).await;
+        let mut frame = shared::protocol::InputFrame::neutral(1, 0.0, 0.0);
+        frame.fire = true;
+        let bytes = shared::wire::encode_input(&frame).unwrap();
+        ws.send(Message::Binary(bytes.into())).await.unwrap();
+        until_acked(&mut ws, 1).await;
+        let stats = next_of(&mut ws, "practice_stats").await;
+        assert!(stats["shots"].as_u64().unwrap() >= 1, "{stats}");
+    }
+
+    // T4
+    #[tokio::test]
+    async fn the_strafe_mode_moves_the_dummy() {
+        let url = serve().await;
+        let (mut ws, _) = practicing(&url, json!({})).await;
+        let before = dummy_pos(&mut ws).await;
+        send(
+            &mut ws,
+            json!({"type": "set_practice_mode", "mode": "strafe"}),
+        )
+        .await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let after = dummy_pos(&mut ws).await;
+        assert_ne!(before, after);
+    }
+
+    // T5, T6
+    #[tokio::test]
+    async fn leaving_a_practice_ends_it_and_the_socket_can_queue() {
+        let url = serve().await;
+        let (mut ws, _) = practicing(&url, json!({})).await;
+        for msg in [
+            json!({"type": "join", "name": "neo"}),
+            json!({"type": "start_practice", "name": "neo", "piece": "pawn"}),
+        ] {
+            send(&mut ws, msg).await;
+            assert_eq!(next_of(&mut ws, "error").await["message"], "already joined");
+        }
+        send(&mut ws, json!({"type": "leave_practice"})).await;
+        next_of(&mut ws, "practice_ended").await;
+        send(&mut ws, json!({"type": "join", "name": "neo"})).await;
+        next_of(&mut ws, "welcome").await;
+    }
+
+    // T7b
+    #[tokio::test]
+    async fn a_bad_token_starts_no_practice() {
+        let (store, _token) = store_with_neo().await;
+        let url = serve_with(Some(store)).await;
+        let mut ws = connect(&url).await;
+        send(
+            &mut ws,
+            json!({"type": "start_practice", "name": "", "token": "nope", "piece": "pawn"}),
+        )
+        .await;
+        next_of(&mut ws, "auth_failed").await;
+        send(&mut ws, json!({"type": "join", "name": "neo"})).await;
+        next_of(&mut ws, "welcome").await;
+    }
+
     // ---- rematch (plan rematch G1-G6) ---------------------------------------
 
     /// (white, black) with tokens after white resigned: both on the game
