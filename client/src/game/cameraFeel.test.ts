@@ -9,7 +9,7 @@ const state = (vel: [number, number, number], onGround = true): MotionState => (
 describe("CameraFeel", () => {
   test("standing still: no offset, roll or FOV change", () => {
     const f = new CameraFeel();
-    for (let i = 0; i < 30; i++) expect(f.update(state([0, 0, 0]), 0, at60)).toEqual({ offsetY: 0, roll: 0, fovDelta: 0 });
+    for (let i = 0; i < 30; i++) expect(f.update(state([0, 0, 0]), 0, at60)).toEqual({ offsetY: 0, roll: 0, fovDelta: 0, swing: 0 });
   });
 
   test("walking at full speed bobs within 4 cm, both ways", () => {
@@ -73,6 +73,41 @@ describe("CameraFeel", () => {
     const f = new CameraFeel();
     for (let i = 0; i < 20; i++) f.update(state([8, 0, 0]), 0, at60);
     f.reset();
-    expect(f.update(state([0, 0, 0]), 0, at60)).toEqual({ offsetY: 0, roll: 0, fovDelta: 0 });
+    expect(f.update(state([0, 0, 0]), 0, at60)).toEqual({ offsetY: 0, roll: 0, fovDelta: 0, swing: 0 });
+  });
+
+  // ---- own-trait feedback (plan duel-board-animations D8) ----
+  const withAbility = (cooldown: number, airJumpUsed = false, onGround = true): MotionState => ({
+    pos: [0, 0, 0],
+    vel: [0, 0, 0],
+    onGround,
+    ability: { ...readyAbility(), cooldown, airJumpUsed },
+  });
+
+  test("T1: the own trait firing kicks the FOV by 8 degrees and swings the gun, both easing back by 250 ms", () => {
+    const run = (fps: number) => {
+      const f = new CameraFeel();
+      f.update(withAbility(0), 0, 1000 / fps);
+      const first = f.update(withAbility(60), 0, 1000 / fps); // the cooldown starts: the trait fired
+      let last = first;
+      for (let t = 1000 / fps; t <= 250; t += 1000 / fps) last = f.update(withAbility(59), 0, 1000 / fps);
+      return { first, last };
+    };
+    for (const fps of [30, 60, 144]) {
+      const { first, last } = run(fps);
+      expect(first.fovDelta).toBeCloseTo(8, 6);
+      expect(first.swing).toBeCloseTo(1, 6);
+      expect(last.fovDelta).toBeLessThan(0.15);
+      expect(last.swing).toBeLessThan(0.02);
+    }
+  });
+
+  test("T2: a double jump dips the view instead of kicking the FOV", () => {
+    const f = new CameraFeel();
+    f.update(withAbility(0, false, false), 0, at60);
+    const jump = f.update(withAbility(0, true, false), 0, at60);
+    expect(jump.fovDelta).toBe(0);
+    expect(jump.offsetY).toBeCloseTo(-0.05, 6);
+    expect(jump.swing).toBeCloseTo(1, 6);
   });
 });

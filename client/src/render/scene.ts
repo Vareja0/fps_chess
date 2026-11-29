@@ -30,6 +30,7 @@ import {
   flashMeshes,
   kickOffset,
   reloadPose,
+  drawOffset,
   weaponMesh,
   squareAt,
   squareCenter,
@@ -135,6 +136,9 @@ export class GameScene {
   private orbit: OrbitControls;
   /** Orbit camera position saved when a duel starts. */
   private savedOrbit: THREE.Vector3 | null = null;
+  /** The own trait's gun swing, 0..1 (plan duel-board-animations D8), and when the gun draw began (D9). */
+  private swing = 0;
+  private drawStart: number | null = null;
   /** The **Duel outro** running (plan duel-board-animations D6): who won, when it began, and where things stood. */
   private outro: {
     won: boolean;
@@ -217,8 +221,9 @@ export class GameScene {
     pos: [number, number, number],
     yaw: number,
     pitch: number,
-    feel: { offsetY: number; roll: number; fovDelta: number } = { offsetY: 0, roll: 0, fovDelta: 0 },
+    feel: { offsetY: number; roll: number; fovDelta: number; swing?: number } = { offsetY: 0, roll: 0, fovDelta: 0 },
   ): void {
+    this.swing = feel.swing ?? 0;
     this.camera.position.set(pos[0], pos[1] + EYE_HEIGHT + feel.offsetY, pos[2]);
     this.camera.rotation.set(pitch, yaw, feel.roll);
     this.setFov(this.baseFov + feel.fovDelta);
@@ -639,6 +644,11 @@ export class GameScene {
     ];
   }
 
+  /** A duel (or practice) starts: the gun rises into view (plan duel-board-animations D9). */
+  drawWeapon(now = performance.now()): void {
+    this.drawStart = now;
+  }
+
   /** The own weapon fired: kick it back. */
   kick(now = performance.now()): void {
     this.lastKick = now;
@@ -659,8 +669,13 @@ export class GameScene {
     // The reload animation adds on top of the kick; written every frame so no
     // stale pose outlives a reload (plan reload-animation D3, D4).
     const pose = reloadPose(reloadProgress);
-    this.weapon.position.y = WEAPON_POS.y + pose.y;
-    this.weapon.rotation.set(pose.pitch, 0, pose.roll);
+    // The draw and the own trait's swing add on top (plan duel-board-animations D8, D9).
+    const draw = this.drawStart === null ? 0 : drawOffset(now - this.drawStart);
+    if (draw === 0) this.drawStart = null;
+    const sw = this.swing;
+    this.weapon.position.y = WEAPON_POS.y + pose.y + draw - 0.06 * sw;
+    this.weapon.position.z += 0.08 * sw;
+    this.weapon.rotation.set(pose.pitch - 0.3 * sw, 0, pose.roll);
     // The gun's own parts (magazine, slide, pump, handle) follow its reload clip (plan reload-clips).
     this.gunReload?.(reloadProgress);
     this.effects.update(now, this.camera);

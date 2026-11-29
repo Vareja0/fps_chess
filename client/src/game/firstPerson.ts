@@ -83,7 +83,7 @@ export class FirstPerson {
   /** The own body's motion, only for its landing dust (plan walk-dust D6). */
   private readonly ownFeet = new BodyFeel();
   /** The feel the last `frame` returned: `shots` runs before this frame's `frame`, so it is the previous frame's (muzzle D4). */
-  private feel: Feel = { offsetY: 0, roll: 0, fovDelta: 0 };
+  private feel: Feel = { offsetY: 0, roll: 0, fovDelta: 0, swing: 0 };
 
   constructor(setup: FirstPersonSetup) {
     this.weapon = setup.weapon;

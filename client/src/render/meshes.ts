@@ -428,6 +428,15 @@ export function reloadPose(progress: number | null): ReloadPose {
   return { y: -RELOAD_DIP_M * w, roll: RELOAD_ROLL * w, pitch: RELOAD_PITCH * w };
 }
 
+/** The gun draw at a duel's start (plan duel-board-animations D9): this long, ms, from this far below, m. */
+export const DRAW_MS = 500;
+const DRAW_FROM_M = 0.25;
+
+/** The weapon's height offset `ms` into its draw (0 once drawn). */
+export function drawOffset(ms: number): number {
+  return -DRAW_FROM_M * (1 - smoothstep(ms / DRAW_MS)) + 0;
+}
+
 /** How far the weapon is pushed back `ms` after a shot. */
 export function kickOffset(ms: number): number {
   return ms >= 0 && ms < KICK_MS ? KICK_M * (1 - ms / KICK_MS) : 0;

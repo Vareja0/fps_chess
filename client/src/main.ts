@@ -562,6 +562,7 @@ function apply(effect: Effect): void {
       hud.setOverlayText(effect.prompt);
       scene.setDuelOpponent(effect.opponent);
       scene.setWeapon(effect.weapon);
+      scene.drawWeapon(); // the gun rises into view during the countdown (plan duel-board-animations D9)
       scene.setArena(effect.arena);
       // A fresh duel state: nothing carries over from the last duel (plan first-person D3).
       duel = new FirstPerson({ arena: effect.arena, weapon: effect.weapon, myPiece: effect.myPiece, spawnPos: effect.spawnPos });

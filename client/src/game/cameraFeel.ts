@@ -10,6 +10,10 @@ const MAX_DIP = 0.08; // m
 const DIP_RECOVERY_MS = 150;
 const MAX_ROLL = (2 * Math.PI) / 180; // rad at full sideways speed
 const MAX_FOV_KICK = 3; // degrees at full speed
+/** The own trait firing (plan duel-board-animations D8): FOV kick, degrees, or a double jump's dip, m; and how long they ease back, ms. */
+const TRAIT_FOV_KICK = 8;
+const TRAIT_DIP = 0.05;
+const TRAIT_MS = 250;
 /** Easing: each 60 Hz frame closes 20% of the gap, at any frame rate. */
 export const ease = (dtMs: number) => 1 - Math.pow(0.8, dtMs / (1000 / 60));
 
@@ -20,6 +24,8 @@ export interface Feel {
   roll: number;
   /** Field of view added to the base, degrees. */
   fovDelta: number;
+  /** How far the gun is swung down and back by the own trait, 0..1. */
+  swing: number;
 }
 
 export class CameraFeel {
@@ -31,10 +37,17 @@ export class CameraFeel {
   private wasAirborne = false;
   /** Fall speed of the last airborne state seen. */
   private fallSpeed = 0;
+  /** The own trait's last fire: time left of its feedback, ms, and whether it was a double jump. */
+  private traitLeftMs = 0;
+  private traitJump = false;
+  private lastCooldown = 0;
+  private lastAirJump = false;
 
   reset(): void {
     this.phase = this.roll = this.fov = this.dip = this.dipLeftMs = this.fallSpeed = 0;
     this.wasAirborne = false;
+    this.traitLeftMs = this.lastCooldown = 0;
+    this.traitJump = this.lastAirJump = false;
   }
 
   update(state: MotionState, yaw: number, dtMs: number): Feel {
@@ -69,7 +82,23 @@ export class CameraFeel {
     this.roll += (-MAX_ROLL * sideways - this.roll) * k;
     this.fov += (MAX_FOV_KICK * speed - this.fov) * k;
 
+    // The own trait fired: its cooldown started, or the air jump was spent (D8).
+    const { cooldown, airJumpUsed } = state.ability;
+    const fired = cooldown > this.lastCooldown;
+    const jumped = airJumpUsed && !this.lastAirJump;
+    this.lastCooldown = cooldown;
+    this.lastAirJump = airJumpUsed;
+    if (fired || jumped) {
+      this.traitLeftMs = TRAIT_MS;
+      this.traitJump = jumped && !fired;
+    } else {
+      this.traitLeftMs = Math.max(0, this.traitLeftMs - dtMs);
+    }
+    const w = (this.traitLeftMs / TRAIT_MS) ** 2;
+    const kick = this.traitJump ? 0 : TRAIT_FOV_KICK * w;
+    const traitDip = this.traitJump ? TRAIT_DIP * w : 0;
+
     // `+ 0` turns -0 into 0.
-    return { offsetY: bob - dip + 0, roll: this.roll + 0, fovDelta: this.fov + 0 };
+    return { offsetY: bob - dip - traitDip + 0, roll: this.roll + 0, fovDelta: this.fov + kick + 0, swing: w + 0 };
   }
 }

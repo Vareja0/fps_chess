@@ -16,6 +16,8 @@ import {
   recolorBoard,
   recolorPiece,
   reloadPose,
+  drawOffset,
+  DRAW_MS,
   weaponMesh,
   weaponModelSize,
   highlightMaterial,
@@ -355,6 +357,17 @@ describe("reload animation (plan reload-animation D2, D3)", () => {
   test("goes down steadily and comes up steadily", () => {
     for (let i = 0; i < 20; i++) expect(reloadPose((i + 1) / 100).y).toBeLessThanOrEqual(reloadPose(i / 100).y);
     for (let i = 80; i < 100; i++) expect(reloadPose((i + 1) / 100).y).toBeGreaterThanOrEqual(reloadPose(i / 100).y);
+  });
+});
+
+describe("gun draw (plan duel-board-animations D9)", () => {
+  test("G1: the gun rises from 0.25 m below over 0.5 s, eased, then stays", () => {
+    expect(DRAW_MS).toBe(500);
+    expect(drawOffset(0)).toBeCloseTo(-0.25, 9);
+    expect(drawOffset(250)).toBeCloseTo(-0.125, 9);
+    expect(drawOffset(500)).toBe(0);
+    expect(drawOffset(5000)).toBe(0);
+    for (let ms = 0; ms < 500; ms += 25) expect(drawOffset(ms + 25)).toBeGreaterThanOrEqual(drawOffset(ms));
   });
 });
 
