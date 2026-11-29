@@ -51,6 +51,11 @@
       @keyframes lowtime { 50% { opacity: .5; } }
       #crosshair.hidden { display: none; }
       #crosshair.hit { background: var(--accent); transform: scale(2.5); }
+      #practice-hud { position: fixed; top: 70px; right: 14px; display: grid; gap: 8px; justify-items: end; }
+      #practice-hud.hidden { display: none; }
+      #practice-stats { display: grid; grid-template-columns: auto auto; gap: 2px 12px; margin: 0; padding: 8px 12px; background: var(--m-card); border: 1px solid var(--m-line); font: 600 13px system-ui, sans-serif; }
+      #practice-stats dt { color: var(--muted); }
+      #practice-stats dd { margin: 0; text-align: right; }
       #buttons { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
       #buttons.hidden, #buttons [hidden] { display: none; }
       #toast { position: fixed; top: 92px; left: 50%; transform: translateX(-50%); padding: 4px 14px; background: rgba(120, 14, 32, .9); border-left: 3px solid var(--accent); clip-path: var(--cut-sm); pointer-events: none; }
@@ -125,6 +130,10 @@
       #profile-graph polyline { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
       #profile-graph text { fill: var(--muted); font: 700 10px system-ui, sans-serif; }
       /* History screen and Home's recent list (plan history-screen D3): one row per match, badge coloured by result. */
+      .practice-card { display: grid; gap: 10px; }
+      .practice-pieces { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+      .practice-pieces button { text-align: left; padding: 10px 12px; opacity: .7; }
+      .practice-pieces button[aria-pressed="true"] { opacity: 1; outline: 2px solid var(--accent-2); }
       .tc-picker { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
       .tc-picker .tc-group { display: flex; flex-direction: column; gap: 4px; align-items: center; }
       .tc-picker .tc-cat { color: var(--muted); font: 600 11px system-ui, sans-serif; text-transform: uppercase; letter-spacing: .06em; }
@@ -397,6 +406,18 @@
       <button id="accept-draw">Accept draw</button>
       <button id="decline-draw">Decline</button>
     </div>
+    <!-- The practice range (plan practice-range D5, D10). -->
+    <div id="practice-hud" class="hidden">
+      <dl id="practice-stats">
+        <dt>Shots</dt><dd id="ps-shots">0</dd>
+        <dt>Hits</dt><dd id="ps-hits">0</dd>
+        <dt>Accuracy</dt><dd id="ps-accuracy">—</dd>
+        <dt>Last kill</dt><dd id="ps-last">—</dd>
+        <dt>Best</dt><dd id="ps-best">—</dd>
+        <dt>Dummy</dt><dd id="ps-mode">Still (M)</dd>
+      </dl>
+      <button id="leave-practice" type="button">Leave practice</button>
+    </div>
     <div id="toast"></div>
     <div id="gameover" class="modal hidden"><div class="box"><div id="gameover-text"></div><div id="gameover-record"></div><div class="row"><button id="rematch" class="m-btn" hidden>Rematch</button><button id="rematch-accept" class="m-btn" hidden>Accept rematch</button><button id="rematch-decline" class="m-btn m-btn-ghost" hidden>Decline</button><button id="play-again" class="m-btn">Play again</button><button id="gameover-menu" class="m-btn m-btn-ghost">Main menu</button></div></div></div>
     <div id="promotion" class="modal hidden"><div class="box">Promote to<div class="row" id="promotion-options"></div></div></div>
@@ -426,6 +447,7 @@
           <button id="m-wordmark" type="button" aria-label="FPS Chess, play"><span class="pawn" aria-hidden="true">♟</span>fps<span class="chess">chess</span><span class="tag">3D</span></button>
           <nav id="m-nav" aria-label="Main navigation">
             <button type="button" data-item="play">Play</button>
+            <button type="button" data-item="practice">Practice</button>
             <button type="button" data-item="profile">Profile</button>
             <button type="button" data-item="history">History</button>
             <button type="button" data-item="leaderboard">Leaderboard</button>
@@ -533,6 +555,22 @@
               <ul id="home-recent" class="match-list"></ul>
             </div>
           </div>
+        </div>
+        <div id="practice" class="m-section hidden">
+          <div class="m-title">
+            <p class="m-eyebrow">PRACTICE RANGE</p>
+            <h1>Try a piece before it counts.</h1>
+            <p class="m-sub">Its weapon and its trait, against a target dummy. Nothing is rated or recorded.</p>
+          </div>
+          <section class="m-card m-page-card practice-card">
+            <span class="m-label">Piece</span>
+            <div id="practice-pieces" class="practice-pieces" role="group" aria-label="Piece"></div>
+            <span class="m-label">Arena</span>
+            <div id="practice-arenas" class="tc-picker" role="group" aria-label="Arena"></div>
+            <p class="m-sub">In practice: M switches the dummy between standing still and strafing.</p>
+            <button id="practice-start" type="button" class="m-cta">Start practice</button>
+            <div id="practice-note" class="m-note"></div>
+          </section>
         </div>
         <div id="howto" class="m-section hidden">
           <div class="m-title">

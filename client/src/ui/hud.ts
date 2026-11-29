@@ -60,6 +60,9 @@ export class Hud {
   private rematch = byId("rematch") as HTMLButtonElement;
   private rematchAccept = byId("rematch-accept");
   private rematchDecline = byId("rematch-decline");
+  /** The practice range's panel and Leave button (plan practice-range D5, D10). */
+  private practiceHud = byId("practice-hud");
+  private practiceShown = "";
   private net = byId("net");
   private netText = this.net.querySelector<HTMLElement>(".ms")!;
   /** What the connection indicator last showed, so a frame without a change writes nothing (plan connection-indicator D10). */
@@ -86,6 +89,26 @@ export class Hud {
     this.offerDraw.addEventListener("click", h.offerDraw);
     this.acceptDraw.addEventListener("click", h.acceptDraw);
     this.declineDraw.addEventListener("click", h.declineDraw);
+  }
+
+  /** Wire Leave practice once (one click, no confirm: plan practice-range D5). */
+  onLeavePractice(leave: () => void): void {
+    byId("leave-practice").addEventListener("click", leave);
+  }
+
+  /** The practice stats panel, or `null` outside a practice (D10). Texts only (`textContent`). */
+  setPractice(view: { shots: string; hits: string; accuracy: string; last: string; best: string; mode: string } | null): void {
+    const key = view === null ? "" : JSON.stringify(view);
+    if (key === this.practiceShown) return;
+    this.practiceShown = key;
+    this.practiceHud.classList.toggle("hidden", view === null);
+    if (!view) return;
+    byId("ps-shots").textContent = view.shots;
+    byId("ps-hits").textContent = view.hits;
+    byId("ps-accuracy").textContent = view.accuracy;
+    byId("ps-last").textContent = view.last;
+    byId("ps-best").textContent = view.best;
+    byId("ps-mode").textContent = view.mode;
   }
 
   private resetResign(): void {

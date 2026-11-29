@@ -4,7 +4,7 @@ import { coversGame, header, loginFocus, page } from "./hub";
 
 describe("coversGame (plan player-hub P8)", () => {
   test("menu pages, matchmaking and the splash are full pages: the board is not shown", () => {
-    for (const screen of ["menu", "profile", "history", "howto", "settings", "matchmaking", "splash"]) {
+    for (const screen of ["menu", "profile", "history", "howto", "settings", "practice", "matchmaking", "splash"]) {
       expect(coversGame(screen)).toBe(true);
     }
   });
@@ -16,8 +16,8 @@ describe("coversGame (plan player-hub P8)", () => {
 });
 
 const NEO: AccountSummary = { username: "neo", matches_played: 3, matches_won: 2, rating: 1210, provisional: false };
-const GUEST_ITEMS = ["play", "leaderboard", "howto", "settings"];
-const ACCOUNT_ITEMS = ["play", "profile", "history", "leaderboard", "howto", "settings"];
+const GUEST_ITEMS = ["play", "practice", "leaderboard", "howto", "settings"];
+const ACCOUNT_ITEMS = ["play", "practice", "profile", "history", "leaderboard", "howto", "settings"];
 const HIDDEN = { visible: false, items: [], current: null, locked: false };
 
 describe("header (plan menu-redesign D2)", () => {
@@ -78,5 +78,14 @@ describe("loginFocus (plan menu-redesign D17)", () => {
 
   test("L3: nothing pending: no focus", () => {
     expect(loginFocus(false, "menu", null)).toBe(false);
+  });
+});
+
+describe("the Practice page (plan practice-range F8)", () => {
+  test("a Header item for guests and accounts, current on its page, locked while a practice starts", () => {
+    expect(page("practice")).toBe("practice");
+    expect(header("practice", null)).toEqual({ visible: true, items: GUEST_ITEMS, current: "practice", locked: false });
+    expect(header("practice", NEO)).toEqual({ visible: true, items: ACCOUNT_ITEMS, current: "practice", locked: false });
+    expect(header("practice", NEO, true).locked).toBe(true);
   });
 });

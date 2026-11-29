@@ -5,6 +5,8 @@
 // events. Text is always set with textContent (names are user-supplied).
 import type { FlowEvent, FlowView, Half, InviteView, OpenMatch, Screen } from "../game/clientFlow";
 import { inviteLink } from "../game/inviteLink";
+import { PRACTICE_PIECES } from "../game/practice";
+import { ARENA_POOL } from "../assets/arenas";
 import { validateName } from "../game/name";
 import { DEFAULT_SETTINGS, defaultSettings, type Settings } from "../game/settings";
 import { ACTIONS, DEFAULT_KEYS, actionName, armKey, keyLabel, type Action, type KeyBindings } from "../game/keyBindings";
@@ -12,7 +14,7 @@ import { chipText, TIME_CONTROLS, timeControlLabel, type Category } from "../gam
 import type { HistoryEntry, MatchDetail } from "../net/history";
 import type { Leaderboard } from "../net/leaderboard";
 import type { Profile } from "../net/profile";
-import type { AccountSummary } from "../net/protocol";
+import type { AccountSummary, PieceKind } from "../net/protocol";
 import { boardSvg } from "./boardSvg";
 import { cssHex, DEFAULT_THEME_ID, THEMES, themeById, type ThemeId } from "../render/theme";
 import { graphLine, ratingPoints } from "./graph";
@@ -31,6 +33,7 @@ import {
   ratingText,
   winRateText,
   type HistoryRow,
+  practicePieceText,
 } from "./text";
 
 const byId = (id: string) => document.getElementById(id)!;
@@ -46,16 +49,23 @@ export interface MenuHandlers {
   onSettings(settings: Settings): void;
 }
 
-type PageId = "menu" | "profile" | "history" | "leaderboard" | "howto" | "settings";
+type PageId = "menu" | "profile" | "history" | "leaderboard" | "howto" | "settings" | "practice";
 
 /** The flow's page for a Header item (`play` is the flow's `menu`). */
-const PAGE_OF: Record<HeaderItem, PageId> = { play: "menu", profile: "profile", history: "history", leaderboard: "leaderboard", howto: "howto", settings: "settings" };
+const PAGE_OF: Record<HeaderItem, PageId> = { play: "menu", practice: "practice", profile: "profile", history: "history", leaderboard: "leaderboard", howto: "howto", settings: "settings" };
 
 export class Menu {
   /** The menu shell (plan menu-redesign D1b): Header, one page section, footer. */
   private root = byId("m-root");
   /** The page sections inside the shell. */
-  private sections = ["menu", "profile", "howto", "history", "leaderboard", "settings"].map(byId);
+  private sections = ["menu", "practice", "profile", "howto", "history", "leaderboard", "settings"].map(byId);
+  /** The **Practice range** page (plan practice-range D5, D13). */
+  private practicePieces = byId("practice-pieces");
+  private practiceArenas = byId("practice-arenas");
+  private practiceStart = byId("practice-start") as HTMLButtonElement;
+  private practiceNote = byId("practice-note");
+  /** The picks shown; the flow's last choice until the player changes them. */
+  private practicePick: { piece: PieceKind; arena: string | null } | null = null;
   /** Screens drawn as overlays outside the shell: the splash and rejoining cards (plan menu-redesign D6). */
   private overlays = ["splash", "rejoining"].map(byId);
   private readyIdle = byId("ready-idle");
@@ -261,6 +271,7 @@ export class Menu {
     }
     byId("mm-cancel").addEventListener("click", () => h.dispatch({ type: "cancel" }));
     this.buildPicker();
+    this.buildPractice();
     this.showTheme(h.onSettingsOpen().theme);
     byId("m-board-turn").addEventListener("click", () => {
       this.boardFlipped = !this.boardFlipped;
@@ -290,14 +301,15 @@ export class Menu {
     if (!last || last.history !== view.history || last.historyOpen !== view.historyOpen) this.renderHistory(view.history, view.historyOpen);
     if (!last || last.invite !== view.invite) this.renderInvite(view.invite);
     this.mmControl.textContent = view.invite?.mode === "join" ? "" : view.searching;
+    this.renderPractice(view);
     // A new search starts at 0:00, not at the last search's time.
     if (view.queuedAt !== null && last?.queuedAt !== view.queuedAt) this.mmTime.textContent = elapsedText(0);
     this.splashText.textContent = view.splash;
     if (view.screen === "settings" && last?.screen !== "settings") this.fillSettings(this.h.onSettingsOpen());
     if (view.screen !== "settings") this.disarm();
     if (!last || last.screen !== view.screen) this.showOnly(view.screen, last?.screen ?? null);
-    const was = last ? header(last.screen, last.account) : null;
-    const now = header(view.screen, view.account);
+    const was = last ? header(last.screen, last.account, last.stage === "practiceStarting") : null;
+    const now = header(view.screen, view.account, view.stage === "practiceStarting");
     if (!was || was.current !== now.current || was.locked !== now.locked || was.items.join() !== now.items.join()) this.applyHeader(now);
     if (!last || last.account !== view.account) this.applyWho(view.account);
     if (loginFocus(this.loginPending, view.screen, view.account)) this.focusLogin();
@@ -383,6 +395,48 @@ export class Menu {
   }
 
   /** One chip per preset, grouped under its category (plan time-controls D10). */
+  /** The piece cards and arena chips (plan practice-range D13). */
+  private buildPractice(): void {
+    for (const kind of PRACTICE_PIECES) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.dataset.piece = kind;
+      card.textContent = practicePieceText(kind);
+      card.addEventListener("click", () => this.pickPractice({ piece: kind }));
+      this.practicePieces.append(card);
+    }
+    for (const name of [null, ...ARENA_POOL]) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.dataset.arena = name ?? "";
+      chip.textContent = name === null ? "Random" : name[0].toUpperCase() + name.slice(1);
+      chip.addEventListener("click", () => this.pickPractice({ arena: name }));
+      this.practiceArenas.append(chip);
+    }
+    this.practiceStart.addEventListener("click", () => {
+      const view = this.last;
+      if (!view) return;
+      const { piece, arena } = this.practicePick ?? view.practice;
+      // A guest plays under the name they last chose (its prefill); an account by its token.
+      this.h.dispatch({ type: "startPractice", name: view.account ? "" : view.prefill, piece, arena });
+    });
+  }
+
+  private pickPractice(change: Partial<{ piece: PieceKind; arena: string | null }>): void {
+    const base = this.practicePick ?? this.last?.practice ?? { piece: "pawn", arena: null };
+    this.practicePick = { piece: base.piece, arena: base.arena, ...change };
+    if (this.last) this.renderPractice(this.last);
+  }
+
+  private renderPractice(view: FlowView): void {
+    const pick = this.practicePick ?? view.practice;
+    for (const b of this.practicePieces.querySelectorAll<HTMLButtonElement>("button")) b.setAttribute("aria-pressed", String(b.dataset.piece === pick.piece));
+    for (const b of this.practiceArenas.querySelectorAll<HTMLButtonElement>("button")) b.setAttribute("aria-pressed", String((b.dataset.arena || null) === pick.arena));
+    this.practiceStart.disabled = view.stage === "practiceStarting";
+    this.practiceStart.textContent = view.stage === "practiceStarting" ? "Starting…" : "Start practice";
+    this.practiceNote.textContent = view.screen === "practice" ? view.note : "";
+  }
+
   private buildPicker(): void {
     const groups = new Map<Category, HTMLElement>();
     for (const tc of TIME_CONTROLS) {

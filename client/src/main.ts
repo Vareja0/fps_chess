@@ -26,7 +26,7 @@ import { pieceColor } from "./render/meshes";
 import { applyUiVars, themeById } from "./render/theme";
 import { Hud } from "./ui/hud";
 import { Menu } from "./ui/menu";
-import { howToPlayControls, overlayText, traitHud, type DrawButtons, type KeyLabels } from "./ui/text";
+import { howToPlayControls, overlayText, practiceStatsText, traitHud, type DrawButtons, type KeyLabels } from "./ui/text";
 import { loadSettings, serializeSettings, SETTINGS_KEY, type Settings } from "./game/settings";
 import { keyStorage } from "./game/keyStorage";
 import { AudioEngine } from "./audio/engine";
@@ -149,6 +149,11 @@ addEventListener("keydown", (e) => {
   if (promo) closePromotion(); // cancel the panel, keep the selection
   else sel = escape(sel);
   refreshHighlights();
+});
+// The practice dummy's mode: M, only in a practice with the pointer locked (plan practice-range D2, D5).
+addEventListener("keydown", (e) => {
+  if (e.code !== "KeyM" || e.repeat || !controls.locked || flow.view().stage !== "practice") return;
+  dispatch({ type: "togglePracticeMode" });
 });
 // Debug stats are hidden by default; F3 toggles them (plan hud, D10).
 addEventListener("keydown", (e) => {
@@ -375,6 +380,11 @@ async function answer(request: FetchRequest): Promise<void> {
 function render(): void {
   const view = flow.view();
   menu.render(view);
+  hud.setPractice(
+    view.stage === "practice"
+      ? { ...practiceStatsText(view.practice.stats), mode: view.practice.mode === "strafe" ? "Strafing (M)" : "Still (M)" }
+      : null,
+  );
   if (view.gameOver !== shownGameOver) {
     shownGameOver = view.gameOver;
     if (view.gameOver) {
@@ -400,6 +410,7 @@ const menu = new Menu({
 menuBuilt = true;
 showKeyLabels();
 
+hud.onLeavePractice(() => dispatch({ type: "leavePractice" }));
 hud.onButtons({
   resign: () => conn.send({ type: "resign" }),
   offerDraw: () => conn.send({ type: "offer_draw" }),
