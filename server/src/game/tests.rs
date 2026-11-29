@@ -762,6 +762,8 @@ async fn a_capture_starts_a_duel_instead_of_capturing() {
             grace_ms: None,
             weapon: WeaponView::of(WeaponKind::Pistol),
             enemy_weapon: WeaponView::of(WeaponKind::Pistol),
+            // e4xd5: the black pawn on d5 is being captured (plan duel-board-animations D7).
+            capture_square: Some(Square { file: 3, rank: 4 }),
         }
     );
     assert_eq!(
@@ -779,6 +781,8 @@ async fn a_capture_starts_a_duel_instead_of_capturing() {
             grace_ms: None,
             weapon: WeaponView::of(WeaponKind::Pistol),
             enemy_weapon: WeaponView::of(WeaponKind::Pistol),
+            // e4xd5: the black pawn on d5 is being captured (plan duel-board-animations D7).
+            capture_square: Some(Square { file: 3, rank: 4 }),
         }
     );
     assert_ne!(duel_entity(&white), duel_entity(&black));
@@ -3608,4 +3612,21 @@ async fn into_rematch_swaps_seats_and_keeps_identities_and_recording() {
     assert!(done.duels.is_empty());
     assert_eq!(done.time_control, blitz());
     assert_eq!(done.sides[1].account, Some(uuid::Uuid::from_u128(1)));
+}
+
+#[test]
+fn the_captured_square_is_the_target_or_beside_it_en_passant() {
+    // Plan duel-board-animations D7: the duel intro tips over the piece being taken.
+    let sq = |file, rank| Square { file, rank };
+    let mut b = Board::empty();
+    b.set(sq(4, 4), Some(pawn(Color::White)));
+    b.set(sq(3, 4), Some(pawn(Color::Black)));
+    let en_passant = ChessMove {
+        from: sq(4, 4),
+        to: sq(3, 5),
+        promotion: None,
+    };
+    assert_eq!(super::captured_square(&b, en_passant), sq(3, 4));
+    b.set(sq(3, 5), Some(pawn(Color::Black)));
+    assert_eq!(super::captured_square(&b, en_passant), sq(3, 5));
 }

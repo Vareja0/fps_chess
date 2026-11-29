@@ -134,7 +134,7 @@ fn stats_message(s: PracticeStats) -> ServerMessage {
 /// board, no clocks.
 fn state(duel: &Duel, now: Instant) -> ServerMessage {
     ServerMessage::MatchState {
-        phase: duel_phase(duel.view(Color::White, now)),
+        phase: duel_phase(duel.view(Color::White, now), None),
         board: Board::empty(),
         side_to_move: Color::White,
         clocks: Clocks {

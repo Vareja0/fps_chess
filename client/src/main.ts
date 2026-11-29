@@ -566,6 +566,8 @@ function apply(effect: Effect): void {
       scene.setArena(effect.arena);
       // A fresh duel state: nothing carries over from the last duel (plan first-person D3).
       duel = new FirstPerson({ arena: effect.arena, weapon: effect.weapon, myPiece: effect.myPiece, spawnPos: effect.spawnPos });
+      // A fresh duel opens with the **Duel intro** (plan duel-board-animations D7), inside the countdown.
+      if (effect.intro) scene.beginIntro(effect.intro);
       scene.enterFirstPerson();
       hud.setCrosshair(true);
       controls.yaw = effect.spawnYaw;

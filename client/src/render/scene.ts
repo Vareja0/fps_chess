@@ -45,7 +45,7 @@ import { loadArena } from "../assets/arenas";
 import { Effects, type ImpactOn, type ImpactOptions } from "./effects";
 import { hitboxFor, hitboxOutline } from "./hitboxOutline";
 import { renderQuality } from "./quality";
-import { fadeIn, OUTRO_MS, outroFrame } from "./elimination";
+import { fadeIn, INTRO_MS, introFrame, OUTRO_MS, outroFrame } from "./elimination";
 import { checkRock, LAND_MS, landSquash, liftArc, topple } from "./boardAnim";
 
 /** `?hitboxes` in the page URL draws the opponent's hitbox (plan tighter-hitboxes D9). */
@@ -157,7 +157,17 @@ export class GameScene {
     camY: number;
     camRoll: number;
   } | null = null;
-  /** When the board began fading in after an outro. */
+  /** The **Duel intro** running (plan duel-board-animations D7): the board camera's swoop, and the first-person
+   * entry and view that wait for its end. */
+  private intro: {
+    start: number;
+    from: THREE.Vector3;
+    to: THREE.Vector3;
+    look: THREE.Vector3;
+    enter: boolean;
+    view: { pos: [number, number, number]; yaw: number; pitch: number; feel: { offsetY: number; roll: number; fovDelta: number; swing?: number } } | null;
+  } | null = null;
+  /** When the board began fading in after an outro (or the arena after an intro). */
   private fadeInStart: number | null = null;
   private pickCamera = new THREE.PerspectiveCamera();
   /** Muzzle flashes, tracers, sparks and puffs, with the muzzle light (plan gunfire-effects D16). */
@@ -233,6 +243,11 @@ export class GameScene {
     pitch: number,
     feel: { offsetY: number; roll: number; fovDelta: number; swing?: number } = { offsetY: 0, roll: 0, fovDelta: 0 },
   ): void {
+    if (this.intro) {
+      // The view waits for the intro's end (D7).
+      this.intro.view = { pos, yaw, pitch, feel };
+      return;
+    }
     this.swing = feel.swing ?? 0;
     this.camera.position.set(pos[0], pos[1] + EYE_HEIGHT + feel.offsetY, pos[2]);
     this.camera.rotation.set(pitch, yaw, feel.roll);
@@ -326,6 +341,10 @@ export class GameScene {
    */
   enterFirstPerson(): void {
     if (this.outro) this.endOutro(performance.now());
+    if (this.intro) {
+      this.intro.enter = true; // at the intro's end (D7)
+      return;
+    }
     this.fadeInStart = null;
     this.weapon.visible = true;
     this.tiles.visible = false;
@@ -338,8 +357,48 @@ export class GameScene {
     this.orbit.enabled = false;
   }
 
+  /**
+   * A fresh duel starts (plan duel-board-animations D7): the board camera swoops toward `square` while its piece
+   * tips over, then the arena fades in; `enterFirstPerson` and the view wait for it. False when already in first
+   * person.
+   */
+  beginIntro(square: Square, now = performance.now()): boolean {
+    if (this.savedOrbit || this.intro) return false;
+    const look = squareCenter(square);
+    const from = this.camera.position.clone();
+    const back = from.clone().sub(look).setY(0);
+    if (back.lengthSq() < 1e-6) back.set(0, 0, 1);
+    const to = look.clone().add(back.normalize().multiplyScalar(6)).setY(look.y + 5);
+    this.orbit.enabled = false;
+    this.tipPiece(square, INTRO_MS * 0.8, now);
+    this.intro = { start: now, from, to, look, enter: false, view: null };
+    return true;
+  }
+
+  private updateIntro(now: number): void {
+    const i = this.intro;
+    if (!i) return;
+    const ms = now - i.start;
+    if (ms < INTRO_MS) {
+      this.camera.position.lerpVectors(i.from, i.to, introFrame(ms).swoop);
+      this.camera.lookAt(i.look);
+      return;
+    }
+    // Over: the camera back where the orbit left it (saved for the duel's end), then into the arena.
+    this.intro = null;
+    this.camera.position.copy(i.from);
+    this.camera.lookAt(this.orbit.target);
+    this.orbit.enabled = true;
+    if (!i.enter) return;
+    this.enterFirstPerson();
+    if (this.drawStart !== null) this.drawStart = now; // the gun draw shows once the arena does (D9)
+    if (i.view) this.setView(i.view.pos, i.view.yaw, i.view.pitch, i.view.feel);
+    this.fadeInStart = now;
+  }
+
   /** Duel over: back to the orbit view and the board. */
   leaveFirstPerson(): void {
+    this.standPiecesUp(); // the piece the intro tipped over
     this.weapon.visible = false;
     this.effects.clear();
     this.tiles.visible = true;
@@ -380,6 +439,7 @@ export class GameScene {
 
   /** How dark the screen is this frame (the outro's fade, then the board's fade-in), 0..1. */
   fadeLevel(now = performance.now()): number {
+    if (this.intro) return introFrame(now - this.intro.start).fade;
     if (this.outro) return outroFrame(now - this.outro.start, this.outro.won).fade;
     if (this.fadeInStart === null) return 0;
     const v = fadeIn(now - this.fadeInStart);
@@ -719,6 +779,7 @@ export class GameScene {
 
   /** `reloadProgress`: the own reload's progress (0..1), null when not reloading (plan reload-animation). */
   render(now = performance.now(), reloadProgress: number | null = null): void {
+    this.updateIntro(now);
     this.updateSlides(now);
     this.updateOutro(now);
     // The kick first, so an attached flash sits on the kicked gun (D16).

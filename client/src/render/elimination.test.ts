@@ -35,3 +35,21 @@ describe("elimination and duel outro (plan duel-board-animations D5, D6)", () =>
     expect(fadeIn(FADE_IN_MS * 3)).toBe(0);
   });
 });
+
+describe("duel intro (plan duel-board-animations D7)", () => {
+  test("O1: the board camera swoops toward the capture over 0.5 s, eased, and the screen fades out over its last 200 ms", async () => {
+    const { INTRO_MS, introFrame } = await import("./elimination");
+    expect(INTRO_MS).toBe(500);
+    expect(introFrame(0)).toEqual({ swoop: 0, fade: 0 });
+    expect(introFrame(250).swoop).toBeCloseTo(0.5, 9);
+    expect(introFrame(300).fade).toBe(0);
+    expect(introFrame(400).fade).toBeCloseTo(0.5, 9);
+    expect(introFrame(INTRO_MS)).toEqual({ swoop: 1, fade: 1 });
+    expect(introFrame(INTRO_MS * 2)).toEqual({ swoop: 1, fade: 1 });
+  });
+
+  test("O2: the intro fits well inside the duel countdown", async () => {
+    const { INTRO_MS } = await import("./elimination");
+    expect(INTRO_MS + FADE_IN_MS).toBeLessThan(3000);
+  });
+});

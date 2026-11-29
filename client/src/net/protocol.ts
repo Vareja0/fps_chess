@@ -201,6 +201,8 @@ export type PhaseView =
       grace_ms: number | null;
       weapon: WeaponView;
       enemy_weapon: WeaponView;
+      /** The square of the piece being captured (plan duel-board-animations D7); absent in a practice. */
+      capture_square?: Square;
     };
 
 export type DuelRole = "attacker" | "defender";

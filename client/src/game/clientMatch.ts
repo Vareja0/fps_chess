@@ -13,6 +13,7 @@ import type {
   PieceKind,
   PhaseView,
   ServerMessage,
+  Square,
   Vec3,
   WeaponKind,
 } from "../net/protocol";
@@ -63,6 +64,9 @@ export type Effect =
       prompt: string;
       /** The duel's arena: the predictor collides with it, the scene draws it. */
       arena: Arena;
+      /** The capture's square for the **Duel intro** on a fresh duel (plan duel-board-animations D7); null to cut
+       * straight in (a rejoin into a running duel, a practice). */
+      intro: Square | null;
     }
   /** A paused duel runs again: inputs sent before the pause were dropped. */
   | { type: "resumed" }
@@ -122,6 +126,10 @@ export interface MatchView {
   buttons: DrawButtons;
 }
 
+
+/** A duel state with at least this much countdown left is a fresh start: it gets the **Duel intro** (plan
+ * duel-board-animations D7); less is a rejoin or a resend, cut straight in. */
+const INTRO_FROM_COUNTDOWN_MS = 2500;
 
 export class ClientMatch {
   private _myId: NetId | undefined;
@@ -394,6 +402,7 @@ export class ClientMatch {
       myPiece: me.kind,
       prompt: fightPrompt(me.kind, them.kind),
       arena: p.arena,
+      intro: p.capture_square && p.countdown_ms >= INTRO_FROM_COUNTDOWN_MS ? p.capture_square : null,
     };
   }
 

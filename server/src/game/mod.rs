@@ -14,7 +14,7 @@ use chrono::{DateTime, Utc};
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use shared::{
     arena::{self, Arena},
-    chess::{ChessMove, Color, GameResult, Piece, ResultReason},
+    chess::{ChessMove, Color, GameResult, Piece, ResultReason, Square},
     protocol::{self, DuelRole, InputFrame, PhaseView, RejectReason, ServerMessage, WeaponView},
     time_control::TimeControl,
     TICK_RATE_HZ,
@@ -564,7 +564,10 @@ impl Match {
         };
         let phase = match &self.phase {
             MatchPhase::Chess => PhaseView::Chess,
-            MatchPhase::Duel { duel, .. } => duel_phase(duel.view(client.side, now)),
+            MatchPhase::Duel { duel, mv } => duel_phase(
+                duel.view(client.side, now),
+                Some(captured_square(&self.game.board(), *mv)),
+            ),
         };
         ServerMessage::MatchState {
             phase,
@@ -1212,8 +1215,21 @@ impl Match {
 }
 
 /// A duel as one side's `PhaseView` (matches and practice alike).
-fn duel_phase(v: duel::DuelView) -> PhaseView {
+/// Where the piece a capture takes stands: the move's target, or beside it for en passant (the target is empty).
+fn captured_square(board: &shared::chess::Board, mv: ChessMove) -> Square {
+    if board.get(mv.to).is_some() {
+        mv.to
+    } else {
+        Square {
+            file: mv.to.file,
+            rank: mv.from.rank,
+        }
+    }
+}
+
+fn duel_phase(v: duel::DuelView, capture_square: Option<Square>) -> PhaseView {
     PhaseView::Duel {
+        capture_square,
         attacker: v.attacker,
         defender: v.defender,
         arena: v.arena,

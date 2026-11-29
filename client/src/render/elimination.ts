@@ -65,3 +65,23 @@ export function outroFrame(ms: number, won: boolean): OutroFrame {
 export function fadeIn(ms: number): number {
   return 1 - clamp01(ms / FADE_IN_MS);
 }
+
+/** The **Duel intro** (plan duel-board-animations D7): the board camera's swoop, ms, and its closing fade, ms. */
+export const INTRO_MS = 500;
+const INTRO_FADE_MS = 200;
+
+export interface IntroFrame {
+  /** How far the board camera has swooped toward the capture, 0..1 (eased). */
+  swoop: number;
+  /** How dark the screen is, 0..1. */
+  fade: number;
+}
+
+/** The intro `ms` after the duel started; then the arena fades in (`fadeIn`). */
+export function introFrame(ms: number): IntroFrame {
+  const t = clamp01(ms / INTRO_MS);
+  return {
+    swoop: t * t * (3 - 2 * t),
+    fade: clamp01((ms - (INTRO_MS - INTRO_FADE_MS)) / INTRO_FADE_MS),
+  };
+}

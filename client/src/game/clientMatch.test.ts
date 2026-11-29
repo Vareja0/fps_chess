@@ -95,6 +95,18 @@ describe("ClientMatch", () => {
     expect(m.view(2_000).cards?.white).toMatchObject({ name: "al", toMove: false, clockMs: 598_000 });
   });
 
+  test("I1: a fresh duel opens with an intro on its capture square; a rejoin into a running one does not", () => {
+    const fresh = new ClientMatch();
+    fresh.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }, 0);
+    const d5 = { file: 3, rank: 4 };
+    const fx = fresh.receive(state(duelPhase({ countdown_ms: 3000, capture_square: d5 })), 0);
+    expect(fx).toContainEqual(expect.objectContaining({ type: "enterDuel", intro: d5 }));
+    const late = new ClientMatch();
+    late.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }, 0);
+    const fx2 = late.receive(state(duelPhase({ countdown_ms: 1200, capture_square: d5 })), 0);
+    expect(fx2).toContainEqual(expect.objectContaining({ type: "enterDuel", intro: null }));
+  });
+
   test("a duel start enters first person with everything it needs", () => {
     const m = new ClientMatch();
     m.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }, 0);
@@ -109,6 +121,7 @@ describe("ClientMatch", () => {
       myPiece: "bishop",
       prompt: "Click to fight — your bishop vs their pawn",
       arena: { name: "placeholder", spawns: [[0, 0, -20], [0, 0, 20]], boxes: [], ramps: [] },
+      intro: null,
     });
     expect(m.myId).toBe(1);
     expect(m.view(0).status).toBe("");

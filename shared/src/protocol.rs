@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     arena::Arena,
-    chess::{Board, ChessMove, Color, GameResult, Piece, PieceKind},
+    chess::{Board, ChessMove, Color, GameResult, Piece, PieceKind, Square},
     time_control::TimeControl,
     weapons::{stats, WeaponKind},
 };
@@ -345,6 +345,10 @@ pub enum PhaseView {
         /// Your weapon and your opponent's.
         weapon: WeaponView,
         enemy_weapon: WeaponView,
+        /// The square of the piece being captured (plan duel-board-animations D7: the **Duel intro** tips it
+        /// over); none in a **Practice range**.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        capture_square: Option<Square>,
     },
 }
 
@@ -446,7 +450,7 @@ pub enum RejectReason {
 mod tests {
     use super::*;
     use crate::arena::{Aabb, Arena};
-    use crate::chess::{ResultReason, Square};
+    use crate::chess::ResultReason;
     use crate::weapons::WeaponKind;
 
     #[test]
@@ -950,6 +954,7 @@ mod tests {
             grace_ms,
             weapon: WeaponView::of(WeaponKind::Pistol),
             enemy_weapon: WeaponView::of(WeaponKind::Heavy),
+            capture_square: Some(Square { file: 3, rank: 4 }),
         }
     }
 
@@ -964,7 +969,8 @@ mod tests {
                 "entity_id":7,"spawn_pos":[0.0,0.0,-20.0],"spawn_yaw":0.5,
                 "time_left_ms":60000,"countdown_ms":3000,"waiting_for":null,"grace_ms":null,
                 "weapon":{{"kind":"pistol","interval_ticks":{},"magazine":8,"reload_ticks":{}}},
-                "enemy_weapon":{{"kind":"heavy","interval_ticks":{},"magazine":60,"reload_ticks":{}}}}}"#,
+                "enemy_weapon":{{"kind":"heavy","interval_ticks":{},"magazine":60,"reload_ticks":{}}},
+                "capture_square":{{"file":3,"rank":4}}}}"#,
             t(400),
             t(1500),
             t(133),
@@ -974,6 +980,16 @@ mod tests {
             serde_json::to_value(duel_phase(None, None)).unwrap(),
             json(&expected)
         );
+    }
+
+    #[test]
+    fn a_practice_duel_has_no_capture_square() {
+        let mut p = duel_phase(None, None);
+        if let PhaseView::Duel { capture_square, .. } = &mut p {
+            *capture_square = None;
+        }
+        let v = serde_json::to_value(p).unwrap();
+        assert!(v.get("capture_square").is_none(), "{v}");
     }
 
     #[test]
