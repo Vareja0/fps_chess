@@ -490,7 +490,7 @@ export class GameScene {
 
   /**
    * The weapon model for this duel: the placeholder box at once, replaced by
-   * the gun model when it has loaded (#25). The SMG has no model yet (#24),
+   * the gun model when it has loaded (#25; the SMG's since #24),
    * and a model that fails to load keeps the box.
    */
   setWeapon(kind: WeaponKind): void {

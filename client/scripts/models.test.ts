@@ -15,7 +15,7 @@ const shipped = (name: string) => fileURLToPath(new URL(`../public/models/${name
 const POOL: string[] = JSON.parse(readFileSync(new URL("../assets-src/arenas/pool.json", import.meta.url), "utf8"));
 
 describe("shipped models", () => {
-  for (const name of ["chess-set.glb", "guns/pistol.glb", "guns/shotgun.glb", "guns/assault_rifle.glb", "guns/heavy.glb", "arenas/placeholder.glb", ...POOL.map((n) => `arenas/${n}.glb`)]) {
+  for (const name of ["chess-set.glb", "guns/pistol.glb", "guns/shotgun.glb", "guns/smg.glb", "guns/assault_rifle.glb", "guns/heavy.glb", "arenas/placeholder.glb", ...POOL.map((n) => `arenas/${n}.glb`)]) {
     test(`${name} exists, compressed, with no textures`, () => {
       expect(existsSync(shipped(name))).toBe(true);
       const json = glbJson(shipped(name));

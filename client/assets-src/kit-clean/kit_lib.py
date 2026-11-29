@@ -10,6 +10,10 @@ PALETTE = {
     "floor_dark": (0x8A, 0x8E, 0x97),   # the floor's dark squares
     "basalt": (0x3A, 0x3F, 0x4A),  # bases, caps, trims
     "brass": (0xA8, 0x8A, 0x4E),   # thin accents only
+    # guns: the game recolours a gun's materials (client/src/render/guns.ts, gunMaterialColor): white is the
+    # weapon's own body colour, near black its metal, brass stays brass
+    "gun_body": (0xFF, 0xFF, 0xFF),
+    "gun_metal": (0x14, 0x15, 0x18),
 }
 
 
@@ -164,3 +168,16 @@ def pointed_arch(half, z0, spring, apex, steps=6):
         pts.append((u, spring + z / top * (apex - spring)))
     pts.append((-half, spring))
     return pts
+
+
+def rod(coll, name, r, x0, x1, z, mat, segments=8, y=0.0):
+    """A cylinder along +x (a barrel), from x0 to x1, its axis at height z."""
+    import math
+    verts = []
+    for x in (x0, x1):
+        for i in range(segments):
+            a = 2 * math.pi * (i + 0.5) / segments
+            verts.append((x, y + r * math.cos(a), z + r * math.sin(a)))
+    n = segments
+    faces_ = [list(range(n))[::-1], list(range(n, 2 * n))] + [[i, (i + 1) % n, n + (i + 1) % n, n + i] for i in range(n)]
+    return mesh(coll, name, verts, faces_, mat)

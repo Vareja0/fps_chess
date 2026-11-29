@@ -8,10 +8,11 @@ import { dirname } from "node:path";
 /** source in assets-src/ -> shipped path in public/models/ */
 const MODELS = {
   "chess-set.glb": "chess-set.glb",
-  "low-poly_g17.glb": "guns/pistol.glb",
-  "low-poly_stevens_model_520a.glb": "guns/shotgun.glb",
-  "low-poly_famas_f1.glb": "guns/assault_rifle.glb",
-  "low-poly_bren_gun.glb": "guns/heavy.glb",
+  "Pistola_Limpo.glb": "guns/pistol.glb",
+  "Escopeta_Limpo.glb": "guns/shotgun.glb",
+  "Submetralhadora_Limpo.glb": "guns/smg.glb",
+  "Fuzil_Limpo.glb": "guns/assault_rifle.glb",
+  "Metralhadora_Limpo.glb": "guns/heavy.glb",
   "arena-placeholder.glb": "arenas/placeholder.glb",
 };
 

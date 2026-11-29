@@ -1,7 +1,7 @@
 // First-person gun models (#25): which file each weapon uses, the toon
 // colour rule for their materials, and fitting them to the first-person
-// view. The models (assets-src/, credits in assets-src/CREDITS.md) all
-// stand upright with the muzzle along +x once their node transforms apply.
+// view. The models (the clean guns, built by assets-src/kit-clean/build_guns.py)
+// all stand upright with the muzzle along +x once their node transforms apply.
 import * as THREE from "three";
 import type { Vec3, WeaponKind } from "../net/protocol";
 import { weaponModelColor, weaponModelSize } from "./meshes";
@@ -11,18 +11,22 @@ import { toonMaterial } from "./toon";
 export const GUN_MODEL: Record<WeaponKind, string | null> = {
   pistol: "guns/pistol.glb",
   shotgun: "guns/shotgun.glb",
-  smg: null, // model missing (#24)
+  smg: "guns/smg.glb",
   assault_rifle: "guns/assault_rifle.glb",
   heavy: "guns/heavy.glb",
 };
 
 /**
- * Where the barrel is, as a fraction of the model's height from its bottom,
- * for models whose barrel is not at mid-height (measured on the shipped
- * model's bore). Others keep the front face centre (plan muzzle D1).
+ * Where the barrel is, as a fraction of the model's height from its bottom
+ * (printed by build_guns.py for each gun's barrel axis). A model without one
+ * keeps the front face centre (plan muzzle D1).
  */
 export const BORE_HEIGHT: Partial<Record<WeaponKind, number>> = {
-  pistol: 0.684, // pistol.glb: bore ring centre y 1.645 in 0.278..2.278 (the grip hangs below)
+  pistol: 0.844,
+  shotgun: 0.841,
+  smg: 0.842,
+  assault_rifle: 0.764,
+  heavy: 0.46, // the top-fed magazine stands above the barrel
 };
 
 /** Gun models are drawn this much longer than the weapon's placeholder box (tuning). */
@@ -30,15 +34,18 @@ export const GUN_SCALE = 1.3;
 
 const METAL = 0x2e3036;
 const WOOD = 0x8a5a3c;
+/** The arena kit's brass (assets-src/kit-clean): the clean guns' thin accents. */
+const BRASS = 0xa88a4e;
 
 /**
  * Toon colour for a gun material from its base colour (linear RGB): near
- * black reads as metal, brown as wood, anything else (the models' default
- * white or grey) as the weapon's own body colour.
+ * black reads as metal, a saturated yellow-brown as brass, brown as wood,
+ * anything else (the models' white or grey) as the weapon's own body colour.
  */
 export function gunMaterialColor([r, g, b]: [number, number, number], kind: WeaponKind): number {
   const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   if (luminance < 0.1) return METAL;
+  if (r - b > 0.25 && g > 2 * b) return BRASS;
   if (luminance < 0.5 && r - b > 0.05) return WOOD;
   return weaponModelColor(kind);
 }
