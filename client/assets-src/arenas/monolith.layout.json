@@ -14,7 +14,7 @@
     ]
   ],
   "floor": {
-    "piece": "Piso_Xadrez_4m",
+    "piece": "Piso_Xadrez_Limpo",
     "from": [
       -20.0,
       -20.0
@@ -28,7 +28,7 @@
   },
   "pieces": [
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -15.955,
         0.0,
@@ -37,7 +37,7 @@
       "rot": 0
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         15.955,
         0.0,
@@ -46,7 +46,7 @@
       "rot": 180
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -11.9663,
         0.0,
@@ -55,7 +55,7 @@
       "rot": 0
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         11.9663,
         0.0,
@@ -64,7 +64,7 @@
       "rot": 180
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -7.9775,
         0.0,
@@ -73,7 +73,7 @@
       "rot": 0
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         7.9775,
         0.0,
@@ -82,7 +82,7 @@
       "rot": 180
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -3.9887,
         0.0,
@@ -91,7 +91,7 @@
       "rot": 0
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         3.9887,
         0.0,
@@ -100,7 +100,7 @@
       "rot": 180
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         0.0,
         0.0,
@@ -109,7 +109,7 @@
       "rot": 0
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         0.0,
         0.0,
@@ -118,7 +118,7 @@
       "rot": 180
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         3.9888,
         0.0,
@@ -127,7 +127,7 @@
       "rot": 0
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -3.9888,
         0.0,
@@ -136,7 +136,7 @@
       "rot": 180
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         7.9775,
         0.0,
@@ -145,7 +145,7 @@
       "rot": 0
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -7.9775,
         0.0,
@@ -154,7 +154,7 @@
       "rot": 180
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         11.9663,
         0.0,
@@ -163,7 +163,7 @@
       "rot": 0
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -11.9663,
         0.0,
@@ -172,7 +172,7 @@
       "rot": 180
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         15.955,
         0.0,
@@ -181,7 +181,7 @@
       "rot": 0
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -15.955,
         0.0,
@@ -190,7 +190,7 @@
       "rot": 180
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         18.35,
         0.0,
@@ -199,7 +199,7 @@
       "rot": 90
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -18.35,
         0.0,
@@ -208,7 +208,7 @@
       "rot": 270
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         18.35,
         0.0,
@@ -217,7 +217,7 @@
       "rot": 90
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -18.35,
         0.0,
@@ -226,7 +226,7 @@
       "rot": 270
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         18.35,
         0.0,
@@ -235,7 +235,7 @@
       "rot": 90
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -18.35,
         0.0,
@@ -244,7 +244,7 @@
       "rot": 270
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         18.35,
         0.0,
@@ -253,7 +253,7 @@
       "rot": 90
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -18.35,
         0.0,
@@ -262,7 +262,7 @@
       "rot": 270
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         18.35,
         0.0,
@@ -271,7 +271,7 @@
       "rot": 90
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -18.35,
         0.0,
@@ -280,7 +280,7 @@
       "rot": 270
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         18.35,
         0.0,
@@ -289,7 +289,7 @@
       "rot": 90
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -18.35,
         0.0,
@@ -298,7 +298,7 @@
       "rot": 270
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         18.35,
         0.0,
@@ -307,7 +307,7 @@
       "rot": 90
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -18.35,
         0.0,
@@ -316,7 +316,7 @@
       "rot": 270
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         18.35,
         0.0,
@@ -325,7 +325,7 @@
       "rot": 90
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -18.35,
         0.0,
@@ -334,7 +334,7 @@
       "rot": 270
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         18.35,
         0.0,
@@ -343,7 +343,7 @@
       "rot": 90
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -18.35,
         0.0,
@@ -352,7 +352,7 @@
       "rot": 270
     },
     {
-      "piece": "Pilar_Gotico_4m",
+      "piece": "Pilar_Gotico_Limpo",
       "pos": [
         18.3,
         0.0,
@@ -361,7 +361,7 @@
       "rot": 0
     },
     {
-      "piece": "Pilar_Gotico_4m",
+      "piece": "Pilar_Gotico_Limpo",
       "pos": [
         -18.3,
         0.0,
@@ -370,7 +370,7 @@
       "rot": 180
     },
     {
-      "piece": "Pilar_Gotico_4m",
+      "piece": "Pilar_Gotico_Limpo",
       "pos": [
         -18.3,
         0.0,
@@ -379,7 +379,7 @@
       "rot": 0
     },
     {
-      "piece": "Pilar_Gotico_4m",
+      "piece": "Pilar_Gotico_Limpo",
       "pos": [
         18.3,
         0.0,
@@ -388,7 +388,7 @@
       "rot": 180
     },
     {
-      "piece": "Cobertura_Alta_2m",
+      "piece": "Cobertura_Alta_Limpo",
       "pos": [
         -10.08,
         0.0,
@@ -397,7 +397,7 @@
       "rot": 90
     },
     {
-      "piece": "Cobertura_Alta_2m",
+      "piece": "Cobertura_Alta_Limpo",
       "pos": [
         10.08,
         0.0,
@@ -406,7 +406,7 @@
       "rot": 270
     },
     {
-      "piece": "Cobertura_Alta_2m",
+      "piece": "Cobertura_Alta_Limpo",
       "pos": [
         -10.08,
         0.0,
@@ -415,7 +415,7 @@
       "rot": 90
     },
     {
-      "piece": "Cobertura_Alta_2m",
+      "piece": "Cobertura_Alta_Limpo",
       "pos": [
         10.08,
         0.0,
@@ -424,7 +424,7 @@
       "rot": 270
     },
     {
-      "piece": "Cobertura_Alta_2m",
+      "piece": "Cobertura_Alta_Limpo",
       "pos": [
         10.08,
         0.0,
@@ -433,7 +433,7 @@
       "rot": 90
     },
     {
-      "piece": "Cobertura_Alta_2m",
+      "piece": "Cobertura_Alta_Limpo",
       "pos": [
         -10.08,
         0.0,
@@ -442,7 +442,7 @@
       "rot": 270
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -15.475,
         0.0,
@@ -451,7 +451,7 @@
       "rot": 0
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         15.475,
         0.0,
@@ -460,7 +460,7 @@
       "rot": 180
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -11.885,
         0.0,
@@ -469,7 +469,7 @@
       "rot": 0
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         11.885,
         0.0,
@@ -478,7 +478,7 @@
       "rot": 180
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         11.885,
         0.0,
@@ -487,7 +487,7 @@
       "rot": 0
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -11.885,
         0.0,
@@ -496,7 +496,7 @@
       "rot": 180
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         15.475,
         0.0,
@@ -505,7 +505,7 @@
       "rot": 0
     },
     {
-      "piece": "Parede_Tijolo_Game",
+      "piece": "Parede_Pedra_Limpo",
       "pos": [
         -15.475,
         0.0,
@@ -514,7 +514,7 @@
       "rot": 180
     },
     {
-      "piece": "Estatua_Torre",
+      "piece": "Estatua_Torre_Limpo",
       "pos": [
         -11.4,
         0.0,
@@ -523,7 +523,7 @@
       "rot": 0
     },
     {
-      "piece": "Estatua_Torre",
+      "piece": "Estatua_Torre_Limpo",
       "pos": [
         11.4,
         0.0,
@@ -532,7 +532,7 @@
       "rot": 180
     },
     {
-      "piece": "Estatua_Torre",
+      "piece": "Estatua_Torre_Limpo",
       "pos": [
         11.4,
         0.0,
@@ -541,7 +541,7 @@
       "rot": 0
     },
     {
-      "piece": "Estatua_Torre",
+      "piece": "Estatua_Torre_Limpo",
       "pos": [
         -11.4,
         0.0,
@@ -550,7 +550,7 @@
       "rot": 180
     },
     {
-      "piece": "Pilar_Gotico_4m",
+      "piece": "Pilar_Gotico_Limpo",
       "pos": [
         -6.8,
         0.0,
@@ -559,7 +559,7 @@
       "rot": 0
     },
     {
-      "piece": "Pilar_Gotico_4m",
+      "piece": "Pilar_Gotico_Limpo",
       "pos": [
         6.8,
         0.0,
@@ -568,7 +568,7 @@
       "rot": 180
     },
     {
-      "piece": "Pilar_Gotico_4m",
+      "piece": "Pilar_Gotico_Limpo",
       "pos": [
         6.8,
         0.0,
@@ -577,7 +577,7 @@
       "rot": 0
     },
     {
-      "piece": "Pilar_Gotico_4m",
+      "piece": "Pilar_Gotico_Limpo",
       "pos": [
         -6.8,
         0.0,
@@ -586,7 +586,7 @@
       "rot": 180
     },
     {
-      "piece": "Plataforma_Elevada_4m",
+      "piece": "Plataforma_Elevada_Limpo",
       "pos": [
         -3.17,
         0.0,
@@ -595,7 +595,7 @@
       "rot": 0
     },
     {
-      "piece": "Plataforma_Elevada_4m",
+      "piece": "Plataforma_Elevada_Limpo",
       "pos": [
         -3.17,
         0.0,
@@ -604,7 +604,7 @@
       "rot": 0
     },
     {
-      "piece": "Plataforma_Elevada_4m",
+      "piece": "Plataforma_Elevada_Limpo",
       "pos": [
         -3.17,
         0.0,
@@ -613,7 +613,7 @@
       "rot": 0
     },
     {
-      "piece": "Plataforma_Elevada_4m",
+      "piece": "Plataforma_Elevada_Limpo",
       "pos": [
         0.0,
         0.0,
@@ -622,7 +622,7 @@
       "rot": 0
     },
     {
-      "piece": "Plataforma_Elevada_4m",
+      "piece": "Plataforma_Elevada_Limpo",
       "pos": [
         0.0,
         0.0,
@@ -631,7 +631,7 @@
       "rot": 0
     },
     {
-      "piece": "Plataforma_Elevada_4m",
+      "piece": "Plataforma_Elevada_Limpo",
       "pos": [
         0.0,
         0.0,
@@ -640,7 +640,7 @@
       "rot": 0
     },
     {
-      "piece": "Plataforma_Elevada_4m",
+      "piece": "Plataforma_Elevada_Limpo",
       "pos": [
         3.17,
         0.0,
@@ -649,7 +649,7 @@
       "rot": 0
     },
     {
-      "piece": "Plataforma_Elevada_4m",
+      "piece": "Plataforma_Elevada_Limpo",
       "pos": [
         3.17,
         0.0,
@@ -658,7 +658,7 @@
       "rot": 0
     },
     {
-      "piece": "Plataforma_Elevada_4m",
+      "piece": "Plataforma_Elevada_Limpo",
       "pos": [
         3.17,
         0.0,
@@ -667,7 +667,7 @@
       "rot": 0
     },
     {
-      "piece": "Cobertura_Baixa_2m",
+      "piece": "Cobertura_Baixa_Limpo",
       "pos": [
         -4.4,
         0.0,
@@ -676,7 +676,7 @@
       "rot": 0
     },
     {
-      "piece": "Cobertura_Baixa_2m",
+      "piece": "Cobertura_Baixa_Limpo",
       "pos": [
         4.4,
         0.0,
@@ -685,7 +685,7 @@
       "rot": 180
     },
     {
-      "piece": "Estatua_Torre",
+      "piece": "Estatua_Torre_Limpo",
       "pos": [
         0.0,
         0.9,
@@ -694,7 +694,7 @@
       "rot": 0
     },
     {
-      "piece": "Pilar_Gotico_4m",
+      "piece": "Pilar_Gotico_Limpo",
       "pos": [
         -2.6,
         0.9,
@@ -703,7 +703,7 @@
       "rot": 0
     },
     {
-      "piece": "Pilar_Gotico_4m",
+      "piece": "Pilar_Gotico_Limpo",
       "pos": [
         2.6,
         0.9,
@@ -712,7 +712,7 @@
       "rot": 180
     },
     {
-      "piece": "Pilar_Gotico_4m",
+      "piece": "Pilar_Gotico_Limpo",
       "pos": [
         2.6,
         0.9,
@@ -721,7 +721,7 @@
       "rot": 0
     },
     {
-      "piece": "Pilar_Gotico_4m",
+      "piece": "Pilar_Gotico_Limpo",
       "pos": [
         -2.6,
         0.9,
@@ -730,7 +730,7 @@
       "rot": 180
     },
     {
-      "piece": "Rampa_Pedra_4m",
+      "piece": "Rampa_Pedra_Limpo",
       "pos": [
         0.0,
         0.0,
@@ -742,7 +742,7 @@
       }
     },
     {
-      "piece": "Rampa_Pedra_4m",
+      "piece": "Rampa_Pedra_Limpo",
       "pos": [
         0.0,
         0.0,
@@ -754,7 +754,7 @@
       }
     },
     {
-      "piece": "Rampa_Pedra_4m",
+      "piece": "Rampa_Pedra_Limpo",
       "pos": [
         -7.2,
         0.0,
@@ -766,7 +766,7 @@
       }
     },
     {
-      "piece": "Rampa_Pedra_4m",
+      "piece": "Rampa_Pedra_Limpo",
       "pos": [
         7.2,
         0.0,
@@ -778,7 +778,7 @@
       }
     },
     {
-      "piece": "Cobertura_Baixa_2m",
+      "piece": "Cobertura_Baixa_Limpo",
       "pos": [
         -10.0,
         0.0,
@@ -787,7 +787,7 @@
       "rot": 0
     },
     {
-      "piece": "Cobertura_Baixa_2m",
+      "piece": "Cobertura_Baixa_Limpo",
       "pos": [
         10.0,
         0.0,

@@ -45,6 +45,24 @@ courtyard.
 | `Piso_Xadrez_4m.glb` | chess floor tile, 4 m |
 | `Rampa_Pedra_4m.glb` | stone ramp, 4 m (leads up to the platforms; walkable since #37) |
 
+### Clean gothic kit
+
+The pooled arenas use the clean gothic kit: simplified gothic, flat colours (warm stone, basalt, thin brass), each
+piece the exact size of the piece it replaces so collision is unchanged. Generated in Blender by
+`kit-clean/build_kit.py` (helpers in `kit-clean/kit_lib.py`); project's own work, under the project's licence. The
+older pieces above stay for the retired crypt and courtyard.
+
+| File | What (replaces) |
+| --- | --- |
+| `Parede_Pedra_Limpo.glb` | stone wall in three staggered courses, basalt plinth and coping, brass band (`Parede_Tijolo_Game`) |
+| `Pilar_Gotico_Limpo.glb` | chamfered pillar, capital and pointed cap (`Pilar_Gotico_4m`) |
+| `Cobertura_Alta_Limpo.glb` | high cover with a blind pointed arch (`Cobertura_Alta_2m`) |
+| `Cobertura_Baixa_Limpo.glb` | low cover with a basalt cap (`Cobertura_Baixa_2m`) |
+| `Piso_Xadrez_Limpo.glb` | floor tile: 2 x 2 squares in two muted tones (`Piso_Xadrez_4m`) |
+| `Plataforma_Elevada_Limpo.glb` | raised platform in two courses, basalt top (`Plataforma_Elevada_4m`) |
+| `Rampa_Pedra_Limpo.glb` | smooth ramp with basalt side trims (`Rampa_Pedra_4m`) |
+| `Estatua_Torre_Limpo.glb` | rook statue on a plinth (`Estatua_Torre`) |
+
 ## Chess set
 
 | File | Source | Licence |

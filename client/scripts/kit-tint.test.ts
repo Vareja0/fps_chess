@@ -35,7 +35,8 @@ const bodyDistance = (theme: (typeof THEMES)[number], under: number) =>
 
 describe("kit arenas in every theme (W7)", () => {
   test("P3: the shipped pool arenas have kit colours to check (plan render-performance)", () => {
-    expect(kit.size).toBeGreaterThan(10);
+    // the clean gothic kit's six colours: stone, stone relief, basalt, brass and the two floor tones
+    expect(kit.size).toBeGreaterThanOrEqual(6);
   });
 
   for (const theme of THEMES) {
