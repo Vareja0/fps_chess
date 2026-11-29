@@ -251,6 +251,18 @@ Audio; no recorded samples, no music):
   offer) or disconnecting, or the window running out ends rematch for both. There is no rejoin into a finished
   match. If an accept and a leave cross, the one the server receives first wins.
 
+### Practice range
+
+> Built (#73). Plan: `docs/plans/practice-range.md`, ADR-0014.
+
+- A **Practice** page in the Header (guests and accounts): pick a piece (its weapon and trait) and an arena of
+  the pool, or Random, and start. You play alone against a **Target dummy**, a pawn that never shoots, standing
+  still or strafing (key M). There is no countdown and no time limit, and you cannot be hurt.
+- The dummy has duel health; brought down, it shows the time to kill and comes back 2 s later at full health.
+  A panel shows shots, hits, accuracy, the last and the best time to kill. Leave practice returns to the page.
+- The server runs it like a duel (hits are exactly a duel's). It is never rated or recorded, and a dropped
+  connection ends it (no rejoin).
+
 ### Private match
 
 > Built (#64). Plan: `docs/plans/private-match.md`.
