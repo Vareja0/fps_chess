@@ -170,11 +170,11 @@ def pointed_arch(half, z0, spring, apex, steps=6):
     return pts
 
 
-def rod(coll, name, r, x0, x1, z, mat, segments=8, y=0.0):
-    """A cylinder along +x (a barrel), from x0 to x1, its axis at height z."""
+def rod(coll, name, r, x0, x1, z, mat, segments=8, y=0.0, r1=None):
+    """A cylinder along +x (a barrel), from x0 to x1, its axis at height z; radius r, or r to r1 (a cone)."""
     import math
     verts = []
-    for x in (x0, x1):
+    for x, r in ((x0, r), (x1, r if r1 is None else r1)):
         for i in range(segments):
             a = 2 * math.pi * (i + 0.5) / segments
             verts.append((x, y + r * math.cos(a), z + r * math.sin(a)))
