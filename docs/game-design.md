@@ -175,7 +175,7 @@ the same inside the stack's Postgres container). Its sections: win rate per piec
 - **Tiers**: pawn 1, knight 2, bishop 2, rook 3, king 3, queen 4 (the weapon table). The better piece of a pair should
   win, whoever attacks, by its **tier gap**: 0 → 45–55%, 1 → 55–65%, 2 → 65–75%, 3 (pawn vs queen) → 75–85%. A
   piece against itself reads as attacker bias; rook vs king (one weapon) tests only the traits.
-- **Timeout rate** under 10% of counted duels (above: damage too low, or the arenas too safe).
+- **Timeout rate** under 10% of counted duels (at or over: damage too low, or the arenas too safe).
 - **Minimum sample**: no tuning pass before 300 counted duels; a weapon changes only on pairs with at least 30 counted
   duels each (the report marks the rest `low sample`).
 - **Procedure**: run the report; take the pairs `out of band`; change one weapon at a time, in `shared/src/weapons.rs`

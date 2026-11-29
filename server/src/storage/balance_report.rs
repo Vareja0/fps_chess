@@ -297,7 +297,11 @@ fn report_piece_tables_match_the_weapons() {
     })
     .collect();
     let tables = piece_tables();
-    assert!(!tables.is_empty());
+    assert_eq!(
+        tables.len(),
+        3,
+        "pairings, pieces and weapons each carry the table"
+    );
     for table in tables {
         assert_eq!(table, expected);
     }
@@ -331,6 +335,14 @@ fn report_script_is_read_only_sections() {
             head.starts_with("SELECT") || head.starts_with("WITH"),
             "{name}"
         );
+        let words: Vec<&str> = head
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .collect();
+        for write in [
+            "INSERT", "UPDATE", "DELETE", "DROP", "ALTER", "TRUNCATE", "CREATE", "GRANT",
+        ] {
+            assert!(!words.contains(&write), "{name}: {write}");
+        }
     }
 }
 
@@ -468,18 +480,31 @@ async fn pg_report_timeouts() {
         vec![row(&[s("5"), s("1"), s("20.0"), s("high")])]
     );
     db.close().await;
-    for (eliminations, pct, verdict) in [(9, "10.0", "high"), (10, "9.1", "ok")] {
+    // At 10% exactly: high; under it (even when it shows as 10.0): ok.
+    for (eliminations, timeouts, pct, verdict) in [
+        (9, 1, "10.0", "high"),
+        (10, 1, "9.1", "ok"),
+        (181, 20, "10.0", "ok"),
+    ] {
         let mut duels = times(eliminations, || {
             duel("pawn", "pawn", "attacker", "eliminated")
         });
-        duels.push(duel("pawn", "pawn", "attacker", "timeout"));
+        duels.extend(times(timeouts, || {
+            duel("pawn", "pawn", "attacker", "timeout")
+        }));
         let Some(db) = with_duels(&duels).await else {
             return;
         };
-        let counted = (eliminations + 1).to_string();
+        let counted = (eliminations + timeouts).to_string();
+        let timeouts = timeouts.to_string();
         assert_eq!(
             run(&db, "timeouts").await,
-            vec![row(&[Some(counted.as_str()), s("1"), s(pct), s(verdict)])]
+            vec![row(&[
+                Some(counted.as_str()),
+                Some(timeouts.as_str()),
+                s(pct),
+                s(verdict)
+            ])]
         );
         db.close().await;
     }
@@ -559,6 +584,53 @@ async fn pg_report_on_no_duels() {
     assert_eq!(
         run(&db, "timeouts").await,
         vec![row(&[s("0"), s("0"), None, None])]
+    );
+    db.close().await;
+}
+
+/// R1 at the verdict bounds: 29 duels are a low sample, a rate on a band's
+/// bound is in band, one just under it is out even when it shows rounded
+/// onto the bound; rook vs king (same tier) puts the king first.
+#[tokio::test]
+async fn pg_report_pairing_verdict_bounds() {
+    let mut duels = Vec::new();
+    // Knight vs pawn: 22 of 40, 55.0% exactly.
+    duels.extend(times(22, || {
+        duel("knight", "pawn", "attacker", "eliminated")
+    }));
+    duels.extend(times(18, || {
+        duel("knight", "pawn", "defender", "eliminated")
+    }));
+    // Bishop vs pawn: 29 duels, all won: still a low sample.
+    duels.extend(times(29, || {
+        duel("bishop", "pawn", "attacker", "eliminated")
+    }));
+    // Rook vs pawn: 1299 of 2000, 64.95%: shows 65.0 but is under the band.
+    duels.extend(times(1299, || {
+        duel("rook", "pawn", "attacker", "eliminated")
+    }));
+    duels.extend(times(701, || {
+        duel("rook", "pawn", "defender", "eliminated")
+    }));
+    // Rook vs king: the king attacks and wins.
+    duels.push(duel("king", "rook", "attacker", "eliminated"));
+    let Some(db) = with_duels(&duels).await else {
+        return;
+    };
+    let verdicts: Vec<Vec<Option<String>>> = run(&db, "pairings")
+        .await
+        .into_iter()
+        .map(|r| vec![r[0].clone(), r[1].clone(), r[5].clone(), r[10].clone()])
+        .collect();
+    let s = Some;
+    assert_eq!(
+        verdicts,
+        vec![
+            row(&[s("king"), s("rook"), s("100.0"), s("low sample")]),
+            row(&[s("rook"), s("pawn"), s("65.0"), s("out of band")]),
+            row(&[s("bishop"), s("pawn"), s("100.0"), s("low sample")]),
+            row(&[s("knight"), s("pawn"), s("55.0"), s("in band")]),
+        ]
     );
     db.close().await;
 }
