@@ -1,5 +1,6 @@
 // Debug HUD, match status line, player cards, toast, promotion panel and
 // click-to-play overlay. Text is always set with textContent (names are user-supplied).
+import { tr } from "../i18n/i18n";
 import type { PieceKind } from "../net/protocol";
 import type { PlayerCardView } from "../game/clientMatch";
 import { ammoText, bannerText, clockText, pieceGlyph, recordText, type DrawButtons, type DuelHudView, type TraitHudView } from "./text";
@@ -31,9 +32,6 @@ export interface ButtonHandlers {
   acceptDraw(): void;
   declineDraw(): void;
 }
-const PIECE_NAME: Record<PieceKind, string> = {
-  pawn: "Pawn", knight: "Knight", bishop: "Bishop", rook: "Rook", queen: "Queen", king: "King",
-};
 
 export class Hud {
   private hud = document.getElementById("hud")!;
@@ -86,7 +84,7 @@ export class Hud {
         h.resign();
         return;
       }
-      this.resign.textContent = "Confirm resign?";
+      this.resign.textContent = tr().hud.confirmResign;
       this.resignTimer = window.setTimeout(() => this.resetResign(), RESIGN_CONFIRM_MS);
     });
     this.offerDraw.addEventListener("click", h.offerDraw);
@@ -117,7 +115,7 @@ export class Hud {
   private resetResign(): void {
     clearTimeout(this.resignTimer);
     this.resignTimer = undefined;
-    this.resign.textContent = "Resign";
+    this.resign.textContent = tr().hud.resign;
   }
 
   /** Show the match buttons for this draw state (plan D7, D11). */
@@ -141,7 +139,7 @@ export class Hud {
     this.gameoverRecord.textContent = record.won + record.lost > 0 ? recordText(record) : "";
     this.rematch.hidden = rematch !== "offer" && rematch !== "offered";
     this.rematch.disabled = rematch === "offered";
-    this.rematch.textContent = rematch === "offered" ? "Rematch offered…" : "Rematch";
+    this.rematch.textContent = rematch === "offered" ? tr().hud.rematchOffered : tr().hud.rematch;
     this.rematchAccept.hidden = rematch !== "answer";
     this.rematchDecline.hidden = rematch !== "answer";
     this.rematch.onclick = h.offerRematch;
@@ -267,7 +265,7 @@ export class Hud {
     const countdown = view.countdown ?? "";
     if (this.duelCountdown.textContent !== countdown) this.duelCountdown.textContent = countdown;
     this.duelCountdown.classList.toggle("hidden", view.countdown === null);
-    this.duelCountdown.classList.toggle("fight", view.countdown === "Fight!");
+    this.duelCountdown.classList.toggle("fight", view.countdown === tr().duel.fight);
     const prev = this.barMemory ?? {};
     this.setBar(this.enemyBar, view.enemyHealth, prev.enemy);
     this.setBar(this.myBar, view.myHealth, prev.my);
@@ -392,7 +390,7 @@ export class Hud {
     this.promotionOptions.replaceChildren(
       ...options.map((kind) => {
         const b = document.createElement("button");
-        b.textContent = PIECE_NAME[kind];
+        b.textContent = tr().pieceLabel(kind);
         b.addEventListener("click", (e) => {
           e.stopPropagation();
           this.hidePromotion();

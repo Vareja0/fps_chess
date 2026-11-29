@@ -18,6 +18,7 @@ import type { Half } from "../game/clientFlow";
 import type { DuelEntry, DuelistEntry, HistoryEntry, MatchDetail } from "../net/history";
 import type { Leaderboard, LeaderboardYou } from "../net/leaderboard";
 import type { Profile } from "../net/profile";
+import { tr } from "../i18n/i18n";
 
 const PIECE_GLYPH: Record<PieceKind, string> = {
   king: "♚",
@@ -33,19 +34,6 @@ export function pieceGlyph(kind: PieceKind): string {
   return PIECE_GLYPH[kind];
 }
 
-const REASON_TEXT: Record<ResultReason, string> = {
-  checkmate: "checkmate",
-  king_capture: "king captured",
-  king_lost_duel: "king lost its duel",
-  stalemate: "stalemate",
-  threefold_repetition: "threefold repetition",
-  fifty_move_rule: "fifty-move rule",
-  bare_kings: "only kings left",
-  opponent_left: "opponent left",
-  resignation: "resignation",
-  timeout: "time",
-  draw_agreement: "agreement",
-};
 
 /** A finished match from my side (plan game-audio R6). */
 export type MatchResult = "won" | "lost" | "drawn";
@@ -57,19 +45,14 @@ export function resultFor(result: GameResult, mySide: Color | undefined): MatchR
 
 /** "You win — checkmate" / "You lose — time" / "Draw — stalemate". */
 export function resultText(result: GameResult, mySide: Color | undefined): string {
-  const why = REASON_TEXT[result.reason];
-  const head = { won: "You win", lost: "You lose", drawn: "Draw" }[resultFor(result, mySide)];
+  const why = tr().reason[result.reason];
+  const head = tr().result[resultFor(result, mySide)];
   return `${head} — ${why}`;
 }
 
-const REJECT_TEXT: Record<RejectReason, string> = {
-  illegal: "Illegal move",
-  not_your_turn: "Not your turn",
-  wrong_phase: "Wait for the duel to end",
-};
 
 export function rejectText(reason: RejectReason): string {
-  return REJECT_TEXT[reason];
+  return tr().reject[reason];
 }
 
 export type DrawButtons = "hidden" | "offer" | "pending" | "answer";
@@ -100,10 +83,10 @@ export function elapsedText(ms: number): string {
 
 /** The game over screen's duel tally (plan interface D6). */
 export function recordText(record: { won: number; lost: number }): string {
-  return `Duels: ${record.won} won · ${record.lost} lost`;
+  return tr().duel.record(record.won, record.lost);
 }
 
-const sideWord = (c: Color) => (c === "white" ? "White" : "Black");
+const sideWord = (c: Color) => tr().side[c];
 
 /** "White" / "Black" for any UI text. */
 export const sideName = sideWord;
@@ -152,7 +135,7 @@ export function duelHud(input: {
     timer:
       input.waitingGraceMs === null
         ? clockText(input.timeLeftMs)
-        : `Waiting for opponent ${clockText(input.waitingGraceMs)}`,
+        : tr().duel.waiting(clockText(input.waitingGraceMs)),
     urgent: input.waitingGraceMs === null && input.timeLeftMs <= 10_000,
     countdown: countdownText(input.countdownMs),
     myHealth: health(input.myHealth),
@@ -173,7 +156,7 @@ export const FIGHT_SHOWN_MS = 500;
 function countdownText(ms: number | null): string | null {
   if (ms === null) return null;
   if (ms > 0) return String(Math.ceil(ms / 1000));
-  return ms > -FIGHT_SHOWN_MS ? "Fight!" : null;
+  return ms > -FIGHT_SHOWN_MS ? tr().duel.fight : null;
 }
 
 /** "♝ vs ♟" — the matchup banner's text form; the visible banner is tinted glyph spans (plan hud, D4). */
@@ -181,37 +164,25 @@ export function bannerText(attacker: Piece, defender: Piece): string {
   return `${pieceGlyph(attacker.kind)} vs ${pieceGlyph(defender.kind)}`;
 }
 
-const DUEL_REASON_TEXT: Record<DuelEndReason, string> = {
-  eliminated: "eliminated",
-  timeout: "time up",
-  abandoned: "opponent didn't return",
-};
 
 /** "Duel won — time up" / "Duel lost — eliminated", from my role in the duel. */
 export function duelEndedText(ended: { winner: DuelRole; reason: DuelEndReason }, myRole: DuelRole): string {
-  return `Duel ${ended.winner === myRole ? "won" : "lost"} — ${DUEL_REASON_TEXT[ended.reason]}`;
+  return tr().duel.ended(ended.winner === myRole, tr().duel.reason[ended.reason]);
 }
 
 /** The status line while the opponent is away (plan reconnect D8): whole seconds left, rounded up. */
 export function opponentAwayText(leftMs: number): string {
-  return `Opponent disconnected — forfeits in ${Math.ceil(Math.max(0, leftMs) / 1000)} s`;
+  return tr().duel.opponentAway(Math.ceil(Math.max(0, leftMs) / 1000));
 }
 
 export function rejoinFailedText(): string {
-  return "Could not rejoin the match";
+  return tr().duel.rejoinFailed;
 }
 
-const WEAPON_NAME: Record<WeaponKind, string> = {
-  pistol: "Pistol",
-  shotgun: "Shotgun",
-  smg: "SMG",
-  assault_rifle: "Assault rifle",
-  heavy: "LMG",
-};
 
 /** "Pistol" / "LMG"… */
 export function weaponName(kind: WeaponKind): string {
-  return WEAPON_NAME[kind];
+  return tr().weapon[kind];
 }
 
 /** "7/8"; "–/8" when the server has not reported ammo yet. */
@@ -219,18 +190,10 @@ export function ammoText(ammo: number | null, magazine: number): string {
   return `${ammo ?? "–"}/${magazine}`;
 }
 
-const TRAIT_NAME: Record<Trait, string> = {
-  charge: "Charge",
-  double_jump: "Double jump",
-  diagonal_dash: "Diagonal dash",
-  sprint: "Sprint",
-  dash: "Dash",
-  blink: "Blink",
-};
 
 /** The trait's name on the duel HUD (plan traits D12). */
 export function traitName(t: Trait): string {
-  return TRAIT_NAME[t];
+  return tr().trait[t];
 }
 
 /** What the duel HUD shows about our trait (plan traits D12). */
@@ -256,12 +219,12 @@ export function traitHud(t: Trait, a: AbilityState): TraitHudView {
 
 /** The click overlay at duel start (plan D7). */
 export function fightPrompt(mine: PieceKind, theirs: PieceKind): string {
-  return `Click to fight — your ${mine} vs their ${theirs}`;
+  return tr().duel.prompt(mine, theirs);
 }
 
 /** One History screen row (plan history-screen D3). */
 export interface HistoryRow {
-  badge: "W" | "L" | "D";
+  badge: string;
   tone: "win" | "loss" | "draw";
   opponent: string;
   guest: boolean;
@@ -281,7 +244,7 @@ export function historyRow(entry: HistoryEntry, timeZone?: string): HistoryRow {
   const reason = historyReason(entry);
   const control = timeControlLabel(entry.time_control);
   return {
-    badge: HISTORY_BADGE[entry.result],
+    badge: tr().history.badge[entry.result],
     tone: entry.result,
     opponent: entry.opponent.name,
     guest: !entry.opponent.account,
@@ -293,32 +256,23 @@ export function historyRow(entry: HistoryEntry, timeZone?: string): HistoryRow {
   };
 }
 
-const HISTORY_BADGE: Record<HistoryEntry["result"], HistoryRow["badge"]> = { win: "W", loss: "L", draw: "D" };
 
 /** The words for a reason, as on the game over screen. */
 export function reasonText(reason: ResultReason): string {
-  return REASON_TEXT[reason];
+  return tr().reason[reason];
 }
 
-/** The stored reason is the match's own; who left, resigned or ran out of time depends on the side (D13). */
-const SIDED_REASON: Partial<Record<ResultReason, { win: string; loss: string }>> = {
-  opponent_left: { win: "opponent left", loss: "you left" },
-  resignation: { win: "opponent resigned", loss: "you resigned" },
-  timeout: { win: "opponent ran out of time", loss: "you ran out of time" },
-};
 
 function historyReason(entry: HistoryEntry): string {
-  const sided = SIDED_REASON[entry.reason];
+  const sided = (tr().sidedReason as Partial<Record<ResultReason, { win: string; loss: string }>>)[entry.reason];
   if (sided && entry.result !== "draw") return sided[entry.result];
   return reasonText(entry.reason);
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 /** An account's **Record**: `12 W · 5 L · 2 D`; losses = played − won − drawn, never below 0 (plan player-hub D10). */
 export function accountRecordText(p: { matches_played: number; matches_won: number; matches_drawn: number }): string {
   const lost = Math.max(0, p.matches_played - p.matches_won - p.matches_drawn);
-  return `${p.matches_won} W · ${lost} L · ${p.matches_drawn} D`;
+  return tr().history.record(p.matches_won, lost, p.matches_drawn);
 }
 
 /** **Win rate** as a rounded whole percent (`Math.round`, so 12.5 → 13); "—" before any match (D10). */
@@ -329,12 +283,12 @@ export function winRateText(p: { matches_played: number; matches_won: number }):
 /** `Nov 2026`: the UTC month and year an account was made (D10). */
 export function memberSinceText(iso: string): string {
   const date = new Date(iso);
-  return `${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+  return tr().date.monthYear(tr().date.months[date.getUTCMonth()], date.getUTCFullYear());
 }
 
 /** `1 match played` / `19 matches played`: Home's cached line while it loads (D6). */
 export function playedText(played: number): string {
-  return `${played} ${played === 1 ? "match" : "matches"} played`;
+  return tr().history.played(played);
 }
 
 /** `21 Nov, 14:30` in `timeZone`, from numeric parts so ICU's month names and punctuation don't leak in (D12). */
@@ -348,7 +302,7 @@ function shortDate(iso: string, timeZone?: string): string {
     hourCycle: "h23",
   }).formatToParts(new Date(iso));
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "";
-  return `${Number(part("day"))} ${MONTHS[Number(part("month")) - 1]}, ${part("hour")}:${part("minute")}`;
+  return tr().date.short(Number(part("day")), tr().date.months[Number(part("month")) - 1], part("hour"), part("minute"));
 }
 
 /** A **Rating** as shown: a **Provisional rating** gets "?" (plan glicko-ratings D6). */
@@ -387,7 +341,7 @@ export function duelNotation(duel: DuelEntry): string {
 export interface DuelRow {
   title: string;
   tone: "win" | "loss";
-  outcome: "Won" | "Lost";
+  outcome: string;
   reason: string;
   matchup: string;
   you: string;
@@ -396,24 +350,24 @@ export interface DuelRow {
 
 /** The open match's status line (D5): `null` when there are duels to list. */
 export function openMatchText(half: Half<MatchDetail>): string | null {
-  if (half.state === "loading") return "Loading…";
+  if (half.state === "loading") return tr().history.loading;
   if (half.state === "error") return half.text;
-  return half.value.duels.length === 0 ? "No duels in this match" : null;
+  return half.value.duels.length === 0 ? tr().history.noDuels : null;
 }
 
 /** The duels of a match, in the server's order (D3). */
 export function duelRows(detail: MatchDetail): DuelRow[] {
   return detail.duels.map((d) => {
     const arena = d.arena === "" ? "" : ` · ${d.arena[0].toUpperCase()}${d.arena.slice(1)}`;
-    const reason = d.reason === "abandoned" ? (d.won ? "opponent didn't return" : "you didn't return") : DUEL_REASON_TEXT[d.reason];
+    const reason = d.reason === "abandoned" && !d.won ? tr().duel.youDidntReturn : tr().duel.reason[d.reason];
     return {
       title: `${d.order}. ${duelNotation(d)}${arena}`,
       tone: d.won ? "win" : "loss",
-      outcome: d.won ? "Won" : "Lost",
+      outcome: d.won ? tr().history.won : tr().history.lost,
       reason,
-      matchup: `Your ${d.you.piece} (${d.role}) vs their ${d.opponent.piece} · ${fightTime(d.duration_ms)}`,
-      you: duelistLine("You", d.you),
-      them: duelistLine("Them", d.opponent),
+      matchup: tr().history.matchup(d.you.piece, tr().history.role[d.role], d.opponent.piece, fightTime(d.duration_ms)),
+      you: duelistLine(tr().history.you, d.you),
+      them: duelistLine(tr().history.them, d.opponent),
     };
   });
 }
@@ -427,7 +381,7 @@ function fightTime(ms: number): string {
 /** `You 100 HP · 8/12 hits (67%)`; **Accuracy** is a dash with no shots (D3). */
 function duelistLine(who: string, d: DuelistEntry): string {
   const accuracy = d.shots === 0 ? "—" : `${Math.round((100 * d.hits) / d.shots)}%`;
-  return `${who} ${d.health} HP · ${d.hits}/${d.shots} hits (${accuracy})`;
+  return tr().history.duelist(who, d.health, d.hits, d.shots, accuracy);
 }
 
 /** One **Leaderboard** row as shown (plan leaderboard D4, D6). */
@@ -440,8 +394,6 @@ export interface LeaderboardRow {
   mine: boolean;
 }
 
-const NO_RANKED = "No ranked players yet";
-const PROVISIONAL_NOTE = "Your rating is provisional (?): play more matches to be ranked.";
 
 /** The Leaderboard page (D6): rows, the own row below them when ranked outside, and its two lines. */
 export function leaderboardView(board: Leaderboard): { rows: LeaderboardRow[]; tail: LeaderboardRow | null; empty: string; note: string } {
@@ -460,8 +412,8 @@ export function leaderboardView(board: Leaderboard): { rows: LeaderboardRow[]; t
   return {
     rows,
     tail,
-    empty: board.entries.length === 0 ? NO_RANKED : "",
-    note: you !== null && you.rank === null ? PROVISIONAL_NOTE : "",
+    empty: board.entries.length === 0 ? tr().leaderboard.empty : "",
+    note: you !== null && you.rank === null ? tr().leaderboard.provisional : "",
   };
 }
 
@@ -476,12 +428,12 @@ function moveKeys(l: KeyLabels): string {
 
 /** The click-to-play overlay (plan key-bindings D3). */
 export function overlayText(labels: KeyLabels): string {
-  return `Click to play (${moveKeys(labels)} + mouse)`;
+  return tr().controls.overlay(moveKeys(labels));
 }
 
 /** How to play's controls line (plan key-bindings D3). */
 export function howToPlayControls(l: KeyLabels): string {
-  return `In a duel: ${moveKeys(l)} moves, mouse aims, click fires, ${l.reload} reloads, ${l.jump} jumps, ${l.trait} uses your piece's trait.`;
+  return tr().controls.howTo(moveKeys(l), l.reload, l.jump, l.trait);
 }
 
 // ---- practice range (plan practice-range D4, D10, D13) ----
@@ -494,7 +446,7 @@ export interface PracticeStatsView {
   bestTtkMs: number | null;
 }
 
-const seconds = (ms: number | null) => (ms === null ? "—" : `${(ms / 1000).toFixed(2)} s`);
+const seconds = (ms: number | null) => (ms === null ? "—" : `${(ms / 1000).toFixed(2).replace(".", tr().decimal)} s`);
 
 /** The stats panel's texts: accuracy a whole percent (— with no shots), times like `1.24 s` (— before a kill). */
 export function practiceStatsText(s: PracticeStatsView | null): { shots: string; hits: string; accuracy: string; last: string; best: string } {
@@ -511,6 +463,5 @@ export function practiceStatsText(s: PracticeStatsView | null): { shots: string;
 
 /** A practice piece card: `Rook: Assault rifle · Sprint`. */
 export function practicePieceText(kind: PieceKind): string {
-  const name = kind[0].toUpperCase() + kind.slice(1);
-  return `${name}: ${weaponName(PRACTICE_WEAPON[kind])} · ${traitName(traitFor(kind))}`;
+  return tr().practice.piece(kind, weaponName(PRACTICE_WEAPON[kind]), traitName(traitFor(kind)));
 }

@@ -2,6 +2,7 @@
 import type { ChessMove, DuelEndReason, DuelRole, PieceKind, Square } from "../net/protocol";
 import { squareName } from "../game/board";
 import { duelEndedText } from "./text";
+import { tr } from "../i18n/i18n";
 
 export interface DuelOutcome {
   winner: DuelRole;
@@ -22,14 +23,9 @@ export function outcomeText(o: DuelOutcome & { square: Square | null }): Outcome
   if (!o.square) return { headline, board: null };
   const at = squareName(o.square);
   const attackerWon = o.winner === "attacker";
-  const board =
-    o.myRole === "attacker"
-      ? attackerWon
-        ? `Your ${o.attacker} took the ${o.defender} on ${at}.`
-        : `Your ${o.attacker} was lost; their ${o.defender} holds ${at}.`
-      : attackerWon
-        ? `Your ${o.defender} on ${at} was taken by their ${o.attacker}.`
-        : `Your ${o.defender} held ${at}; their ${o.attacker} was lost.`;
+  const t = tr().duel.board;
+  const line = o.myRole === "attacker" ? (attackerWon ? t.took : t.attackLost) : attackerWon ? t.taken : t.held;
+  const board = line(o.attacker, o.defender, at);
   return { headline, board };
 }
 
