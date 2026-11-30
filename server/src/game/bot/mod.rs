@@ -7,7 +7,7 @@ use std::time::Duration;
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use shared::{
     chess::{Board, ChessMove, Color},
-    protocol::{Difficulty, InputFrame, NetId, PhaseView, ServerMessage},
+    protocol::{Difficulty, DuelRole, InputFrame, NetId, PhaseView, ServerMessage},
     ticks,
 };
 use tokio::{
@@ -21,7 +21,7 @@ use super::{MatchCommand, MatchHandle, Seat, SessionEvent};
 pub mod chess;
 pub mod difficulty;
 
-use chess::{choose, think_budget, Mirror, Think};
+use chess::{choose, duel_odds, think_budget, DuelTally, Mirror, Think};
 
 /// The bot's event queue: as deep as a player's session's (D10: it drains
 /// it continuously, so it is never stalled).
@@ -53,6 +53,7 @@ pub fn spawn(level: Difficulty, seed: u64) -> (Seat, JoinHandle<()>) {
         increment: Duration::ZERO,
         seq: 0,
         mirror: Mirror::new(),
+        tally: DuelTally::default(),
         duel: None,
         asked: None,
         rejected: 0,
@@ -65,6 +66,7 @@ pub fn spawn(level: Difficulty, seed: u64) -> (Seat, JoinHandle<()>) {
 struct DuelSeat {
     #[allow(dead_code)]
     entity_id: NetId,
+    role: DuelRole,
     yaw: f32,
 }
 
@@ -87,6 +89,8 @@ struct Bot {
     /// Input sequence: counts up for the bot's whole life (D13).
     seq: u32,
     mirror: Mirror,
+    /// Its duels this match, for Hard's **Duel odds** (plan bot D5).
+    tally: DuelTally,
     duel: Option<DuelSeat>,
     asked: Option<Asked>,
     /// `MoveRejected`s in a row for the current position.
@@ -96,6 +100,8 @@ struct Bot {
 }
 
 /// What woke the bot.
+// Built and matched at once, one per wake: boxing would only allocate.
+#[allow(clippy::large_enum_variant)]
 enum Wake {
     Event(Option<SessionEvent>),
     Thought(Option<ChessMove>),
@@ -137,6 +143,7 @@ impl Bot {
         self.handle = Some(handle);
         self.side = side;
         self.mirror = Mirror::new();
+        self.tally = DuelTally::default();
         self.duel = None;
         self.asked = None;
         self.rejected = 0;
@@ -168,13 +175,20 @@ impl Bot {
                 }
                 match phase {
                     PhaseView::Duel {
+                        attacker,
                         entity_id,
                         spawn_yaw,
                         ..
                     } => {
                         if self.duel.is_none() {
+                            let role = if attacker.color == self.side {
+                                DuelRole::Attacker
+                            } else {
+                                DuelRole::Defender
+                            };
                             self.duel = Some(DuelSeat {
                                 entity_id,
+                                role,
                                 yaw: spawn_yaw,
                             });
                         }
@@ -216,7 +230,13 @@ impl Bot {
                 true
             }
             ServerMessage::DuelEnded { winner, .. } => {
-                self.duel = None;
+                if let Some(duel) = self.duel.take() {
+                    if duel.role == winner {
+                        self.tally.won += 1;
+                    } else {
+                        self.tally.lost += 1;
+                    }
+                }
                 self.mirror.duel_ended(winner);
                 true
             }
@@ -267,15 +287,17 @@ impl Bot {
         let budget = think_budget(level, left, self.increment);
         let pace = Duration::from_millis(self.rng.gen_range(PACE_MS.0..=PACE_MS.1)).min(left / 20);
         let seed: u64 = self.rng.gen();
+        let tally = self.tally;
         let earliest = Instant::now() + pace;
         self.thinking = Some(tokio::spawn(async move {
             let found = tokio::task::spawn_blocking(move || {
                 let l = difficulty::chess(level);
+                let odds = move |a, d, attacks| duel_odds(a, d, attacks, l.learns.then_some(tally));
                 let think = Think {
                     depth: l.depth,
                     noise_cp: l.noise_cp,
                     deadline: Some(std::time::Instant::now() + budget),
-                    odds: None,
+                    odds: l.odds.then_some(&odds as &chess::Odds),
                 };
                 choose(&game, &think, &mut StdRng::seed_from_u64(seed))
             })

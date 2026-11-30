@@ -344,22 +344,74 @@ fn classify(board: &cc::Board, m: cc::Move) -> MoveKind {
 /// The board after the attacker of `m` lost its duel: the attacking piece is
 /// removed, the defender stays, and the turn passes.
 fn failed_capture(board: &cc::Board, m: cc::Move) -> (Position, Option<GameResult>) {
+    match after_failure(board, m) {
+        Failure::KingLost { pieces, winner } => {
+            let winner = color_from(winner);
+            let finished = Position::Finished {
+                pieces: pieces_of(&pieces),
+                side_to_move: winner,
+            };
+            let result = GameResult {
+                winner: Some(winner),
+                reason: ResultReason::KingLostDuel,
+            };
+            (finished, Some(result))
+        }
+        Failure::Exposed {
+            pieces,
+            king,
+            attackers,
+        } => (
+            Position::Exposed {
+                pieces,
+                king,
+                attackers,
+            },
+            None,
+        ),
+        Failure::Board(board) => (Position::Normal(board), None),
+    }
+}
+
+/// The engine board after `m`'s attacker lost its duel (plan bot D5: the
+/// search's failed capture), or `None` when that loses the attacker the
+/// game: its king lost the duel, or its king is left for the taking.
+pub(crate) fn failed_capture_board(board: &cc::Board, m: cc::Move) -> Option<cc::Board> {
+    match after_failure(board, m) {
+        Failure::Board(board) => Some(board),
+        Failure::KingLost { .. } | Failure::Exposed { .. } => None,
+    }
+}
+
+/// What a failed capture leaves.
+enum Failure {
+    /// The attacker was the king: the other side wins.
+    KingLost {
+        pieces: cc::BoardBuilder,
+        winner: cc::Color,
+    },
+    /// The attacker's king is attacked; the side to move may only take it.
+    Exposed {
+        pieces: cc::BoardBuilder,
+        king: cc::Square,
+        attackers: Vec<cc::Square>,
+    },
+    Board(cc::Board),
+}
+
+/// The attacking piece removed, the defender stays, the turn passes; the
+/// one copy of these rules for the game and the bot's search.
+fn after_failure(board: &cc::Board, m: cc::Move) -> Failure {
     let attacker_side = board.side_to_move();
     let attacker = board.piece_on(m.from);
     let mut b = cc::BoardBuilder::from_board(board);
     *b.square_mut(m.from) = None;
     b.side_to_move = !attacker_side;
     if attacker == Some(cc::Piece::King) {
-        let winner = color_from(!attacker_side);
-        let finished = Position::Finished {
-            pieces: pieces_of(&b),
-            side_to_move: winner,
+        return Failure::KingLost {
+            pieces: b,
+            winner: !attacker_side,
         };
-        let result = GameResult {
-            winner: Some(winner),
-            reason: ResultReason::KingLostDuel,
-        };
-        return (finished, Some(result));
     }
     b.en_passant = None;
     b.halfmove_clock = 0;
@@ -382,15 +434,13 @@ fn failed_capture(board: &cc::Board, m: cc::Move) -> (Position, Option<GameResul
     let attacker_king = find_king(&b, attacker_side);
     let attackers = attackers_of(&b, attacker_king, !attacker_side);
     if !attackers.is_empty() {
-        let exposed = Position::Exposed {
+        return Failure::Exposed {
             pieces: b,
             king: attacker_king,
             attackers,
         };
-        return (exposed, None);
     }
-    let board = b.build().expect("a failed capture leaves a valid board");
-    (Position::Normal(board), None)
+    Failure::Board(b.build().expect("a failed capture leaves a valid board"))
 }
 
 fn find_king(b: &cc::BoardBuilder, color: cc::Color) -> cc::Square {

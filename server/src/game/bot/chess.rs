@@ -11,7 +11,7 @@ use shared::{
 };
 
 use super::difficulty;
-use crate::rules::{external, ChessGame, DuelWinner, MoveKind};
+use crate::rules::{external, failed_capture_board, ChessGame, DuelWinner, MoveKind};
 
 /// A mate's score; the shortest mate scores highest (minus its ply).
 const MATE: i32 = 100_000;
@@ -26,9 +26,42 @@ pub struct Think<'a> {
     pub noise_cp: i32,
     /// When to stop deepening; depth 1 always completes.
     pub deadline: Option<Instant>,
-    /// **Duel odds** of an attacker beating a defender; `None`: captures
-    /// always win.
-    pub odds: Option<&'a (dyn Fn(PieceKind, PieceKind) -> f64 + Sync)>,
+    /// **Duel odds** of an attacker beating a defender, given whether the
+    /// searching side attacks; `None`: captures always win.
+    pub odds: Option<&'a Odds>,
+}
+
+/// **Duel odds**: (attacker, defender, the searching side attacks) → the
+/// chance the attacker wins.
+pub type Odds = dyn Fn(PieceKind, PieceKind, bool) -> f64 + Sync;
+
+/// The duels the bot fought in this match.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct DuelTally {
+    pub won: u32,
+    pub lost: u32,
+}
+
+/// **Duel odds** (plan bot D5): 0.5 + 0.1 per **Weapon tier** of gap,
+/// shifted by the bot's duels this match (a Beta(2, 2) prior) when given,
+/// in its favour as attacker and against it as defender; within [0.15, 0.85].
+pub fn duel_odds(
+    attacker: PieceKind,
+    defender: PieceKind,
+    bot_attacks: bool,
+    tally: Option<DuelTally>,
+) -> f64 {
+    let tier = |k| f64::from(shared::weapons::stats(shared::weapons::weapon_for(k)).tier);
+    let base = 0.5 + 0.1 * (tier(attacker) - tier(defender));
+    let shift = tally.map_or(0.0, |t| {
+        f64::from(2 + t.won) / f64::from(4 + t.won + t.lost) - 0.5
+    });
+    let p = if bot_attacks {
+        base + shift
+    } else {
+        base - shift
+    };
+    p.clamp(0.15, 0.85)
 }
 
 /// How long to think (plan bot D4): min(cap, left / 30 + increment), at
@@ -50,6 +83,7 @@ pub fn choose(game: &ChessGame, think: &Think, rng: &mut impl Rng) -> Option<Che
     let mut search = Search {
         deadline: think.deadline,
         odds: think.odds,
+        root: board.side_to_move(),
         nodes: 0,
         stopped: false,
         may_stop: false,
@@ -94,7 +128,9 @@ pub fn choose(game: &ChessGame, think: &Think, rng: &mut impl Rng) -> Option<Che
 
 struct Search<'a> {
     deadline: Option<Instant>,
-    odds: Option<&'a (dyn Fn(PieceKind, PieceKind) -> f64 + Sync)>,
+    odds: Option<&'a Odds>,
+    /// The side the search plays for (the bot).
+    root: cc::Color,
     nodes: u64,
     stopped: bool,
     /// Past depth 1 the deadline may stop the search.
@@ -102,7 +138,9 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
-    /// The value of playing `m` on `board` for the side to move.
+    /// The value of playing `m` on `board` for the side to move. A capture
+    /// that may fail is a chance node (plan bot D5): both outcomes searched
+    /// with the full window, weighed by the **Duel odds**.
     fn move_value(
         &mut self,
         board: &cc::Board,
@@ -114,7 +152,36 @@ impl Search<'_> {
     ) -> i32 {
         let mut after = board.clone();
         after.play_unchecked(m);
-        -self.negamax(&after, depth - 1, -beta, -alpha, ply + 1)
+        let p = self.capture_odds(board, m);
+        if p >= 1.0 {
+            return -self.negamax(&after, depth - 1, -beta, -alpha, ply + 1);
+        }
+        let won = -self.negamax(&after, depth - 1, -INF, INF, ply + 1);
+        let lost = match failed_capture_board(board, m) {
+            Some(b) => -self.negamax(&b, depth - 1, -INF, INF, ply + 1),
+            None => -(MATE - ply - 1),
+        };
+        (p * f64::from(won) + (1.0 - p) * f64::from(lost)).round() as i32
+    }
+
+    /// The chance `m` stands: 1 for a quiet move or without odds.
+    fn capture_odds(&self, board: &cc::Board, m: cc::Move) -> f64 {
+        let Some(odds) = self.odds else { return 1.0 };
+        let side = board.side_to_move();
+        let Some(attacker) = board.piece_on(m.from) else {
+            return 1.0;
+        };
+        let defender = if board.colors(!side).has(m.to) {
+            board.piece_on(m.to)
+        } else if attacker == cc::Piece::Pawn && m.from.file() != m.to.file() {
+            Some(cc::Piece::Pawn) // en passant
+        } else {
+            None
+        };
+        match defender {
+            Some(d) => odds(kind(attacker), kind(d), side == self.root),
+            None => 1.0,
+        }
     }
 
     fn negamax(
@@ -126,7 +193,7 @@ impl Search<'_> {
         ply: i32,
     ) -> i32 {
         self.nodes += 1;
-        if self.may_stop && self.nodes % 1024 == 0 {
+        if self.may_stop && self.nodes.is_multiple_of(1024) {
             if let Some(deadline) = self.deadline {
                 if Instant::now() >= deadline {
                     self.stopped = true;
@@ -182,6 +249,17 @@ fn ordered(board: &cc::Board) -> Vec<cc::Move> {
     };
     moves.sort_by_key(key);
     moves
+}
+
+fn kind(p: cc::Piece) -> PieceKind {
+    match p {
+        cc::Piece::Pawn => PieceKind::Pawn,
+        cc::Piece::Knight => PieceKind::Knight,
+        cc::Piece::Bishop => PieceKind::Bishop,
+        cc::Piece::Rook => PieceKind::Rook,
+        cc::Piece::Queen => PieceKind::Queen,
+        cc::Piece::King => PieceKind::King,
+    }
 }
 
 fn value(p: cc::Piece) -> i32 {
@@ -489,5 +567,104 @@ mod tests {
             start.elapsed()
         );
         assert!(game.legal_moves().contains(&got));
+    }
+
+    // ---- duel odds (plan bot C3-C5c) --------------------------------------
+
+    /// Certain captures, depth 1, no noise: the baseline the odds change.
+    fn certain(fen: &str) -> ChessMove {
+        let game = ChessGame::from_fen(fen);
+        let think = Think {
+            depth: 1,
+            noise_cp: 0,
+            deadline: None,
+            odds: None,
+        };
+        choose(&game, &think, &mut StdRng::seed_from_u64(0)).expect("a move")
+    }
+
+    fn hard_with_odds(fen: &str) -> ChessMove {
+        let game = ChessGame::from_fen(fen);
+        let odds = |a, d, attacks| duel_odds(a, d, attacks, None);
+        let think = Think {
+            depth: difficulty::chess(Difficulty::Hard).depth,
+            noise_cp: 0,
+            deadline: None,
+            odds: Some(&odds),
+        };
+        choose(&game, &think, &mut StdRng::seed_from_u64(0)).expect("a move")
+    }
+
+    // C3
+    #[test]
+    fn duel_odds_turn_a_free_pawn_into_a_bad_trade_for_the_queen() {
+        let fen = "7k/8/8/3p4/8/8/8/K2Q4 w - - 0 1";
+        assert_eq!(certain(fen), mv("d1d5"));
+        assert_ne!(hard_with_odds(fen), mv("d1d5"));
+    }
+
+    // C4
+    #[test]
+    fn duel_odds_follow_the_tier_gap_and_the_matchs_duels() {
+        use PieceKind::*;
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-3;
+        assert!(close(duel_odds(Pawn, Queen, true, None), 0.2));
+        assert!(close(duel_odds(Queen, Pawn, true, None), 0.8));
+        assert!(close(duel_odds(Rook, Rook, true, None), 0.5));
+        assert!(close(duel_odds(Knight, Bishop, true, None), 0.5));
+        let won3 = Some(DuelTally { won: 3, lost: 0 });
+        assert!(close(duel_odds(Rook, Rook, true, won3), 5.0 / 7.0));
+        assert!(close(duel_odds(Rook, Rook, false, won3), 1.0 - 5.0 / 7.0));
+        // Clamped to [0.15, 0.85].
+        assert!(close(duel_odds(Queen, Pawn, true, won3), 0.85));
+    }
+
+    // C5: failing with a pinned rook exposes the king: a loss.
+    #[test]
+    fn a_capture_whose_failure_exposes_the_king_is_avoided() {
+        let fen = "4r2k/8/8/8/4R3/8/8/4K3 w - - 0 1";
+        assert_eq!(certain(fen), mv("e4e8"));
+        assert_ne!(hard_with_odds(fen), mv("e4e8"));
+    }
+
+    // C5b: a king that loses its duel loses the game.
+    #[test]
+    fn a_king_capture_that_may_fail_is_avoided() {
+        let fen = "4k3/8/8/8/8/8/4p3/4K3 w - - 0 1";
+        assert_eq!(certain(fen), mv("e1e2"));
+        assert_ne!(hard_with_odds(fen), mv("e1e2"));
+    }
+
+    // C5c: the search's failed capture is the rules' own.
+    #[test]
+    fn failed_capture_board_agrees_with_the_rules() {
+        use crate::rules::failed_capture_board;
+        let engine = |fen: &str| cc::Board::from_fen(fen, false).unwrap();
+        let cases = [
+            ("4k3/8/8/8/8/8/7p/R3K2R w KQ - 0 1", "h1h2", true),
+            ("4k3/8/8/8/8/8/4p3/4K3 w - - 0 1", "e1e2", false),
+            ("4r2k/8/8/8/4R3/8/8/4K3 w - - 0 1", "e4e8", false),
+        ];
+        for (fen, uci, survives) in cases {
+            let board = engine(fen);
+            let m: cc::Move = uci.parse().unwrap();
+            let after = failed_capture_board(&board, m);
+            let mut game = ChessGame::from_fen(fen);
+            game.play(&mv(uci), Some(DuelWinner::Defender)).unwrap();
+            assert_eq!(after.is_some(), survives, "{uci}");
+            match after {
+                Some(b) => {
+                    assert_eq!(game.engine_board(), Some(&b), "{uci}");
+                    // White keeps only the long castle.
+                    assert_eq!(b.castle_rights(cc::Color::White).short, None);
+                    assert_eq!(b.castle_rights(cc::Color::White).long, Some(cc::File::A));
+                }
+                // A lost game, or an exposed king for the other side to take.
+                None => assert!(
+                    game.result().is_some() || game.engine_board().is_none(),
+                    "{uci}"
+                ),
+            }
+        }
     }
 }
