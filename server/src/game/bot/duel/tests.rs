@@ -131,3 +131,94 @@ fn presses_last_one_frame() {
         }
     }
 }
+
+/// Ticks until the first `fire`, feeding a still enemy at `them`; the
+/// brain starts facing `yaw`.
+fn first_shot(level: Difficulty, yaw: f32, them: [f32; 3], limit: u32) -> Option<u32> {
+    let mut s = setup(open_arena(vec![]), PieceKind::Rook, 0);
+    s.spawn_yaw = yaw;
+    let mut brain = DuelBrain::new(s, level, 4);
+    (0..limit).find(|_| {
+        let f = brain.on_snapshot(
+            &[
+                body(ME, [0.0, 0.0, -10.0], 100, 30),
+                body(ENEMY, them, 100, 0),
+            ],
+            &[],
+        );
+        f.fire
+    })
+}
+
+// B4: no shot before the reaction time; Hard fires within a second.
+#[test]
+fn it_fires_only_after_its_reaction_time() {
+    let ahead = [0.0, 0.0, 0.0]; // 10 m in front (yaw PI looks down +z)
+    let easy = first_shot(Difficulty::Easy, std::f32::consts::PI, ahead, 600).expect("Easy fires");
+    assert!(easy >= ticks(450), "Easy fired at {easy}");
+    let hard = first_shot(Difficulty::Hard, std::f32::consts::PI, ahead, 60)
+        .expect("Hard fires within 1 s");
+    assert!(hard >= ticks(180), "Hard fired at {hard}");
+}
+
+// B5: turning is limited: Easy 180°/s, 3° per tick.
+#[test]
+fn turning_is_limited_by_the_level() {
+    let mut s = setup(open_arena(vec![]), PieceKind::Rook, 0);
+    s.spawn_yaw = 0.0; // looks down -z, away from the enemy
+    let mut brain = DuelBrain::new(s, Difficulty::Easy, 5);
+    let mut yaw = 0.0_f32;
+    for _ in 0..120 {
+        let f = brain.on_snapshot(
+            &[
+                body(ME, [0.0, 0.0, -10.0], 100, 30),
+                body(ENEMY, [0.0, 0.0, 10.0], 100, 0),
+            ],
+            &[],
+        );
+        let step = (f.yaw - yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
+            - std::f32::consts::PI;
+        assert!(
+            step.abs().to_degrees() <= 3.0 + 1e-3,
+            "turned {}°",
+            step.to_degrees()
+        );
+        yaw = f.yaw;
+    }
+    // ...but it does come round.
+    assert!((yaw.abs() - std::f32::consts::PI).abs() < 0.3, "{yaw}");
+}
+
+/// Whether a reload press comes within `ticks_` snapshots.
+fn reloads(level: Difficulty, ammo: u32, seen: bool, ticks_: u32) -> bool {
+    let wall = Aabb::centred([0.0, 2.0, 0.0], [30.0, 4.0, 0.5]);
+    let arena = open_arena(if seen { vec![] } else { vec![wall] });
+    let mut brain = DuelBrain::new(setup(arena, PieceKind::Rook, 0), level, 6);
+    (0..ticks_).any(|_| {
+        brain
+            .on_snapshot(
+                &[
+                    body(ME, [0.0, 0.0, -10.0], 100, ammo),
+                    body(ENEMY, [0.0, 0.0, 10.0], 100, 0),
+                ],
+                &[],
+            )
+            .reload
+    })
+}
+
+// B7: an empty magazine reloads; Normal also tops up out of sight, Easy does not.
+#[test]
+fn it_reloads_empty_and_tops_up_out_of_sight() {
+    let magazine = shared::weapons::stats(WeaponKind::AssaultRifle).magazine;
+    let fifth = magazine / 5;
+    for level in [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard] {
+        assert!(reloads(level, 0, true, 12), "{level:?} empty");
+    }
+    assert!(reloads(Difficulty::Normal, fifth, false, 12));
+    assert!(!reloads(Difficulty::Easy, fifth, false, 120));
+    assert!(
+        !reloads(Difficulty::Normal, fifth, true, 120),
+        "not while it sees the enemy"
+    );
+}
