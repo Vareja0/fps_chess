@@ -307,6 +307,8 @@ impl Bot {
             .asked
             .as_ref()
             .is_some_and(|a| a.board == board && a.side_to_move == side_to_move);
+        // The same position resent (a draw offer, a rejoin): nothing new to
+        // think about; its slightly older `left` clock is good enough.
         if same {
             return;
         }
@@ -331,6 +333,7 @@ impl Bot {
         if self.rejected <= REJECTIONS_SEARCHED {
             self.think();
         } else if self.rejected == REJECTIONS_SEARCHED + 1 {
+            // `asked` exists only with legal moves (`on_chess`'s `mine`).
             let first = self.asked.as_ref().map(|a| a.legal_moves[0]);
             self.propose(first).await;
         }

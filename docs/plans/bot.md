@@ -159,3 +159,6 @@ Client:
   then waits for a new state. A stopped search (a new position, a reset) also sets a cancel flag that the blocking
   search polls next to its deadline, so it frees its thread at once. Not tested: a panicking search (no seam to inject
   one); the code falls back to the first legal move.
+- D10 stopping: the task stops on `RematchClosed`, on `Replaced`, or when its event channel closes. A match that ends
+  with no rematch window stops its task and so drops the bot's seat, which closes that channel; there is no separate
+  `MatchEnded` rule.

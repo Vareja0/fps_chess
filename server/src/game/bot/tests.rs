@@ -375,14 +375,10 @@ mod direct {
         // A new position starts over.
         let mut next = game.clone();
         next.play(&legal[0], None).unwrap();
-        let reply = legal_reply(&next);
+        let reply = next.legal_moves()[0];
         next.play(&reply, None).unwrap();
         tell(&events, chess_state(&next)).await;
         assert!(proposed(command_within(&mut rx, 5).await).is_some());
-    }
-
-    fn legal_reply(game: &ChessGame) -> ChessMove {
-        game.legal_moves()[0]
     }
 
     // A state resent for the same position (a draw offer, a rejoin) starts
@@ -409,6 +405,31 @@ mod direct {
         moved.play(&game.legal_moves()[0], None).unwrap();
         tell(&events, chess_state(&moved)).await; // Black to move now
         assert!(command_within(&mut rx, 10).await.is_none());
+    }
+
+    // A new position while the bot is still to move (the first search
+    // overtaken): exactly one move, legal in the new position.
+    #[tokio::test(start_paused = true)]
+    async fn an_overtaken_search_answers_only_the_new_position() {
+        let (events, mut rx) = bot_on_a_fake_match().await;
+        let first = ChessGame::new();
+        tell(&events, chess_state(&first)).await;
+        let mut second = first.clone();
+        for uci in ["e2e4", "e7e5"] {
+            let m = second.legal_moves().into_iter().find(|m| {
+                let b = uci.as_bytes();
+                m.from == Square::new(b[0] - b'a', b[1] - b'1').unwrap()
+                    && m.to == Square::new(b[2] - b'a', b[3] - b'1').unwrap()
+            });
+            second.play(&m.unwrap(), None).unwrap();
+        }
+        tell(&events, chess_state(&second)).await;
+        let mv = proposed(command_within(&mut rx, 5).await).expect("a move");
+        assert!(second.legal_moves().contains(&mv));
+        assert!(
+            command_within(&mut rx, 10).await.is_none(),
+            "answered twice"
+        );
     }
 
     fn duel_state(entity_id: u64) -> ServerMessage {
@@ -470,6 +491,23 @@ mod direct {
         let (events, mut rx) = bot_on_a_fake_match().await;
         let mut seqs = Vec::new();
         for duel in 0..2 {
+            if duel == 1 {
+                // A rematch: a new match on the same channel.
+                let (cmd_tx, rest) = mpsc::channel(256);
+                while let Some(cmd) = command_within(&mut rx, 1).await {
+                    if let MatchCommand::Input { frame, .. } = cmd {
+                        seqs.push(frame.seq);
+                    }
+                }
+                rx = rest;
+                events
+                    .send(SessionEvent::Assigned(
+                        MatchHandle { tx: cmd_tx },
+                        Color::White,
+                    ))
+                    .await
+                    .unwrap();
+            }
             tell(&events, duel_state(1)).await;
             for t in 0..5 {
                 tell(&events, snapshot(duel * 10 + t)).await;
@@ -491,6 +529,9 @@ mod direct {
             }
         }
         assert_eq!(seqs.len(), 10);
-        assert!(seqs.windows(2).all(|w| w[1] > w[0]), "{seqs:?}");
+        assert!(
+            seqs.windows(2).all(|w| w[1] > w[0]),
+            "{seqs:?} (across a rematch too)"
+        );
     }
 }
