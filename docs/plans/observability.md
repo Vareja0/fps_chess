@@ -109,4 +109,4 @@ Deploy:
   `docs/observability.md` lists what to copy into `EC2_APP_DIR` once (the config file, `METRICS_ADDR`, the service and
   its volume).
 - D7: the client's build id type is declared in `client/src/env.d.ts`.
-- The Docker image build itself was not run locally; the compose file was checked with `config -q`.
+- The Dockerfile's client stage was built with `--build-arg BUILD_ID=test123` and the id found in the bundle; the server stage was not built locally. The compose file was checked with `config -q`.
