@@ -487,7 +487,12 @@ pub fn hits(from: [f32; 3], d: [f32; 3], target: [f32; 3]) -> bool {
 pub const MAX_SHOT_RANGE: f32 = 100.0;
 
 /// Distance along the ray from `origin` to the first box, ramp or the floor (y = 0).
-fn obstacle_distance(origin: [f32; 3], d: [f32; 3], boxes: &[Aabb], ramps: &[Ramp]) -> Option<f32> {
+pub(crate) fn obstacle_distance(
+    origin: [f32; 3],
+    d: [f32; 3],
+    boxes: &[Aabb],
+    ramps: &[Ramp],
+) -> Option<f32> {
     let floor = (d[1] < 0.0).then(|| origin[1] / -d[1]);
     boxes
         .iter()

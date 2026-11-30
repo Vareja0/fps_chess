@@ -27,6 +27,8 @@ mod combat;
 mod components;
 
 pub use combat::Outcome;
+// The bot judges sight with the shots' own maths (plan bot D7).
+pub(crate) use combat::{obstacle_distance, EYE_HEIGHT};
 use combat::{Combat, Fired, Placed};
 
 /// A duel's time limit (capture-duel D6), counted from the end of its countdown.

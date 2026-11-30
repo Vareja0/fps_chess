@@ -7,7 +7,7 @@ use std::time::Duration;
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use shared::{
     chess::{Board, ChessMove, Color},
-    protocol::{Difficulty, DuelRole, InputFrame, NetId, PhaseView, ServerMessage},
+    protocol::{Difficulty, DuelRole, PhaseView, ServerMessage},
     ticks,
 };
 use tokio::{
@@ -20,8 +20,10 @@ use super::{MatchCommand, MatchHandle, Seat, SessionEvent};
 
 pub mod chess;
 pub mod difficulty;
+pub mod duel;
 
 use chess::{choose, duel_odds, think_budget, DuelTally, Mirror, Think};
+use duel::{DuelBrain, DuelSetup};
 
 /// The bot's event queue: as deep as a player's session's (D10: it drains
 /// it continuously, so it is never stalled).
@@ -62,12 +64,10 @@ pub fn spawn(level: Difficulty, seed: u64) -> (Seat, JoinHandle<()>) {
     (seat, tokio::spawn(bot.run(rx)))
 }
 
-/// What the bot fights with in the running duel.
+/// The running duel: the bot's role and its duelist.
 struct DuelSeat {
-    #[allow(dead_code)]
-    entity_id: NetId,
     role: DuelRole,
-    yaw: f32,
+    brain: DuelBrain,
 }
 
 /// The chess position the bot is to move in, and its legal moves.
@@ -176,23 +176,36 @@ impl Bot {
                 match phase {
                     PhaseView::Duel {
                         attacker,
+                        defender,
+                        arena,
                         entity_id,
+                        spawn_pos,
                         spawn_yaw,
+                        countdown_ms,
+                        weapon,
                         ..
-                    } => {
-                        if self.duel.is_none() {
-                            let role = if attacker.color == self.side {
-                                DuelRole::Attacker
+                    } => match &mut self.duel {
+                        // A resent state (pause, rejoin, draw offer): same duel.
+                        Some(duel) => duel.brain.countdown(countdown_ms),
+                        None => {
+                            let (role, piece) = if attacker.color == self.side {
+                                (DuelRole::Attacker, attacker.kind)
                             } else {
-                                DuelRole::Defender
+                                (DuelRole::Defender, defender.kind)
                             };
-                            self.duel = Some(DuelSeat {
-                                entity_id,
-                                role,
-                                yaw: spawn_yaw,
-                            });
+                            let setup = DuelSetup {
+                                arena,
+                                me: entity_id,
+                                piece,
+                                weapon,
+                                spawn_pos,
+                                spawn_yaw,
+                                countdown_ms,
+                            };
+                            let brain = DuelBrain::new(setup, self.level, self.rng.gen());
+                            self.duel = Some(DuelSeat { role, brain });
                         }
-                    }
+                    },
                     PhaseView::Chess => {
                         self.duel = None;
                         self.mirror.state(&board, side_to_move, last_move);
@@ -219,10 +232,16 @@ impl Bot {
                 self.propose(fallback).await;
                 true
             }
-            ServerMessage::Snapshot { tick, .. } => {
-                if let Some(duel) = &self.duel {
+            ServerMessage::Snapshot {
+                tick,
+                entities,
+                shots,
+                ..
+            } => {
+                if let Some(duel) = &mut self.duel {
                     self.seq += 1;
-                    let mut frame = InputFrame::neutral(self.seq, duel.yaw, 0.0);
+                    let mut frame = duel.brain.on_snapshot(&entities, &shots);
+                    frame.seq = self.seq;
                     frame.view_tick = tick;
                     self.command(|session_id| MatchCommand::Input { session_id, frame })
                         .await;
