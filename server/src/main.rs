@@ -28,6 +28,11 @@ pub struct AppState {
     pub throttle: Option<services::throttle::Throttle>,
     /// The server's **Metrics** (plan observability D3).
     pub metrics: metrics::Metrics,
+    /// `TRUSTED_PROXIES`, for the client IP of a **Client error report**
+    /// (plan observability D6; `throttle` has its own copy).
+    pub trusted_proxies: Vec<ipnet::IpNet>,
+    /// The **Report limit** (plan observability D6).
+    pub report_limit: services::report_limit::ReportLimit,
 }
 
 #[tokio::main]
@@ -76,6 +81,8 @@ async fn main() -> anyhow::Result<()> {
         }),
         storage,
         metrics,
+        trusted_proxies: config.trusted_proxies.clone(),
+        report_limit: Default::default(),
     });
 
     if let Some(addr) = config.metrics_addr {

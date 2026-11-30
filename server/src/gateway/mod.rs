@@ -17,6 +17,7 @@ use crate::AppState;
 
 mod account;
 mod auth;
+mod client_errors;
 mod history;
 mod invites;
 mod leaderboard;
@@ -71,6 +72,7 @@ pub fn router(state: Arc<AppState>, static_dir: Option<PathBuf>) -> Router {
         .route("/ws", get(ws_upgrade))
         .merge(account::routes())
         .merge(auth::routes())
+        .merge(client_errors::routes())
         .merge(history::routes())
         .merge(invites::routes())
         .merge(leaderboard::routes())
@@ -128,6 +130,8 @@ mod tests {
     fn bare_state(metrics: crate::metrics::Metrics) -> Arc<AppState> {
         Arc::new(AppState {
             metrics,
+            trusted_proxies: Vec::new(),
+            report_limit: Default::default(),
             throttle: None,
             matchmaker: Matchmaker::new(Storage::none()),
             storage: Storage::none(),
@@ -194,6 +198,8 @@ mod tests {
         drop(kept.pop());
         let state = Arc::new(AppState {
             metrics: crate::metrics::Metrics::default(),
+            trusted_proxies: Vec::new(),
+            report_limit: Default::default(),
             throttle: None,
             matchmaker: mm,
             storage: Storage::none(),
@@ -270,6 +276,8 @@ mod tests {
     ) -> String {
         let state = Arc::new(AppState {
             metrics: crate::metrics::Metrics::default(),
+            trusted_proxies: Vec::new(),
+            report_limit: Default::default(),
             throttle: None,
             matchmaker: Matchmaker::new(Storage::none()),
             storage: Storage::none(),
@@ -317,6 +325,8 @@ mod tests {
         use crate::services::throttle::{MemoryAttemptStore, Throttle};
         let state = Arc::new(AppState {
             metrics: crate::metrics::Metrics::default(),
+            trusted_proxies: Vec::new(),
+            report_limit: Default::default(),
             throttle: Some(Throttle::new(
                 Arc::new(MemoryAttemptStore::new()),
                 Vec::new(),
@@ -350,6 +360,8 @@ mod tests {
         std::fs::write(dir.join("assets/app.js"), "console.log(1)").unwrap();
         let state = Arc::new(AppState {
             metrics: crate::metrics::Metrics::default(),
+            trusted_proxies: Vec::new(),
+            report_limit: Default::default(),
             throttle: None,
             matchmaker: Matchmaker::new(Storage::none()),
             storage: Storage::none(),
@@ -981,6 +993,8 @@ mod tests {
     async fn an_expired_invite_tells_the_host_who_can_host_again() {
         let state = Arc::new(AppState {
             metrics: crate::metrics::Metrics::default(),
+            trusted_proxies: Vec::new(),
+            report_limit: Default::default(),
             throttle: None,
             matchmaker: Matchmaker::new(Storage::none())
                 .with_invite_ttl(Duration::from_millis(200)),

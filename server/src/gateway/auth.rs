@@ -264,6 +264,8 @@ mod tests {
     ) -> Router {
         let state = Arc::new(AppState {
             metrics: crate::metrics::Metrics::default(),
+            trusted_proxies: Vec::new(),
+            report_limit: Default::default(),
             throttle,
             matchmaker: Matchmaker::new(Storage::none()),
             storage: Storage::none(),
