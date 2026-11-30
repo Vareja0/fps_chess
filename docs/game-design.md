@@ -302,6 +302,23 @@ Audio; no recorded samples, no music):
   created ("Invite expired"). A used, expired, cancelled or unknown code all read "This invite has expired or
   was already used"; an account cannot join its own invite.
 
+### Playing a bot
+
+> Built (#89). Plan: `docs/plans/bot.md`, ADR-0015.
+
+- From the **Ready card**, **Play vs bot** (Easy, Normal or Hard, with the chosen time control) starts a match
+  at once against a **Bot**, guests and accounts alike, colours by coin flip. The opponent shows as
+  "Bot (Normal)". Bot matches are never rated or recorded.
+- The bot plays both phases by the same rules and inputs as a player and sees only what a player sees: the
+  enemy only along a clear line of sight, or where it heard them shoot. It thinks on its own clock and waits at
+  least 0.4–0.9 s before a move.
+- **Difficulty** sets chess and duels together. Easy searches one move ahead with a lot of noise, reacts in
+  450 ms and aims loosely; Normal searches 3 plies, reacts in 300 ms, flanks and reloads in cover; Hard searches
+  5 plies, weighs each capture by its **Duel odds** (the weapon tier gap, then the duels already fought in the
+  match), reacts in 180 ms, aims tightly and uses its trait tactically.
+- It declines draw offers, never resigns, and accepts a rematch. Play again starts a new bot match at the same
+  level.
+
 ### Disconnects
 
 > Built (#7, #15): the duel grace period, the 60 s away budget, and rejoin by a per-match token in any

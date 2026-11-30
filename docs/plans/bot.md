@@ -132,3 +132,25 @@ Client:
 9b. Duel brain IV: decisions (engage / seek / flank / cover), traits (B8, B9).
 10. Harness and tuning (S1, the ignored table; S1's threshold is met only after tuning in this slice, and the slice may land with the ≥ 55 % fallback of D12).
 11. Docs.
+
+## As built
+
+- C2, C3, C5, C5b: the "takes it" baseline is the same search with certain captures at depth 1 and no noise, not
+  Normal: Normal's depth 3 and noise legitimately prefer a quiet move that wins the same material later (Qd4 blockading
+  the pawn, Kd2 still winning e2), so it does not isolate what the odds change. The Hard-with-odds side is as planned.
+- D4 pace: the 400–900 ms wait is capped at a twentieth of the bot's clock, so it never flags in a bullet game.
+- D6: a cell is blocked when a body standing on its *centre* meets a box (a whole grown cell needed 1.3 m gaps and
+  the right alignment; Monolith's spawn exits are 1.38 m). The grid is 2.5D: each cell stands on the floor, a box top
+  up to 1.2 m, or a ramp's surface; a path steps up at most `STEP_UP` and may drop any height (Monolith's spawns
+  connect only over its platforms).
+- D8: it fires when its aim is within 1.5° of its *aim point* (the target plus its error), so the error shows as
+  misses rather than as never firing.
+- D8b: hurt, it takes cover once per duel (there is no healing, so hiding again would only run the clock out); an
+  empty magazine sends it to cover every time. With no cover in reach it backs away.
+- D8: the knight's second jump is the jump key in the air (that is how the trait works), so a knight bot never sets
+  the trait key.
+- D9: the difficulty is kept by the client flow like the time control (`localStorage` `fps-chess-bot-difficulty`),
+  not in `settings.ts`; static keys `botLevel`, `playBot`, the chips from `bot.difficulty`.
+- G5: `play_bot` while queued or in a match answers "already joined", exactly as `join` does.
+- S1: Hard won all 48 CI duels against Easy; no tuning was needed. The ignored table (20 seeds a pairing) shows equal
+  levels near 50 % and each level well above the one below on every pool arena.
