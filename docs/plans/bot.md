@@ -154,3 +154,8 @@ Client:
 - G5: `play_bot` while queued or in a match answers "already joined", exactly as `join` does.
 - S1: Hard won all 48 CI duels against Easy; no tuning was needed. The ignored table (20 seeds a pairing) shows equal
   levels near 50 % and each level well above the one below on every pool arena.
+- Edge cases, `MoveRejected`: the match sends no new state after a refusal, so the bot searches the same position
+  again (with its pace, never at once) for the first two rejections in a row, plays the first legal move on the third,
+  then waits for a new state. A stopped search (a new position, a reset) also sets a cancel flag that the blocking
+  search polls next to its deadline, so it frees its thread at once. Not tested: a panicking search (no seam to inject
+  one); the code falls back to the first legal move.

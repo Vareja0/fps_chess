@@ -2,7 +2,13 @@
 //! same `SessionEvent`s a player's session gets and answers with the same
 //! `MatchCommand`s, so the match never plays differently against it.
 
-use std::time::Duration;
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use shared::{
@@ -72,12 +78,31 @@ struct DuelSeat {
     brain: DuelBrain,
 }
 
-/// The chess position the bot is to move in, and its legal moves.
+/// The chess position the bot is to move in, its legal moves and its clock.
 struct Asked {
     board: Board,
     side_to_move: Color,
     legal_moves: Vec<ChessMove>,
+    left: Duration,
 }
+
+/// A running search, and the flag that stops it early.
+struct Thinking {
+    task: JoinHandle<Option<ChessMove>>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Thinking {
+    /// Stop it: the async side at once, the blocking search at its next check.
+    fn stop(self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        self.task.abort();
+    }
+}
+
+/// Rejections in a row searched again before the first legal move is played
+/// (plan bot edge cases).
+const REJECTIONS_SEARCHED: usize = 2;
 
 struct Bot {
     session_id: String,
@@ -98,7 +123,7 @@ struct Bot {
     /// `MoveRejected`s in a row for the current position.
     rejected: usize,
     /// The search for `asked`, at most one at a time (D1 lifecycle).
-    thinking: Option<JoinHandle<Option<ChessMove>>>,
+    thinking: Option<Thinking>,
 }
 
 /// What woke the bot.
@@ -133,8 +158,8 @@ impl Bot {
                 break;
             }
         }
-        if let Some(task) = self.thinking.take() {
-            task.abort();
+        if let Some(t) = self.thinking.take() {
+            t.stop();
         }
         tracing::debug!(bot = %self.session_id, "bot stopped");
     }
@@ -149,8 +174,8 @@ impl Bot {
         self.duel = None;
         self.asked = None;
         self.rejected = 0;
-        if let Some(task) = self.thinking.take() {
-            task.abort();
+        if let Some(t) = self.thinking.take() {
+            t.stop();
         }
     }
 
@@ -226,12 +251,7 @@ impl Bot {
                 true
             }
             ServerMessage::MoveRejected { .. } => {
-                self.rejected += 1;
-                let fallback = self
-                    .asked
-                    .as_ref()
-                    .map(|a| a.legal_moves[self.rejected % a.legal_moves.len()]);
-                self.propose(fallback).await;
+                self.rejected().await;
                 true
             }
             ServerMessage::Snapshot {
@@ -274,7 +294,7 @@ impl Bot {
     }
 
     /// On its turn, once per position (a resent state asks nothing new):
-    /// start thinking on a blocking thread, answering no sooner than the pace.
+    /// think about it. Any other position drops a running search.
     fn on_chess(
         &mut self,
         board: Board,
@@ -290,27 +310,50 @@ impl Bot {
         if same {
             return;
         }
-        if let Some(task) = self.thinking.take() {
-            task.abort();
+        if let Some(t) = self.thinking.take() {
+            t.stop();
         }
-        if !mine {
-            self.asked = None;
-            return;
-        }
-        self.asked = Some(Asked {
+        self.asked = mine.then_some(Asked {
             board,
             side_to_move,
             legal_moves,
+            left,
         });
         self.rejected = 0;
+        self.think();
+    }
+
+    /// The match refused its move: think again (with its pace, never at
+    /// once); past `REJECTIONS_SEARCHED`, play the first legal move; past
+    /// that, wait for a new state.
+    async fn rejected(&mut self) {
+        self.rejected += 1;
+        if self.rejected <= REJECTIONS_SEARCHED {
+            self.think();
+        } else if self.rejected == REJECTIONS_SEARCHED + 1 {
+            let first = self.asked.as_ref().map(|a| a.legal_moves[0]);
+            self.propose(first).await;
+        }
+    }
+
+    /// Search the asked position on a blocking thread, answering no sooner
+    /// than the pace.
+    fn think(&mut self) {
+        let Some(asked) = &self.asked else { return };
+        if let Some(t) = self.thinking.take() {
+            t.stop();
+        }
         let level = self.level;
         let game = self.mirror.game().clone();
-        let budget = think_budget(level, left, self.increment);
-        let pace = Duration::from_millis(self.rng.gen_range(PACE_MS.0..=PACE_MS.1)).min(left / 20);
+        let budget = think_budget(level, asked.left, self.increment);
+        let pace =
+            Duration::from_millis(self.rng.gen_range(PACE_MS.0..=PACE_MS.1)).min(asked.left / 20);
         let seed: u64 = self.rng.gen();
         let tally = self.tally;
         let earliest = Instant::now() + pace;
-        self.thinking = Some(tokio::spawn(async move {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stop = cancel.clone();
+        let task = tokio::spawn(async move {
             let found = tokio::task::spawn_blocking(move || {
                 let l = difficulty::chess(level);
                 let odds = move |a, d, attacks| duel_odds(a, d, attacks, l.learns.then_some(tally));
@@ -319,6 +362,7 @@ impl Bot {
                     noise_cp: l.noise_cp,
                     deadline: Some(std::time::Instant::now() + budget),
                     odds: l.odds.then_some(&odds as &chess::Odds),
+                    cancel: Some(&stop),
                 };
                 choose(&game, &think, &mut StdRng::seed_from_u64(seed))
             })
@@ -328,7 +372,8 @@ impl Bot {
                 tracing::warn!("bot search failed: {e}");
                 None
             })
-        }));
+        });
+        self.thinking = Some(Thinking { task, cancel });
     }
 
     /// Play a finished search's move, if the position still asks for one; a
@@ -358,9 +403,9 @@ impl Bot {
 }
 
 /// The running search's answer; never resolves while none runs.
-async fn thought(thinking: &mut Option<JoinHandle<Option<ChessMove>>>) -> Option<ChessMove> {
+async fn thought(thinking: &mut Option<Thinking>) -> Option<ChessMove> {
     match thinking {
-        Some(task) => task.await.ok().flatten(),
+        Some(t) => (&mut t.task).await.ok().flatten(),
         None => std::future::pending().await,
     }
 }

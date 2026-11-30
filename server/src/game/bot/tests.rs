@@ -268,3 +268,229 @@ async fn the_bot_shoots_in_a_duel() {
         }
     }
 }
+
+// ---- the task driven directly (review: rejections, stale and repeated
+// states, seq across duels) -----------------------------------------------
+
+mod direct {
+    use super::*;
+    use crate::rules::ChessGame;
+    use shared::{
+        arena::Arena,
+        chess::{Board, Piece},
+        protocol::{Clocks, PhaseView, RejectReason, WeaponView},
+        weapons::WeaponKind,
+    };
+
+    /// A bot playing White, its commands arriving on the returned receiver.
+    async fn bot_on_a_fake_match() -> (mpsc::Sender<SessionEvent>, mpsc::Receiver<MatchCommand>) {
+        let (seat, _task) = spawn(Difficulty::Normal, 11);
+        let (cmd_tx, cmd_rx) = mpsc::channel(256);
+        let events = seat.tx.clone();
+        events
+            .send(SessionEvent::Assigned(
+                MatchHandle { tx: cmd_tx },
+                Color::White,
+            ))
+            .await
+            .unwrap();
+        (events, cmd_rx)
+    }
+
+    fn chess_state(game: &ChessGame) -> ServerMessage {
+        ServerMessage::MatchState {
+            phase: PhaseView::Chess,
+            board: game.board(),
+            side_to_move: game.side_to_move(),
+            clocks: Clocks {
+                white_ms: 600_000,
+                black_ms: 600_000,
+                running: Some(game.side_to_move()),
+            },
+            legal_moves: if game.side_to_move() == Color::White {
+                game.legal_moves()
+            } else {
+                Vec::new()
+            },
+            draw_offer: None,
+            check: None,
+            last_move: game.last_move(),
+            opponent_away_ms: None,
+        }
+    }
+
+    async fn tell(events: &mpsc::Sender<SessionEvent>, msg: ServerMessage) {
+        events.send(SessionEvent::ToClient(msg)).await.unwrap();
+    }
+
+    /// The next command within `secs` (paused time), if any.
+    async fn command_within(
+        rx: &mut mpsc::Receiver<MatchCommand>,
+        secs: u64,
+    ) -> Option<MatchCommand> {
+        timeout(Duration::from_secs(secs), rx.recv())
+            .await
+            .ok()
+            .flatten()
+    }
+
+    fn proposed(cmd: Option<MatchCommand>) -> Option<ChessMove> {
+        match cmd {
+            Some(MatchCommand::ProposeMove { mv, .. }) => Some(mv),
+            _ => None,
+        }
+    }
+
+    // A rejected move is searched again after its pace, never at once; the
+    // third rejection in a row plays the first legal move; then it waits
+    // for a new state.
+    #[tokio::test(start_paused = true)]
+    async fn rejections_search_again_then_fall_back_then_stop() {
+        let (events, mut rx) = bot_on_a_fake_match().await;
+        let game = ChessGame::new();
+        tell(&events, chess_state(&game)).await;
+        let legal = game.legal_moves();
+        assert!(legal.contains(&proposed(command_within(&mut rx, 5).await).unwrap()));
+        let reject = || ServerMessage::MoveRejected {
+            reason: RejectReason::Illegal,
+        };
+        tell(&events, reject()).await;
+        // Not a hot loop: nothing within the shortest pace.
+        assert!(command_within(&mut rx, 0).await.is_none());
+        tokio::time::sleep(Duration::from_millis(350)).await;
+        assert!(
+            rx.try_recv().is_err(),
+            "answered a rejection before its pace"
+        );
+        assert!(legal.contains(&proposed(command_within(&mut rx, 5).await).unwrap()));
+        tell(&events, reject()).await;
+        assert!(proposed(command_within(&mut rx, 5).await).is_some());
+        tell(&events, reject()).await;
+        assert_eq!(proposed(command_within(&mut rx, 5).await), Some(legal[0]));
+        tell(&events, reject()).await;
+        assert!(
+            command_within(&mut rx, 10).await.is_none(),
+            "kept proposing"
+        );
+        // A new position starts over.
+        let mut next = game.clone();
+        next.play(&legal[0], None).unwrap();
+        let reply = legal_reply(&next);
+        next.play(&reply, None).unwrap();
+        tell(&events, chess_state(&next)).await;
+        assert!(proposed(command_within(&mut rx, 5).await).is_some());
+    }
+
+    fn legal_reply(game: &ChessGame) -> ChessMove {
+        game.legal_moves()[0]
+    }
+
+    // A state resent for the same position (a draw offer, a rejoin) starts
+    // no second search: one move only.
+    #[tokio::test(start_paused = true)]
+    async fn a_resent_state_is_answered_once() {
+        let (events, mut rx) = bot_on_a_fake_match().await;
+        let game = ChessGame::new();
+        tell(&events, chess_state(&game)).await;
+        tell(&events, chess_state(&game)).await;
+        assert!(proposed(command_within(&mut rx, 5).await).is_some());
+        tell(&events, chess_state(&game)).await;
+        assert!(command_within(&mut rx, 10).await.is_none());
+    }
+
+    // A search overtaken by a new position (not the bot's turn any more:
+    // the match moved on) is dropped.
+    #[tokio::test(start_paused = true)]
+    async fn a_stale_search_is_dropped() {
+        let (events, mut rx) = bot_on_a_fake_match().await;
+        let game = ChessGame::new();
+        tell(&events, chess_state(&game)).await;
+        let mut moved = game.clone();
+        moved.play(&game.legal_moves()[0], None).unwrap();
+        tell(&events, chess_state(&moved)).await; // Black to move now
+        assert!(command_within(&mut rx, 10).await.is_none());
+    }
+
+    fn duel_state(entity_id: u64) -> ServerMessage {
+        let view = |k: WeaponKind| WeaponView::of(k);
+        ServerMessage::MatchState {
+            phase: PhaseView::Duel {
+                attacker: Piece {
+                    color: Color::White,
+                    kind: PieceKind::Rook,
+                },
+                defender: Piece {
+                    color: Color::Black,
+                    kind: PieceKind::Pawn,
+                },
+                arena: Arena {
+                    name: "open".into(),
+                    spawns: [[0.0, 0.0, -10.0], [0.0, 0.0, 10.0]],
+                    boxes: vec![],
+                    ramps: vec![],
+                },
+                entity_id,
+                spawn_pos: [0.0, 0.0, -10.0],
+                spawn_yaw: std::f32::consts::PI,
+                time_left_ms: 60_000,
+                countdown_ms: 0,
+                waiting_for: None,
+                grace_ms: None,
+                weapon: view(WeaponKind::AssaultRifle),
+                enemy_weapon: view(WeaponKind::Pistol),
+                capture_square: None,
+            },
+            board: Board::standard(),
+            side_to_move: Color::White,
+            clocks: Clocks {
+                white_ms: 1,
+                black_ms: 1,
+                running: None,
+            },
+            legal_moves: Vec::new(),
+            draw_offer: None,
+            check: None,
+            last_move: None,
+            opponent_away_ms: None,
+        }
+    }
+
+    fn snapshot(tick: u64) -> ServerMessage {
+        ServerMessage::Snapshot {
+            tick,
+            ack_input_seq: 0,
+            entities: Vec::new(),
+            shots: Vec::new(),
+        }
+    }
+
+    // B10: input seqs keep counting up across two duels.
+    #[tokio::test(start_paused = true)]
+    async fn input_seqs_increase_across_duels() {
+        let (events, mut rx) = bot_on_a_fake_match().await;
+        let mut seqs = Vec::new();
+        for duel in 0..2 {
+            tell(&events, duel_state(1)).await;
+            for t in 0..5 {
+                tell(&events, snapshot(duel * 10 + t)).await;
+            }
+            tell(
+                &events,
+                ServerMessage::DuelEnded {
+                    winner: shared::protocol::DuelRole::Attacker,
+                    reason: shared::protocol::DuelEndReason::Eliminated,
+                    attacker_health: 100,
+                    defender_health: 0,
+                },
+            )
+            .await;
+        }
+        while let Some(cmd) = command_within(&mut rx, 1).await {
+            if let MatchCommand::Input { frame, .. } = cmd {
+                seqs.push(frame.seq);
+            }
+        }
+        assert_eq!(seqs.len(), 10);
+        assert!(seqs.windows(2).all(|w| w[1] > w[0]), "{seqs:?}");
+    }
+}

@@ -1,7 +1,10 @@
 //! The bot's chess (plan bot D4, D5, D14): its own copy of the game, fed
 //! from what a player is told, and the search that picks its moves.
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
 
 use cozy_chess as cc;
 use rand::Rng;
@@ -29,6 +32,9 @@ pub struct Think<'a> {
     /// **Duel odds** of an attacker beating a defender, given whether the
     /// searching side attacks; `None`: captures always win.
     pub odds: Option<&'a Odds>,
+    /// Set from outside to stop early (an aborted search, plan bot D1);
+    /// depth 1 still completes.
+    pub cancel: Option<&'a AtomicBool>,
 }
 
 /// **Duel odds**: (attacker, defender, the searching side attacks) → the
@@ -83,6 +89,7 @@ pub fn choose(game: &ChessGame, think: &Think, rng: &mut impl Rng) -> Option<Che
     let mut search = Search {
         deadline: think.deadline,
         odds: think.odds,
+        cancel: think.cancel,
         root: board.side_to_move(),
         nodes: 0,
         stopped: false,
@@ -129,6 +136,7 @@ pub fn choose(game: &ChessGame, think: &Think, rng: &mut impl Rng) -> Option<Che
 struct Search<'a> {
     deadline: Option<Instant>,
     odds: Option<&'a Odds>,
+    cancel: Option<&'a AtomicBool>,
     /// The side the search plays for (the bot).
     root: cc::Color,
     nodes: u64,
@@ -194,10 +202,10 @@ impl Search<'_> {
     ) -> i32 {
         self.nodes += 1;
         if self.may_stop && self.nodes.is_multiple_of(1024) {
-            if let Some(deadline) = self.deadline {
-                if Instant::now() >= deadline {
-                    self.stopped = true;
-                }
+            let late = self.deadline.is_some_and(|d| Instant::now() >= d);
+            let cancelled = self.cancel.is_some_and(|c| c.load(Ordering::Relaxed));
+            if late || cancelled {
+                self.stopped = true;
             }
         }
         if self.stopped {
@@ -474,6 +482,7 @@ mod tests {
             noise_cp: l.noise_cp,
             deadline: None,
             odds: None,
+            cancel: None,
         };
         choose(&game, &think, &mut StdRng::seed_from_u64(seed)).expect("a move")
     }
@@ -511,6 +520,7 @@ mod tests {
             noise_cp: 0,
             deadline: None,
             odds: None,
+            cancel: None,
         };
         let got = choose(&game, &think, &mut StdRng::seed_from_u64(0));
         assert_eq!(got, Some(mv("e8e1")));
@@ -528,6 +538,7 @@ mod tests {
                     noise_cp: l.noise_cp,
                     deadline: None,
                     odds: None,
+                    cancel: None,
                 };
                 let game = ChessGame::new();
                 seen.insert(choose(&game, &think, &mut StdRng::seed_from_u64(seed)).unwrap());
@@ -557,6 +568,7 @@ mod tests {
             noise_cp: 0,
             deadline: Some(Instant::now() + Duration::from_millis(50)),
             odds: None,
+            cancel: None,
         };
         let start = Instant::now();
         let game = ChessGame::new();
@@ -569,6 +581,27 @@ mod tests {
         assert!(game.legal_moves().contains(&got));
     }
 
+    // A cancelled search stops after depth 1 (an aborted search frees its thread).
+    #[test]
+    fn a_cancelled_search_stops_early() {
+        let cancel = AtomicBool::new(true);
+        let think = Think {
+            depth: 12,
+            noise_cp: 0,
+            deadline: None,
+            odds: None,
+            cancel: Some(&cancel),
+        };
+        let start = Instant::now();
+        let got = choose(&ChessGame::new(), &think, &mut StdRng::seed_from_u64(0)).unwrap();
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            start.elapsed()
+        );
+        assert!(ChessGame::new().legal_moves().contains(&got));
+    }
+
     // ---- duel odds (plan bot C3-C5c) --------------------------------------
 
     /// Certain captures, depth 1, no noise: the baseline the odds change.
@@ -579,6 +612,7 @@ mod tests {
             noise_cp: 0,
             deadline: None,
             odds: None,
+            cancel: None,
         };
         choose(&game, &think, &mut StdRng::seed_from_u64(0)).expect("a move")
     }
@@ -591,6 +625,7 @@ mod tests {
             noise_cp: 0,
             deadline: None,
             odds: Some(&odds),
+            cancel: None,
         };
         choose(&game, &think, &mut StdRng::seed_from_u64(0)).expect("a move")
     }

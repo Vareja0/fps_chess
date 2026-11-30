@@ -159,18 +159,14 @@ impl Matchmaker {
         tx: mpsc::Sender<SessionEvent>,
     ) {
         let player = seat(session_id, who, tx);
+        let token = player.rejoin_token.clone();
         let (bot, _task) = bot::spawn(level, rand::random());
         let (white, black) = if (self.coin)() {
             (player, bot)
         } else {
             (bot, player)
         };
-        let tokens: Vec<String> = [&white, &black]
-            .into_iter()
-            .filter(|s| s.bot.is_none())
-            .map(|s| s.rejoin_token.clone())
-            .collect();
-        self.register(self.launch(white, black, tc, None), tokens);
+        self.register(self.launch(white, black, tc, None), vec![token]);
     }
 
     /// Spawn a match and register both rejoin tokens.
