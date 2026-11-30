@@ -3734,4 +3734,46 @@ mod metered {
         expect_stopped(&h).await;
         assert_eq!((m.matches_live(Human), m.matches_finished(Human)), (0, 0));
     }
+
+    async fn metered_duel(m: &Metrics) -> (MatchHandle, Rx, Rx) {
+        let (h, mut rw, mut rb) = metered_start(m);
+        started(&mut rw, Color::White, "bob").await;
+        started(&mut rb, Color::Black, "alice").await;
+        to_duel(&h, &mut rw, &mut rb).await;
+        (h, rw, rb)
+    }
+
+    // G3: a duel is live until decided, and counted by its reason.
+    #[tokio::test(start_paused = true)]
+    async fn duels_are_live_until_decided_and_counted_by_reason() {
+        use crate::metrics::Reason;
+        let m = Metrics::default();
+        let (h, mut rw, _rb) = metered_duel(&m).await;
+        assert_eq!(m.duels_live(), 1);
+        win_duel(&h, "w", 1).await;
+        expect_duel_ended(&mut rw).await;
+        assert_eq!(
+            (m.duels_live(), m.duels_decided(Reason::Eliminated)),
+            (0, 1)
+        );
+
+        let t = Metrics::default();
+        let (_h, mut rw, _rb) = metered_duel(&t).await;
+        expect_duel_ended(&mut rw).await;
+        assert_eq!((t.duels_live(), t.duels_decided(Reason::Timeout)), (0, 1));
+    }
+
+    // G3: a match that ends mid-duel releases the duel before its rematch window.
+    #[tokio::test(start_paused = true)]
+    async fn a_match_ended_mid_duel_has_no_live_duel() {
+        let m = Metrics::default();
+        let (h, mut rw, mut rb) = metered_duel(&m).await;
+        send_cmd(&h, resign, "b").await;
+        for rx in [&mut rw, &mut rb] {
+            expect_ended(rx).await;
+            expect_available(rx).await;
+        }
+        assert!(!h.is_closed(), "the rematch window is open");
+        assert_eq!(m.duels_live(), 0);
+    }
 }

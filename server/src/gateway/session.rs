@@ -313,7 +313,8 @@ impl Session {
                     return false;
                 }
                 let (tx, events) = mpsc::channel(EVENT_BUFFER);
-                let handle = practice::spawn(who.display_name, piece, arena, tx);
+                let handle =
+                    practice::spawn(who.display_name, piece, arena, tx, self.app.metrics.clone());
                 self.state = State::Practicing { events, handle };
                 true
             }

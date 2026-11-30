@@ -9,6 +9,8 @@ use shared::{
 };
 use tokio::{sync::mpsc, time::Instant};
 
+use crate::metrics::Metrics;
+
 use super::{
     duel::{Duel, PracticeStats, Tick},
     duel_phase, duel_ticker, SessionEvent, STATE_RESERVE,
@@ -50,9 +52,15 @@ pub fn spawn(
     piece: PieceKind,
     arena: Arena,
     events: mpsc::Sender<SessionEvent>,
+    metrics: Metrics,
 ) -> PracticeHandle {
     let (tx, rx) = mpsc::channel(64);
-    tokio::spawn(run(name, piece, arena, events, rx));
+    // Live for the task's life (plan observability D4).
+    let live = metrics.practice_live();
+    tokio::spawn(async move {
+        let _live = live;
+        run(name, piece, arena, events, rx).await
+    });
     PracticeHandle { tx }
 }
 
@@ -155,12 +163,39 @@ mod tests {
     use super::*;
     use tokio::time::{timeout, Duration};
 
+    // G6 (plan observability): a practice is live while its session is there.
+    #[tokio::test]
+    async fn a_practice_is_counted_while_it_runs() {
+        let metrics = crate::metrics::Metrics::default();
+        let (tx, rx) = mpsc::channel(256);
+        let handle = spawn(
+            "neo".into(),
+            PieceKind::Rook,
+            shared::arena::crypt(),
+            tx,
+            metrics.clone(),
+        );
+        tokio::task::yield_now().await;
+        assert_eq!(metrics.practices_live(), 1);
+        drop(rx);
+        timeout(Duration::from_secs(2), handle.closed())
+            .await
+            .expect("stopped");
+        assert_eq!(metrics.practices_live(), 0);
+    }
+
     // T7, T8: the task stops when its session is gone; `spawn` takes no
     // storage, so a practice can never record a match.
     #[tokio::test]
     async fn a_practice_stops_when_its_session_is_gone() {
         let (tx, mut rx) = mpsc::channel(256);
-        let handle = spawn("neo".into(), PieceKind::Rook, shared::arena::crypt(), tx);
+        let handle = spawn(
+            "neo".into(),
+            PieceKind::Rook,
+            shared::arena::crypt(),
+            tx,
+            Default::default(),
+        );
         assert!(matches!(
             rx.recv().await,
             Some(SessionEvent::ToClient(

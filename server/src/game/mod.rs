@@ -27,7 +27,7 @@ use tokio::{
 };
 
 use crate::{
-    metrics::{Metrics, Opponent},
+    metrics::{Live, Metrics, Opponent},
     rules::{ChessGame, DuelWinner, MoveError, MoveKind},
     services::{
         auth::AccountIdentity,
@@ -283,6 +283,9 @@ enum MatchPhase {
     Duel {
         mv: ChessMove,
         duel: Duel,
+        /// Counts it as live until it is decided or its match ends (plan
+        /// observability D4).
+        live: Option<Live>,
     },
 }
 
@@ -530,6 +533,10 @@ impl Match {
             };
         }
         drop(live);
+        // A duel the match ended in is over too; the phase itself stays.
+        if let MatchPhase::Duel { live, .. } = &mut self.phase {
+            live.take();
+        }
         if let Flow::End(Some(result)) = flow {
             self.metrics.match_finished(opponent);
             // Taken before the (possibly slow) final sends (plan rematch D2).
@@ -597,7 +604,7 @@ impl Match {
         };
         let phase = match &self.phase {
             MatchPhase::Chess => PhaseView::Chess,
-            MatchPhase::Duel { duel, mv } => duel_phase(
+            MatchPhase::Duel { duel, mv, .. } => duel_phase(
                 duel.view(client.side, now),
                 Some(captured_square(&self.game.board(), *mv)),
             ),
@@ -1163,16 +1170,20 @@ impl Match {
                 duel.away(client.side, now);
             }
         }
-        self.phase = MatchPhase::Duel { mv, duel };
+        let live = Some(self.metrics.duel_live());
+        self.phase = MatchPhase::Duel { mv, duel, live };
         self.broadcast_state(now)
     }
 
     /// The duel is decided: tell both, apply it to the board (D8, D10).
     fn end_duel(&mut self, outcome: Outcome, now: Instant) -> Flow {
-        let MatchPhase::Duel { mv, duel } = std::mem::replace(&mut self.phase, MatchPhase::Chess)
+        let MatchPhase::Duel { mv, duel, live } =
+            std::mem::replace(&mut self.phase, MatchPhase::Chess)
         else {
             return Flow::Continue;
         };
+        drop(live);
+        self.metrics.duel_decided(outcome.reason);
         for client in self.clients.values_mut() {
             client.ack_input_seq = duel.ack(client.side);
             if client.away_since.is_none() {
