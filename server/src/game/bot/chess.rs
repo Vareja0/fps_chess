@@ -1,12 +1,239 @@
 //! The bot's chess (plan bot D4, D5, D14): its own copy of the game, fed
 //! from what a player is told, and the search that picks its moves.
 
+use std::time::{Duration, Instant};
+
+use cozy_chess as cc;
+use rand::Rng;
 use shared::{
-    chess::{Board, ChessMove, Color},
-    protocol::DuelRole,
+    chess::{Board, ChessMove, Color, PieceKind},
+    protocol::{Difficulty, DuelRole},
 };
 
-use crate::rules::{ChessGame, DuelWinner, MoveKind};
+use super::difficulty;
+use crate::rules::{external, ChessGame, DuelWinner, MoveKind};
+
+/// A mate's score; the shortest mate scores highest (minus its ply).
+const MATE: i32 = 100_000;
+const INF: i32 = 1_000_000;
+/// Below this a score is a mate, and no noise is added to it.
+const MATE_BOUND: i32 = MATE - 1_000;
+
+/// How to think about one move (plan bot D4, D5).
+pub struct Think<'a> {
+    pub depth: u8,
+    /// Up to this many centipawns of noise on each root move's score.
+    pub noise_cp: i32,
+    /// When to stop deepening; depth 1 always completes.
+    pub deadline: Option<Instant>,
+    /// **Duel odds** of an attacker beating a defender; `None`: captures
+    /// always win.
+    pub odds: Option<&'a (dyn Fn(PieceKind, PieceKind) -> f64 + Sync)>,
+}
+
+/// How long to think (plan bot D4): min(cap, left / 30 + increment), at
+/// least 50 ms, in whole milliseconds.
+pub fn think_budget(level: Difficulty, left: Duration, increment: Duration) -> Duration {
+    let want = (left / 30 + increment).min(difficulty::chess(level).cap);
+    Duration::from_millis(want.as_millis() as u64).max(Duration::from_millis(50))
+}
+
+/// The move to play, or `None` without legal moves. An exposed king (the
+/// only legal moves take it) is taken at once.
+pub fn choose(game: &ChessGame, think: &Think, rng: &mut impl Rng) -> Option<ChessMove> {
+    let legal = game.legal_moves();
+    let first = *legal.first()?;
+    let Some(board) = game.engine_board() else {
+        return Some(first);
+    };
+    let roots = ordered(board);
+    let mut search = Search {
+        deadline: think.deadline,
+        odds: think.odds,
+        nodes: 0,
+        stopped: false,
+        may_stop: false,
+    };
+    let mut best = roots[0];
+    for depth in 1..=think.depth.max(1) {
+        search.may_stop = depth > 1;
+        let mut scored = Vec::with_capacity(roots.len());
+        let mut alpha = -INF;
+        for &m in &roots {
+            // Noise needs every root score exact; without it, a bound will do.
+            let window = if think.noise_cp > 0 { -INF } else { alpha };
+            let v = search.move_value(board, m, depth, window, INF, 0);
+            if search.stopped {
+                break;
+            }
+            alpha = alpha.max(v);
+            scored.push((m, v));
+        }
+        if search.stopped {
+            break;
+        }
+        let noisy = scored.into_iter().map(|(m, v)| {
+            let n = if think.noise_cp > 0 && v.abs() < MATE_BOUND {
+                rng.gen_range(-think.noise_cp..=think.noise_cp)
+            } else {
+                0
+            };
+            (m, v + n)
+        });
+        // The first of equal scores wins: stable for a fixed seed.
+        let mut top = -INF - 1;
+        for (m, v) in noisy {
+            if v > top {
+                top = v;
+                best = m;
+            }
+        }
+    }
+    Some(external(board, best))
+}
+
+struct Search<'a> {
+    deadline: Option<Instant>,
+    odds: Option<&'a (dyn Fn(PieceKind, PieceKind) -> f64 + Sync)>,
+    nodes: u64,
+    stopped: bool,
+    /// Past depth 1 the deadline may stop the search.
+    may_stop: bool,
+}
+
+impl Search<'_> {
+    /// The value of playing `m` on `board` for the side to move.
+    fn move_value(
+        &mut self,
+        board: &cc::Board,
+        m: cc::Move,
+        depth: u8,
+        alpha: i32,
+        beta: i32,
+        ply: i32,
+    ) -> i32 {
+        let mut after = board.clone();
+        after.play_unchecked(m);
+        -self.negamax(&after, depth - 1, -beta, -alpha, ply + 1)
+    }
+
+    fn negamax(
+        &mut self,
+        board: &cc::Board,
+        depth: u8,
+        mut alpha: i32,
+        beta: i32,
+        ply: i32,
+    ) -> i32 {
+        self.nodes += 1;
+        if self.may_stop && self.nodes % 1024 == 0 {
+            if let Some(deadline) = self.deadline {
+                if Instant::now() >= deadline {
+                    self.stopped = true;
+                }
+            }
+        }
+        if self.stopped {
+            return 0;
+        }
+        let moves = ordered(board);
+        if moves.is_empty() {
+            return if board.checkers().is_empty() {
+                0
+            } else {
+                -(MATE - ply)
+            };
+        }
+        if depth == 0 {
+            return eval(board);
+        }
+        let mut best = -INF;
+        for m in moves {
+            let v = self.move_value(board, m, depth, alpha, beta, ply);
+            best = best.max(v);
+            alpha = alpha.max(v);
+            if alpha >= beta {
+                break;
+            }
+        }
+        best
+    }
+}
+
+/// Legal moves, captures first (most valuable victim, least valuable
+/// attacker), then promotions, then the rest.
+fn ordered(board: &cc::Board) -> Vec<cc::Move> {
+    let mut moves = Vec::new();
+    board.generate_moves(|ms| {
+        moves.extend(ms);
+        false
+    });
+    let them = board.colors(!board.side_to_move());
+    let key = |m: &cc::Move| -> i32 {
+        let attacker = board.piece_on(m.from).map_or(0, value);
+        if them.has(m.to) {
+            let victim = board.piece_on(m.to).map_or(0, value);
+            -(10 * victim - attacker) - 10_000
+        } else if m.promotion.is_some() {
+            -5_000
+        } else {
+            0
+        }
+    };
+    moves.sort_by_key(key);
+    moves
+}
+
+fn value(p: cc::Piece) -> i32 {
+    match p {
+        cc::Piece::Pawn => 100,
+        cc::Piece::Knight => 320,
+        cc::Piece::Bishop => 330,
+        cc::Piece::Rook => 500,
+        cc::Piece::Queen => 900,
+        cc::Piece::King => 0,
+    }
+}
+
+/// Piece-square tables (the "simplified evaluation function"), White's
+/// view, a8 first.
+#[rustfmt::skip]
+const PST: [[i32; 64]; 6] = [
+    [0,0,0,0,0,0,0,0, 50,50,50,50,50,50,50,50, 10,10,20,30,30,20,10,10, 5,5,10,25,25,10,5,5,
+     0,0,0,20,20,0,0,0, 5,-5,-10,0,0,-10,-5,5, 5,10,10,-20,-20,10,10,5, 0,0,0,0,0,0,0,0],
+    [-50,-40,-30,-30,-30,-30,-40,-50, -40,-20,0,0,0,0,-20,-40, -30,0,10,15,15,10,0,-30, -30,5,15,20,20,15,5,-30,
+     -30,0,15,20,20,15,0,-30, -30,5,10,15,15,10,5,-30, -40,-20,0,5,5,0,-20,-40, -50,-40,-30,-30,-30,-30,-40,-50],
+    [-20,-10,-10,-10,-10,-10,-10,-20, -10,0,0,0,0,0,0,-10, -10,0,5,10,10,5,0,-10, -10,5,5,10,10,5,5,-10,
+     -10,0,10,10,10,10,0,-10, -10,10,10,10,10,10,10,-10, -10,5,0,0,0,0,5,-10, -20,-10,-10,-10,-10,-10,-10,-20],
+    [0,0,0,0,0,0,0,0, 5,10,10,10,10,10,10,5, -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5,
+     -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5, 0,0,0,5,5,0,0,0],
+    [-20,-10,-10,-5,-5,-10,-10,-20, -10,0,0,0,0,0,0,-10, -10,0,5,5,5,5,0,-10, -5,0,5,5,5,5,0,-5,
+     0,0,5,5,5,5,0,-5, -10,5,5,5,5,5,0,-10, -10,0,5,0,0,0,0,-10, -20,-10,-10,-5,-5,-10,-10,-20],
+    [-30,-40,-40,-50,-50,-40,-40,-30, -30,-40,-40,-50,-50,-40,-40,-30, -30,-40,-40,-50,-50,-40,-40,-30, -30,-40,-40,-50,-50,-40,-40,-30,
+     -20,-30,-30,-40,-40,-30,-30,-20, -10,-20,-20,-20,-20,-20,-20,-10, 20,20,0,0,0,0,20,20, 20,30,10,0,0,10,30,20],
+];
+
+/// Material and placement, from the side to move's view.
+fn eval(board: &cc::Board) -> i32 {
+    let mut score = 0;
+    for sq in board.occupied() {
+        let (Some(piece), Some(color)) = (board.piece_on(sq), board.color_on(sq)) else {
+            continue;
+        };
+        let (file, rank) = (sq.file() as usize, sq.rank() as usize);
+        let index = match color {
+            cc::Color::White => (7 - rank) * 8 + file,
+            cc::Color::Black => rank * 8 + file,
+        };
+        let v = value(piece) + PST[piece as usize][index];
+        score += if color == cc::Color::White { v } else { -v };
+    }
+    if board.side_to_move() == cc::Color::White {
+        score
+    } else {
+        -score
+    }
+}
 
 /// The bot's copy of the match's game (plan bot D14): the `MatchState`s and
 /// `DuelEnded`s a player gets, replayed through the rules, so castling and
@@ -151,5 +378,116 @@ mod tests {
         mirror.state(&target.board(), Color::White, Some(mv("e7e5")));
         assert_eq!(mirror.game().board(), target.board());
         assert_eq!(mirror.game().legal_moves(), target.legal_moves());
+    }
+
+    // ---- the search (plan bot C1, C2, C6-C9) ------------------------------
+
+    use crate::game::bot::difficulty;
+    use rand::{rngs::StdRng, SeedableRng};
+    use shared::protocol::Difficulty;
+    use std::time::{Duration, Instant};
+
+    /// `level`'s move at its own depth, no deadline, certain captures.
+    fn pick(fen: &str, level: Difficulty, seed: u64) -> ChessMove {
+        let game = ChessGame::from_fen(fen);
+        let l = difficulty::chess(level);
+        let think = Think {
+            depth: l.depth,
+            noise_cp: l.noise_cp,
+            deadline: None,
+            odds: None,
+        };
+        choose(&game, &think, &mut StdRng::seed_from_u64(seed)).expect("a move")
+    }
+
+    // C1
+    #[test]
+    fn every_level_mates_in_one() {
+        for level in [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard] {
+            for seed in 0..5 {
+                assert_eq!(
+                    pick("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", level, seed),
+                    mv("a1a8"),
+                    "{level:?}"
+                );
+            }
+        }
+    }
+
+    // C2
+    #[test]
+    fn normal_takes_a_hanging_queen() {
+        assert_eq!(
+            pick("4k3/8/8/3q4/4P3/8/8/4K3 w - - 0 1", Difficulty::Normal, 1),
+            mv("e4d5")
+        );
+    }
+
+    // C6: an exposed king is taken without a search.
+    #[test]
+    fn an_exposed_king_is_taken() {
+        let mut game = ChessGame::from_fen("4r2k/8/8/8/4R3/8/8/4K3 w - - 0 1");
+        game.play(&mv("e4e8"), Some(DuelWinner::Defender)).unwrap();
+        let think = Think {
+            depth: 5,
+            noise_cp: 0,
+            deadline: None,
+            odds: None,
+        };
+        let got = choose(&game, &think, &mut StdRng::seed_from_u64(0));
+        assert_eq!(got, Some(mv("e8e1")));
+    }
+
+    // C7
+    #[test]
+    fn easy_varies_its_opening_and_hard_does_not() {
+        let opening = |level: Difficulty| {
+            let mut seen = std::collections::HashSet::new();
+            for seed in 0..20 {
+                let l = difficulty::chess(level);
+                let think = Think {
+                    depth: 2,
+                    noise_cp: l.noise_cp,
+                    deadline: None,
+                    odds: None,
+                };
+                let game = ChessGame::new();
+                seen.insert(choose(&game, &think, &mut StdRng::seed_from_u64(seed)).unwrap());
+            }
+            seen.len()
+        };
+        assert!(opening(Difficulty::Easy) >= 3);
+        assert_eq!(opening(Difficulty::Hard), 1);
+    }
+
+    // C8
+    #[test]
+    fn the_think_budget_follows_the_clock() {
+        let ms = Duration::from_millis;
+        let s = Duration::from_secs;
+        assert_eq!(think_budget(Difficulty::Hard, s(10), s(0)), ms(333));
+        assert_eq!(think_budget(Difficulty::Hard, s(600), s(5)), s(3));
+        assert_eq!(think_budget(Difficulty::Easy, s(1), s(0)), ms(50));
+        assert_eq!(think_budget(Difficulty::Normal, s(60), s(2)), s(1));
+    }
+
+    // C9
+    #[test]
+    fn the_search_stops_at_its_deadline() {
+        let think = Think {
+            depth: 5,
+            noise_cp: 0,
+            deadline: Some(Instant::now() + Duration::from_millis(50)),
+            odds: None,
+        };
+        let start = Instant::now();
+        let game = ChessGame::new();
+        let got = choose(&game, &think, &mut StdRng::seed_from_u64(0)).unwrap();
+        assert!(
+            start.elapsed() < Duration::from_millis(200),
+            "{:?}",
+            start.elapsed()
+        );
+        assert!(game.legal_moves().contains(&got));
     }
 }

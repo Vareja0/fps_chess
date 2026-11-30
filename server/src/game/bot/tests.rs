@@ -214,3 +214,17 @@ async fn the_bot_task_stops_when_the_pairing_closes() {
         .expect("the bot task stopped")
         .unwrap();
 }
+
+// The task plays its search's move (plan bot D4): a hanging queen is taken.
+#[tokio::test(start_paused = true)]
+async fn the_bot_plays_the_searched_move() {
+    use crate::rules::ChessGame;
+    let (h, mut rx) = human();
+    let (bot, _task) = spawn(Difficulty::Normal, 3);
+    // Black (the bot) to move, White's queen on d5 hangs to the e6 pawn.
+    let game = ChessGame::from_fen("4k3/8/4p3/3Q4/8/8/8/4K3 b - - 0 1");
+    let m = Match::with_game("m1".into(), h, bot, game).spawn();
+    let state = bot_moves(&mut rx, None).await;
+    assert_eq!(last_move(&state), Some(mv("e6d5")));
+    drop(m);
+}

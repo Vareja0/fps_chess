@@ -37,6 +37,7 @@ pub enum MoveError {
     UnexpectedDuelResult,
 }
 
+#[derive(Clone)]
 enum Position {
     Normal(cc::Board),
     /// After a failed capture left the attacker's king attacked: the side to
@@ -60,6 +61,7 @@ impl Default for ChessGame {
 }
 
 /// One chess game, from the standard start to its result.
+#[derive(Clone)]
 pub struct ChessGame {
     position: Position,
     /// Positions since the last capture, pawn move or duel; the current
@@ -221,6 +223,15 @@ impl ChessGame {
             Position::Normal(board) if !board.checkers().is_empty() => {
                 Some(color_from(board.side_to_move()))
             }
+            _ => None,
+        }
+    }
+
+    /// The engine board of a normal position, for the bot's search (plan
+    /// bot D14); `None` with an exposed king or once the game is over.
+    pub(crate) fn engine_board(&self) -> Option<&cc::Board> {
+        match &self.position {
+            Position::Normal(b) if self.result.is_none() => Some(b),
             _ => None,
         }
     }
@@ -423,7 +434,7 @@ fn attackers_of(b: &cc::BoardBuilder, target: cc::Square, by: cc::Color) -> Vec<
 }
 
 /// A legal engine move as players write it.
-fn external(board: &cc::Board, m: cc::Move) -> ChessMove {
+pub(crate) fn external(board: &cc::Board, m: cc::Move) -> ChessMove {
     let castles = board.piece_on(m.from) == Some(cc::Piece::King)
         && board.color_on(m.to) == Some(board.side_to_move());
     let mut out = move_from(m);

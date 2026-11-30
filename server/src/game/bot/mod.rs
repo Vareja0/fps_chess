@@ -2,20 +2,34 @@
 //! same `SessionEvent`s a player's session gets and answers with the same
 //! `MatchCommand`s, so the match never plays differently against it.
 
+use std::time::Duration;
+
+use rand::{rngs::StdRng, Rng, SeedableRng};
 use shared::{
     chess::{Board, ChessMove, Color},
     protocol::{Difficulty, InputFrame, NetId, PhaseView, ServerMessage},
     ticks,
 };
-use tokio::{sync::mpsc, task::JoinHandle};
+use tokio::{
+    sync::mpsc,
+    task::JoinHandle,
+    time::{sleep_until, Instant},
+};
 
 use super::{MatchCommand, MatchHandle, Seat, SessionEvent};
 
 pub mod chess;
+pub mod difficulty;
+
+use chess::{choose, think_budget, Mirror, Think};
 
 /// The bot's event queue: as deep as a player's session's (D10: it drains
 /// it continuously, so it is never stalled).
 const EVENT_BUFFER: usize = ticks(2133) as usize;
+
+/// The shortest and longest wait before a chess move (plan bot D4: a
+/// readable pace), never more than a twentieth of its clock.
+const PACE_MS: (u64, u64) = (400, 900);
 
 /// The bot's seat for a match, and its task. The seat's name is `Bot`; its
 /// rejoin token is never registered (D9b). Must run inside tokio.
@@ -33,13 +47,16 @@ pub fn spawn(level: Difficulty, seed: u64) -> (Seat, JoinHandle<()>) {
     let bot = Bot {
         session_id,
         level,
-        seed,
+        rng: StdRng::seed_from_u64(seed),
         handle: None,
         side: Color::White,
+        increment: Duration::ZERO,
         seq: 0,
+        mirror: Mirror::new(),
         duel: None,
         asked: None,
         rejected: 0,
+        thinking: None,
     };
     (seat, tokio::spawn(bot.run(rx)))
 }
@@ -51,7 +68,7 @@ struct DuelSeat {
     yaw: f32,
 }
 
-/// The chess position the bot last proposed a move for, and its legal moves.
+/// The chess position the bot is to move in, and its legal moves.
 struct Asked {
     board: Board,
     side_to_move: Color,
@@ -60,35 +77,56 @@ struct Asked {
 
 struct Bot {
     session_id: String,
-    #[allow(dead_code)]
     level: Difficulty,
-    #[allow(dead_code)]
-    seed: u64,
+    rng: StdRng,
     /// The current match, from `Assigned` (D1).
     handle: Option<MatchHandle>,
     side: Color,
+    /// The match's **Increment**, from `MatchStarted`.
+    increment: Duration,
     /// Input sequence: counts up for the bot's whole life (D13).
     seq: u32,
+    mirror: Mirror,
     duel: Option<DuelSeat>,
     asked: Option<Asked>,
     /// `MoveRejected`s in a row for the current position.
     rejected: usize,
+    /// The search for `asked`, at most one at a time (D1 lifecycle).
+    thinking: Option<JoinHandle<Option<ChessMove>>>,
+}
+
+/// What woke the bot.
+enum Wake {
+    Event(Option<SessionEvent>),
+    Thought(Option<ChessMove>),
 }
 
 impl Bot {
     async fn run(mut self, mut rx: mpsc::Receiver<SessionEvent>) {
-        while let Some(event) = rx.recv().await {
-            let go_on = match event {
-                SessionEvent::Assigned(handle, side) => {
+        loop {
+            let wake = tokio::select! {
+                event = rx.recv() => Wake::Event(event),
+                mv = thought(&mut self.thinking) => Wake::Thought(mv),
+            };
+            let go_on = match wake {
+                Wake::Event(None) | Wake::Event(Some(SessionEvent::Replaced)) => false,
+                Wake::Event(Some(SessionEvent::Assigned(handle, side))) => {
                     self.reset(handle, side);
                     true
                 }
-                SessionEvent::Replaced => false,
-                SessionEvent::ToClient(msg) => self.on_message(msg).await,
+                Wake::Event(Some(SessionEvent::ToClient(msg))) => self.on_message(msg).await,
+                Wake::Thought(mv) => {
+                    self.thinking = None;
+                    self.play(mv).await;
+                    true
+                }
             };
             if !go_on {
                 break;
             }
+        }
+        if let Some(task) = self.thinking.take() {
+            task.abort();
         }
         tracing::debug!(bot = %self.session_id, "bot stopped");
     }
@@ -98,20 +136,30 @@ impl Bot {
     fn reset(&mut self, handle: MatchHandle, side: Color) {
         self.handle = Some(handle);
         self.side = side;
+        self.mirror = Mirror::new();
         self.duel = None;
         self.asked = None;
         self.rejected = 0;
+        if let Some(task) = self.thinking.take() {
+            task.abort();
+        }
     }
 
     /// `false` once the pairing has closed.
     async fn on_message(&mut self, msg: ServerMessage) -> bool {
         match msg {
+            ServerMessage::MatchStarted { time_control, .. } => {
+                self.increment = time_control.increment();
+                true
+            }
             ServerMessage::MatchState {
                 phase,
                 board,
                 side_to_move,
+                clocks,
                 legal_moves,
                 draw_offer,
+                last_move,
                 ..
             } => {
                 if draw_offer == Some(self.side.opposite()) {
@@ -133,14 +181,28 @@ impl Bot {
                     }
                     PhaseView::Chess => {
                         self.duel = None;
-                        self.on_chess(board, side_to_move, legal_moves).await;
+                        self.mirror.state(&board, side_to_move, last_move);
+                        let left = match self.side {
+                            Color::White => clocks.white_ms,
+                            Color::Black => clocks.black_ms,
+                        };
+                        self.on_chess(
+                            board,
+                            side_to_move,
+                            legal_moves,
+                            Duration::from_millis(left),
+                        );
                     }
                 }
                 true
             }
             ServerMessage::MoveRejected { .. } => {
                 self.rejected += 1;
-                self.propose().await;
+                let fallback = self
+                    .asked
+                    .as_ref()
+                    .map(|a| a.legal_moves[self.rejected % a.legal_moves.len()]);
+                self.propose(fallback).await;
                 true
             }
             ServerMessage::Snapshot { tick, .. } => {
@@ -153,8 +215,9 @@ impl Bot {
                 }
                 true
             }
-            ServerMessage::DuelEnded { .. } => {
+            ServerMessage::DuelEnded { winner, .. } => {
                 self.duel = None;
+                self.mirror.duel_ended(winner);
                 true
             }
             ServerMessage::RematchOffered { by } => {
@@ -169,16 +232,28 @@ impl Bot {
         }
     }
 
-    /// On its turn, once per position (a resent state asks nothing new).
-    async fn on_chess(&mut self, board: Board, side_to_move: Color, legal_moves: Vec<ChessMove>) {
-        if side_to_move != self.side || legal_moves.is_empty() {
-            return;
-        }
+    /// On its turn, once per position (a resent state asks nothing new):
+    /// start thinking on a blocking thread, answering no sooner than the pace.
+    fn on_chess(
+        &mut self,
+        board: Board,
+        side_to_move: Color,
+        legal_moves: Vec<ChessMove>,
+        left: Duration,
+    ) {
+        let mine = side_to_move == self.side && !legal_moves.is_empty();
         let same = self
             .asked
             .as_ref()
             .is_some_and(|a| a.board == board && a.side_to_move == side_to_move);
         if same {
+            return;
+        }
+        if let Some(task) = self.thinking.take() {
+            task.abort();
+        }
+        if !mine {
+            self.asked = None;
             return;
         }
         self.asked = Some(Asked {
@@ -187,16 +262,47 @@ impl Bot {
             legal_moves,
         });
         self.rejected = 0;
-        self.propose().await;
+        let level = self.level;
+        let game = self.mirror.game().clone();
+        let budget = think_budget(level, left, self.increment);
+        let pace = Duration::from_millis(self.rng.gen_range(PACE_MS.0..=PACE_MS.1)).min(left / 20);
+        let seed: u64 = self.rng.gen();
+        let earliest = Instant::now() + pace;
+        self.thinking = Some(tokio::spawn(async move {
+            let found = tokio::task::spawn_blocking(move || {
+                let l = difficulty::chess(level);
+                let think = Think {
+                    depth: l.depth,
+                    noise_cp: l.noise_cp,
+                    deadline: Some(std::time::Instant::now() + budget),
+                    odds: None,
+                };
+                choose(&game, &think, &mut StdRng::seed_from_u64(seed))
+            })
+            .await;
+            sleep_until(earliest).await;
+            found.unwrap_or_else(|e| {
+                tracing::warn!("bot search failed: {e}");
+                None
+            })
+        }));
     }
 
-    /// Propose a move for the asked position; after a rejection, the next
-    /// legal move in order (edge cases: never stall).
-    async fn propose(&mut self) {
+    /// Play a finished search's move, if the position still asks for one; a
+    /// move the state does not offer (the mirror drifted) becomes its first.
+    async fn play(&mut self, mv: Option<ChessMove>) {
         let Some(asked) = &self.asked else { return };
-        let mv = asked.legal_moves[self.rejected % asked.legal_moves.len()];
-        self.command(|session_id| MatchCommand::ProposeMove { session_id, mv })
-            .await;
+        let mv = mv
+            .filter(|m| asked.legal_moves.contains(m))
+            .unwrap_or(asked.legal_moves[0]);
+        self.propose(Some(mv)).await;
+    }
+
+    async fn propose(&mut self, mv: Option<ChessMove>) {
+        if let Some(mv) = mv {
+            self.command(|session_id| MatchCommand::ProposeMove { session_id, mv })
+                .await;
+        }
     }
 
     /// Send a command to the current match; a stopped match is ignored (its
@@ -205,6 +311,14 @@ impl Bot {
         if let Some(handle) = &self.handle {
             let _ = handle.send(make(self.session_id.clone())).await;
         }
+    }
+}
+
+/// The running search's answer; never resolves while none runs.
+async fn thought(thinking: &mut Option<JoinHandle<Option<ChessMove>>>) -> Option<ChessMove> {
+    match thinking {
+        Some(task) => task.await.ok().flatten(),
+        None => std::future::pending().await,
     }
 }
 
