@@ -55,9 +55,12 @@ a new one). Grafana listens on the host's loopback only (`127.0.0.1:3001`, `GRAF
 aws ssm start-session --region $REGION --target $INSTANCE --document-name AWS-StartPortForwardingSession --parameters '{"portNumber":["3001"],"localPortNumber":["3001"]}'
 ```
 
-then http://localhost:3001 (user `admin`). On the EC2, copy `deploy/grafana/` into `EC2_APP_DIR` (keeping its path),
-the `grafana` service and the `grafanadata` volume from `docker-compose.prod.yml`, and run
-`docker compose --profile metrics up -d`.
+then http://localhost:3001 (user `admin`). To install or update it on the EC2, run `deploy/grafana-to-ec2.sh` on your
+own computer (aws CLI logged in, jq; the region, instance and `EC2_APP_DIR` come from the `fps-chess` environment's
+GitHub variables). Through SSM Run Command it writes `deploy/grafana/` into `EC2_APP_DIR`, adds the `grafana` service as
+a `docker-compose.override.yml` beside the host's compose file (an existing, different override stops it), and runs
+`docker compose --profile metrics up -d grafana`. The host's compose file must already have the `prometheus` service.
+Rerun it after changing the dashboard JSON.
 
 ### What there is
 
