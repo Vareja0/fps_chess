@@ -82,6 +82,18 @@ impl ChessGame {
         Self::from_board(cc::Board::from_fen(fen, false).expect("valid FEN"))
     }
 
+    /// A game at this placement with `side_to_move` to move, no castling or
+    /// en passant rights and no history (plan bot D14: the bot's resync);
+    /// `None` if that is no legal position.
+    pub(crate) fn from_position(board: &Board, side_to_move: Color) -> Option<Self> {
+        let mut b = cc::BoardBuilder::empty();
+        for (sq, piece) in board.pieces() {
+            *b.square_mut(square_to(sq)) = Some((kind_to(piece.kind), color_to(piece.color)));
+        }
+        b.side_to_move = color_to(side_to_move);
+        b.build().ok().map(Self::from_board)
+    }
+
     fn from_board(board: cc::Board) -> Self {
         let mut game = Self {
             history: vec![board.clone()],
@@ -448,6 +460,24 @@ fn color_from(c: cc::Color) -> Color {
     match c {
         cc::Color::White => Color::White,
         cc::Color::Black => Color::Black,
+    }
+}
+
+fn color_to(c: Color) -> cc::Color {
+    match c {
+        Color::White => cc::Color::White,
+        Color::Black => cc::Color::Black,
+    }
+}
+
+fn kind_to(k: PieceKind) -> cc::Piece {
+    match k {
+        PieceKind::Pawn => cc::Piece::Pawn,
+        PieceKind::Knight => cc::Piece::Knight,
+        PieceKind::Bishop => cc::Piece::Bishop,
+        PieceKind::Rook => cc::Piece::Rook,
+        PieceKind::Queen => cc::Piece::Queen,
+        PieceKind::King => cc::Piece::King,
     }
 }
 

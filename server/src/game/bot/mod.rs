@@ -11,6 +11,8 @@ use tokio::{sync::mpsc, task::JoinHandle};
 
 use super::{MatchCommand, MatchHandle, Seat, SessionEvent};
 
+pub mod chess;
+
 /// The bot's event queue: as deep as a player's session's (D10: it drains
 /// it continuously, so it is never stalled).
 const EVENT_BUFFER: usize = ticks(2133) as usize;
