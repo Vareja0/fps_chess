@@ -13,6 +13,10 @@ use super::difficulty::{self, DuelLevel};
 
 pub mod nav;
 pub mod sight;
+mod tactics;
+
+use nav::NavGrid;
+use tactics::{Mode, DECIDE_EVERY};
 
 /// Everything a duel's `match_state` tells the bot about its duel.
 pub struct DuelSetup {
@@ -48,8 +52,29 @@ pub struct DuelBrain {
     on_target: bool,
     yaw: f32,
     pitch: f32,
-    /// A press frame was sent last tick (reload): never two in a row.
+    /// A press frame was sent last tick: never two in a row.
     pressed_reload: bool,
+    pressed_ability: bool,
+    pressed_jump: bool,
+    /// Its map of the arena, and the enemy's spawn (where to look first).
+    grid: NavGrid,
+    enemy_spawn: [f32; 3],
+    mode: Mode,
+    /// The path it walks (cell centres) and the next waypoint.
+    path: Vec<[f32; 3]>,
+    path_i: usize,
+    next_decision: u32,
+    /// Strafe side (±1), until when, and whether it just switched.
+    strafe: f32,
+    strafe_until: u32,
+    switched: bool,
+    /// The last tick it saw the enemy.
+    unseen_since: u32,
+    cover_until: u32,
+    /// It already hid once for being hurt (no healing: hiding again would only stall).
+    hurt_cover_used: bool,
+    /// The knight's second jump, in the air.
+    air_jump_at: Option<u32>,
 }
 
 impl DuelBrain {
@@ -58,6 +83,11 @@ impl DuelBrain {
         let yaw = setup.spawn_yaw;
         let mut rng = StdRng::seed_from_u64(seed);
         let error_phase = rng.gen_range(0.0..std::f32::consts::TAU);
+        let grid = NavGrid::new(&setup.arena);
+        let [a, b] = setup.arena.spawns;
+        let near =
+            |p: [f32; 3]| (p[0] - setup.spawn_pos[0]).powi(2) + (p[2] - setup.spawn_pos[2]).powi(2);
+        let enemy_spawn = if near(a) <= near(b) { b } else { a };
         Self {
             setup,
             level: difficulty::duel(level),
@@ -74,6 +104,21 @@ impl DuelBrain {
             yaw,
             pitch: 0.0,
             pressed_reload: false,
+            pressed_ability: false,
+            pressed_jump: false,
+            grid,
+            enemy_spawn,
+            mode: Mode::Seek,
+            path: Vec::new(),
+            path_i: 0,
+            next_decision: 1,
+            strafe: 1.0,
+            strafe_until: 0,
+            switched: false,
+            unseen_since: 0,
+            cover_until: 0,
+            hurt_cover_used: false,
+            air_jump_at: None,
         }
     }
 
@@ -82,11 +127,13 @@ impl DuelBrain {
         self.countdown = ticks(ms as u32);
     }
 
+    #[cfg(test)]
     /// Where it believes the enemy is (feet), if anywhere.
     pub fn last_known(&self) -> Option<[f32; 3]> {
         self.last_known
     }
 
+    #[cfg(test)]
     pub fn sees_enemy(&self) -> bool {
         self.seeing
     }
@@ -98,12 +145,16 @@ impl DuelBrain {
         let me = entities.iter().find(|e| e.id == self.setup.me);
         let enemy = entities.iter().find(|e| e.id != self.setup.me);
         let my_pos = me.map_or(self.setup.spawn_pos, |e| e.pos);
-        let (ammo, reloading) = match me.map(|e| &e.kind) {
+        let (health, ammo, reloading) = match me.map(|e| &e.kind) {
             Some(EntityKind::Player {
-                ammo, reloading, ..
-            }) => (*ammo, *reloading),
-            None => (0, false),
+                health,
+                ammo,
+                reloading,
+                ..
+            }) => (*health, *ammo, *reloading),
+            None => (0, 0, false),
         };
+        let cooldown = me.map_or(0, |e| e.ability.cooldown);
         self.perceive(my_pos, enemy, shots);
         let aiming_only = self.countdown > 0;
         self.countdown = self.countdown.saturating_sub(1);
@@ -115,7 +166,24 @@ impl DuelBrain {
         let reacting = self.tick < self.react_until;
         frame.fire = self.seeing && !reacting && self.on_target && ammo > 0 && !reloading;
         frame.reload = self.reload_press(ammo, reloading);
+        if self.tick >= self.next_decision {
+            self.decide(my_pos, health, ammo, reloading);
+            self.next_decision = self.tick + DECIDE_EVERY;
+        }
+        let wish = self.steer(my_pos);
+        // The wish in the bot's own axes: forward is (-sin, -cos) of its yaw.
+        let (s, c) = self.yaw.sin_cos();
+        frame.move_z = -wish[0] * s - wish[1] * c;
+        frame.move_x = wish[0] * c - wish[1] * s;
+        let (ability, jump) = self.trait_keys(my_pos, health, cooldown, wish);
+        frame.ability = ability;
+        frame.jump = jump;
         frame
+    }
+
+    /// A random duration in [lo, hi] ms.
+    fn rng_ms(&mut self, lo: u32, hi: u32) -> u32 {
+        self.rng.gen_range(lo..=hi)
     }
 
     /// Sight, then hearing (plan bot D7).

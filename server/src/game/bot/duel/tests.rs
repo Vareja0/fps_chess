@@ -222,3 +222,96 @@ fn it_reloads_empty_and_tops_up_out_of_sight() {
         "not while it sees the enemy"
     );
 }
+
+// B8: Normal, hurt and seen, heads for a cover cell within 8 m.
+#[test]
+fn a_hurt_bot_takes_cover_nearby() {
+    let arena = shared::arena::crucible();
+    let start = arena.spawns[0];
+    let mut s = setup(arena.clone(), PieceKind::Rook, 0);
+    s.spawn_pos = start;
+    let mut brain = DuelBrain::new(s, Difficulty::Normal, 7);
+    // An enemy it sees: try the centre, else straight out from the spawn.
+    let enemy = [
+        [0.0, 0.0, 0.0],
+        [start[0], 0.0, start[2] - 6.0],
+        [start[0] + 6.0, 0.0, start[2]],
+    ]
+    .into_iter()
+    .find(|e| sight::sees(&arena, start, *e))
+    .expect("some visible spot");
+    for _ in 0..13 {
+        brain.on_snapshot(&[body(ME, start, 30, 20), body(ENEMY, enemy, 100, 0)], &[]);
+    }
+    let goal = brain.destination().expect("a path to cover");
+    assert!(
+        !sight::sees(&arena, goal, enemy),
+        "{goal:?} is in sight of {enemy:?}"
+    );
+    let d = ((goal[0] - start[0]).powi(2) + (goal[2] - start[2]).powi(2)).sqrt();
+    assert!(d <= 8.0 + 0.5, "cover {d} m away");
+}
+
+// It moves: unseen, it walks a path round the wall toward the enemy's spawn.
+#[test]
+fn an_unseen_enemy_is_sought() {
+    // Outer walls, and a wall across the middle with a gap at x > 6.
+    let walls = vec![
+        Aabb::centred([0.0, 2.0, -15.0], [20.0, 4.0, 1.0]),
+        Aabb::centred([0.0, 2.0, 15.0], [20.0, 4.0, 1.0]),
+        Aabb::centred([-10.0, 2.0, 0.0], [1.0, 4.0, 30.0]),
+        Aabb::centred([10.0, 2.0, 0.0], [1.0, 4.0, 30.0]),
+        Aabb::centred([-2.0, 2.0, 0.0], [16.0, 4.0, 0.5]),
+    ];
+    let arena = open_arena(walls);
+    let [mine, theirs] = arena.spawns;
+    let mut brain = DuelBrain::new(setup(arena, PieceKind::Rook, 0), Difficulty::Normal, 8);
+    let mut moved = false;
+    for _ in 0..30 {
+        let f = brain.on_snapshot(&[body(ME, mine, 100, 30), body(ENEMY, theirs, 100, 0)], &[]);
+        moved |= f.move_x != 0.0 || f.move_z != 0.0;
+    }
+    assert!(!brain.sees_enemy());
+    assert!(moved);
+    let goal = brain.destination().expect("a path");
+    assert!(
+        (goal[0] - theirs[0]).abs() < 0.5 && (goal[2] - theirs[2]).abs() < 0.5,
+        "{goal:?}"
+    );
+}
+
+/// Whether `level` playing `piece`, hurt and in sight of a close enemy,
+/// presses its trait within `n` snapshots.
+fn uses_trait(level: Difficulty, piece: PieceKind, n: u32) -> bool {
+    let mut brain = DuelBrain::new(setup(open_arena(vec![]), piece, 0), level, 9);
+    (0..n).any(|_| {
+        brain
+            .on_snapshot(
+                &[
+                    body(ME, [0.0, 0.0, -10.0], 30, 20),
+                    body(ENEMY, [0.0, 0.0, 0.0], 100, 0),
+                ],
+                &[],
+            )
+            .ability
+    })
+}
+
+// B9
+#[test]
+fn traits_follow_the_level() {
+    for piece in [
+        PieceKind::Pawn,
+        PieceKind::Knight,
+        PieceKind::Bishop,
+        PieceKind::Rook,
+        PieceKind::Queen,
+        PieceKind::King,
+    ] {
+        assert!(
+            !uses_trait(Difficulty::Easy, piece, 300),
+            "Easy used {piece:?}'s trait"
+        );
+    }
+    assert!(uses_trait(Difficulty::Hard, PieceKind::Queen, 12));
+}
