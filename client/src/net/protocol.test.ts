@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { TICK_RATE_HZ, ticks, ticksAt, type ClientMessage, type InviteRejectReason, type PracticeMode, type ServerMessage } from "./protocol";
+import { TICK_RATE_HZ, ticks, ticksAt, type ClientMessage, type Difficulty, type InviteRejectReason, type PracticeMode, type ServerMessage } from "./protocol";
 
 test("K1: ticks round a duration to the nearest tick at any rate (mirror of shared::ticks_at)", () => {
   const table: [number, number, number][] = [
@@ -63,4 +63,18 @@ test("W1: practice messages have the server's exact JSON shapes (plan practice-r
     JSON.parse('{"type":"practice_ended"}'),
   ];
   expect(inbound.map((m) => m.type)).toEqual(["practice_started", "practice_stats", "practice_ended"]);
+});
+
+test("P1: bot messages have the server's exact JSON shapes (plan bot D9)", () => {
+  const levels: Difficulty[] = ["easy", "normal", "hard"];
+  const out: ClientMessage[] = levels.map((difficulty) => ({ type: "play_bot", name: "neo", time_control: "3+2", difficulty }));
+  expect(JSON.stringify(out[2])).toBe('{"type":"play_bot","name":"neo","time_control":"3+2","difficulty":"hard"}');
+  const started: ServerMessage = JSON.parse(
+    '{"type":"match_started","match_id":"m","side":"white","opponent_name":"Bot","rejoin_token":"tok","time_control":"3+2","opponent_bot":"easy"}',
+  );
+  expect(started.type === "match_started" && started.opponent_bot).toBe("easy");
+  const human: ServerMessage = JSON.parse(
+    '{"type":"match_started","match_id":"m","side":"white","opponent_name":"neo","rejoin_token":"tok","time_control":"3+2"}',
+  );
+  expect(human.type === "match_started" && human.opponent_bot).toBeUndefined();
 });

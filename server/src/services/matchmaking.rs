@@ -282,6 +282,7 @@ fn seat(session_id: String, who: Identity, tx: mpsc::Sender<SessionEvent>) -> Se
         tx,
         rejoin_token: uuid::Uuid::new_v4().to_string(),
         account: who.account,
+        bot: None,
     }
 }
 

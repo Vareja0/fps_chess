@@ -107,6 +107,9 @@ export type PracticeMode = "static" | "strafe";
 /** Why a `join_invite` was refused (plan private-match D6). */
 export type InviteRejectReason = "unavailable" | "own_invite";
 
+/** A **Bot**'s **Difficulty** (plan bot D3). */
+export type Difficulty = "easy" | "normal" | "hard";
+
 export type ClientMessage =
   | { type: "join"; name: string; token?: string; time_control?: string }
   | ({ type: "input" } & InputFrame)
@@ -126,6 +129,8 @@ export type ClientMessage =
   | { type: "join_invite"; name: string; token?: string; code: string }
   /** A **Practice range** session (plan practice-range D11): a first message, like `join`; `arena` null = random. */
   | { type: "start_practice"; name: string; token?: string; piece: PieceKind; arena: string | null }
+  /** A match against a **Bot** (plan bot D9): a first message, like `join`. */
+  | { type: "play_bot"; name: string; token?: string; time_control?: string; difficulty: Difficulty }
   | { type: "set_practice_mode"; mode: PracticeMode }
   | { type: "leave_practice" }
   | { type: "leave_queue" }
@@ -219,7 +224,7 @@ export type RejectReason = "illegal" | "not_your_turn" | "wrong_phase";
 export type ServerMessage =
   | { type: "welcome"; session_id: string; tick_rate: number; account: AccountSummary | null }
   | { type: "snapshot"; tick: number; ack_input_seq: number; entities: EntityState[]; shots: ShotEvent[] }
-  | { type: "match_started"; match_id: string; side: Color; opponent_name: string; rejoin_token: string; time_control: string }
+  | { type: "match_started"; match_id: string; side: Color; opponent_name: string; rejoin_token: string; time_control: string; opponent_bot?: Difficulty }
   | {
       type: "match_state";
       phase: PhaseView;

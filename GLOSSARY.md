@@ -42,6 +42,9 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Arena model**: what an arena looks like; drawn to fit its cover exactly (a ramp's drawn top may differ from its slope by up to 0.1 m), it never decides movement or shots. _Avoid:_ map mesh, level geometry.
 - **Practice range**: a solo session to try a piece's **Weapon** and **Trait** in an **Arena** against a **Target dummy**; no chess, no countdown, no **Time limit**, never rated or recorded. _Avoid:_ training mode, sandbox, tutorial.
 - **Target dummy**: the **Practice range**'s target: a pawn-shaped body with duel **Health** that never shoots, standing still or strafing; it respawns 2 s after it is brought down. _Avoid:_ bot, enemy, NPC.
+- **Bot**: a server-run opponent that takes a match's seat and plays both phases through the same commands and inputs as a player, seeing only what a player would; bot matches are never rated or recorded. _Avoid:_ AI, CPU, NPC, engine (the engine is only its chess part).
+- **Difficulty**: a **Bot**'s level, Easy, Normal or Hard, setting its chess strength and its duel skill together. _Avoid:_ level, skill.
+- **Duel odds**: a **Bot**'s estimate of the chance that a capture's attacker wins the duel, from the **Weapon tier** gap and, at Hard, the duels already fought in the match. _Avoid:_ win rate (that is measured, not estimated).
 - **Weapon tier**: gun strength (1-4) given by the piece a player duels as; follows piece value.
 - **Weapon**: the gun a duelist uses, given by the piece it plays (see weapon tier); every piece of a kind has the same one. _Avoid:_ gun (in code), loadout.
 - **Magazine**: the shots a weapon can fire before it must reload; full at the start of every duel. _Avoid:_ clip.

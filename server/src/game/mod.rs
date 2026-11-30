@@ -15,7 +15,9 @@ use rand::{rngs::StdRng, Rng, SeedableRng};
 use shared::{
     arena::{self, Arena},
     chess::{ChessMove, Color, GameResult, Piece, ResultReason, Square},
-    protocol::{self, DuelRole, InputFrame, PhaseView, RejectReason, ServerMessage, WeaponView},
+    protocol::{
+        self, Difficulty, DuelRole, InputFrame, PhaseView, RejectReason, ServerMessage, WeaponView,
+    },
     time_control::TimeControl,
     TICK_RATE_HZ,
 };
@@ -111,6 +113,9 @@ pub struct Seat {
     pub rejoin_token: String,
     /// The account this seat plays as; `None` for a guest (plan accounts D12).
     pub account: Option<AccountIdentity>,
+    /// This seat is a **Bot** of this level (plan bot D1): only told to the
+    /// opponent in `MatchStarted`; the match never plays differently.
+    pub bot: Option<Difficulty>,
 }
 
 /// Cheap, cloneable handle to a running match.
@@ -331,6 +336,9 @@ pub struct Match {
     /// Accounts by side, fixed at construction: progress is recorded from
     /// this, not from live clients, which may have left (plan accounts D13).
     accounts: HashMap<Color, AccountIdentity>,
+    /// **Bot** seats by side, fixed at construction like `accounts` (plan
+    /// bot D1): only shown to the opponent.
+    bots: HashMap<Color, Difficulty>,
     /// White's and black's display names, fixed at construction like
     /// `accounts`: match history names a side even after it left (plan
     /// match-history D9). `seat` never runs on rejoin, so these never change.
@@ -389,6 +397,7 @@ impl Match {
             draw_offer: None,
             clients: HashMap::new(),
             accounts: HashMap::new(),
+            bots: HashMap::new(),
             names: Default::default(),
             started_at: Utc::now(),
             duels: Vec::new(),
@@ -448,6 +457,9 @@ impl Match {
         self.names[index(side)] = seat.name.clone();
         if let Some(account) = seat.account {
             self.accounts.insert(side, account);
+        }
+        if let Some(level) = seat.bot {
+            self.bots.insert(side, level);
         }
         self.clients.insert(
             side,
@@ -541,6 +553,7 @@ impl Match {
                 opponent_name,
                 rejoin_token: client.rejoin_token.clone(),
                 time_control: self.time_control,
+                opponent_bot: self.bots.get(&side.opposite()).copied(),
             }));
             states.push((side, state));
         }
@@ -869,6 +882,7 @@ impl Match {
                 tx: client.tx,
                 rejoin_token: uuid::Uuid::new_v4().to_string(),
                 account: self.accounts.remove(&side),
+                bot: self.bots.remove(&side),
             }
         };
         // Last match's black is the new white.
@@ -1022,6 +1036,7 @@ impl Match {
                 opponent_name,
                 rejoin_token: client.rejoin_token.clone(),
                 time_control: self.time_control,
+                opponent_bot: self.bots.get(&side.opposite()).copied(),
             }));
         self.broadcast_state(now)
     }

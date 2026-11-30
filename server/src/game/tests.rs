@@ -17,6 +17,7 @@ fn seat(session_id: &str, name: &str) -> (Seat, mpsc::Receiver<SessionEvent>) {
         tx,
         rejoin_token: format!("token-{session_id}"),
         account: None,
+        bot: None,
     };
     (seat, rx)
 }
@@ -454,6 +455,7 @@ async fn a_stalled_seat_forfeits_at_once() {
         tx,
         rejoin_token: "token-w".into(),
         account: None,
+        bot: None,
     };
     let (black, mut rb) = seat("b", "bob");
     let h = Match::new("m1".into(), white, black).spawn();
@@ -2971,6 +2973,7 @@ fn a_stalled_duelist_forfeits_at_once() {
         tx,
         rejoin_token: "token-w".into(),
         account: None,
+        bot: None,
     };
     let (black, _rb) = seat("b", "bob");
     let mut m = Match::new("m1".into(), white, black);
@@ -3106,6 +3109,7 @@ struct Start {
     opponent: String,
     token: String,
     time_control: TimeControl,
+    opponent_bot: Option<shared::protocol::Difficulty>,
     state: State,
 }
 
@@ -3121,6 +3125,7 @@ async fn any_start(rx: &mut Rx) -> Start {
         opponent_name,
         rejoin_token,
         time_control,
+        opponent_bot,
     } = next_msg(rx).await
     else {
         panic!("second event must be MatchStarted");
@@ -3133,6 +3138,7 @@ async fn any_start(rx: &mut Rx) -> Start {
         opponent: opponent_name,
         token: rejoin_token,
         time_control,
+        opponent_bot,
         state: next_state(rx).await,
     }
 }
@@ -3629,4 +3635,38 @@ fn the_captured_square_is_the_target_or_beside_it_en_passant() {
     assert_eq!(super::captured_square(&b, en_passant), sq(3, 4));
     b.set(sq(3, 5), Some(pawn(Color::Black)));
     assert_eq!(super::captured_square(&b, en_passant), sq(3, 5));
+}
+
+// ---- bot seats (plan bot T7, D1) -------------------------------------------
+
+// T7: the opponent of a bot seat is told its level, in the match and in its
+// rematch; the bot seat itself and human pairings are told nothing.
+#[tokio::test(start_paused = true)]
+async fn match_started_names_a_bot_opponents_difficulty_through_a_rematch() {
+    use shared::protocol::Difficulty;
+    let (white, mut rw) = seat("w", "alice");
+    let (mut black, mut rb) = seat("b", "Bot");
+    black.bot = Some(Difficulty::Hard);
+    let h = Match::new("m1".into(), white, black).spawn();
+    let (w, b) = (any_start(&mut rw).await, any_start(&mut rb).await);
+    assert_eq!(w.opponent_bot, Some(Difficulty::Hard));
+    assert_eq!(b.opponent_bot, None);
+    send_cmd(&h, resign, "b").await;
+    for rx in [&mut rw, &mut rb] {
+        expect_ended(rx).await;
+        expect_available(rx).await;
+    }
+    let (w2, b2) = accepted_rematch(&h, &mut rw, &mut rb).await;
+    // Sides swapped: alice is black now, still facing the bot.
+    assert_eq!(w2.side, Color::Black);
+    assert_eq!(w2.opponent_bot, Some(Difficulty::Hard));
+    assert_eq!(b2.opponent_bot, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_human_pairing_names_no_bot() {
+    let (h, mut rw, mut rb) = start();
+    assert_eq!(any_start(&mut rw).await.opponent_bot, None);
+    assert_eq!(any_start(&mut rb).await.opponent_bot, None);
+    drop(h);
 }

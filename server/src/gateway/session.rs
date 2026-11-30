@@ -675,6 +675,7 @@ fn to_command(msg: ClientMessage, session_id: &str) -> Option<MatchCommand> {
         | ClientMessage::CreateInvite { .. }
         | ClientMessage::JoinInvite { .. }
         | ClientMessage::StartPractice { .. }
+        | ClientMessage::PlayBot { .. }
         | ClientMessage::SetPracticeMode { .. }
         | ClientMessage::LeavePractice
         | ClientMessage::Ping { .. }

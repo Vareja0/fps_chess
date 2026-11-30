@@ -77,6 +77,16 @@ pub struct AccountSummary {
     pub provisional: bool,
 }
 
+/// A **Bot**'s **Difficulty**: its chess strength and duel skill together
+/// (plan bot D3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Difficulty {
+    Easy,
+    Normal,
+    Hard,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientMessage {
@@ -118,6 +128,16 @@ pub enum ClientMessage {
         piece: PieceKind,
         #[serde(default)]
         arena: Option<String>,
+    },
+    /// First message on a new socket, instead of `Join`: a match against a
+    /// **Bot** of this **Difficulty** (plan bot D9). Fields as `Join`.
+    PlayBot {
+        name: String,
+        #[serde(default)]
+        token: Option<String>,
+        #[serde(default)]
+        time_control: TimeControl,
+        difficulty: Difficulty,
     },
     /// The **Target dummy** stands still or strafes (practice-range D2).
     SetPracticeMode {
@@ -239,6 +259,10 @@ pub enum ServerMessage {
         rejoin_token: String,
         /// The match's **Time control** (plan time-controls D9).
         time_control: TimeControl,
+        /// The opponent is a **Bot** of this **Difficulty** (plan bot D9);
+        /// absent for a human.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        opponent_bot: Option<Difficulty>,
     },
     /// The match changed: phase, board, turn, clocks, your legal moves.
     MatchState {
@@ -606,6 +630,7 @@ mod tests {
                 ClientMessage::CreateInvite { .. } => "create_invite",
                 ClientMessage::JoinInvite { .. } => "join_invite",
                 ClientMessage::StartPractice { .. } => "start_practice",
+                ClientMessage::PlayBot { .. } => "play_bot",
                 ClientMessage::SetPracticeMode { .. } => "set_practice_mode",
                 ClientMessage::LeavePractice => "leave_practice",
                 ClientMessage::Input(InputFrame {
@@ -1161,6 +1186,7 @@ mod tests {
             opponent_name: "alice".into(),
             rejoin_token: "tok".into(),
             time_control: "3+2".parse().unwrap(),
+            opponent_bot: None,
         };
         assert_eq!(
             serde_json::to_value(&msg).unwrap(),
@@ -1227,5 +1253,39 @@ mod tests {
         let v = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["check"], "white");
         assert_eq!(v["last_move"], serde_json::to_value(e2e4).unwrap());
+    }
+
+    /// Bot messages (plan bot P1, D9).
+    #[test]
+    fn bot_messages_have_exact_json_shapes() {
+        let text = r#"{"type":"play_bot","name":"neo","time_control":"3+2","difficulty":"hard"}"#;
+        let msg = ClientMessage::PlayBot {
+            name: "neo".into(),
+            token: None,
+            time_control: "3+2".parse().unwrap(),
+            difficulty: Difficulty::Hard,
+        };
+        assert_eq!(serde_json::from_str::<ClientMessage>(text).unwrap(), msg);
+        for (level, word) in [
+            (Difficulty::Easy, "easy"),
+            (Difficulty::Normal, "normal"),
+            (Difficulty::Hard, "hard"),
+        ] {
+            assert_eq!(serde_json::to_value(level).unwrap(), word);
+        }
+        let started = ServerMessage::MatchStarted {
+            match_id: "m".into(),
+            side: Color::White,
+            opponent_name: "Bot".into(),
+            rejoin_token: "tok".into(),
+            time_control: "3+2".parse().unwrap(),
+            opponent_bot: Some(Difficulty::Easy),
+        };
+        assert_eq!(
+            serde_json::to_value(&started).unwrap(),
+            json(
+                r#"{"type":"match_started","match_id":"m","side":"white","opponent_name":"Bot","rejoin_token":"tok","time_control":"3+2","opponent_bot":"easy"}"#
+            )
+        );
     }
 }
