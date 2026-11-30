@@ -11,6 +11,7 @@ use shared::{
 
 use super::difficulty::{self, DuelLevel};
 
+pub mod nav;
 pub mod sight;
 
 /// Everything a duel's `match_state` tells the bot about its duel.
