@@ -184,6 +184,19 @@ impl Duel {
         arena: Arena,
         now: Instant,
     ) -> Self {
+        Self::start_seeded(attacker, defender, entrants, arena, now, rand::random())
+    }
+
+    /// `start` with the combat's spread seeded (the bot's duel harness,
+    /// plan bot D12).
+    pub(crate) fn start_seeded(
+        attacker: Piece,
+        defender: Piece,
+        entrants: [Entrant; 2],
+        arena: Arena,
+        now: Instant,
+        seed: u64,
+    ) -> Self {
         let mut world = hecs::World::new();
         let mut seats = entrants.map(|e| {
             let role = role_of(e.side, &attacker);
@@ -229,7 +242,7 @@ impl Duel {
         Self {
             attacker,
             defender,
-            combat: Combat::new(attacker.kind, defender.kind),
+            combat: Combat::with_seed(attacker.kind, defender.kind, seed),
             arena,
             world,
             seats: [a, d],

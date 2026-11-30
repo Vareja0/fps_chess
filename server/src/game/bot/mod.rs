@@ -21,6 +21,8 @@ use super::{MatchCommand, MatchHandle, Seat, SessionEvent};
 pub mod chess;
 pub mod difficulty;
 pub mod duel;
+#[cfg(test)]
+pub mod sim;
 
 use chess::{choose, duel_odds, think_budget, DuelTally, Mirror, Think};
 use duel::{DuelBrain, DuelSetup};
