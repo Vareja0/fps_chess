@@ -256,6 +256,8 @@ const stores: Record<PersistKey, ReturnType<typeof keyStorage>> = {
   // The last practice choice (plan practice-range D13).
   practicePiece: keyStorage(() => localStorage, "fps-chess-practice-piece"),
   practiceArena: keyStorage(() => localStorage, "fps-chess-practice-arena"),
+  // The last bot level (plan bot D9).
+  botDifficulty: keyStorage(() => localStorage, "fps-chess-bot-difficulty"),
 };
 
 /** The stored login, parsed (D23); anything unreadable is no login. */
@@ -276,6 +278,7 @@ const flow = new ClientFlow({
   rejoinToken: stores.rejoinToken.get(),
   practicePiece: stores.practicePiece.get(),
   practiceArena: stores.practiceArena.get(),
+  botDifficulty: stores.botDifficulty.get(),
 });
 const timers: Partial<Record<TimerId, number>> = {};
 /** The game over screen last shown, so it is drawn once per result. */

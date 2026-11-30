@@ -95,6 +95,17 @@ describe("ClientMatch", () => {
     expect(m.view(2_000).cards?.white).toMatchObject({ name: "al", toMove: false, clockMs: 598_000 });
   });
 
+  test("a bot opponent is named by its difficulty on the splash and its card (plan bot D9)", () => {
+    const m = new ClientMatch();
+    const fx = m.receive(
+      { type: "match_started", match_id: "m", side: "white", opponent_name: "Bot", rejoin_token: "t", time_control: "3+2", opponent_bot: "hard" },
+      0,
+    );
+    expect(fx).toContainEqual(expect.objectContaining({ type: "matchStarted", opponentName: "Bot (Hard)" }));
+    m.receive(state({ type: "chess" }, "white"), 0);
+    expect(m.view(0).cards?.black).toMatchObject({ name: "Bot (Hard)" });
+  });
+
   test("I1: a fresh duel opens with an intro on its capture square; a rejoin into a running one does not", () => {
     const fresh = new ClientMatch();
     fresh.receive({ type: "match_started", match_id: "m", side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }, 0);

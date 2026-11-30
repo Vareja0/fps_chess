@@ -23,6 +23,7 @@ import {
   duelHud,
   fightPrompt,
   opponentAwayText,
+  opponentLabel,
   rejectText,
   resultFor,
   resultText,
@@ -213,13 +214,13 @@ export class ClientMatch {
         const rejoined = this.rejoining;
         this.rejoining = false;
         this._mySide = msg.side;
-        this.opponentName = msg.opponent_name;
+        this.opponentName = opponentLabel(msg.opponent_name, msg.opponent_bot);
         return [
           {
             type: "matchStarted",
             side: msg.side,
             rejoinToken: msg.rejoin_token,
-            opponentName: msg.opponent_name,
+            opponentName: this.opponentName,
             timeControl: msg.time_control,
             rejoined,
           },

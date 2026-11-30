@@ -152,6 +152,10 @@ export const ptBR: Catalogue = {
     poor: (ms) => `Conexão ruim: ${ms === null ? "sem resposta" : `${ms} ms`}`,
   },
   practiceMode: { strafe: "Andando de lado (M)", still: "Parado (M)" },
+  bot: {
+    difficulty: { easy: "Fácil", normal: "Normal", hard: "Difícil" },
+    name: (level: string): string => `Bot (${level})`,
+  },
   menu: {
     confirmDelete: "Confirmar exclusão?",
     deleteAccount: "Excluir conta",
@@ -242,6 +246,8 @@ export const ptBR: Catalogue = {
     matchTime: "Tempo da partida",
     enterArena: "Entrar na arena",
     createPrivateMatch: "Criar partida privada",
+    botLevel: "Jogar contra um bot",
+    playBot: "Jogar contra o bot",
     joinMatch: "Entrar na partida",
     dismiss: "Dispensar",
     planYourMove: "Planeje seu lance",

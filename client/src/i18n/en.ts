@@ -2,7 +2,7 @@
 // Text that varies is a function; a sentence naming pieces takes the kinds, so
 // each language handles its own grammar (gender, articles). `Catalogue` is this
 // object's type, so every other language must have the same keys.
-import type { Color, DuelEndReason, PieceKind, ResultReason, WeaponKind } from "../net/protocol";
+import type { Color, Difficulty, DuelEndReason, PieceKind, ResultReason, WeaponKind } from "../net/protocol";
 import type { Trait } from "../game/movement";
 import type { ThemeId } from "../render/theme";
 
@@ -150,6 +150,10 @@ export const en = {
     poor: (ms: number | null) => `Poor connection: ${ms === null ? "no response" : `${ms} ms`}`,
   },
   practiceMode: { strafe: "Strafing (M)", still: "Still (M)" },
+  bot: {
+    difficulty: { easy: "Easy", normal: "Normal", hard: "Hard" } as Record<Difficulty, string>,
+    name: (level: string): string => `Bot (${level})`,
+  },
   menu: {
     confirmDelete: "Confirm delete?",
     deleteAccount: "Delete account",
@@ -241,6 +245,8 @@ export const en = {
     matchTime: "Match time",
     enterArena: "Enter arena",
     createPrivateMatch: "Create private match",
+    botLevel: "Play a bot",
+    playBot: "Play vs bot",
     joinMatch: "Join match",
     dismiss: "Dismiss",
     planYourMove: "Plan your move",

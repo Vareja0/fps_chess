@@ -4,7 +4,7 @@
 // renders the flow's view (plan client-flow D20) and turns clicks into flow
 // events. Text is always set with textContent (names are user-supplied).
 import { parseLanguage, tr, type Language } from "../i18n/i18n";
-import type { FlowEvent, FlowView, Half, InviteView, OpenMatch, Screen } from "../game/clientFlow";
+import { DIFFICULTIES, type FlowEvent, type FlowView, type Half, type InviteView, type OpenMatch, type Screen } from "../game/clientFlow";
 import { inviteLink } from "../game/inviteLink";
 import { PRACTICE_PIECES } from "../game/practice";
 import { ARENA_POOL } from "../assets/arenas";
@@ -15,7 +15,7 @@ import { chipText, TIME_CONTROLS, timeControlLabel, type Category } from "../gam
 import type { HistoryEntry, MatchDetail } from "../net/history";
 import type { Leaderboard } from "../net/leaderboard";
 import type { Profile } from "../net/profile";
-import type { AccountSummary, PieceKind } from "../net/protocol";
+import type { AccountSummary, Difficulty, PieceKind } from "../net/protocol";
 import { boardSvg } from "./boardSvg";
 import { cssHex, DEFAULT_THEME_ID, THEMES, themeById, type ThemeId } from "../render/theme";
 import { graphLine, ratingPoints } from "./graph";
@@ -81,6 +81,10 @@ export class Menu {
   private play = byId("menu-play") as HTMLButtonElement;
   /** **Private match** (plan private-match D4, D5). */
   private create = byId("menu-create") as HTMLButtonElement;
+  /** Play vs bot and its Difficulty chips (plan bot D9). */
+  private botPlay = byId("menu-bot-play") as HTMLButtonElement;
+  private botField = byId("menu-bot-field");
+  private botChips = byId("menu-bot").querySelector(".tc-row") as HTMLElement;
   private joinBtn = byId("menu-join") as HTMLButtonElement;
   private dismiss = byId("menu-dismiss") as HTMLButtonElement;
   private readyJoin = byId("ready-join");
@@ -210,6 +214,19 @@ export class Menu {
       const name = startName();
       if (name !== null) h.dispatch({ type: "createInvite", name });
     });
+    this.botPlay.addEventListener("click", () => {
+      const name = startName();
+      if (name !== null) h.dispatch({ type: "playBot", name });
+    });
+    for (const level of DIFFICULTIES) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.dataset.bot = level;
+      chip.textContent = tr().bot.difficulty[level];
+      chip.setAttribute("aria-pressed", "false");
+      chip.addEventListener("click", () => h.dispatch({ type: "botDifficulty", level }));
+      this.botChips.append(chip);
+    }
     this.joinBtn.addEventListener("click", () => {
       const name = startName();
       if (name !== null) h.dispatch({ type: "joinInvite", name });
@@ -295,6 +312,7 @@ export class Menu {
     if (random) random.textContent = tr().menu.random;
     for (const name of document.querySelectorAll<HTMLElement>("[data-theme-name]")) name.textContent = tr().theme[name.dataset.themeName as ThemeId];
     for (const name of byId("set-controls").querySelectorAll<HTMLElement>("[data-action]")) name.textContent = actionName(name.dataset.action as Action);
+    for (const chip of this.botChips.querySelectorAll<HTMLElement>("[data-bot]")) chip.textContent = tr().bot.difficulty[chip.dataset.bot as Difficulty];
     this.drawControls();
     const view = this.last;
     this.last = null;
@@ -310,6 +328,9 @@ export class Menu {
     this.note.textContent = view.note;
     this.refreshPlay();
     if (!last || last.timeControl !== view.timeControl) this.selectTimeControl(view.timeControl);
+    if (!last || last.botDifficulty !== view.botDifficulty) {
+      for (const chip of this.botChips.querySelectorAll<HTMLElement>("[data-bot]")) chip.setAttribute("aria-pressed", String(chip.dataset.bot === view.botDifficulty));
+    }
     this.login.querySelectorAll("button").forEach((b) => (b.disabled = view.login.busy));
     this.loginError.textContent = view.login.error;
     if (view.account) {
@@ -629,7 +650,7 @@ export class Menu {
 
   private refreshPlay(): void {
     const result = this.last?.account ? { ok: true as const } : validateName(this.nameInput.value);
-    for (const b of [this.play, this.create, this.joinBtn]) b.disabled = !result.ok;
+    for (const b of [this.play, this.create, this.joinBtn, this.botPlay]) b.disabled = !result.ok;
     this.error.textContent = result.ok ? "" : result.error;
   }
 
@@ -640,7 +661,7 @@ export class Menu {
   private renderInvite(invite: InviteView): void {
     const joining = invite?.mode === "join";
     this.readyJoin.classList.toggle("hidden", !joining);
-    for (const el of [this.play, this.create, this.tcField]) el.classList.toggle("hidden", joining);
+    for (const el of [this.play, this.create, this.tcField, this.botField]) el.classList.toggle("hidden", joining);
     for (const el of [this.joinBtn, this.dismiss]) el.classList.toggle("hidden", !joining);
     const preview = invite?.mode === "join" && invite.preview.state === "ok" ? invite.preview : null;
     this.joinPreview.classList.toggle("hidden", preview === null);

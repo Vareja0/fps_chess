@@ -1400,3 +1400,43 @@ describe("practice range (plan practice-range F1–F7, F9)", () => {
     expect(idle.view().note).toBe("");
   });
 });
+
+describe("play a bot (plan bot U1, U2, U4)", () => {
+  const overBot: FlowEvent = { type: "gameOver", text: "You win — checkmate", record: { won: 0, lost: 0 } };
+  const startedBot: FlowEvent = { type: "matchStarted", side: "white", opponentName: "Bot (Hard)", rejoinToken: "rj", timeControl: "3+2" };
+
+  test("U4 the difficulty: Normal by default, a stored one kept, junk ignored; a change is saved", () => {
+    expect(booted().view().botDifficulty).toBe("normal");
+    expect(booted({ botDifficulty: "hard" }).view().botDifficulty).toBe("hard");
+    expect(booted({ botDifficulty: "insane" }).view().botDifficulty).toBe("normal");
+    const f = booted();
+    expect(run(f, 0, { type: "botDifficulty", level: "easy" })).toEqual([{ type: "persist", key: "botDifficulty", value: "easy" }]);
+    expect(f.view().botDifficulty).toBe("easy");
+    expect(run(f, 0, { type: "botDifficulty", level: "easy" })).toEqual([]);
+  });
+
+  test("U1 Play vs bot sends play_bot with the name or the token, the time control and the difficulty", () => {
+    const guest = booted({ timeControl: "3+2", botDifficulty: "hard" }, true);
+    expect(run(guest, 0, { type: "playBot", name: "neo" })).toEqual([
+      { type: "persist", key: "name", value: "neo" },
+      { type: "send", msg: { type: "play_bot", name: "neo", time_control: "3+2", difficulty: "hard" } },
+    ]);
+    expect(guest.view().stage).toBe("queued");
+    run(guest, 0, startedBot);
+    expect(guest.view().stage).toBe("splash");
+    const account = booted({ auth: NEO }, true);
+    expect(run(account, 0, { type: "playBot", name: "" }).filter((c) => c.type === "send")).toEqual([
+      { type: "send", msg: { type: "play_bot", name: "", token: "tok-neo", time_control: "10+0", difficulty: "normal" } },
+    ]);
+  });
+
+  test("U2 Play again after a bot match plays the bot again; after Enter arena it queues", () => {
+    const f = booted({ botDifficulty: "easy" }, true);
+    run(f, 0, { type: "playBot", name: "neo" }, startedBot, overBot);
+    const again = run(f, 0, { type: "playAgain" }).filter((c) => c.type === "send");
+    expect(again).toEqual([{ type: "send", msg: { type: "play_bot", name: "neo", time_control: "10+0", difficulty: "easy" } }]);
+    run(f, 0, startedBot, overBot, { type: "mainMenu" }, { type: "play", name: "neo" }, startedBot, overBot);
+    const queued = run(f, 0, { type: "playAgain" }).filter((c) => c.type === "send");
+    expect(queued).toEqual([{ type: "send", msg: { type: "join", name: "neo", time_control: "10+0" } }]);
+  });
+});

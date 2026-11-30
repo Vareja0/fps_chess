@@ -9,7 +9,10 @@ import type { HistoryEntry, HistoryResult, MatchDetail, MatchDetailResult } from
 import type { Leaderboard, LeaderboardResult } from "../net/leaderboard";
 import type { Profile, ProfileResult } from "../net/profile";
 import type { InvitePreviewResult } from "../net/invites";
-import type { AccountSummary, ClientMessage, Color, InviteRejectReason, PieceKind, PracticeMode } from "../net/protocol";
+import type { AccountSummary, ClientMessage, Color, Difficulty, InviteRejectReason, PieceKind, PracticeMode } from "../net/protocol";
+
+/** The bot levels, in the Ready card's order (plan bot D3). */
+export const DIFFICULTIES: readonly Difficulty[] = ["easy", "normal", "hard"];
 import type { PracticeStatsView } from "../ui/text";
 import { PRACTICE_PIECES } from "./practice";
 import { rejoinFailedText, sideName } from "../ui/text";
@@ -35,6 +38,8 @@ export interface Stored {
   /** The last practice choice (plan practice-range D13); absent = never chosen. */
   practicePiece?: string | null;
   practiceArena?: string | null;
+  /** The last **Difficulty** chosen for a bot match (plan bot D9); absent = never chosen. */
+  botDifficulty?: string | null;
 }
 
 /** One hub fetch (D6): `half` decides where the answer goes, `what` which endpoint the adapter calls. */
@@ -93,6 +98,7 @@ export interface FlowView {
   prefill: string;
   note: string;
   timeControl: string;
+  botDifficulty: Difficulty;
   login: { busy: boolean; error: string };
   home: { stats: Half<Profile>; recent: Half<HistoryEntry[]> };
   profile: { profile: Half<Profile>; graph: Half<HistoryEntry[]> };
@@ -140,6 +146,9 @@ export type FlowEvent =
   | { type: "accountAction"; action: AccountAction }
   | { type: "accountAnswered"; token: string; kind: AccountAction["kind"]; result: AccountActionResult }
   | { type: "playAgain" }
+  /** Play vs bot on the Ready card (plan bot D9). */
+  | { type: "playBot"; name: string }
+  | { type: "botDifficulty"; level: Difficulty }
   | { type: "mainMenu" }
   | { type: "offerRematch" }
   | { type: "acceptRematch" }
@@ -170,7 +179,7 @@ export type FlowEvent =
   | { type: "invitePreviewed"; code: string; result: InvitePreviewResult };
 
 export type TimerId = "splash" | "rejoin";
-export type PersistKey = "name" | "timeControl" | "auth" | "rejoinToken" | "practicePiece" | "practiceArena";
+export type PersistKey = "name" | "timeControl" | "auth" | "rejoinToken" | "practicePiece" | "practiceArena" | "botDifficulty";
 
 export type Command =
   | { type: "send"; msg: ClientMessage }
@@ -213,7 +222,8 @@ export class ClientFlow {
   private joinSent = false;
   private queuedAt: number | null = null;
   /** What the pending first message is: the queue, or hosting an invite (plan private-match D12). */
-  private start: "join" | "create" | "joinInvite" | "practice" = "join";
+  private start: "join" | "create" | "joinInvite" | "practice" | "bot" = "join";
+  private botDifficulty: Difficulty;
   private practice: FlowView["practice"] = { piece: "pawn", arena: null, stats: null, mode: "static" };
   private invite: InviteView = null;
   private login = { busy: false, error: "" };
@@ -243,6 +253,7 @@ export class ClientFlow {
     this.rejoinToken = stored.rejoinToken;
     const piece = PRACTICE_PIECES.find((p) => p === stored.practicePiece);
     this.practice = { ...this.practice, piece: piece ?? "pawn", arena: stored.practiceArena || null };
+    this.botDifficulty = DIFFICULTIES.find((d) => d === stored.botDifficulty) ?? "normal";
   }
 
   dispatch(event: FlowEvent, now: number): Command[] {
@@ -285,6 +296,16 @@ export class ClientFlow {
         if (this.invite?.mode === "join" || !this.takeName(event.name)) break;
         this.start = "join";
         this.queueUp(now);
+        break;
+      case "playBot":
+        if (this.invite?.mode === "join" || !this.takeName(event.name)) break;
+        this.start = "bot";
+        this.queueUp(now);
+        break;
+      case "botDifficulty":
+        if (this.stage !== "menu" || event.level === this.botDifficulty) break;
+        this.botDifficulty = event.level;
+        this.persist("botDifficulty", event.level);
         break;
       case "createInvite":
         if (this.invite?.mode === "join" || !this.takeName(event.name)) break;
@@ -495,6 +516,7 @@ export class ClientFlow {
       prefill: this.name,
       note: this.note,
       timeControl: this.timeControl,
+      botDifficulty: this.botDifficulty,
       login: this.login,
       home: this.home,
       profile: this.profile,
@@ -842,6 +864,17 @@ export class ClientFlow {
       return;
     }
     const time_control = this.timeControl;
+    if (this.start === "bot") {
+      const difficulty = this.botDifficulty;
+      this.send(
+        this.auth
+          ? { type: "play_bot", name: "", token: this.auth.token, time_control, difficulty }
+          : { type: "play_bot", name: this.name, time_control, difficulty },
+      );
+      this.joinPending = false;
+      this.joinSent = true;
+      return;
+    }
     const type = this.start === "create" ? "create_invite" : "join";
     this.send(
       this.auth

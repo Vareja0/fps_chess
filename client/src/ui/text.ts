@@ -5,6 +5,7 @@ import { PRACTICE_WEAPON } from "../game/practice";
 import type {
   AccountSummary,
   Color,
+  Difficulty,
   DuelEndReason,
   DuelRole,
   GameResult,
@@ -464,4 +465,9 @@ export function practiceStatsText(s: PracticeStatsView | null): { shots: string;
 /** A practice piece card: `Rook: Assault rifle · Sprint`. */
 export function practicePieceText(kind: PieceKind): string {
   return tr().practice.piece(kind, weaponName(PRACTICE_WEAPON[kind]), traitName(traitFor(kind)));
+}
+
+/** The opponent's name as shown: a **Bot** by its **Difficulty** (plan bot D9), a player by their name. */
+export function opponentLabel(name: string, bot: Difficulty | undefined): string {
+  return bot === undefined ? name : tr().bot.name(tr().bot.difficulty[bot]);
 }

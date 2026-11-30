@@ -9,6 +9,7 @@ import {
   howToPlayControls,
   leaderboardView,
   memberSinceText,
+  opponentLabel,
   playedText,
   practicePieceText,
   practiceStatsText,
@@ -33,6 +34,9 @@ describe("L3: the client's text in Brazilian Portuguese (plan translations)", ()
     expect(resultText({ winner: null, reason: "stalemate" }, "white")).toBe("Empate — afogamento");
     expect(rejectText("not_your_turn")).toBe("Não é sua vez");
     expect(sideName("black")).toBe("Pretas");
+    expect(opponentLabel("Bot", "easy")).toBe("Bot (Fácil)");
+    expect(opponentLabel("Bot", "normal")).toBe("Bot (Normal)");
+    expect(opponentLabel("Bot", "hard")).toBe("Bot (Difícil)");
   });
 
   test("duels: the end line, the prompt and the board line agree with each piece's gender", () => {

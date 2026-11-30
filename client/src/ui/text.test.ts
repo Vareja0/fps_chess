@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { DuelEndReason, DuelRole, GameResult, PieceKind, ResultReason, WeaponKind } from "../net/protocol";
-import { howToPlayControls, overlayText, leaderboardView, duelNotation, duelRows, openMatchText, accountRecordText, homeTiles, ratingText, historyRow, memberSinceText, opponentAwayText, playedText, winRateText, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, traitHud, traitName, weaponName } from "./text";
+import { opponentLabel, howToPlayControls, overlayText, leaderboardView, duelNotation, duelRows, openMatchText, accountRecordText, homeTiles, ratingText, historyRow, memberSinceText, opponentAwayText, playedText, winRateText, ammoText, bannerText, drawButtons, duelEndedText, duelHud, elapsedText, fightPrompt, pieceGlyph, recordText, rejectText, rejoinFailedText, resultText, traitHud, traitName, weaponName } from "./text";
 import type { DuelEntry, HistoryEntry, MatchDetail } from "../net/history";
 import { DASH_COOLDOWN, readyAbility, type AbilityState } from "../game/movement";
 
@@ -549,5 +549,13 @@ describe("practice stats text (plan practice-range H2)", () => {
     const { practicePieceText } = await import("./text");
     expect(practicePieceText("rook")).toBe("Rook: Assault rifle · Sprint");
     expect(practicePieceText("knight")).toBe(`Knight: ${weaponName("shotgun")} · ${traitName("double_jump")}`);
+  });
+});
+
+describe("opponentLabel (plan bot U3)", () => {
+  test("a bot is named by its difficulty, a human by their name", () => {
+    expect(opponentLabel("Bot", "easy")).toBe("Bot (Easy)");
+    expect(opponentLabel("Bot", "hard")).toBe("Bot (Hard)");
+    expect(opponentLabel("trinity", undefined)).toBe("trinity");
   });
 });
