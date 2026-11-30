@@ -13,6 +13,20 @@ pub struct Config {
     /// `TRUSTED_PROXIES`: the proxies whose `X-Forwarded-For` names the client
     /// (plan auth-throttle D9). Unset = none; a malformed entry fails startup.
     pub trusted_proxies: Vec<ipnet::IpNet>,
+    /// `METRICS_ADDR`: the private metrics listener (plan observability D1,
+    /// ADR-0016). Unset = no metrics; not an address = a startup error.
+    pub metrics_addr: Option<std::net::SocketAddr>,
+}
+
+/// `METRICS_ADDR`'s value: absent or empty = none.
+pub fn parse_metrics_addr(value: Option<&str>) -> anyhow::Result<Option<std::net::SocketAddr>> {
+    match value.filter(|v| !v.is_empty()) {
+        None => Ok(None),
+        Some(v) => v
+            .parse()
+            .map(Some)
+            .map_err(|e| anyhow::anyhow!("METRICS_ADDR {v:?} is not an address: {e}")),
+    }
 }
 
 impl Config {
@@ -26,6 +40,24 @@ impl Config {
             trusted_proxies: crate::services::throttle::parse_trusted(
                 &var("TRUSTED_PROXIES").unwrap_or_default(),
             )?,
+            metrics_addr: parse_metrics_addr(var("METRICS_ADDR").as_deref())?,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // L3 (plan observability D1)
+    #[test]
+    fn metrics_addr_is_optional_and_must_be_an_address() {
+        assert_eq!(parse_metrics_addr(None).unwrap(), None);
+        assert_eq!(parse_metrics_addr(Some("")).unwrap(), None);
+        assert_eq!(
+            parse_metrics_addr(Some("0.0.0.0:9100")).unwrap(),
+            Some("0.0.0.0:9100".parse().unwrap())
+        );
+        assert!(parse_metrics_addr(Some("nope")).is_err());
     }
 }

@@ -4,6 +4,7 @@ use anyhow::Context;
 use tracing_subscriber::EnvFilter;
 
 mod config;
+mod metrics;
 mod game;
 mod gateway;
 mod rules;

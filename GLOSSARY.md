@@ -138,6 +138,9 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Ack**: the last input `seq` the server applied for a given player (`ack_input_seq`).
 - **Snapshot**: server state of every networked entity after a tick, sent to each client; the enemy's trait, ammo and reload state are hidden in it.
 - **NetId**: stable network id of an entity within a match.
+- **Client error report**: a trimmed record of an uncaught error in a player's browser (message, stack, build, page path), sent to the server to be logged; it carries nothing that identifies the player. _Avoid:_ crash report, telemetry.
+- **Report limit**: how many **Client error report**s the server accepts per minute, per client IP and in total; reports over it are dropped unlogged. _Avoid:_ attempt limit (that is logins and signups).
+- **Metrics**: the server's live counts and totals (matches, duels, sockets, queues, failures), read privately by a collector; never shown to players. _Avoid:_ stats (players' records), analytics.
 - **Prediction**: client applying its own inputs immediately, then **reconciling** against snapshots.
 - **Interpolation**: client drawing remote entities slightly in the past, between two snapshots, by an adaptive delay on the server's tick timeline.
 - **Interpolation delay**: how far behind the server's newest state remote duelists are drawn; adapts to the connection (≈ 50–150 ms). _Avoid:_ lag (that suggests lag compensation).

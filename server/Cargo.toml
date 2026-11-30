@@ -26,6 +26,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 cozy-chess = "0.3.4"
+prometheus-client = "0.26.0"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }

@@ -384,6 +384,7 @@ mod tests {
             redis_url: Some("redis://127.0.0.1:1/".into()),
             static_dir: None,
             trusted_proxies: Vec::new(),
+            metrics_addr: None,
         };
         let storage = Storage::connect(&config).await.unwrap();
         assert!(storage.db.is_none());
