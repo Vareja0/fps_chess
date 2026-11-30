@@ -1055,6 +1055,95 @@ mod tests {
         .expect("a snapshot with the player")
     }
 
+    // ---- bot matches (plan bot G1, G2, G4, G5) -----------------------------
+
+    /// A bot match for `name`: (socket, the human's match_started).
+    async fn bot_match(url: &str, extra: Value) -> (Client, Value) {
+        let mut ws = connect(url).await;
+        let mut msg = json!({"type": "play_bot", "name": "alice", "time_control": "3+2", "difficulty": "easy"});
+        for (k, v) in extra.as_object().unwrap() {
+            msg[k] = v.clone();
+        }
+        send(&mut ws, msg).await;
+        next_of(&mut ws, "welcome").await;
+        let started = next_of(&mut ws, "match_started").await;
+        (ws, started)
+    }
+
+    // G1: a bot match starts at once; a queued player of the same time
+    // control is not paired with it.
+    #[tokio::test]
+    async fn play_bot_starts_a_match_against_the_bot() {
+        let url = serve().await;
+        let mut queued = connect(&url).await;
+        send(
+            &mut queued,
+            json!({"type": "join", "name": "carol", "time_control": "3+2"}),
+        )
+        .await;
+        next_of(&mut queued, "welcome").await;
+        let (_ws, started) = bot_match(&url, json!({})).await;
+        assert_eq!(started["opponent_bot"], "easy");
+        assert_eq!(started["opponent_name"], "Bot");
+        assert_eq!(started["time_control"], "3+2");
+        let later = timeout(Duration::from_millis(300), queued.next()).await;
+        assert!(later.is_err(), "the queued player stays queued");
+    }
+
+    // G2
+    #[tokio::test]
+    async fn play_bot_with_a_bad_token_fails_auth() {
+        let url = serve().await;
+        let mut ws = connect(&url).await;
+        send(
+            &mut ws,
+            json!({"type": "play_bot", "name": "", "token": "nope", "difficulty": "hard"}),
+        )
+        .await;
+        next_of(&mut ws, "auth_failed").await;
+    }
+
+    // G4: the player rejoins a bot match, still facing the bot.
+    #[tokio::test]
+    async fn a_bot_match_can_be_rejoined() {
+        let url = serve().await;
+        let (ws, started) = bot_match(&url, json!({})).await;
+        let token = started["rejoin_token"].as_str().unwrap().to_string();
+        drop(ws);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let mut again = connect(&url).await;
+        send(&mut again, json!({"type": "rejoin", "token": token})).await;
+        let back = next_of(&mut again, "match_started").await;
+        assert_eq!(back["opponent_bot"], "easy");
+    }
+
+    // G5: Play again from a bot match's game over starts a new bot match;
+    // while waiting or playing, play_bot is "already joined" like join.
+    #[tokio::test]
+    async fn play_again_after_a_bot_match_starts_another() {
+        let url = serve().await;
+        let (mut ws, first) = bot_match(&url, json!({})).await;
+        send(
+            &mut ws,
+            json!({"type": "play_bot", "name": "alice", "difficulty": "easy"}),
+        )
+        .await;
+        assert_eq!(next_of(&mut ws, "error").await["message"], "already joined");
+        send(&mut ws, json!({"type": "resign"})).await;
+        next_of(&mut ws, "match_ended").await;
+        next_of(&mut ws, "rematch_available").await;
+        send(
+            &mut ws,
+            json!({"type": "play_bot", "name": "alice", "difficulty": "hard"}),
+        )
+        .await;
+        next_of(&mut ws, "rematch_closed").await;
+        next_of(&mut ws, "welcome").await;
+        let second = next_of(&mut ws, "match_started").await;
+        assert_eq!(second["opponent_bot"], "hard");
+        assert_ne!(second["match_id"], first["match_id"]);
+    }
+
     // D12: from the game over screen, like Play again.
     #[tokio::test]
     async fn the_game_over_screen_can_start_a_practice() {

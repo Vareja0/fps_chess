@@ -211,6 +211,30 @@ impl Session {
                     true
                 }
             },
+            ClientMessage::PlayBot {
+                name,
+                token,
+                time_control,
+                difficulty,
+            } => match identify(&self.app, &name, token.as_deref()).await {
+                None => self.send(&ServerMessage::AuthFailed).await,
+                Some((who, account)) => {
+                    if !self.send(&self.welcome(account)).await {
+                        return false;
+                    }
+                    // Waits for its `Assigned` like a queued seat (plan bot D11).
+                    let (tx, events) = mpsc::channel(EVENT_BUFFER);
+                    self.state = State::Queued { events };
+                    self.app.matchmaker.start_bot_match(
+                        self.id.clone(),
+                        who,
+                        time_control,
+                        difficulty,
+                        tx,
+                    );
+                    true
+                }
+            },
             ClientMessage::CreateInvite {
                 name,
                 token,
@@ -342,6 +366,7 @@ impl Session {
                 | ClientMessage::CreateInvite { .. }
                 | ClientMessage::JoinInvite { .. }
                 | ClientMessage::StartPractice { .. }
+                | ClientMessage::PlayBot { .. }
                 | ClientMessage::Rejoin { .. }),
                 State::Idle,
             ) => {
@@ -353,6 +378,7 @@ impl Session {
                 | ClientMessage::CreateInvite { .. }
                 | ClientMessage::JoinInvite { .. }
                 | ClientMessage::StartPractice { .. }
+                | ClientMessage::PlayBot { .. }
                 | ClientMessage::Rejoin { .. }),
                 State::GameOver(_),
             ) => {
@@ -367,6 +393,7 @@ impl Session {
                 | ClientMessage::CreateInvite { .. }
                 | ClientMessage::JoinInvite { .. }
                 | ClientMessage::StartPractice { .. }
+                | ClientMessage::PlayBot { .. }
                 | ClientMessage::Rejoin { .. }),
                 State::LeavingGameOver { pending, .. },
             ) if pending.is_none() => {
@@ -408,6 +435,7 @@ impl Session {
                 | ClientMessage::CreateInvite { .. }
                 | ClientMessage::JoinInvite { .. }
                 | ClientMessage::StartPractice { .. }
+                | ClientMessage::PlayBot { .. }
                 | ClientMessage::Rejoin { .. },
                 _,
             ) => Some(ServerMessage::Error {

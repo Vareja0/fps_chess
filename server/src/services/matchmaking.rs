@@ -12,11 +12,14 @@ use std::{
     time::Duration,
 };
 
-use shared::{protocol::ServerMessage, time_control::TimeControl};
+use shared::{
+    protocol::{Difficulty, ServerMessage},
+    time_control::TimeControl,
+};
 use tokio::{sync::mpsc, task::JoinHandle};
 
 use crate::{
-    game::{Match, MatchHandle, Seat, SessionEvent, WeakMatchHandle},
+    game::{bot, Match, MatchHandle, Seat, SessionEvent, WeakMatchHandle},
     services::auth::Identity,
     storage::Storage,
 };
@@ -140,14 +143,59 @@ impl Matchmaker {
         } else {
             (second, first)
         };
+        self.spawn_match(white, black, tc, self.storage.db.clone());
+    }
+
+    /// Start a match against a **Bot** of `level` for this session under
+    /// `tc`, at once and outside the queue, side by the coin (plan bot D11).
+    /// Never recorded (D2); only the player's rejoin token is registered
+    /// (D9b). Must run inside tokio.
+    pub fn start_bot_match(
+        &self,
+        session_id: String,
+        who: Identity,
+        tc: TimeControl,
+        level: Difficulty,
+        tx: mpsc::Sender<SessionEvent>,
+    ) {
+        let player = seat(session_id, who, tx);
+        let (bot, _task) = bot::spawn(level, rand::random());
+        let (white, black) = if (self.coin)() {
+            (player, bot)
+        } else {
+            (bot, player)
+        };
+        let tokens: Vec<String> = [&white, &black]
+            .into_iter()
+            .filter(|s| s.bot.is_none())
+            .map(|s| s.rejoin_token.clone())
+            .collect();
+        self.register(self.launch(white, black, tc, None), tokens);
+    }
+
+    /// Spawn a match and register both rejoin tokens.
+    fn spawn_match(&self, white: Seat, black: Seat, tc: TimeControl, db: Option<sqlx::PgPool>) {
+        let tokens = vec![white.rejoin_token.clone(), black.rejoin_token.clone()];
+        self.register(self.launch(white, black, tc, db), tokens);
+    }
+
+    fn launch(
+        &self,
+        white: Seat,
+        black: Seat,
+        tc: TimeControl,
+        db: Option<sqlx::PgPool>,
+    ) -> WeakMatchHandle {
         let match_id = uuid::Uuid::new_v4().to_string();
         tracing::info!(%match_id, white = %white.name, black = %black.name, "match started");
-        let tokens = [white.rejoin_token.clone(), black.rejoin_token.clone()];
-        let handle = Match::new(match_id, white, black)
+        Match::new(match_id, white, black)
             .timed(tc)
-            .recording_to(self.storage.db.clone())
+            .recording_to(db)
             .spawn()
-            .downgrade();
+            .downgrade()
+    }
+
+    fn register(&self, handle: WeakMatchHandle, tokens: Vec<String>) {
         let mut rejoin = self.rejoin.lock().expect("rejoin registry poisoned");
         rejoin.retain(|_, h| h.upgrade().is_some());
         for token in tokens {
@@ -879,5 +927,109 @@ mod tests {
         })
         .await
         .expect("match should stop once no handle is left");
+    }
+
+    // G1, G4 (plan bot D11, D9b): a bot match starts at once for the one
+    // player, under their time control, bypassing the queue; their rejoin
+    // token reaches it.
+    #[tokio::test]
+    async fn a_bot_match_starts_without_the_queue() {
+        use shared::protocol::Difficulty;
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
+        let mut queued = join_on(&mm, "q", "carol", tc("3+2"));
+        let (tx, mut rx) = mpsc::channel(64);
+        mm.start_bot_match(
+            "h".into(),
+            auth::guest("alice"),
+            tc("3+2"),
+            Difficulty::Easy,
+            tx,
+        );
+        assert!(matches!(
+            next_event(&mut rx).await,
+            SessionEvent::Assigned(..)
+        ));
+        let token = match next_event(&mut rx).await {
+            SessionEvent::ToClient(ServerMessage::MatchStarted {
+                time_control,
+                opponent_bot,
+                opponent_name,
+                rejoin_token,
+                ..
+            }) => {
+                assert_eq!(time_control, tc("3+2"));
+                assert_eq!(opponent_bot, Some(Difficulty::Easy));
+                assert_eq!(opponent_name, "Bot");
+                rejoin_token
+            }
+            _ => panic!("second event must be MatchStarted"),
+        };
+        assert!(mm.rejoin_handle(&token).is_some());
+        assert_still_waiting(&mut queued).await;
+    }
+
+    // G3 (plan bot D2): a bot match with an account in it, and its rematch,
+    // write nothing to PostgreSQL even when the matchmaker has a database.
+    #[tokio::test]
+    async fn pg_a_bot_match_and_its_rematch_are_never_recorded() {
+        use crate::{game::MatchCommand, storage::test_db::TestDb};
+        use shared::protocol::Difficulty;
+        let Some(db) = TestDb::fresh().await else {
+            return;
+        };
+        let neo = db.account("neo").await;
+        let storage = Storage {
+            db: Some(db.pool.clone()),
+            redis: None,
+        };
+        let mm = Matchmaker::with_coin(|| true, storage);
+        let (tx, mut rx) = mpsc::channel(512);
+        let who = auth::account(neo, "neo".into());
+        mm.start_bot_match("h".into(), who, tc("3+2"), Difficulty::Easy, tx);
+        let mut handle = None;
+        for round in 0..2 {
+            loop {
+                match next_event(&mut rx).await {
+                    SessionEvent::Assigned(h, _) => handle = Some(h),
+                    SessionEvent::ToClient(ServerMessage::MatchStarted { .. }) => break,
+                    _ => {}
+                }
+            }
+            let h = handle.clone().unwrap();
+            h.send(MatchCommand::Resign {
+                session_id: "h".into(),
+            })
+            .await
+            .unwrap();
+            loop {
+                if let SessionEvent::ToClient(ServerMessage::RematchAvailable) =
+                    next_event(&mut rx).await
+                {
+                    break;
+                }
+            }
+            // Give a recording match its chance to write.
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let matches: i64 = sqlx::query_scalar("SELECT count(*) FROM matches")
+                .fetch_one(&db.pool)
+                .await
+                .unwrap();
+            let played: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM progress WHERE account_id = $1 AND matches_played > 0",
+            )
+            .bind(neo)
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+            assert_eq!((matches, played), (0, 0), "round {round}");
+            if round == 0 {
+                h.send(MatchCommand::OfferRematch {
+                    session_id: "h".into(),
+                })
+                .await
+                .unwrap();
+            }
+        }
+        db.close().await;
     }
 }
