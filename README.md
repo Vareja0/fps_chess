@@ -1,180 +1,112 @@
 # FPS Chess
 
-A 3D multiplayer browser game: normal chess between two players, except every capture is
-decided by a 1v1 first-person gunfight between the two pieces. The more valuable the piece,
-the better its gun. Full rules: [docs/game-design.md](docs/game-design.md).
+**Chess where every capture is a gunfight.** Play a normal game of chess in 3D, but when a piece takes another, the
+two drop into a 1v1 first-person duel in an arena, and the winner keeps the square. The better the piece, the better
+its gun: a pawn can still take a queen, if it outshoots her.
 
-> Current state: two browser tabs can play a full game of chess with clocks, resign and draw offers.
-> Captures start a first-person duel (left click shoots, 60 s limit) whose winner decides the square; a
-> duelist who drops has 15 s to rejoin. Each piece fires its tier's weapon (#8) in the walled arena
-> with cover (#9): the board hides, walls and cover collide and block shots.
-
-- **Client:** TypeScript + [Three.js](https://threejs.org/), bundled with Vite
-- **Server:** Rust, tokio + axum, authoritative fixed-tick simulation on an ECS (hecs)
-- **Storage:** PostgreSQL (accounts, progress), Redis (sessions, pub/sub)
+**Play it in your browser at [fpschess.com.br](https://fpschess.com.br)** (no install, guests welcome).
 
 ![Architecture overview](docs/architecture/overview.png)
 
-See [docs/architecture/README.md](docs/architecture/README.md) for how the pieces fit together.
+## Features
 
-## Layout
+- **Chess with stakes.** Full chess rules with clocks (seven time controls, 1+0 to 15+10), draw offers and resigning.
+  A capture is only a *try*: lose the duel and your attacker is gone, the defender stays.
+- **Duels.** A 3 s countdown, then 60 s to bring the other piece down, in one of four arenas (Crucible, Crossroads,
+  Monolith, Split), never the same twice in a row. Each piece moves with its own **trait**: the pawn charges, the
+  knight double-jumps, the bishop dashes diagonally, the rook sprints, the queen dashes, the king blinks.
+- **Play anyone.** A queue per time control, **private matches** by invite link, a **rematch** after every game, and
+  **bots** at three levels that play both phases by the same rules as a player.
+- **Accounts (optional).** Glicko-2 ratings, match history with every duel's stats, a profile with a rating graph,
+  a leaderboard. Guests can play everything except the rated parts.
+- **Practice range.** Try any piece's weapon and trait against a target dummy, with accuracy and time-to-kill stats.
+- **Polish.** Animated pieces and board, per-gun tracers and impacts, synthesised sound for every event, five board
+  themes, rebindable keys, a connection indicator, and English and Brazilian Portuguese.
+
+## Pieces and guns
+
+| Piece | Weapon | Trait |
+| --- | --- | --- |
+| Pawn | Pistol | Forward charge |
+| Knight | Shotgun | Double jump |
+| Bishop | SMG | Diagonal dash |
+| Rook | Assault rifle | Sprint |
+| Queen | LMG | Dash |
+| King | Assault rifle | Blink (short teleport) |
+
+Exact numbers, the duel rules and everything else: [docs/game-design.md](docs/game-design.md).
+
+## How it's built
+
+- **Server:** Rust ([tokio](https://tokio.rs/), [axum](https://github.com/tokio-rs/axum)), authoritative: clients
+  send only moves and inputs, and the server runs chess ([cozy-chess](https://github.com/analog-hors/cozy-chess)),
+  clocks and every duel at a fixed 60 Hz tick (one task per match, an ECS with [hecs](https://github.com/Ralith/hecs)),
+  with client-side prediction and lag-compensated hit detection.
+- **Client:** TypeScript + [Three.js](https://threejs.org/), bundled with Vite; toon-shaded models authored in
+  Blender.
+- **Network:** WebSocket, JSON for game events and a compact binary format for snapshots and inputs; REST for
+  accounts, history and the leaderboard.
+- **Storage:** PostgreSQL (accounts, ratings, match history) and Redis (sessions, attempt limits). Both are optional:
+  without them the server runs guest-only.
+- **Shared crate:** the chess model, the wire protocol and the movement step, used by the server and mirrored by the
+  client so prediction matches the server exactly.
+
+Design decisions are recorded as ADRs in [docs/adr/](docs/adr/); the architecture is in
+[docs/architecture/README.md](docs/architecture/README.md); domain terms are in [GLOSSARY.md](GLOSSARY.md).
 
 ```
-client/     Browser game (Vite + TS + Three.js)
-server/     Rust game server (axum gateway, game loop, services, storage)
-shared/     Rust crate: chess model, wire protocol, movement step
-docs/       Architecture, ADRs, agent config
+client/     Browser game (Vite + TypeScript + Three.js)
+server/     Rust game server: gateway (sockets, REST), game (match loop, duels, bots), services, storage
+shared/     Rust crate: chess model, wire protocol, movement step, arenas, weapons
+docs/       Game design, architecture, ADRs, feature plans
 ```
 
-## Running locally
+## Run it locally
 
-Requirements: Rust (stable), Node 20+. Docker only if you want PostgreSQL/Redis.
+Requirements: Rust (stable) and Node 20+. Docker only for PostgreSQL / Redis.
 
 ```sh
-# 1. Server (port 3000). Runs without a database by default.
-cargo run -p server
-
-# 2. Client (port 5173, proxies /ws to the server)
-cd client && npm install && npm run dev
+cargo run -p server                         # port 3000, guest-only without a database
+cd client && npm install && npm run dev     # http://localhost:5173 (proxies /ws and /api)
 ```
 
-Open http://localhost:5173. The first tab waits in the queue; open a second tab and the two are paired
-into a match (one white, one black). How to play:
+Open two tabs to play yourself, or press **Play vs bot**.
 
-- **Board view**: drag to orbit, scroll to zoom. On your turn click one of your pieces to see its moves
-  (green dots), then click a dot to move. Escape deselects. Pawns reaching the last rank ask for a piece.
-- Yellow squares mark the last move, red the king in check. The status line shows whose turn it is and
-  both clocks (10 minutes each).
-- **Resign** (click twice to confirm) and **Offer draw** buttons sit under the status line.
-- A capture starts a duel: click to lock the mouse, move with WASD. When it ends you are back on the board.
-- At the end, **Play again** puts you back in the queue.
-
-### With PostgreSQL and Redis
+**With accounts** (PostgreSQL and Redis):
 
 ```sh
 docker compose up -d
-cp .env.example .env    # then export the variables, e.g. `set -a; . ./.env; set +a`
-cargo run -p server     # applies migrations from server/migrations at startup
+cp .env.example .env && set -a && . ./.env && set +a
+cargo run -p server                         # applies migrations at startup
 ```
 
-With both stores up, the menu offers **Log in / Sign up** (accounts keep a
-rating, matches played and wins; ADR-0009). The REST endpoints:
+**In Docker:** `docker compose --profile app up --build` (one image, http://localhost:3000), or
+`docker compose --profile dev up` for live reload of both client and server without rebuilds.
 
-| Endpoint | Body | Success | Errors |
-| --- | --- | --- | --- |
-| `POST /api/auth/signup` | `{username, password}` | 201 `{token, account}` | 400 invalid, 409 taken, 503 no stores |
-| `POST /api/auth/login` | `{username, password}` | 200 `{token, account}` | 401 wrong credentials, 503 no stores |
-| `POST /api/auth/logout` | `Authorization: Bearer {token}` | 204 (always) | |
+## Tests and checks
 
-The token goes in the WebSocket `join`. Without PostgreSQL or Redis (or if
-either fails to connect or migrate) the server runs guest-only.
-
-### With Docker (one image)
-
-The `Dockerfile` builds the client and a release server into one image; the
-server serves the built client (`STATIC_DIR`) and the WebSocket on port 3000.
+CI runs these on every push and pull request:
 
 ```sh
-docker build -t fps-chess .
-docker run -p 3000:3000 fps-chess              # without PostgreSQL / Redis
-docker compose --profile app up --build        # with them; http://localhost:3000
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace                       # PostgreSQL / Redis tests need TEST_DATABASE_URL / TEST_REDIS_URL
+cd client && npm ci && npm test && npm run build
 ```
 
-The server applies migrations at startup, so the compose stack needs no extra step.
+## Deployment
 
-### With Docker, live (no rebuilds)
-
-```sh
-docker compose --profile dev up    # http://localhost:5173
-```
-
-The `dev` profile bind-mounts the source: the client runs Vite and hot-reloads,
-and the server recompiles and restarts on any change in `server/` or `shared/`
-(`cargo watch`). The first start installs cargo-watch and compiles the server
-(a few minutes); build output, the cargo registry and `node_modules` live in
-named volumes, so later starts are quick. Stop with `docker compose --profile dev down`.
-
-### Production
-
-`docker-compose.prod.yml` runs the same image with PostgreSQL and Redis on a
-private network (no database ports published), restart policies, healthchecks,
-persistent volumes and capped logs. Secrets come from `.env.prod` (git-ignored):
-
-```sh
-cp .env.prod.example .env.prod                # set POSTGRES_PASSWORD
-docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
-```
-
-The app binds to `127.0.0.1:3000` by default: put a TLS reverse proxy in front
-(the client uses `wss://` under https), or set `APP_BIND=0.0.0.0`. Behind a
-proxy, set `TRUSTED_PROXIES` in `.env.prod` to the proxy's address (IPs or
-CIDRs, e.g. `172.16.0.0/12` for a host proxy through the Docker bridge): login
-and signup attempt limits (ADR-0013) then count each player's IP from
-`X-Forwarded-For`; unset, every player shares the proxy's IP.
-
-### Continuous deployment (EC2)
-
-Pushes to `main` (and pull requests) only run the tests (`ci.yml`). Releasing
-is merging `main` into the `production` branch:
+Merging `main` into the `production` branch releases: GitHub Actions runs the tests, pushes the image to Docker Hub
+and deploys it to EC2 through AWS Systems Manager (no SSH). The production stack is `docker-compose.prod.yml`
+(PostgreSQL and Redis on a private network, behind a TLS proxy; set `TRUSTED_PROXIES`). Setup:
+[docs/deploy-ssm.md](docs/deploy-ssm.md).
 
 ```sh
 git checkout production && git merge --ff-only main && git push origin production
 ```
 
-`.github/workflows/docker.yml` runs on every push to `production`: CI (the reusable
-`ci.yml`) → build and push `varejao/fps-chess:latest` and `:sha-<commit>` to
-Docker Hub → deploy through AWS Systems Manager Run Command (no SSH, port 22
-can stay closed): the job assumes an AWS role over GitHub OIDC (no stored AWS
-keys) and has the host run, in `EC2_APP_DIR`, `docker compose pull` and
-`up -d --wait` with its own compose file and `.env` (never overwritten), with
-`APP_TAG=sha-<commit>` exported; the job fails if the stack does not turn
-healthy.
-
-Variables in the `fps-chess` GitHub environment (secrets: `DOCKERHUB_USERNAME`,
-`DOCKERHUB_TOKEN`):
-
-| Variable | Value |
-|---|---|
-| `AWS_ROLE_ARN` | the deploy role below |
-| `AWS_REGION` | the instance's region, e.g. `us-east-1` |
-| `EC2_INSTANCE_ID` | `i-...` |
-| `EC2_APP_DIR` | absolute dir on the host with its compose file and `.env` (the script runs as root) |
-
-One-time AWS setup (see `docs/deploy-ssm.md` for the exact commands):
-
-1. Instance: SSM agent running (preinstalled on Amazon Linux and Ubuntu AMIs),
-   an instance profile with `AmazonSSMManagedInstanceCore`, outbound HTTPS.
-   It shows as *Online* in Systems Manager → Fleet Manager.
-2. IAM OIDC provider `token.actions.githubusercontent.com`.
-3. Role `fps-chess-deploy` trusted only by this repo's `fps-chess` environment,
-   allowed only `ssm:SendCommand` (`AWS-RunShellScript` on this instance) and
-   `ssm:GetCommandInvocation`.
-4. The host's compose file names the app image `varejao/fps-chess:${APP_TAG:-latest}`
-   (or `:latest`), not only `build: .`, so a pull replaces it.
-
 ## 3D models
 
-Source models live uncompressed in `client/assets-src/`. The game loads compressed copies from
-`client/public/models/` (meshopt geometry + WebP textures, decoded by three.js). After changing a
-source model, regenerate:
-
-```sh
-cd client && npm run optimize:models
-```
-
-Never edit the files in `public/models/` by hand, and never re-optimize an already optimized file
-(compression is lossy and would stack).
-
-## Checks
-
-CI (`.github/workflows/ci.yml`) runs these on every push to `main` and on every pull request.
-Run them locally before pushing:
-
-```sh
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cd client && npm ci && npm test && npm run build   # unit tests, typecheck + bundle
-```
-
-`rustup component add rustfmt clippy` if fmt or clippy is missing.
+Sources live uncompressed in `client/assets-src/` (pieces, guns and the modular arena kit); the game loads compressed
+copies from `client/public/models/`. After changing a source, run `cd client && npm run optimize:models`. Never edit
+or re-optimise the files in `public/models/` by hand.
