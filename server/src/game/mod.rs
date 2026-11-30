@@ -35,6 +35,7 @@ use crate::{
     },
 };
 
+pub mod bot;
 mod duel;
 pub mod practice;
 
