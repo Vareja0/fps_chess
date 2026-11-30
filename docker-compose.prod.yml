@@ -87,7 +87,30 @@ services:
     depends_on: [app]
     logging: *logging
 
+  # Dashboards over Prometheus (`--profile metrics`, docs/observability.md):
+  # loopback only, reached through an SSM port forward like Prometheus. Data
+  # source and dashboards are provisioned from deploy/grafana/.
+  grafana:
+    image: grafana/grafana:11.3.0
+    profiles: [metrics]
+    restart: unless-stopped
+    environment:
+      # Set it in .env; empty = Grafana's "admin", changed at first login.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/fps-chess.json
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3001}:3000"]
+    depends_on: [prometheus]
+    logging: *logging
+
 volumes:
   pgdata:
   redisdata:
   promdata:
+  grafanadata:

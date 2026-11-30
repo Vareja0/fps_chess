@@ -1,0 +1,11 @@
+# Dashboards loaded from files at startup (docs/observability.md). Edits made
+# in the UI are not saved back: change the JSON in deploy/grafana/dashboards/.
+apiVersion: 1
+providers:
+  - name: fps-chess
+    folder: FPS Chess
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards

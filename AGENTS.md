@@ -24,7 +24,7 @@ Current code: queued players are paired, per **time control** (#42: seven preset
 - Placeholder arena model (after changing `shared::arena::placeholder()`): `cargo test -p shared write_placeholder_fixture -- --ignored`, then `cd client && npm run build:arena && npm run optimize:models`
 - Bot duel win rates per level and arena (#89, tuning `server/src/game/bot/difficulty.rs`): `cargo test --release -p server bot_win_rates -- --ignored --nocapture`
 - Balance report (#67, weapon and trait tuning from the recorded duels; targets and procedure in `docs/game-design.md` "Balance tuning"): `docker compose exec -T postgres psql -U fps_chess -d fps_chess -f - < docs/balance/duel-report.sql`
-- Metrics locally: `METRICS_ADDR=127.0.0.1:9100 cargo run -p server`, then `curl localhost:9100/metrics`; in production `--profile metrics` adds Prometheus (`docs/observability.md`)
+- Metrics locally: `METRICS_ADDR=127.0.0.1:9100 cargo run -p server`, then `curl localhost:9100/metrics`; in production `--profile metrics` adds Prometheus and Grafana with the provisioned "FPS Chess" dashboard (`deploy/grafana/`, `docs/observability.md`)
 - Infra: `docker compose up -d` (Postgres, Redis)
 - Whole app in Docker (server serves the built client via `STATIC_DIR`): `docker compose --profile app up --build`
 - Live dev in Docker, no rebuilds (source bind-mounted; Vite hot reload on 5173, server recompiles on `server/`/`shared/` changes via cargo-watch): `docker compose --profile dev up`

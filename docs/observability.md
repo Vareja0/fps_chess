@@ -39,6 +39,26 @@ aws ssm start-session --region $REGION --target $INSTANCE \
 
 Then open http://localhost:9090. The deploy role cannot do this; use your own admin credentials.
 
+### The dashboard (Grafana)
+
+The same profile starts **Grafana** with an "FPS Chess" dashboard, provisioned from files in `deploy/grafana/` (the
+Prometheus data source and `dashboards/fps-chess.json`): players connected, matches and duels in progress (human vs
+bot), practice sessions, the live build, the queues per time control, matches finished and duels decided per hour, the
+share of duels ending by timeout, and the health counters (results not saved, Redis/PostgreSQL errors, browser error
+reports). It refreshes every 30 s over the last 24 h. Change the dashboard by editing the JSON (edits in the UI are not
+saved), then restart Grafana.
+
+Set `GRAFANA_ADMIN_PASSWORD` in `.env` before the first start (unset, the login is `admin` / `admin` and Grafana asks for
+a new one). Grafana listens on the host's loopback only (`127.0.0.1:3001`, `GRAFANA_PORT`); open it like Prometheus:
+
+```sh
+aws ssm start-session --region $REGION --target $INSTANCE --document-name AWS-StartPortForwardingSession --parameters '{"portNumber":["3001"],"localPortNumber":["3001"]}'
+```
+
+then http://localhost:3001 (user `admin`). On the EC2, copy `deploy/grafana/` into `EC2_APP_DIR` (keeping its path),
+the `grafana` service and the `grafanadata` volume from `docker-compose.prod.yml`, and run
+`docker compose --profile metrics up -d`.
+
 ### What there is
 
 All prefixed `fps_chess_`:
