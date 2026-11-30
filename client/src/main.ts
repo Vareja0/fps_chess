@@ -2,6 +2,7 @@
 // network, input, the duel's `FirstPerson` state, scene and HUD, applies the
 // match's effects and draws its view each frame.
 import { Connection } from "./net/connection";
+import { installErrorReporting } from "./net/errorReport";
 import { type Color, type EntityState, type ChessMove, type Square } from "./net/protocol";
 import { Controls } from "./input/controls";
 import { ClientMatch, type Effect } from "./game/clientMatch";
@@ -52,6 +53,9 @@ import { ACTIONS, keyLabel, traitChipLabel } from "./game/keyBindings";
 import { fetchProfile } from "./net/profile";
 import { detectLanguage, language, setLanguage, tr } from "./i18n/i18n";
 import { applyStatic } from "./i18n/static";
+
+// Uncaught errors reach the server as client error reports (plan observability D5).
+installErrorReporting(window);
 
 const container = document.getElementById("app")!;
 const scene = new GameScene(container);
