@@ -3776,4 +3776,42 @@ mod metered {
         assert!(!h.is_closed(), "the rematch window is open");
         assert_eq!(m.duels_live(), 0);
     }
+
+    // G8: a result that cannot be written counts as a record failure and a
+    // PostgreSQL error.
+    #[tokio::test]
+    async fn pg_a_failed_record_is_counted() {
+        use crate::{services::auth::AccountIdentity, storage::test_db::TestDb};
+        let Some(db) = TestDb::fresh().await else {
+            return;
+        };
+        let neo = db.account("neo").await;
+        let pool = db.pool.clone();
+        let m = Metrics::default();
+        let (mut white, mut rw) = seat("w", "neo");
+        white.account = Some(AccountIdentity {
+            id: neo,
+            username: "neo".into(),
+        });
+        let (black, mut rb) = seat("b", "bob");
+        let h = Match::new("m1".into(), white, black)
+            .recording_to(Some(pool.clone()))
+            .metered(m.clone())
+            .spawn();
+        any_start(&mut rw).await;
+        any_start(&mut rb).await;
+        pool.close().await;
+        send_cmd(&h, resign, "w").await;
+        expect_ended(&mut rb).await;
+        let counted = async {
+            while m.record_failures() == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        timeout(Duration::from_secs(5), counted)
+            .await
+            .expect("a record failure");
+        assert_eq!((m.record_failures(), m.postgres_errors()), (1, 1));
+        db.close().await;
+    }
 }

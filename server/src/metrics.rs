@@ -298,15 +298,25 @@ impl Metrics {
     /// Count a Redis command's error (D4); the result passes through.
     pub fn redis<T, E>(&self, result: Result<T, E>) -> Result<T, E> {
         if result.is_err() {
-            self.redis_errors.inc();
+            self.redis_failed();
         }
         result
+    }
+
+    /// One PostgreSQL error, already turned into something else.
+    pub fn postgres_failed(&self) {
+        self.postgres_errors.inc();
+    }
+
+    /// One Redis error, already turned into something else.
+    pub fn redis_failed(&self) {
+        self.redis_errors.inc();
     }
 
     /// Count a PostgreSQL query's error (D4); the result passes through.
     pub fn postgres<T, E>(&self, result: Result<T, E>) -> Result<T, E> {
         if result.is_err() {
-            self.postgres_errors.inc();
+            self.postgres_failed();
         }
         result
     }

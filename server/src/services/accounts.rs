@@ -207,11 +207,22 @@ fn fresh_summary(username: &str) -> AccountSummary {
 
 pub struct PgAccountStore {
     pool: sqlx::PgPool,
+    /// Counts every PostgreSQL error (plan observability D4).
+    metrics: crate::metrics::Metrics,
 }
 
 impl PgAccountStore {
     pub fn new(pool: sqlx::PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            metrics: Default::default(),
+        }
+    }
+
+    /// Count PostgreSQL errors in `metrics`.
+    pub fn metered(mut self, metrics: crate::metrics::Metrics) -> Self {
+        self.metrics = metrics;
+        self
     }
 
     /// Account `id`'s password hash, `None` when there is no such account.
@@ -220,7 +231,10 @@ impl PgAccountStore {
             .bind(id)
             .fetch_optional(&self.pool)
             .await
-            .inspect_err(|e| tracing::error!(error = %e, "password hash lookup failed"))
+            .inspect_err(|e| {
+                self.metrics.postgres_failed();
+                tracing::error!(error = %e, "password hash lookup failed");
+            })
     }
 }
 
@@ -254,6 +268,7 @@ impl AccountStore for PgAccountStore {
                 CreateError::UsernameTaken
             }
             _ => {
+                self.metrics.postgres_failed();
                 tracing::error!(error = %e, "account insert failed");
                 CreateError::Unavailable
             }
@@ -300,6 +315,7 @@ impl AccountStore for PgAccountStore {
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
+            self.metrics.postgres_failed();
             tracing::error!(error = %e, "login lookup failed");
             LoginError::Unavailable
         })?;
@@ -364,6 +380,7 @@ impl AccountStore for PgAccountStore {
         .execute(&self.pool)
         .await
         .map_err(|e| {
+            self.metrics.postgres_failed();
             tracing::error!(error = %e, "password update failed");
             PasswordChangeError::Unavailable
         })?;
@@ -391,6 +408,7 @@ impl AccountStore for PgAccountStore {
             .execute(&self.pool)
             .await
             .map_err(|e| {
+                self.metrics.postgres_failed();
                 tracing::error!(error = %e, "account delete failed");
                 DeleteError::Unavailable
             })?;
@@ -414,6 +432,7 @@ impl AccountStore for PgAccountStore {
         .fetch_all(&self.pool)
         .await
         .map_err(|e| {
+            self.metrics.postgres_failed();
             tracing::error!(error = %e, "leaderboard read failed");
             ProfileUnavailable
         })?;
@@ -450,6 +469,7 @@ impl AccountStore for PgAccountStore {
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| {
+            self.metrics.postgres_failed();
             tracing::error!(error = %e, "profile lookup failed");
             ProfileUnavailable
         })?;
@@ -710,6 +730,32 @@ mod tests {
 
         const PW: &str = crate::storage::test_db::PASSWORD;
         const NEW: &str = "correct-horse-battery";
+
+        /// Plan observability D4: a failed query in the account and history
+        /// stores counts one PostgreSQL error each; a taken username does not.
+        #[tokio::test]
+        async fn pg_store_errors_are_counted() {
+            let Some(db) = TestDb::fresh().await else {
+                return;
+            };
+            let metrics = crate::metrics::Metrics::default();
+            let accounts = PgAccountStore::new(db.pool.clone()).metered(metrics.clone());
+            accounts.create("neo", "password1").await.unwrap();
+            assert!(matches!(
+                accounts.create("NEO", "password1").await,
+                Err(CreateError::UsernameTaken)
+            ));
+            assert_eq!(metrics.postgres_errors(), 0);
+            let history = crate::services::history::PgMatchHistoryStore::new(db.pool.clone())
+                .metered(metrics.clone());
+            db.pool.close().await;
+            assert!(accounts.profile(Uuid::new_v4()).await.is_err());
+            assert_eq!(metrics.postgres_errors(), 1);
+            use crate::services::history::MatchHistoryStore;
+            assert!(history.recent(Uuid::new_v4(), 5).await.is_err());
+            assert_eq!(metrics.postgres_errors(), 2);
+            db.close().await;
+        }
 
         /// A1: signup, case-insensitive uniqueness, login.
         #[tokio::test]

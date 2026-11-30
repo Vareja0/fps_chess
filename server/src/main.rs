@@ -47,7 +47,8 @@ async fn main() -> anyhow::Result<()> {
     // indexed before any request is served; a failure is logged, not fatal.
     let sessions = match storage.redis.clone() {
         Some(conn) => {
-            let store = services::session_tokens::RedisSessionStore::new(conn);
+            let store =
+                services::session_tokens::RedisSessionStore::new(conn).metered(metrics.clone());
             match store.index_existing().await {
                 Ok(n) => tracing::info!(indexed = n, "session tokens indexed"),
                 Err(_) => tracing::warn!("session tokens only partly indexed"),
@@ -59,17 +60,17 @@ async fn main() -> anyhow::Result<()> {
     let state = Arc::new(AppState {
         matchmaker: Matchmaker::new(storage.clone()).metered(metrics.clone()),
         accounts: storage.db.clone().map(|pool| {
-            Arc::new(services::accounts::PgAccountStore::new(pool))
+            Arc::new(services::accounts::PgAccountStore::new(pool).metered(metrics.clone()))
                 as Arc<dyn services::accounts::AccountStore>
         }),
         history: storage.db.clone().map(|pool| {
-            Arc::new(services::history::PgMatchHistoryStore::new(pool))
+            Arc::new(services::history::PgMatchHistoryStore::new(pool).metered(metrics.clone()))
                 as Arc<dyn services::history::MatchHistoryStore>
         }),
         sessions,
         throttle: storage.redis.clone().map(|conn| {
             services::throttle::Throttle::new(
-                Arc::new(services::throttle::RedisAttemptStore::new(conn)),
+                Arc::new(services::throttle::RedisAttemptStore::new(conn).metered(metrics.clone())),
                 config.trusted_proxies.clone(),
             )
         }),

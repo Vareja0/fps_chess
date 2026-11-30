@@ -761,8 +761,11 @@ impl Match {
             let done = self.finished(result, Utc::now());
             // Spawned: a slow PostgreSQL never delays `MatchEnded`; a failure
             // is logged, never fails the match (D9).
+            let metrics = self.metrics.clone();
             tokio::spawn(async move {
-                if let Err(e) = progress::record_result(&db, done).await {
+                // Counted as a PostgreSQL error and a record failure (plan observability D4).
+                if let Err(e) = metrics.postgres(progress::record_result(&db, done).await) {
+                    metrics.record_failed();
                     tracing::error!(error = %e, "recording match progress failed");
                 }
             });

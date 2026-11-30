@@ -456,11 +456,28 @@ pub trait MatchHistoryStore: Send + Sync {
 
 pub struct PgMatchHistoryStore {
     pool: sqlx::PgPool,
+    /// Counts every PostgreSQL error (plan observability D4).
+    metrics: crate::metrics::Metrics,
 }
 
 impl PgMatchHistoryStore {
     pub fn new(pool: sqlx::PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            metrics: Default::default(),
+        }
+    }
+
+    /// Count PostgreSQL errors in `metrics`.
+    pub fn metered(mut self, metrics: crate::metrics::Metrics) -> Self {
+        self.metrics = metrics;
+        self
+    }
+
+    /// A failed read: logged and counted.
+    fn unavailable(&self, e: sqlx::Error) -> HistoryUnavailable {
+        self.metrics.postgres_failed();
+        unavailable(e)
     }
 }
 
@@ -533,7 +550,7 @@ impl MatchHistoryStore for PgMatchHistoryStore {
         .bind(account)
         .fetch_optional(&self.pool)
         .await
-        .map_err(unavailable)?;
+        .map_err(|e| self.unavailable(e))?;
         let Some(record) = row.and_then(|row| {
             let record = row.record();
             if record.is_none() {
@@ -552,7 +569,7 @@ impl MatchHistoryStore for PgMatchHistoryStore {
         .bind(id)
         .fetch_all(&self.pool)
         .await
-        .map_err(unavailable)?;
+        .map_err(|e| self.unavailable(e))?;
         let duels = rows
             .into_iter()
             .filter_map(|row| {
@@ -580,7 +597,7 @@ impl MatchHistoryStore for PgMatchHistoryStore {
         .bind(limit)
         .fetch_all(&self.pool)
         .await
-        .map_err(unavailable)?;
+        .map_err(|e| self.unavailable(e))?;
         // Skipped after the LIMIT, so a page may come back short; only rows
         // this code never writes are skipped.
         Ok(rows

@@ -57,11 +57,28 @@ pub trait AttemptStore: Send + Sync {
 /// without a TTL.
 pub struct RedisAttemptStore {
     conn: redis::aio::MultiplexedConnection,
+    /// Counts every Redis error (plan observability D4).
+    metrics: crate::metrics::Metrics,
 }
 
 impl RedisAttemptStore {
     pub fn new(conn: redis::aio::MultiplexedConnection) -> Self {
-        Self { conn }
+        Self {
+            conn,
+            metrics: Default::default(),
+        }
+    }
+
+    /// Count Redis errors in `metrics`.
+    pub fn metered(mut self, metrics: crate::metrics::Metrics) -> Self {
+        self.metrics = metrics;
+        self
+    }
+
+    /// Every Redis failure is logged and counted once, here, with its cause (D8).
+    fn fail(&self, key: &str, e: redis::RedisError) -> StoreUnavailable {
+        self.metrics.redis_failed();
+        redis_error(key, e)
     }
 }
 
@@ -99,7 +116,7 @@ impl AttemptStore for RedisAttemptStore {
             .arg(window.as_millis() as u64)
             .invoke_async(&mut conn)
             .await
-            .map_err(|e| redis_error(key, e))?;
+            .map_err(|e| self.fail(key, e))?;
         // A TTL ≤ 0 should not happen; it counts as the full window (D14).
         let left = if ttl_ms > 0 {
             Duration::from_millis(ttl_ms as u64)
@@ -116,14 +133,14 @@ impl AttemptStore for RedisAttemptStore {
             .invoke_async::<i64>(&mut conn)
             .await
             .map(drop)
-            .map_err(|e| redis_error(key, e))
+            .map_err(|e| self.fail(key, e))
     }
 
     async fn clear(&self, key: &str) -> Result<(), StoreUnavailable> {
         let mut conn = self.conn.clone();
         redis::AsyncCommands::del::<_, ()>(&mut conn, key)
             .await
-            .map_err(|e| redis_error(key, e))
+            .map_err(|e| self.fail(key, e))
     }
 }
 

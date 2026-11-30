@@ -68,11 +68,22 @@ pub trait SessionStore: Send + Sync {
 
 pub struct RedisSessionStore {
     conn: redis::aio::MultiplexedConnection,
+    /// Counts every Redis error (plan observability D4).
+    metrics: crate::metrics::Metrics,
 }
 
 impl RedisSessionStore {
     pub fn new(conn: redis::aio::MultiplexedConnection) -> Self {
-        Self { conn }
+        Self {
+            conn,
+            metrics: Default::default(),
+        }
+    }
+
+    /// Count Redis errors in `metrics`.
+    pub fn metered(mut self, metrics: crate::metrics::Metrics) -> Self {
+        self.metrics = metrics;
+        self
     }
 }
 
@@ -88,16 +99,18 @@ impl SessionStore for RedisSessionStore {
         let set = set_key(payload.account_id);
         // The token and its index entry together or not at all (D4): a token
         // missing from its set would survive log-out-everywhere.
-        let result: redis::RedisResult<()> = redis::pipe()
-            .atomic()
-            .set_ex(key(&token), json, SESSION_TTL.as_secs())
-            .ignore()
-            .sadd(&set, &token)
-            .ignore()
-            .expire(&set, SESSION_TTL.as_secs() as i64)
-            .ignore()
-            .query_async(&mut conn)
-            .await;
+        let result: redis::RedisResult<()> = self.metrics.redis(
+            redis::pipe()
+                .atomic()
+                .set_ex(key(&token), json, SESSION_TTL.as_secs())
+                .ignore()
+                .sadd(&set, &token)
+                .ignore()
+                .expire(&set, SESSION_TTL.as_secs() as i64)
+                .ignore()
+                .query_async(&mut conn)
+                .await,
+        );
         result.map_err(|e| {
             tracing::error!(error = %e, "failed to store session token");
             SessionUnavailable
@@ -109,30 +122,38 @@ impl SessionStore for RedisSessionStore {
 
     async fn account_for_token(&self, token: &str) -> Option<SessionPayload> {
         let mut conn = self.conn.clone();
-        let value: Option<String> = conn.get(key(token)).await.ok()?;
+        let value: Option<String> = self.metrics.redis(conn.get(key(token)).await).ok()?;
         let payload: SessionPayload = serde_json::from_str(&value?).ok()?;
         // Sliding TTL: using the token renews it (D8). A failed refresh is
         // not fatal — the session just may expire sooner.
         // The set lives as long as its newest use, so a used token never outlives it (D4).
         let ttl = SESSION_TTL.as_secs() as i64;
-        let _: redis::RedisResult<()> = redis::pipe()
-            .expire(key(token), ttl)
-            .ignore()
-            .expire(set_key(payload.account_id), ttl)
-            .ignore()
-            .query_async(&mut conn)
-            .await;
+        let _: redis::RedisResult<()> = self.metrics.redis(
+            redis::pipe()
+                .expire(key(token), ttl)
+                .ignore()
+                .expire(set_key(payload.account_id), ttl)
+                .ignore()
+                .query_async(&mut conn)
+                .await,
+        );
         Some(payload)
     }
 
     async fn delete(&self, token: &str) {
         let mut conn = self.conn.clone();
         // GET → SREM → DEL (D4); a missing payload means nothing to unindex.
-        let value: Option<String> = conn.get(key(token)).await.ok().flatten();
+        let value: Option<String> = self
+            .metrics
+            .redis(conn.get(key(token)).await)
+            .ok()
+            .flatten();
         if let Some(payload) = value.and_then(|v| serde_json::from_str::<SessionPayload>(&v).ok()) {
-            let _: redis::RedisResult<()> = conn.srem(set_key(payload.account_id), token).await;
+            let _: redis::RedisResult<()> = self
+                .metrics
+                .redis(conn.srem(set_key(payload.account_id), token).await);
         }
-        let _: redis::RedisResult<()> = conn.del(key(token)).await;
+        let _: redis::RedisResult<()> = self.metrics.redis(conn.del(key(token)).await);
     }
 
     async fn delete_all(&self, account: Uuid) -> Result<(), SessionUnavailable> {
@@ -144,7 +165,7 @@ impl SessionStore for RedisSessionStore {
         }
         // The set key last (D4).
         pipe.del(set_key(account)).ignore();
-        let result: redis::RedisResult<()> = pipe.query_async(&mut conn).await;
+        let result: redis::RedisResult<()> = self.metrics.redis(pipe.query_async(&mut conn).await);
         result.map_err(|e| {
             tracing::error!(error = %e, "failed to revoke session tokens");
             SessionUnavailable
@@ -163,7 +184,7 @@ impl SessionStore for RedisSessionStore {
             pipe.del(key(token)).ignore();
             pipe.srem(set_key(account), *token).ignore();
         }
-        let result: redis::RedisResult<()> = pipe.query_async(&mut conn).await;
+        let result: redis::RedisResult<()> = self.metrics.redis(pipe.query_async(&mut conn).await);
         result.map_err(|e| {
             tracing::error!(error = %e, "failed to revoke session tokens");
             SessionUnavailable
@@ -184,20 +205,20 @@ impl RedisSessionStore {
         let mut cursor: u64 = 0;
         let mut indexed = 0;
         loop {
-            let (next, keys): (u64, Vec<String>) = redis::cmd("SCAN")
+            let scanned: redis::RedisResult<(u64, Vec<String>)> = redis::cmd("SCAN")
                 .arg(cursor)
                 .arg("MATCH")
                 .arg("session:*")
                 .arg("COUNT")
                 .arg(100)
                 .query_async(&mut conn)
-                .await
-                .map_err(fail)?;
+                .await;
+            let (next, keys) = self.metrics.redis(scanned).map_err(fail)?;
             for k in keys {
                 let Some(token) = k.strip_prefix("session:") else {
                     continue;
                 };
-                let value: Option<String> = conn.get(&k).await.map_err(fail)?;
+                let value: Option<String> = self.metrics.redis(conn.get(&k).await).map_err(fail)?;
                 let Some(payload) =
                     value.and_then(|v| serde_json::from_str::<SessionPayload>(&v).ok())
                 else {
@@ -211,7 +232,7 @@ impl RedisSessionStore {
                     .ignore()
                     .query_async(&mut conn)
                     .await;
-                result.map_err(fail)?;
+                self.metrics.redis(result).map_err(fail)?;
                 indexed += 1;
             }
             if next == 0 {
@@ -229,7 +250,10 @@ impl RedisSessionStore {
             tracing::error!(error = %e, "failed to read an account's session tokens");
             SessionUnavailable
         };
-        let members: Vec<String> = conn.smembers(set_key(account)).await.map_err(fail)?;
+        let members: Vec<String> = self
+            .metrics
+            .redis(conn.smembers(set_key(account)).await)
+            .map_err(fail)?;
         if members.is_empty() {
             return Ok(members);
         }
@@ -237,11 +261,15 @@ impl RedisSessionStore {
         for token in &members {
             pipe.exists(key(token));
         }
-        let alive: Vec<bool> = pipe.query_async(&mut conn).await.map_err(fail)?;
+        let alive: Vec<bool> = self
+            .metrics
+            .redis(pipe.query_async(&mut conn).await)
+            .map_err(fail)?;
         let (live, gone): (Vec<_>, Vec<_>) = members.into_iter().zip(alive).partition(|(_, a)| *a);
         if !gone.is_empty() {
             let gone: Vec<String> = gone.into_iter().map(|(t, _)| t).collect();
-            let _: redis::RedisResult<()> = conn.srem(set_key(account), gone).await;
+            let _: redis::RedisResult<()> =
+                self.metrics.redis(conn.srem(set_key(account), gone).await);
         }
         Ok(live.into_iter().map(|(t, _)| t).collect())
     }
@@ -535,6 +563,24 @@ mod tests {
             let left: Vec<String> = conn.smembers(set_key(account)).await.unwrap();
             assert_eq!(left, vec![keep]);
             store.delete_all(account).await.unwrap();
+        }
+
+        // G9 (plan observability): a Redis error inside the store is counted.
+        #[tokio::test]
+        async fn redis_session_errors_are_counted() {
+            let Some(conn) = crate::storage::test_db::redis(0).await else {
+                return;
+            };
+            let metrics = crate::metrics::Metrics::default();
+            let store = RedisSessionStore::new(conn.clone()).metered(metrics.clone());
+            let account = Uuid::new_v4();
+            let mut c = conn;
+            // A plain string where the account's token set belongs: SMEMBERS
+            // answers WRONGTYPE.
+            let _: () = c.set(set_key(account), "not a set").await.unwrap();
+            assert!(store.delete_all(account).await.is_err());
+            assert_eq!(metrics.redis_errors(), 1);
+            let _: () = c.del(set_key(account)).await.unwrap();
         }
 
         // S6
