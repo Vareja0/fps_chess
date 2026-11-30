@@ -71,6 +71,8 @@ async fn report(
     headers: HeaderMap,
     req: Request,
 ) -> Response {
+    // `main` serves with connect info, so a missing peer only happens in
+    // tests: they share one bucket.
     let peer = peer.map_or(
         std::net::IpAddr::from([0, 0, 0, 0]),
         |Extension(ConnectInfo(a))| a.ip(),
@@ -255,6 +257,20 @@ mod tests {
         assert!(log.contains(&"x".repeat(500)), "{log}");
         assert!(!log.contains(&"x".repeat(501)));
         assert!(!log.contains('\u{7}'));
+    }
+
+    // E2: a long stack logs its first 20 lines.
+    #[tokio::test]
+    async fn a_long_stack_logs_twenty_lines() {
+        let (out, _guard) = capture();
+        let s = state(&[]);
+        let mut v = valid();
+        let stack: Vec<String> = (0..30).map(|i| format!("frame{i:02}")).collect();
+        v["stack"] = stack.join("\r\n").into();
+        assert_eq!(post_json(&s, "10.0.0.9", &v).await, StatusCode::NO_CONTENT);
+        let log = out.text();
+        assert!(log.contains("frame19"), "{log}");
+        assert!(!log.contains("frame20"), "{log}");
     }
 
     // E3, E9

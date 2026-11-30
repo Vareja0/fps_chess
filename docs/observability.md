@@ -87,5 +87,6 @@ docker compose logs app --since 24h | grep client_error              # the last 
 docker compose logs app --since 24h | grep client_error | grep -o 'message="[^"]*"' | sort | uniq -c | sort -rn  # most common
 ```
 
-A report's `build` names the commit it came from; compare it with `fps_chess_build_info` to tell old tabs from the
+The message and stack are the browser's own text, so an error that quotes a URL can carry it; `path` alone is
+guaranteed query-free. A report's `build` names the commit it came from; compare it with `fps_chess_build_info` to tell old tabs from the
 current build. `client_errors_total{outcome="limited"}` rising means someone is flooding the endpoint.

@@ -533,7 +533,8 @@ impl Match {
             };
         }
         drop(live);
-        // A duel the match ended in is over too; the phase itself stays.
+        // A duel the match ended in is over too; the phase itself stays
+        // (test: a_match_ended_mid_duel_has_no_live_duel).
         if let MatchPhase::Duel { live, .. } = &mut self.phase {
             live.take();
         }
