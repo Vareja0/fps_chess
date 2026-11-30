@@ -138,6 +138,8 @@ fn client_message(text_or_binary: Message) -> Result<Option<ClientMessage>, Stri
 }
 
 pub async fn run(socket: WebSocket, state: Arc<AppState>) {
+    // Counted for the session's whole life (plan observability D4).
+    let _socket = state.metrics.socket();
     let (sink, mut stream) = socket.split();
     let mut session = Session {
         id: uuid::Uuid::new_v4().to_string(),

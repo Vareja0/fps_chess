@@ -4,9 +4,9 @@ use anyhow::Context;
 use tracing_subscriber::EnvFilter;
 
 mod config;
-mod metrics;
 mod game;
 mod gateway;
+mod metrics;
 mod rules;
 mod services;
 mod storage;
@@ -26,6 +26,8 @@ pub struct AppState {
     pub history: Option<std::sync::Arc<dyn services::history::MatchHistoryStore>>,
     /// Attempt limits on login and signup (`None` without Redis, plan auth-throttle D13).
     pub throttle: Option<services::throttle::Throttle>,
+    /// The server's **Metrics** (plan observability D3).
+    pub metrics: metrics::Metrics,
 }
 
 #[tokio::main]
@@ -38,6 +40,8 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let config = Config::from_env()?;
+    // First, so every part that counts gets the same set (plan observability D3).
+    let metrics = metrics::Metrics::new(&config.build_id);
     let storage = storage::Storage::connect(&config).await?;
     // Tokens from before the per-account index (plan account-settings D4),
     // indexed before any request is served; a failure is logged, not fatal.
@@ -70,8 +74,22 @@ async fn main() -> anyhow::Result<()> {
             )
         }),
         storage,
+        metrics,
     });
 
+    if let Some(addr) = config.metrics_addr {
+        let listener = tokio::net::TcpListener::bind(addr)
+            .await
+            .with_context(|| format!("bind METRICS_ADDR {addr}"))?;
+        tracing::info!("metrics on {addr}");
+        let metrics_app = gateway::metrics_router(state.clone());
+        // A failure here is logged; the game server keeps running (D1).
+        tokio::spawn(async move {
+            if let Err(e) = axum::serve(listener, metrics_app).await {
+                tracing::error!(error = %e, "metrics listener stopped");
+            }
+        });
+    }
     let app = gateway::router(state, config.static_dir.clone());
     let listener = tokio::net::TcpListener::bind(&config.bind_addr)
         .await

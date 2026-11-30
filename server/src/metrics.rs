@@ -159,31 +159,75 @@ impl Metrics {
         };
         // Every labelled series exists from the start, at 0.
         for opponent in [Opponent::Human, Opponent::Bot] {
-            m.matches_live.get_or_create(&OpponentLabel { opponent: opponent.as_str() });
-            m.matches_finished.get_or_create(&OpponentLabel { opponent: opponent.as_str() });
+            let _ = m.matches_live.get_or_create(&OpponentLabel {
+                opponent: opponent.as_str(),
+            });
+            let _ = m.matches_finished.get_or_create(&OpponentLabel {
+                opponent: opponent.as_str(),
+            });
         }
         for reason in [Reason::Eliminated, Reason::Timeout, Reason::Abandoned] {
-            m.duels_decided.get_or_create(&ReasonLabel { reason: reason.as_str() });
+            let _ = m.duels_decided.get_or_create(&ReasonLabel {
+                reason: reason.as_str(),
+            });
         }
-        for outcome in [ReportOutcome::Logged, ReportOutcome::Limited, ReportOutcome::Invalid] {
-            m.client_errors.get_or_create(&OutcomeLabel { outcome: outcome.as_str() });
+        for outcome in [
+            ReportOutcome::Logged,
+            ReportOutcome::Limited,
+            ReportOutcome::Invalid,
+        ] {
+            let _ = m.client_errors.get_or_create(&OutcomeLabel {
+                outcome: outcome.as_str(),
+            });
         }
         for tc in TimeControl::PRESETS {
-            m.queue_length.get_or_create(&TimeControlLabel {
+            let _ = m.queue_length.get_or_create(&TimeControlLabel {
                 time_control: tc.to_string(),
             });
         }
-        r.register("matches_live", "Matches being played", m.matches_live.clone());
-        r.register("matches_finished", "Matches that reached a result", m.matches_finished.clone());
+        r.register(
+            "matches_live",
+            "Matches being played",
+            m.matches_live.clone(),
+        );
+        r.register(
+            "matches_finished",
+            "Matches that reached a result",
+            m.matches_finished.clone(),
+        );
         r.register("duels_live", "Duels being fought", m.duels_live.clone());
         r.register("duels_decided", "Duels decided", m.duels_decided.clone());
-        r.register("practice_live", "Practice range sessions", m.practice_live.clone());
+        r.register(
+            "practice_live",
+            "Practice range sessions",
+            m.practice_live.clone(),
+        );
         r.register("sockets", "Open WebSocket sessions", m.sockets.clone());
-        r.register("queue_length", "Seats waiting in the queue", m.queue_length.clone());
-        r.register("record_failures", "Finished matches whose result could not be written", m.record_failures.clone());
-        r.register("redis_errors", "Errors returned by Redis", m.redis_errors.clone());
-        r.register("postgres_errors", "Errors returned by PostgreSQL", m.postgres_errors.clone());
-        r.register("client_errors", "Client error reports received", m.client_errors.clone());
+        r.register(
+            "queue_length",
+            "Seats waiting in the queue",
+            m.queue_length.clone(),
+        );
+        r.register(
+            "record_failures",
+            "Finished matches whose result could not be written",
+            m.record_failures.clone(),
+        );
+        r.register(
+            "redis_errors",
+            "Errors returned by Redis",
+            m.redis_errors.clone(),
+        );
+        r.register(
+            "postgres_errors",
+            "Errors returned by PostgreSQL",
+            m.postgres_errors.clone(),
+        );
+        r.register(
+            "client_errors",
+            "Client error reports received",
+            m.client_errors.clone(),
+        );
         r.register(
             "build",
             "The server's build",
@@ -205,11 +249,17 @@ impl Metrics {
     }
 
     pub fn match_live(&self, opponent: Opponent) -> Live {
-        Live::new(&self.matches_live.get_or_create(&OpponentLabel { opponent: opponent.as_str() }))
+        Live::new(&self.matches_live.get_or_create(&OpponentLabel {
+            opponent: opponent.as_str(),
+        }))
     }
 
     pub fn match_finished(&self, opponent: Opponent) {
-        self.matches_finished.get_or_create(&OpponentLabel { opponent: opponent.as_str() }).inc();
+        self.matches_finished
+            .get_or_create(&OpponentLabel {
+                opponent: opponent.as_str(),
+            })
+            .inc();
     }
 
     pub fn duel_live(&self) -> Live {
@@ -218,7 +268,9 @@ impl Metrics {
 
     pub fn duel_decided(&self, reason: impl Into<Reason>) {
         self.duels_decided
-            .get_or_create(&ReasonLabel { reason: reason.into().as_str() })
+            .get_or_create(&ReasonLabel {
+                reason: reason.into().as_str(),
+            })
             .inc();
     }
 
@@ -260,7 +312,11 @@ impl Metrics {
     }
 
     pub fn client_error(&self, outcome: ReportOutcome) {
-        self.client_errors.get_or_create(&OutcomeLabel { outcome: outcome.as_str() }).inc();
+        self.client_errors
+            .get_or_create(&OutcomeLabel {
+                outcome: outcome.as_str(),
+            })
+            .inc();
     }
 }
 
@@ -268,16 +324,28 @@ impl Metrics {
 #[cfg(test)]
 impl Metrics {
     pub fn matches_live(&self, opponent: Opponent) -> i64 {
-        self.matches_live.get_or_create(&OpponentLabel { opponent: opponent.as_str() }).get()
+        self.matches_live
+            .get_or_create(&OpponentLabel {
+                opponent: opponent.as_str(),
+            })
+            .get()
     }
     pub fn matches_finished(&self, opponent: Opponent) -> u64 {
-        self.matches_finished.get_or_create(&OpponentLabel { opponent: opponent.as_str() }).get()
+        self.matches_finished
+            .get_or_create(&OpponentLabel {
+                opponent: opponent.as_str(),
+            })
+            .get()
     }
     pub fn duels_live(&self) -> i64 {
         self.duels_live.get()
     }
     pub fn duels_decided(&self, reason: Reason) -> u64 {
-        self.duels_decided.get_or_create(&ReasonLabel { reason: reason.as_str() }).get()
+        self.duels_decided
+            .get_or_create(&ReasonLabel {
+                reason: reason.as_str(),
+            })
+            .get()
     }
     pub fn practices_live(&self) -> i64 {
         self.practice_live.get()
@@ -295,7 +363,11 @@ impl Metrics {
         self.postgres_errors.get()
     }
     pub fn client_errors(&self, outcome: ReportOutcome) -> u64 {
-        self.client_errors.get_or_create(&OutcomeLabel { outcome: outcome.as_str() }).get()
+        self.client_errors
+            .get_or_create(&OutcomeLabel {
+                outcome: outcome.as_str(),
+            })
+            .get()
     }
 }
 
@@ -321,7 +393,10 @@ mod tests {
             "client_errors counter",
             "build info",
         ] {
-            assert!(text.contains(&format!("# TYPE fps_chess_{family}\n")), "{family} missing:\n{text}");
+            assert!(
+                text.contains(&format!("# TYPE fps_chess_{family}\n")),
+                "{family} missing:\n{text}"
+            );
         }
         for line in [
             r#"fps_chess_matches_live{opponent="human"} 0"#,

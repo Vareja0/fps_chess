@@ -16,6 +16,9 @@ pub struct Config {
     /// `METRICS_ADDR`: the private metrics listener (plan observability D1,
     /// ADR-0016). Unset = no metrics; not an address = a startup error.
     pub metrics_addr: Option<std::net::SocketAddr>,
+    /// `BUILD_ID`: the build this server runs (plan
+    /// observability D7); unset or empty = `dev`.
+    pub build_id: String,
 }
 
 /// `METRICS_ADDR`'s value: absent or empty = none.
@@ -41,6 +44,7 @@ impl Config {
                 &var("TRUSTED_PROXIES").unwrap_or_default(),
             )?,
             metrics_addr: parse_metrics_addr(var("METRICS_ADDR").as_deref())?,
+            build_id: var("BUILD_ID").unwrap_or_else(|| "dev".into()),
         })
     }
 }

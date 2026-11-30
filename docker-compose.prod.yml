@@ -29,6 +29,9 @@ services:
       # The reverse proxy's address(es), so login limits count real client IPs
       # from X-Forwarded-For (plan auth-throttle D9). See .env.prod.example.
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      # The private metrics listener (plan observability D1, ADR-0016): never
+      # published; only containers on this stack's network (Prometheus) reach it.
+      METRICS_ADDR: 0.0.0.0:9100
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

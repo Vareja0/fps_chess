@@ -83,6 +83,24 @@ pub fn router(state: Arc<AppState>, static_dir: Option<PathBuf>) -> Router {
         .with_state(state)
 }
 
+/// The private metrics listener's routes: `GET /metrics` only (plan
+/// observability D1, ADR-0016).
+pub fn metrics_router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/metrics", get(metrics))
+        .with_state(state)
+}
+
+async fn metrics(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    (
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/openmetrics-text; version=1.0.0; charset=utf-8",
+        )],
+        state.metrics.encode(),
+    )
+}
+
 async fn health() -> &'static str {
     "ok"
 }
@@ -101,6 +119,91 @@ mod tests {
     use tokio_tungstenite::{connect_async, tungstenite::Message, MaybeTlsStream, WebSocketStream};
 
     type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+    // ---- metrics (plan observability L1, L2, L4) ---------------------------
+
+    fn bare_state(metrics: crate::metrics::Metrics) -> Arc<AppState> {
+        Arc::new(AppState {
+            metrics,
+            throttle: None,
+            matchmaker: Matchmaker::new(Storage::none()),
+            storage: Storage::none(),
+            accounts: None,
+            sessions: None,
+            history: None,
+        })
+    }
+
+    async fn get(app: Router, path: &str) -> (axum::http::StatusCode, String, String) {
+        use tower::ServiceExt;
+        let res = app
+            .oneshot(
+                axum::http::Request::get(path)
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = res.status();
+        let kind = res
+            .headers()
+            .get("content-type")
+            .map(|v| v.to_str().unwrap().to_string())
+            .unwrap_or_default();
+        let body = axum::body::to_bytes(res.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        (status, kind, String::from_utf8(body.to_vec()).unwrap())
+    }
+
+    // L1
+    #[tokio::test]
+    async fn the_metrics_router_serves_metrics_and_nothing_else() {
+        let app = metrics_router(bare_state(crate::metrics::Metrics::new("abc")));
+        let (status, kind, body) = get(app.clone(), "/metrics").await;
+        assert_eq!(status, 200);
+        assert!(kind.starts_with("application/openmetrics-text"), "{kind}");
+        assert!(
+            body.contains("fps_chess_build_info{build=\"abc\"} 1"),
+            "{body}"
+        );
+        assert_eq!(get(app, "/other").await.0, 404);
+    }
+
+    // L2
+    #[tokio::test]
+    async fn the_game_port_does_not_serve_metrics() {
+        let app = router(bare_state(crate::metrics::Metrics::default()), None);
+        assert_eq!(get(app, "/metrics").await.0, 404);
+    }
+
+    // L4
+    #[tokio::test]
+    async fn open_sockets_are_counted() {
+        let metrics = crate::metrics::Metrics::default();
+        let state = bare_state(metrics.clone());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { super::serve(listener, router(state, None)).await.unwrap() });
+        let ws = connect(&format!("ws://{addr}/ws")).await;
+        let counted = async {
+            while metrics.sockets() != 1 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        timeout(Duration::from_secs(2), counted)
+            .await
+            .expect("counted");
+        drop(ws);
+        let dropped = async {
+            while metrics.sockets() != 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        timeout(Duration::from_secs(2), dropped)
+            .await
+            .expect("uncounted");
+    }
 
     #[tokio::test]
     async fn accepted_sockets_send_without_nagle_delay() {
@@ -124,6 +227,7 @@ mod tests {
         sessions: Option<Arc<dyn crate::services::session_tokens::SessionStore>>,
     ) -> String {
         let state = Arc::new(AppState {
+            metrics: crate::metrics::Metrics::default(),
             throttle: None,
             matchmaker: Matchmaker::new(Storage::none()),
             storage: Storage::none(),
@@ -170,6 +274,7 @@ mod tests {
     async fn the_served_app_limits_logins_per_peer() {
         use crate::services::throttle::{MemoryAttemptStore, Throttle};
         let state = Arc::new(AppState {
+            metrics: crate::metrics::Metrics::default(),
             throttle: Some(Throttle::new(
                 Arc::new(MemoryAttemptStore::new()),
                 Vec::new(),
@@ -202,6 +307,7 @@ mod tests {
         std::fs::write(dir.join("index.html"), "<title>FPS Chess</title>").unwrap();
         std::fs::write(dir.join("assets/app.js"), "console.log(1)").unwrap();
         let state = Arc::new(AppState {
+            metrics: crate::metrics::Metrics::default(),
             throttle: None,
             matchmaker: Matchmaker::new(Storage::none()),
             storage: Storage::none(),
@@ -832,6 +938,7 @@ mod tests {
     #[tokio::test]
     async fn an_expired_invite_tells_the_host_who_can_host_again() {
         let state = Arc::new(AppState {
+            metrics: crate::metrics::Metrics::default(),
             throttle: None,
             matchmaker: Matchmaker::new(Storage::none())
                 .with_invite_ttl(Duration::from_millis(200)),

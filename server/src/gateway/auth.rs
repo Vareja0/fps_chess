@@ -263,6 +263,7 @@ mod tests {
         throttle: Option<Throttle>,
     ) -> Router {
         let state = Arc::new(AppState {
+            metrics: crate::metrics::Metrics::default(),
             throttle,
             matchmaker: Matchmaker::new(Storage::none()),
             storage: Storage::none(),

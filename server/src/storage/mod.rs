@@ -385,6 +385,7 @@ mod tests {
             static_dir: None,
             trusted_proxies: Vec::new(),
             metrics_addr: None,
+            build_id: "dev".into(),
         };
         let storage = Storage::connect(&config).await.unwrap();
         assert!(storage.db.is_none());

@@ -71,6 +71,7 @@ mod tests {
 
     fn state() -> Arc<AppState> {
         Arc::new(AppState {
+            metrics: crate::metrics::Metrics::default(),
             throttle: None,
             matchmaker: Matchmaker::new(Storage::none()),
             storage: Storage::none(),
