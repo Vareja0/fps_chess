@@ -1,0 +1,10 @@
+# Prometheus for the production stack (plan observability D2): scrapes the
+# app's private metrics listener (METRICS_ADDR, never published) every 15 s.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: fps-chess
+    static_configs:
+      - targets: ["app:9100"]

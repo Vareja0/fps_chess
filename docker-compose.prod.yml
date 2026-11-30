@@ -69,6 +69,25 @@ services:
       retries: 20
     logging: *logging
 
+  # Optional (plan observability D2): `--profile metrics` starts it. Its UI is
+  # on the host's loopback only; reach it through an SSM port forward
+  # (docs/observability.md).
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: [metrics]
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"]
+    depends_on: [app]
+    logging: *logging
+
 volumes:
   pgdata:
   redisdata:
+  promdata:

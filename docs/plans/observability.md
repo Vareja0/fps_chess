@@ -98,3 +98,15 @@ Deploy:
 6. The client error endpoint and the report limit (E1–E7).
 7. The client hook (C1–C6) and the build id (D7).
 8. Prometheus in the prod stack, docs (P1, D8); ADR-0016 and the glossary are already written.
+
+## As built
+
+- D4 store errors: `RedisAttemptStore` already sent every Redis failure through one function, so it counts there
+  (`fail`); the PostgreSQL stores count next to each `tracing::error!` that a failed query produces (the unique-violation
+  branch of `create` excluded); `RedisSessionStore` wraps each command in `metrics.redis(..)`. A third `pg_` test checks
+  the account and history stores on a closed pool.
+- D2: the image is pinned (`prom/prometheus:v2.55.1`). The CI deploy never writes the host's compose file, so
+  `docs/observability.md` lists what to copy into `EC2_APP_DIR` once (the config file, `METRICS_ADDR`, the service and
+  its volume).
+- D7: the client's build id type is declared in `client/src/env.d.ts`.
+- The Docker image build itself was not run locally; the compose file was checked with `config -q`.

@@ -105,6 +105,11 @@ and deploys it to EC2 through AWS Systems Manager (no SSH). The production stack
 git checkout production && git merge --ff-only main && git push origin production
 ```
 
+## Observability
+
+Prometheus metrics on a private listener (`METRICS_ADDR`) with an optional Prometheus in the production stack
+(`--profile metrics`), and players' browser errors logged as client error reports: [docs/observability.md](docs/observability.md).
+
 ## 3D models
 
 Sources live uncompressed in `client/assets-src/` (pieces, guns and the modular arena kit); the game loads compressed
