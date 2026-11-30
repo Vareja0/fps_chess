@@ -27,6 +27,7 @@ use tokio::{
 };
 
 use crate::{
+    metrics::{Metrics, Opponent},
     rules::{ChessGame, DuelWinner, MoveError, MoveKind},
     services::{
         auth::AccountIdentity,
@@ -355,6 +356,8 @@ pub struct Match {
     arena_pool: Vec<Arena>,
     arena_rng: StdRng,
     last_arena: Option<String>,
+    /// Where it counts itself (plan observability D3); unmetered by default.
+    metrics: Metrics,
 }
 
 /// The arena for the next duel: uniformly from `pool`, never the one named
@@ -412,6 +415,7 @@ impl Match {
             },
             arena_rng: StdRng::from_entropy(),
             last_arena: None,
+            metrics: Metrics::default(),
         };
         m.seat(Color::White, white);
         m.seat(Color::Black, black);
@@ -429,6 +433,12 @@ impl Match {
     #[cfg(test)]
     pub fn with_arena_seed(mut self, seed: u64) -> Self {
         self.arena_rng = StdRng::seed_from_u64(seed);
+        self
+    }
+
+    /// Count this match (and its rematches) in `metrics` (plan observability D3).
+    pub fn metered(mut self, metrics: Metrics) -> Self {
+        self.metrics = metrics;
         self
     }
 
@@ -479,6 +489,13 @@ impl Match {
 
     async fn run(mut self, mut rx: mpsc::Receiver<MatchCommand>, handle: MatchHandle) {
         self.me = Some(handle.downgrade());
+        let opponent = if self.bots.is_empty() {
+            Opponent::Human
+        } else {
+            Opponent::Bot
+        };
+        // Live from its start until its result (plan observability D4).
+        let live = self.metrics.match_live(opponent);
         let mut flow = self.announce(handle).await;
         // The fixed tick runs only while a duel runs and restarts with each
         // run, so the first snapshot after a start or resume is immediate.
@@ -512,7 +529,9 @@ impl Match {
                 _ = sleep_until_opt(budget) => self.before(Instant::now()),
             };
         }
+        drop(live);
         if let Flow::End(Some(result)) = flow {
+            self.metrics.match_finished(opponent);
             // Taken before the (possibly slow) final sends (plan rematch D2).
             let rematch_deadline = Instant::now() + REMATCH_WINDOW;
             if self.finish(result).await {
@@ -891,7 +910,8 @@ impl Match {
         let black = seat(Color::White);
         let mut next = Match::new(uuid::Uuid::new_v4().to_string(), white, black)
             .timed(self.time_control)
-            .recording_to(self.db.take());
+            .recording_to(self.db.take())
+            .metered(self.metrics.clone());
         next.arena_pool = std::mem::take(&mut self.arena_pool);
         next
     }

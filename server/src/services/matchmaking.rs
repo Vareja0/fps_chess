@@ -212,6 +212,7 @@ impl Matchmaker {
         Match::new(match_id, white, black)
             .timed(tc)
             .recording_to(db)
+            .metered(self.metrics.clone())
             .spawn()
             .downgrade()
     }
@@ -1052,5 +1053,56 @@ mod tests {
             }
         }
         db.close().await;
+    }
+
+    // G2 (plan observability): a bot match counts under opponent="bot".
+    #[tokio::test(start_paused = true)]
+    async fn a_bot_match_is_counted_as_one() {
+        use crate::{
+            game::MatchCommand,
+            metrics::{Metrics, Opponent},
+        };
+        use shared::protocol::Difficulty;
+        let m = Metrics::default();
+        let mm = Matchmaker::with_coin(|| true, Storage::none()).metered(m.clone());
+        let (tx, mut rx) = mpsc::channel(512);
+        mm.start_bot_match(
+            "h".into(),
+            auth::guest("alice"),
+            tc("3+2"),
+            Difficulty::Easy,
+            tx,
+        );
+        let handle = match next_event(&mut rx).await {
+            SessionEvent::Assigned(h, _) => h,
+            _ => panic!("first event must be Assigned"),
+        };
+        assert_eq!(
+            (
+                m.matches_live(Opponent::Bot),
+                m.matches_live(Opponent::Human)
+            ),
+            (1, 0)
+        );
+        handle
+            .send(MatchCommand::Resign {
+                session_id: "h".into(),
+            })
+            .await
+            .unwrap();
+        loop {
+            if let SessionEvent::ToClient(ServerMessage::RematchAvailable) =
+                next_event(&mut rx).await
+            {
+                break;
+            }
+        }
+        assert_eq!(
+            (
+                m.matches_live(Opponent::Bot),
+                m.matches_finished(Opponent::Bot)
+            ),
+            (0, 1)
+        );
     }
 }

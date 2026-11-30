@@ -3670,3 +3670,68 @@ async fn a_human_pairing_names_no_bot() {
     assert_eq!(any_start(&mut rb).await.opponent_bot, None);
     drop(h);
 }
+
+// ---- metrics (plan observability G1, G4, G5) -------------------------------
+
+mod metered {
+    use super::*;
+    use crate::metrics::{Metrics, Opponent::Human};
+
+    fn metered_start(m: &Metrics) -> (MatchHandle, Rx, Rx) {
+        let (white, rw) = seat("w", "alice");
+        let (black, rb) = seat("b", "bob");
+        (
+            Match::new("m1".into(), white, black)
+                .metered(m.clone())
+                .spawn(),
+            rw,
+            rb,
+        )
+    }
+
+    async fn settle() {
+        for _ in 0..5 {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    // G1, G5
+    #[tokio::test(start_paused = true)]
+    async fn a_match_is_live_until_its_result_and_a_rematch_counts_again() {
+        let m = Metrics::default();
+        let (h, mut rw, mut rb) = metered_start(&m);
+        any_start(&mut rw).await;
+        any_start(&mut rb).await;
+        assert_eq!((m.matches_live(Human), m.matches_finished(Human)), (1, 0));
+        send_cmd(&h, resign, "w").await;
+        for rx in [&mut rw, &mut rb] {
+            expect_ended(rx).await;
+            expect_available(rx).await;
+        }
+        // The rematch window is open; the match is no longer live.
+        assert_eq!((m.matches_live(Human), m.matches_finished(Human)), (0, 1));
+        let (again, _) = accepted_rematch(&h, &mut rw, &mut rb).await;
+        assert_eq!(m.matches_live(Human), 1);
+        send_cmd(&again.handle, resign, "b").await;
+        for rx in [&mut rw, &mut rb] {
+            expect_ended(rx).await;
+        }
+        settle().await;
+        assert_eq!((m.matches_live(Human), m.matches_finished(Human)), (0, 2));
+    }
+
+    // G4
+    #[tokio::test(start_paused = true)]
+    async fn a_match_with_no_result_is_not_finished() {
+        let m = Metrics::default();
+        let (h, mut rw, mut rb) = metered_start(&m);
+        any_start(&mut rw).await;
+        any_start(&mut rb).await;
+        h.send(leave("w")).await.unwrap();
+        h.send(leave("b")).await.unwrap();
+        settle().await;
+        advance(AWAY_BUDGET).await;
+        expect_stopped(&h).await;
+        assert_eq!((m.matches_live(Human), m.matches_finished(Human)), (0, 0));
+    }
+}
