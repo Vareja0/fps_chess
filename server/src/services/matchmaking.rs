@@ -20,6 +20,7 @@ use tokio::{sync::mpsc, task::JoinHandle};
 
 use crate::{
     game::{bot, Match, MatchHandle, Seat, SessionEvent, WeakMatchHandle},
+    metrics::Metrics,
     services::auth::Identity,
     storage::Storage,
 };
@@ -68,6 +69,8 @@ pub struct Matchmaker {
     invites: Invites,
     next_invite: AtomicU64,
     invite_ttl: Duration,
+    /// Handed to every match it starts (plan observability D3).
+    metrics: Metrics,
 }
 
 impl Matchmaker {
@@ -86,7 +89,29 @@ impl Matchmaker {
             invites: Arc::new(Mutex::new(HashMap::new())),
             next_invite: AtomicU64::new(0),
             invite_ttl: INVITE_TTL,
+            metrics: Metrics::default(),
         }
+    }
+
+    /// Count in `metrics`: every match it starts, and the queue lengths.
+    pub fn metered(mut self, metrics: Metrics) -> Self {
+        self.metrics = metrics;
+        self
+    }
+
+    /// Seats waiting per time control, every preset included; a seat whose
+    /// session is gone does not count (plan observability D4). Reads only.
+    pub fn queue_lengths(&self) -> Vec<(TimeControl, usize)> {
+        let queues = self.queues.lock().expect("matchmaker queue poisoned");
+        TimeControl::PRESETS
+            .iter()
+            .map(|tc| {
+                let open = queues
+                    .get(tc)
+                    .map_or(0, |q| q.iter().filter(|s| !s.tx.is_closed()).count());
+                (*tc, open)
+            })
+            .collect()
     }
 
     /// The same matchmaker with invites open for `ttl` (tests, plan

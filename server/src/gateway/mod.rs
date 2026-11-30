@@ -92,6 +92,9 @@ pub fn metrics_router(state: Arc<AppState>) -> Router {
 }
 
 async fn metrics(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    for (tc, seats) in state.matchmaker.queue_lengths() {
+        state.metrics.set_queue_length(tc, seats);
+    }
     (
         [(
             axum::http::header::CONTENT_TYPE,
@@ -168,6 +171,45 @@ mod tests {
             "{body}"
         );
         assert_eq!(get(app, "/other").await.0, 404);
+    }
+
+    // M3: the queue lengths are read at scrape time; a seat whose session is
+    // gone is not counted.
+    #[tokio::test]
+    async fn the_metrics_page_shows_queue_lengths() {
+        let tc = |s: &str| -> shared::time_control::TimeControl { s.parse().unwrap() };
+        let mm = Matchmaker::with_coin(|| true, Storage::none());
+        let mut kept = Vec::new();
+        // Two accounts of the same id never pair, so these stay queued.
+        for (i, name) in ["a", "b", "c"].into_iter().enumerate() {
+            let (tx, rx) = tokio::sync::mpsc::channel(8);
+            mm.join(
+                format!("s{i}"),
+                crate::services::auth::account(uuid::Uuid::from_u128(1), name.into()),
+                tc("3+2"),
+                tx,
+            );
+            kept.push(rx);
+        }
+        drop(kept.pop());
+        let state = Arc::new(AppState {
+            metrics: crate::metrics::Metrics::default(),
+            throttle: None,
+            matchmaker: mm,
+            storage: Storage::none(),
+            accounts: None,
+            sessions: None,
+            history: None,
+        });
+        let body = get(metrics_router(state), "/metrics").await.2;
+        assert!(
+            body.contains("fps_chess_queue_length{time_control=\"3+2\"} 2"),
+            "{body}"
+        );
+        assert!(
+            body.contains("fps_chess_queue_length{time_control=\"10+0\"} 0"),
+            "{body}"
+        );
     }
 
     // L2
