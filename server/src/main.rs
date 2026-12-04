@@ -9,6 +9,7 @@ mod gateway;
 mod metrics;
 mod rules;
 mod services;
+mod shutdown;
 mod storage;
 
 use config::Config;
@@ -35,6 +36,8 @@ pub struct AppState {
     pub report_limit: services::report_limit::ReportLimit,
     /// The **Socket limits** (plan socket-limits D5).
     pub socket_limits: gateway::limits::SocketLimits,
+    /// The **Server restart** (plan server-restart D3).
+    pub shutdown: shutdown::Shutdown,
 }
 
 #[tokio::main]
@@ -66,6 +69,7 @@ async fn main() -> anyhow::Result<()> {
     };
     let state = Arc::new(AppState {
         socket_limits: Default::default(),
+        shutdown: Default::default(),
         matchmaker: Matchmaker::new(storage.clone())
             .metered(metrics.clone())
             .duel_limit(config.duel_time_limit),
@@ -103,11 +107,64 @@ async fn main() -> anyhow::Result<()> {
             }
         });
     }
+    let shutdown = state.shutdown.clone();
     let app = gateway::router(state, config.static_dir.clone());
     let listener = tokio::net::TcpListener::bind(&config.bind_addr)
         .await
         .with_context(|| format!("bind {}", config.bind_addr))?;
     tracing::info!("listening on {}", config.bind_addr);
-    gateway::serve(listener, app).await?;
+    tokio::select! {
+        served = gateway::serve(listener, app) => served?,
+        () = restart(shutdown, config.shutdown_grace) => {}
+    }
     Ok(())
+}
+
+/// How long after the last match the process stays up, so the last notices
+/// leave their sockets (plan server-restart D2).
+const FLUSH: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The **Server restart** (plan server-restart D2): on the first SIGTERM or
+/// Ctrl-C, begin it and wait until nothing holds it up (at most the grace and
+/// 5 s), then `FLUSH`; a second signal ends the wait at once.
+async fn restart(shutdown: shutdown::Shutdown, grace: std::time::Duration) {
+    stop_signal().await;
+    tracing::warn!(
+        grace_secs = grace.as_secs(),
+        "server restart: finishing running matches"
+    );
+    shutdown.begin(grace);
+    tokio::select! {
+        () = shutdown.drained() => tracing::info!("server restart: no match left"),
+        () = tokio::time::sleep(grace + std::time::Duration::from_secs(5)) => {
+            tracing::warn!("server restart: grace over");
+        }
+        () = stop_signal() => {
+            tracing::warn!("server restart: second signal, exiting now");
+            return;
+        }
+    }
+    tokio::time::sleep(FLUSH).await;
+}
+
+/// SIGTERM (Docker's stop) or Ctrl-C.
+async fn stop_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let term = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut s) => {
+                s.recv().await;
+            }
+            Err(_) => std::future::pending().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let term = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => {}
+        () = term => {}
+    }
 }

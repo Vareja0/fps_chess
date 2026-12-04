@@ -135,6 +135,7 @@ mod tests {
     fn bare_state(metrics: crate::metrics::Metrics) -> Arc<AppState> {
         Arc::new(AppState {
             socket_limits: Default::default(),
+            shutdown: Default::default(),
             metrics,
             trusted_proxies: Vec::new(),
             report_limit: Default::default(),
@@ -204,6 +205,7 @@ mod tests {
         drop(kept.pop());
         let state = Arc::new(AppState {
             socket_limits: Default::default(),
+            shutdown: Default::default(),
             metrics: crate::metrics::Metrics::default(),
             trusted_proxies: Vec::new(),
             report_limit: Default::default(),
@@ -283,6 +285,7 @@ mod tests {
     ) -> String {
         let state = Arc::new(AppState {
             socket_limits: Default::default(),
+            shutdown: Default::default(),
             metrics: crate::metrics::Metrics::default(),
             trusted_proxies: Vec::new(),
             report_limit: Default::default(),
@@ -333,6 +336,7 @@ mod tests {
         use crate::services::throttle::{MemoryAttemptStore, Throttle};
         let state = Arc::new(AppState {
             socket_limits: Default::default(),
+            shutdown: Default::default(),
             metrics: crate::metrics::Metrics::default(),
             trusted_proxies: Vec::new(),
             report_limit: Default::default(),
@@ -369,6 +373,7 @@ mod tests {
         std::fs::write(dir.join("assets/app.js"), "console.log(1)").unwrap();
         let state = Arc::new(AppState {
             socket_limits: Default::default(),
+            shutdown: Default::default(),
             metrics: crate::metrics::Metrics::default(),
             trusted_proxies: Vec::new(),
             report_limit: Default::default(),
@@ -1003,6 +1008,7 @@ mod tests {
     async fn an_expired_invite_tells_the_host_who_can_host_again() {
         let state = Arc::new(AppState {
             socket_limits: Default::default(),
+            shutdown: Default::default(),
             metrics: crate::metrics::Metrics::default(),
             trusted_proxies: Vec::new(),
             report_limit: Default::default(),
@@ -1855,6 +1861,7 @@ mod tests {
     ) -> String {
         let state = Arc::new(AppState {
             socket_limits: limits,
+            shutdown: Default::default(),
             metrics,
             trusted_proxies: Vec::new(),
             report_limit: Default::default(),

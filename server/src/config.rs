@@ -22,6 +22,8 @@ pub struct Config {
     /// `DUEL_TIME_LIMIT_SECS`: each duel's **Time limit** (plan e2e-smoke D2);
     /// for tests only. Unset or empty = 60 s.
     pub duel_time_limit: std::time::Duration,
+    /// `SHUTDOWN_GRACE_SECS`: the **Restart grace** (plan server-restart D1).
+    pub shutdown_grace: std::time::Duration,
 }
 
 /// `METRICS_ADDR`'s value: absent or empty = none.
@@ -49,6 +51,20 @@ pub fn parse_duel_time_limit(value: Option<&str>) -> anyhow::Result<std::time::D
     }
 }
 
+/// `SHUTDOWN_GRACE_SECS`'s value: the **Restart grace** (plan
+/// server-restart D1). Absent or empty = 5 min, else 0 to 1800 whole seconds.
+pub fn parse_shutdown_grace(value: Option<&str>) -> anyhow::Result<std::time::Duration> {
+    let Some(v) = value.filter(|v| !v.is_empty()) else {
+        return Ok(std::time::Duration::from_secs(300));
+    };
+    match v.parse::<u64>() {
+        Ok(secs @ 0..=1800) => Ok(std::time::Duration::from_secs(secs)),
+        _ => anyhow::bail!(
+            "SHUTDOWN_GRACE_SECS {v:?} must be a whole number of seconds from 0 to 1800"
+        ),
+    }
+}
+
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
@@ -63,6 +79,7 @@ impl Config {
             metrics_addr: parse_metrics_addr(var("METRICS_ADDR").as_deref())?,
             build_id: var("BUILD_ID").unwrap_or_else(|| "dev".into()),
             duel_time_limit: parse_duel_time_limit(var("DUEL_TIME_LIMIT_SECS").as_deref())?,
+            shutdown_grace: parse_shutdown_grace(var("SHUTDOWN_GRACE_SECS").as_deref())?,
         })
     }
 }
@@ -70,6 +87,29 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // C1 (plan server-restart D1)
+    #[test]
+    fn the_shutdown_grace_is_five_minutes_unless_set() {
+        use std::time::Duration;
+        assert_eq!(
+            parse_shutdown_grace(None).unwrap(),
+            Duration::from_secs(300)
+        );
+        assert_eq!(
+            parse_shutdown_grace(Some("")).unwrap(),
+            Duration::from_secs(300)
+        );
+        for (v, secs) in [("0", 0), ("1800", 1800), ("30", 30)] {
+            assert_eq!(
+                parse_shutdown_grace(Some(v)).unwrap(),
+                Duration::from_secs(secs)
+            );
+        }
+        for v in ["1801", "-1", "x", "1.5"] {
+            assert!(parse_shutdown_grace(Some(v)).is_err(), "{v}");
+        }
+    }
 
     // L3 (plan observability D1)
     #[test]

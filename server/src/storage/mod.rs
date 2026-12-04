@@ -387,6 +387,7 @@ mod tests {
             metrics_addr: None,
             build_id: "dev".into(),
             duel_time_limit: crate::game::DUEL_TIME_LIMIT,
+            shutdown_grace: std::time::Duration::from_secs(300),
         };
         let storage = Storage::connect(&config).await.unwrap();
         assert!(storage.db.is_none());
