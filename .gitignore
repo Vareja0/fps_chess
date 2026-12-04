@@ -3,3 +3,7 @@ node_modules/
 dist/
 .env
 .env.prod
+
+# Playwright (plan e2e-smoke)
+client/test-results/
+client/playwright-report/

@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { configDefaults, defineConfig } from "vitest/config";
 
 // Dev server proxies /ws to the Rust server so the client can use a
 // same-origin WebSocket URL in every environment. `API_TARGET` points it at
@@ -15,6 +15,8 @@ export default defineConfig({
       },
     },
   },
+  // The Playwright spec in e2e/ is not a Vitest test (plan e2e-smoke D5).
+  test: { exclude: [...configDefaults.exclude, "e2e/**"] },
   server: {
     port: 5173,
     proxy: {

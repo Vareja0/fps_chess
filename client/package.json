@@ -10,6 +10,8 @@
     "typecheck": "tsc --noEmit",
     "optimize:models": "node scripts/optimize-models.mjs",
     "test": "vitest run",
+    "e2e": "playwright test",
+    "e2e:types": "tsc -p e2e --noEmit",
     "build:arena": "node scripts/build-arena.mjs ../shared/arenas/placeholder.json assets-src/arena-placeholder.glb"
   },
   "dependencies": {
@@ -19,6 +21,7 @@
     "@gltf-transform/cli": "^4.5.1",
     "@gltf-transform/core": "^4.5.1",
     "@gltf-transform/extensions": "^4.5.1",
+    "@playwright/test": "^1.65.2",
     "@types/three": "^0.170.0",
     "meshoptimizer": "^0.18.1",
     "typescript": "^5.6.0",
