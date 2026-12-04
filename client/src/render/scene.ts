@@ -578,6 +578,26 @@ export class GameScene {
     return squareAt(point.x, point.z);
   }
 
+  /**
+   * Where to click, in page pixels, to pick `square` (the end-to-end test's hook, plan e2e-smoke D1): the square's
+   * centre, or else the first of eight points around it that `pick` maps back to it (a nearer piece can hide the
+   * centre); null if none does.
+   */
+  screenPoint(square: Square): { x: number; y: number } | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const camera = this.boardCamera();
+    const centre = squareCenter(square);
+    const offsets = [[0, 0], [0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+    for (const [dx, dz] of offsets) {
+      const p = centre.clone().add(new THREE.Vector3(dx * 0.3 * SQUARE_SIZE, 0, dz * 0.3 * SQUARE_SIZE)).project(camera);
+      const x = rect.left + ((p.x + 1) / 2) * rect.width;
+      const y = rect.top + ((1 - p.y) / 2) * rect.height;
+      const hit = this.pick(x, y);
+      if (hit && hit.file === square.file && hit.rank === square.rank) return { x, y };
+    }
+    return null;
+  }
+
   /** Remove every piece (Play again). */
   clearBoard(): void {
     this.standPiecesUp();
