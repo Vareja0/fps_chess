@@ -1739,6 +1739,37 @@ mod tests {
         assert_eq!(settles(|| metrics.socket_limits(Dropped), 3).await, 3);
     }
 
+    // W2 (D2, D6b): protocol Pings take JSON tokens, binary messages input tokens.
+    #[tokio::test]
+    async fn pings_and_binary_messages_take_tokens_too() {
+        use crate::metrics::LimitReason::Dropped;
+        let one = limits::Rate {
+            per_sec: 1,
+            burst: 1,
+        };
+        let metrics = crate::metrics::Metrics::default();
+        let limits = limits::SocketLimits {
+            json: one,
+            ..Default::default()
+        };
+        let mut ws = connect(&serve_limited(limits, metrics.clone()).await).await;
+        for _ in 0..3 {
+            ws.send(Message::Ping(Default::default())).await.unwrap();
+        }
+        assert_eq!(settles(|| metrics.socket_limits(Dropped), 2).await, 2);
+
+        let metrics = crate::metrics::Metrics::default();
+        let limits = limits::SocketLimits {
+            input: one,
+            ..Default::default()
+        };
+        let mut ws = connect(&serve_limited(limits, metrics.clone()).await).await;
+        for _ in 0..3 {
+            ws.send(Message::Binary(vec![0u8; 8].into())).await.unwrap();
+        }
+        assert_eq!(settles(|| metrics.socket_limits(Dropped), 2).await, 2);
+    }
+
     // W3
     #[tokio::test]
     async fn a_flood_closes_the_socket_as_a_policy_violation() {
@@ -1784,7 +1815,8 @@ mod tests {
             idle_after: Duration::from_millis(400),
             ..Default::default()
         };
-        let url = serve_limited(limits.clone(), Default::default()).await;
+        let answering = crate::metrics::Metrics::default();
+        let url = serve_limited(limits.clone(), answering.clone()).await;
 
         // Reading answers each Ping with a Pong: the socket stays open.
         let mut alive = connect(&url).await;
@@ -1797,6 +1829,7 @@ mod tests {
             }
         }
         assert!(pings >= 1, "pinged");
+        assert_eq!(answering.socket_limits(Idle), 0);
 
         // Silent, on a server whose pings come after the idle limit (a read
         // Ping would make tungstenite write its Pong to the closed socket

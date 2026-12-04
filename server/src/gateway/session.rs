@@ -11,9 +11,7 @@
 //! `Rejoin` gets a fresh event channel, so nothing from an earlier match can
 //! reach a later one.
 
-use std::sync::Arc;
-
-use std::time::Instant;
+use std::{sync::Arc, time::Instant};
 
 use axum::extract::ws::{close_code, CloseFrame, Message, WebSocket};
 use futures_util::{stream::SplitSink, SinkExt, StreamExt};
@@ -155,6 +153,7 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
     // Counted for the session's whole life (plan observability D4).
     let _socket = state.metrics.socket();
     let (sink, mut stream) = socket.split();
+    // The gate counts in `std` time; the ping and the deadline are tokio timers.
     let mut gate = limits::SocketGate::new(&state.socket_limits, Instant::now());
     // Plan socket-limits D4: a protocol Ping every `ping_every`, the first
     // one `ping_every` after the start; silence ends at `deadline`.
@@ -193,16 +192,18 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                     _ => None,
                 };
                 let admit = kind.map_or(limits::Admit::Accept, |k| gate.admit(k, Instant::now()));
-                if admit != limits::Admit::Accept {
-                    session.app.metrics.socket_limited(LimitReason::Dropped);
-                }
-                if admit == limits::Admit::Close {
-                    session.app.metrics.socket_limited(LimitReason::Abuse);
-                    session.close_frame(close_code::POLICY, "too many messages").await;
-                    break;
-                }
-                if admit == limits::Admit::Drop {
-                    continue;
+                match admit {
+                    limits::Admit::Accept => {}
+                    limits::Admit::Drop => {
+                        session.app.metrics.socket_limited(LimitReason::Dropped);
+                        continue;
+                    }
+                    limits::Admit::Close => {
+                        session.app.metrics.socket_limited(LimitReason::Dropped);
+                        session.app.metrics.socket_limited(LimitReason::Abuse);
+                        session.close_frame(close_code::POLICY, "too many messages").await;
+                        break;
+                    }
                 }
                 match client_message(frame) {
                     Ok(Some(msg)) => session.on_message(msg).await,
