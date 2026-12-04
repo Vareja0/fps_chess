@@ -102,8 +102,9 @@ jobs:
           # The host's own compose file (and the .env next to it) runs the
           # stack. The app is stopped first with a 330 s timeout, so running
           # matches finish (plan server-restart D12) whatever that file's
-          # stop_grace_period says. An app image written as varejao/fps-chess:${APP_TAG:-latest}
-          # gets this exact commit; plain :latest gets the same build too.
+          # stop_grace_period says. An app image written as
+          # varejao/fps-chess:${APP_TAG:-latest} gets this exact commit; plain
+          # :latest gets the same build too.
           params=$(jq -n --arg dir "$APP_DIR" --arg tag "$APP_TAG" '{
               commands: [
                 "set -eu",

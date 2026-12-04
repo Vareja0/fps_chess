@@ -488,7 +488,9 @@ impl Match {
 
     /// Start the match loop on its own task. A human match holds the
     /// restart from here (taken before the task starts; a rematch carries
-    /// its predecessor's; plan server-restart D4).
+    /// its predecessor's; plan server-restart D4). A pairing that passed the
+    /// matchmaker's restart check just before `begin` takes its hold a moment
+    /// after it; `main`'s 1 s flush covers that window (accepted).
     pub fn spawn(mut self) -> MatchHandle {
         if self.bots.is_empty() && self.hold.is_none() {
             self.hold = Some(self.shutdown.hold());
@@ -807,6 +809,7 @@ impl Match {
             )
         });
         futures_util::future::join_all(sends).await;
+        // A bot match has nothing at stake: not counted (D8).
         if opponent == Opponent::Human {
             self.metrics.match_aborted();
             tracing::warn!(match_id = %self.match_id, "match aborted by restart");

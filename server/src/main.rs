@@ -129,7 +129,9 @@ const FLUSH: std::time::Duration = std::time::Duration::from_secs(1);
 /// Ctrl-C, begin it and wait until nothing holds it up (at most the grace and
 /// 5 s), then `FLUSH`; a second signal ends the wait at once.
 async fn restart(shutdown: shutdown::Shutdown, grace: std::time::Duration) {
-    stop_signal().await;
+    // Registered once, so a quick second signal is never lost between two.
+    let mut signals = StopSignals::new();
+    signals.next().await;
     tracing::warn!(
         grace_secs = grace.as_secs(),
         "server restart: finishing running matches"
@@ -140,7 +142,7 @@ async fn restart(shutdown: shutdown::Shutdown, grace: std::time::Duration) {
         () = tokio::time::sleep(grace + std::time::Duration::from_secs(5)) => {
             tracing::warn!("server restart: grace over");
         }
-        () = stop_signal() => {
+        () = signals.next() => {
             tracing::warn!("server restart: second signal, exiting now");
             return;
         }
@@ -148,24 +150,48 @@ async fn restart(shutdown: shutdown::Shutdown, grace: std::time::Duration) {
     tokio::time::sleep(FLUSH).await;
 }
 
-/// SIGTERM (Docker's stop) or Ctrl-C.
-async fn stop_signal() {
-    let ctrl_c = async {
-        let _ = tokio::signal::ctrl_c().await;
-    };
+/// SIGTERM (Docker's stop) and SIGINT (Ctrl-C), as one stream.
+struct StopSignals {
     #[cfg(unix)]
-    let term = async {
-        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-            Ok(mut s) => {
-                s.recv().await;
+    term: Option<tokio::signal::unix::Signal>,
+    #[cfg(unix)]
+    int: Option<tokio::signal::unix::Signal>,
+}
+
+impl StopSignals {
+    fn new() -> Self {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{signal, SignalKind};
+            Self {
+                term: signal(SignalKind::terminate()).ok(),
+                int: signal(SignalKind::interrupt()).ok(),
             }
-            Err(_) => std::future::pending().await,
         }
-    };
-    #[cfg(not(unix))]
-    let term = std::future::pending::<()>();
-    tokio::select! {
-        () = ctrl_c => {}
-        () = term => {}
+        #[cfg(not(unix))]
+        Self {}
+    }
+
+    /// The next stop signal.
+    async fn next(&mut self) {
+        #[cfg(unix)]
+        {
+            async fn recv(s: &mut Option<tokio::signal::unix::Signal>) {
+                match s {
+                    Some(s) => {
+                        s.recv().await;
+                    }
+                    None => std::future::pending().await,
+                }
+            }
+            tokio::select! {
+                () = recv(&mut self.term) => {}
+                () = recv(&mut self.int) => {}
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = tokio::signal::ctrl_c().await;
+        }
     }
 }

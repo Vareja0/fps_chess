@@ -3969,6 +3969,10 @@ async fn a_match_ending_inside_the_grace_ends_as_usual_without_a_rematch() {
     let (h, mut rw, mut rb) = start_restartable(&shutdown, &Metrics::default()).await;
     shutdown.begin(GRACE);
     assert!(not_drained(&shutdown).await, "the match holds the restart");
+    // Play goes on.
+    propose(&h, "w", "e2e4").await;
+    assert_eq!(next_state(&mut rw).await.side_to_move, Color::Black);
+    assert_eq!(next_state(&mut rb).await.side_to_move, Color::Black);
     send_cmd(&h, resign, "w").await;
     assert_eq!(
         expect_ended(&mut rw).await.reason,
