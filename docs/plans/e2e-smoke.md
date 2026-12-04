@@ -80,3 +80,31 @@ CI: `.github/workflows/ci.yml`. Docs: CLAUDE.md = AGENTS.md.
 5. Client hook: `e2eEnabled` (C1), `Scene.screenPoint`, `window.fpsE2E` in `main.ts`.
 6. Playwright: dependency, config, the spec (E1), green locally.
 7. CI job, `.gitignore`, `.env.example`, docs.
+
+## Review notes (folded in)
+
+- **Vitest**: `vite.config.ts` imports `defineConfig` from `vitest/config` (types the `test` key) and uses its
+  `configDefaults.exclude`.
+- **Types**: `e2e/*.ts` and `playwright.config.ts` get their own `client/e2e/tsconfig.json` (Playwright types), checked
+  by `npm run e2e:types` (`tsc -p e2e --noEmit`), which the CI job runs before the test; `npm run build` is unchanged.
+- **WebGL**: the Chromium project launches with `--use-angle=swiftshader` and `--enable-unsafe-swiftshader`; the spec's
+  first assertion on each page is that the page's canvas has a WebGL context (`fpsE2E.webgl()` → boolean, part of the
+  read-only hook), so a missing GPU fails with a clear message.
+- **Locale**: the config pins `locale: "en-US"` (the language comes from the browser, #88).
+- **Selectors, D4 step 1**: on the Play page's guest card, fill `#login-user` and `#login-pass`, click `#login-up`
+  (Sign up); success = `#m-logout` visible. Step 2: `#menu-play`. Step 7: `#moves-list` is opened if collapsed (click
+  `#moves-toggle` when `aria-expanded="false"`); assert `#moves-list li` count 2 (two rows) and `#moves-list .lost` has
+  text containing `exd5`. Step 8: two clicks on `#resign` back to back (within `RESIGN_CONFIRM_MS`). Step 9: full
+  texts `You lose — resignation` and `You win — resignation`. Step 10: `#gameover-menu`, then
+  `#m-nav [data-item=history]`, the first `#history-list li button.row`, then its region's duel list shows `Lost` and
+  `time up` (White) / `Won` and `time up` (Black).
+- **Points per click**: `squarePoint` is read right before each click, never cached.
+- **Duel limit**: `limit` replaces the constant at every use in `duel/mod.rs` (`ends_at`, `time_left`, `fought`,
+  `time_left_at`, the resume path). `Duel::practice` and `start_seeded` (bot harness) keep the default 60 s, set in
+  the constructor; only `limited` changes it. S4's setup leaves both duelists untouched, so health is equal by
+  construction.
+- **CI gating**: a flaky e2e blocks the deploy; one CI retry is the accepted mitigation. The job sets `DATABASE_URL` and
+  `REDIS_URL` explicitly (its own services).
+- **The hook in production**: `?e2e` works for anyone, which is harmless: the hook only reads (positions, side, WebGL).
+- **Slices**: 5's `screenPoint` is first exercised by slice 6; slice 6 is split: 6a dependency, config and a spec that
+  signs both up and gets them paired; 6b the full scenario.
