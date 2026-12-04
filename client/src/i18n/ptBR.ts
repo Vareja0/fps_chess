@@ -138,6 +138,9 @@ export const ptBR: Catalogue = {
     practiceFailed: "Não foi possível começar o treino",
     splash: (side, opponent, control) => `Você joga de ${side} contra ${opponent} · ${control}`,
     dummy: "Boneco de treino",
+    restarting: "Servidor reiniciando — volta em um minuto",
+    noResultRestart: "Sem resultado — o servidor reiniciou",
+    restartBanner: (time) => `Servidor reiniciando — termine sua partida (${time})`,
   },
   action: {
     forward: "Andar para frente",

@@ -136,6 +136,9 @@ export const en = {
     practiceFailed: "Couldn't start practice",
     splash: (side: string, opponent: string, control: string) => `You are ${side} vs ${opponent} · ${control}`,
     dummy: "Target dummy",
+    restarting: "Server restarting — back in a minute",
+    noResultRestart: "No result — the server restarted",
+    restartBanner: (time: string) => `Server restarting — finish your match (${time})`,
   },
   action: {
     forward: "Move forward",

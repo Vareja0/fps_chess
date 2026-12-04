@@ -1441,3 +1441,34 @@ describe("play a bot (plan bot U1, U2, U4)", () => {
     expect(queued).toEqual([{ type: "send", msg: { type: "join", name: "neo", time_control: "10+0" } }]);
   });
 });
+
+describe("server restart (plan server-restart F1)", () => {
+  const restarting = (endsIn: number): FlowEvent => ({ type: "serverRestarting", endsInMs: endsIn });
+
+  test("in the menu: the note, and nothing new is sent until the next socket open", () => {
+    const f = booted({}, true);
+    run(f, 1000, restarting(300_000));
+    expect(f.view().note).toBe(en.flow.restarting);
+    expect(f.view().restartEndsAt).toBe(301_000);
+    for (const e of [
+      { type: "play", name: "neo" },
+      { type: "playBot", name: "neo" },
+      { type: "createInvite", name: "neo" },
+    ] as FlowEvent[]) {
+      expect(types(run(f, 2000, e)).filter((t) => t === "send" || t === "reconnect")).toEqual([]);
+      expect([f.view().stage, f.view().note]).toEqual(["menu", en.flow.restarting]);
+    }
+    run(f, 3000, { type: "socketClosed" }, { type: "socketOpen" });
+    expect(f.view().restartEndsAt).toBeNull();
+    expect(run(f, 4000, { type: "play", name: "neo" })).toContainEqual({
+      type: "send",
+      msg: { type: "join", name: "neo", time_control: "10+0" },
+    });
+  });
+
+  test("in a match: the banner's deadline, the match goes on", () => {
+    const f = playing();
+    run(f, 1000, restarting(60_000));
+    expect([f.view().stage, f.view().restartEndsAt]).toEqual(["inMatch", 61_000]);
+  });
+});

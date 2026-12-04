@@ -5,6 +5,7 @@ import { Connection } from "./net/connection";
 import { installErrorReporting } from "./net/errorReport";
 import { type Color, type EntityState, type ChessMove, type Square } from "./net/protocol";
 import { Controls } from "./input/controls";
+import { restartBannerText } from "./game/restartBanner";
 import { ClientMatch, type Effect } from "./game/clientMatch";
 import { advance } from "./game/fixedStep";
 import { abilityFromWire, frameFor } from "./game/movement";
@@ -412,9 +413,22 @@ async function answer(request: FetchRequest): Promise<void> {
   dispatch({ type: "answered", request, result });
 }
 
+/** The **restart banner** (plan server-restart D11): shown in a match while the server restarts. */
+const restartBanner = document.getElementById("restart-banner")!;
+const inMatchStages = new Set(["splash", "inMatch", "rejoining"]);
+let restartEndsAt: number | null = null;
+
+function drawRestartBanner(): void {
+  restartBanner.hidden = restartEndsAt === null;
+  if (restartEndsAt !== null) restartBanner.textContent = restartBannerText(restartEndsAt, Date.now());
+}
+setInterval(drawRestartBanner, 250);
+
 function render(): void {
   const view = flow.view();
   menu.render(view);
+  restartEndsAt = inMatchStages.has(view.stage) ? view.restartEndsAt : null;
+  drawRestartBanner();
   hud.setPractice(
     view.stage === "practice"
       ? { ...practiceStatsText(view.practice.stats), mode: tr().practiceMode[view.practice.mode === "strafe" ? "strafe" : "still"] }
@@ -543,6 +557,9 @@ conn.onMessage((msg) => {
       return;
     case "invite_expired":
       dispatch({ type: "inviteExpired" });
+      return;
+    case "server_restarting":
+      dispatch({ type: "serverRestarting", endsInMs: msg.ends_in_ms });
       return;
     case "invite_rejected":
       dispatch({ type: "inviteRejected", reason: msg.reason });

@@ -289,6 +289,15 @@ export class ClientMatch {
         });
         return fx;
       }
+      case "match_aborted": {
+        // **No result**: the server restarted (plan server-restart D11).
+        const fx: Effect[] = [{ type: "hideOutcome" }];
+        this.outcomes.clear();
+        fx.push(...this.leaveDuel());
+        this.shown = undefined;
+        fx.push({ type: "gameOver", text: tr().flow.noResultRestart, record: { ...this.tally }, result: "drawn", mated: null });
+        return fx;
+      }
       default:
         return [];
     }

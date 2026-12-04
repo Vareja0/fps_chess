@@ -116,6 +116,8 @@ export interface FlowView {
   practice: { piece: PieceKind; arena: string | null; stats: PracticeStatsView | null; mode: PracticeMode };
   /** A **Private match** being hosted (`code` null until the server sends it) or joined from a link (plan private-match D12). */
   invite: InviteView;
+  /** When the server's **Restart grace** ends, while it restarts (plan server-restart D11); null otherwise. */
+  restartEndsAt: number | null;
 }
 
 export type InviteView = { mode: "host"; code: string | null } | { mode: "join"; code: string; preview: InvitePreview } | null;
@@ -159,6 +161,8 @@ export type FlowEvent =
   | { type: "rematchClosed" }
   | { type: "socketOpen" }
   | { type: "socketClosed" }
+  /** A **Server restart** began (plan server-restart D11). */
+  | { type: "serverRestarting"; endsInMs: number }
   | { type: "authFailed" }
   | { type: "rejoinRejected" }
   | { type: "matchStarted"; side: Color; opponentName: string; rejoinToken: string; timeControl: string }
@@ -216,6 +220,8 @@ export class ClientFlow {
   private menuEntry = 0;
   private rejoinToken: string | null;
   private socketOpen = false;
+  /** The **Restart grace**'s end while the server restarts; cleared by the next socket open (plan server-restart D11). */
+  private restartEndsAt: number | null = null;
   private droppedAt = 0;
   /** A join waiting for the socket to open, and whether one was sent (D12). */
   private joinPending = false;
@@ -265,6 +271,7 @@ export class ClientFlow {
         break;
       case "socketOpen":
         this.socketOpen = true;
+        this.restartEndsAt = null;
         if (this.stage === "rejoining" && this.rejoinToken) this.send({ type: "rejoin", token: this.rejoinToken });
         else if (this.joinPending) this.sendJoin();
         break;
@@ -291,13 +298,26 @@ export class ClientFlow {
       case "rejoinRejected":
         if (this.stage === "rejoining") this.rejoinFailed();
         break;
+      case "serverRestarting":
+        this.restartEndsAt = now + event.endsInMs;
+        if (this.stage === "queued") {
+          // The server took us out of the queue or closed our invite (D6).
+          this.dropQueue();
+          this.invite = null;
+          this.enterMenu(true, tr().flow.restarting);
+        } else if (this.stage === "menu") {
+          this.note = tr().flow.restarting;
+        }
+        break;
       case "play":
+        if (this.refusedForRestart()) break;
         // Join mode hides Play (plan private-match D5).
         if (this.invite?.mode === "join" || !this.takeName(event.name)) break;
         this.start = "join";
         this.queueUp(now);
         break;
       case "playBot":
+        if (this.refusedForRestart()) break;
         if (this.invite?.mode === "join" || !this.takeName(event.name)) break;
         this.start = "bot";
         this.queueUp(now);
@@ -308,6 +328,7 @@ export class ClientFlow {
         this.persist("botDifficulty", event.level);
         break;
       case "createInvite":
+        if (this.refusedForRestart()) break;
         if (this.invite?.mode === "join" || !this.takeName(event.name)) break;
         this.start = "create";
         this.invite = { mode: "host", code: null };
@@ -335,6 +356,7 @@ export class ClientFlow {
         this.invitePreviewed(event.code, event.result);
         break;
       case "joinInvite":
+        if (this.refusedForRestart()) break;
         if (this.invite?.mode !== "join" || !this.takeName(event.name)) break;
         this.start = "joinInvite";
         this.queueUp(now);
@@ -387,6 +409,7 @@ export class ClientFlow {
         this.expired(false);
         break;
       case "startPractice":
+        if (this.refusedForRestart()) break;
         if (this.screen !== "practice" || !this.takeName(event.name)) break;
         this.practice = { ...this.practice, piece: event.piece, arena: event.arena, stats: null, mode: "static" };
         this.persist("practicePiece", event.piece);
@@ -515,6 +538,7 @@ export class ClientFlow {
       account: this.auth?.account ?? null,
       prefill: this.name,
       note: this.note,
+      restartEndsAt: this.restartEndsAt,
       timeControl: this.timeControl,
       botDifficulty: this.botDifficulty,
       login: this.login,
@@ -895,6 +919,13 @@ export class ClientFlow {
   }
 
   /** To the menu screen; `reset` = an entry that resets the name field (D20). Home fetches with an account (D10). */
+  /** Nothing new starts while the server restarts: say so instead (D11). */
+  private refusedForRestart(): boolean {
+    if (this.restartEndsAt === null) return false;
+    this.note = tr().flow.restarting;
+    return true;
+  }
+
   private enterMenu(reset: boolean, note = ""): void {
     this.stage = "menu";
     this.screen = "menu";

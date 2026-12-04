@@ -75,6 +75,8 @@
       #buttons.hidden, #buttons [hidden] { display: none; }
       #toast { position: fixed; top: 92px; left: 50%; transform: translateX(-50%); padding: 4px 14px; background: rgba(120, 14, 32, .9); border-left: 3px solid var(--accent); clip-path: var(--cut-sm); pointer-events: none; }
       #toast:empty { display: none; }
+      #restart-banner { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); padding: 6px 16px; background: color-mix(in srgb, var(--panel) 94%, transparent); border-top: 2px solid var(--accent); clip-path: var(--cut-sm); font-weight: 600; pointer-events: none; z-index: 9; }
+      #restart-banner[hidden] { display: none; }
       .modal { position: fixed; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--ink) 60%, transparent); }
       .modal.hidden { display: none; }
       .modal .box { background: linear-gradient(160deg, var(--panel-2), var(--panel)); border: 1px solid var(--line); border-top: 2px solid var(--accent); padding: 18px 24px; clip-path: var(--cut); display: flex; gap: 10px; flex-direction: column; align-items: center; min-width: 240px; }
@@ -439,6 +441,7 @@
       <button id="leave-practice" type="button" data-i18n="leavePractice">Leave practice</button>
     </div>
     <div id="toast"></div>
+    <div id="restart-banner" role="status" hidden></div>
     <div id="gameover" class="modal hidden"><div class="box"><div id="gameover-text"></div><div id="gameover-record"></div><div class="row"><button id="rematch" class="m-btn" hidden data-i18n="rematch">Rematch</button><button id="rematch-accept" class="m-btn" hidden data-i18n="acceptRematch">Accept rematch</button><button id="rematch-decline" class="m-btn m-btn-ghost" hidden data-i18n="decline">Decline</button><button id="play-again" class="m-btn" data-i18n="playAgain">Play again</button><button id="gameover-menu" class="m-btn m-btn-ghost" data-i18n="mainMenu">Main menu</button></div></div></div>
     <div id="promotion" class="modal hidden"><div class="box"><span data-i18n="promoteTo">Promote to</span><div class="row" id="promotion-options"></div></div></div>
     <div id="duel-hud" class="hidden">

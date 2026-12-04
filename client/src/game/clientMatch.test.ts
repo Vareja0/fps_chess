@@ -373,6 +373,14 @@ describe("ClientMatch", () => {
     expect(types(fx)).toContain("hideOutcome");
   });
 
+  // F2 (plan server-restart D11)
+  test("a match aborted by a restart shows game over with no result", () => {
+    const m = inDuel();
+    const fx = m.receive({ type: "match_aborted" }, 0);
+    expect(fx).toContainEqual({ type: "gameOver", mated: null, text: "No result — the server restarted", record: { won: 0, lost: 0 }, result: "drawn" });
+    expect(m.myId).toBeUndefined();
+  });
+
   test("the game over effect carries the duel tally, reset zeroes it", () => {
     const m = inDuel();
     // Win one (I am the attacker), lose one.
