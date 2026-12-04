@@ -1773,6 +1773,48 @@ mod tests {
         assert_eq!(settles(|| metrics.socket_limits(Abuse), 1).await, 1);
     }
 
+    // W4
+    #[tokio::test]
+    async fn a_silent_socket_is_closed_but_one_that_answers_pings_is_not() {
+        use crate::metrics::LimitReason::Idle;
+        use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+        let metrics = crate::metrics::Metrics::default();
+        let limits = limits::SocketLimits {
+            ping_every: Duration::from_millis(50),
+            idle_after: Duration::from_millis(400),
+            ..Default::default()
+        };
+        let url = serve_limited(limits.clone(), Default::default()).await;
+
+        // Reading answers each Ping with a Pong: the socket stays open.
+        let mut alive = connect(&url).await;
+        let mut pings = 0;
+        let end = tokio::time::Instant::now() + Duration::from_secs(1);
+        while let Ok(frame) = tokio::time::timeout_at(end, alive.next()).await {
+            match frame {
+                Some(Ok(Message::Ping(_))) => pings += 1,
+                other => panic!("the answering socket got {other:?}"),
+            }
+        }
+        assert!(pings >= 1, "pinged");
+
+        // Silent, on a server whose pings come after the idle limit (a read
+        // Ping would make tungstenite write its Pong to the closed socket
+        // first): the first frame is a Close 1001.
+        let slow_pings = limits::SocketLimits {
+            ping_every: Duration::from_secs(10),
+            ..limits
+        };
+        let mut silent = connect(&serve_limited(slow_pings, metrics.clone()).await).await;
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        let close = match timeout(Duration::from_secs(2), silent.next()).await {
+            Ok(Some(Ok(Message::Close(Some(frame))))) => frame,
+            other => panic!("expected a close frame: {other:?}"),
+        };
+        assert_eq!(close.code, CloseCode::Away);
+        assert_eq!(settles(|| metrics.socket_limits(Idle), 1).await, 1);
+    }
+
     /// `serve` with these **Socket limits** and metrics.
     async fn serve_limited(
         limits: limits::SocketLimits,

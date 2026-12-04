@@ -14,6 +14,10 @@ pub struct SocketLimits {
     /// Drops within `abuse_window` that close the socket (D3).
     pub abuse_drops: u32,
     pub abuse_window: Duration,
+    /// How often the server sends a protocol Ping (D4).
+    pub ping_every: Duration,
+    /// The **Idle timeout**: silence that closes the socket (D4).
+    pub idle_after: Duration,
 }
 
 impl Default for SocketLimits {
@@ -30,6 +34,8 @@ impl Default for SocketLimits {
             },
             abuse_drops: 200,
             abuse_window: Duration::from_secs(10),
+            ping_every: Duration::from_secs(20),
+            idle_after: Duration::from_secs(60),
         }
     }
 }
@@ -55,6 +61,10 @@ pub enum Admit {
     Drop,
     Close,
 }
+
+/// The longest one write to a socket may take before the socket counts as
+/// gone (D6c): a peer that stops reading cannot hold its session.
+pub const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// One token, in micro-tokens: the arithmetic is exact (D2).
 const TOKEN: u64 = 1_000_000;

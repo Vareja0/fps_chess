@@ -71,13 +71,15 @@ pub enum LimitReason {
     Dropped,
     Oversize,
     Abuse,
+    Idle,
 }
 
 impl LimitReason {
-    const ALL: [LimitReason; 3] = [
+    const ALL: [LimitReason; 4] = [
         LimitReason::Dropped,
         LimitReason::Oversize,
         LimitReason::Abuse,
+        LimitReason::Idle,
     ];
 
     fn as_str(self) -> &'static str {
@@ -85,6 +87,7 @@ impl LimitReason {
             LimitReason::Dropped => "dropped",
             LimitReason::Oversize => "oversize",
             LimitReason::Abuse => "abuse",
+            LimitReason::Idle => "idle",
         }
     }
 }

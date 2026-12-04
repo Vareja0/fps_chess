@@ -104,7 +104,16 @@ async fn send(sink: &mut Sink, msg: &ServerMessage) -> bool {
     let Some(frame) = server_frame(msg) else {
         return true;
     };
-    sink.send(frame).await.is_ok()
+    write(sink, frame).await
+}
+
+/// One frame out, within `WRITE_TIMEOUT` (plan socket-limits D6c). `false`
+/// if the socket is gone or stuck.
+async fn write(sink: &mut Sink, frame: Message) -> bool {
+    matches!(
+        tokio::time::timeout(limits::WRITE_TIMEOUT, sink.send(frame)).await,
+        Ok(Ok(()))
+    )
 }
 
 /// How `msg` goes on the wire: a snapshot as a binary frame (plan
@@ -147,6 +156,15 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
     let _socket = state.metrics.socket();
     let (sink, mut stream) = socket.split();
     let mut gate = limits::SocketGate::new(&state.socket_limits, Instant::now());
+    // Plan socket-limits D4: a protocol Ping every `ping_every`, the first
+    // one `ping_every` after the start; silence ends at `deadline`.
+    let (ping_every, idle_after) = (
+        state.socket_limits.ping_every,
+        state.socket_limits.idle_after,
+    );
+    let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + ping_every, ping_every);
+    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut deadline = tokio::time::Instant::now() + idle_after;
     let mut session = Session {
         id: uuid::Uuid::new_v4().to_string(),
         app: state,
@@ -166,6 +184,8 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                     Some(Ok(Message::Close(_))) | None => break,
                     Some(Ok(f)) => f,
                 };
+                // Any incoming frame, admitted or not, ends the silence (D6c).
+                deadline = tokio::time::Instant::now() + idle_after;
                 // Plan socket-limits D2, D3, D6b: a token per message.
                 let kind = match &frame {
                     Message::Binary(_) => Some(limits::Kind::Input),
@@ -191,6 +211,12 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                 }
             }
             event = session.state.next_event() => session.on_event(event).await,
+            _ = ping.tick() => write(&mut session.sink, Message::Ping(Default::default())).await,
+            () = tokio::time::sleep_until(deadline) => {
+                session.app.metrics.socket_limited(LimitReason::Idle);
+                session.close_frame(close_code::AWAY, "idle").await;
+                break;
+            }
         };
         if !alive {
             break;
@@ -218,7 +244,7 @@ impl Session {
             code,
             reason: reason.into(),
         };
-        let _ = self.sink.send(Message::Close(Some(frame))).await;
+        write(&mut self.sink, Message::Close(Some(frame))).await;
     }
 
     /// The `welcome` for this session.
