@@ -63,7 +63,9 @@ async fn main() -> anyhow::Result<()> {
         None => None,
     };
     let state = Arc::new(AppState {
-        matchmaker: Matchmaker::new(storage.clone()).metered(metrics.clone()),
+        matchmaker: Matchmaker::new(storage.clone())
+            .metered(metrics.clone())
+            .duel_limit(config.duel_time_limit),
         accounts: storage.db.clone().map(|pool| {
             Arc::new(services::accounts::PgAccountStore::new(pool).metered(metrics.clone()))
                 as Arc<dyn services::accounts::AccountStore>

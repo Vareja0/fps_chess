@@ -71,6 +71,8 @@ pub struct Matchmaker {
     invite_ttl: Duration,
     /// Handed to every match it starts (plan observability D3).
     metrics: Metrics,
+    /// The duels' **Time limit** (plan e2e-smoke D3).
+    duel_limit: std::time::Duration,
 }
 
 impl Matchmaker {
@@ -90,12 +92,20 @@ impl Matchmaker {
             next_invite: AtomicU64::new(0),
             invite_ttl: INVITE_TTL,
             metrics: Metrics::default(),
+            duel_limit: crate::game::DUEL_TIME_LIMIT,
         }
     }
 
     /// Count in `metrics`: every match it starts, and the queue lengths.
     pub fn metered(mut self, metrics: Metrics) -> Self {
         self.metrics = metrics;
+        self
+    }
+
+    /// Every match it starts runs its duels with this **Time limit** (the
+    /// `DUEL_TIME_LIMIT_SECS` setting, plan e2e-smoke D3).
+    pub fn duel_limit(mut self, limit: std::time::Duration) -> Self {
+        self.duel_limit = limit;
         self
     }
 
@@ -213,6 +223,7 @@ impl Matchmaker {
             .timed(tc)
             .recording_to(db)
             .metered(self.metrics.clone())
+            .duel_limit(self.duel_limit)
             .spawn()
             .downgrade()
     }
@@ -1104,5 +1115,63 @@ mod tests {
             ),
             (0, 1)
         );
+    }
+
+    // S6 (plan e2e-smoke D3)
+    #[tokio::test(start_paused = true)]
+    async fn paired_matches_get_the_duel_limit() {
+        let mm = Matchmaker::with_coin(|| true, Storage::none()).duel_limit(Duration::from_secs(3));
+        let mut a = join(&mm, "a", "alice");
+        let mut b = join(&mm, "b", "bob");
+        let SessionEvent::Assigned(h, white) = next_event(&mut a).await else {
+            panic!("first event must be Assigned");
+        };
+        let (w, bl) = if white == Color::White {
+            ("a", "b")
+        } else {
+            ("b", "a")
+        };
+        let square = |s: &str| {
+            let s = s.as_bytes();
+            shared::chess::Square::new(s[0] - b'a', s[1] - b'1').unwrap()
+        };
+        let mv = |from: &str, to: &str| shared::chess::ChessMove {
+            from: square(from),
+            to: square(to),
+            promotion: None,
+        };
+        for (who, m) in [
+            (w, mv("e2", "e4")),
+            (bl, mv("d7", "d5")),
+            (w, mv("e4", "d5")),
+        ] {
+            h.send(MatchCommand::ProposeMove {
+                session_id: who.into(),
+                mv: m,
+            })
+            .await
+            .unwrap();
+            tokio::task::yield_now().await;
+        }
+        let from = tokio::time::Instant::now();
+        loop {
+            match timeout(Duration::from_secs(70), b.recv())
+                .await
+                .unwrap()
+                .unwrap()
+            {
+                SessionEvent::ToClient(ServerMessage::DuelEnded { reason, .. }) => {
+                    assert_eq!(reason, shared::protocol::DuelEndReason::Timeout);
+                    break;
+                }
+                _ => continue,
+            }
+        }
+        // The countdown, then the 3 s limit.
+        assert_eq!(
+            tokio::time::Instant::now() - from,
+            crate::game::DUEL_COUNTDOWN + Duration::from_secs(3)
+        );
+        drop(a);
     }
 }
