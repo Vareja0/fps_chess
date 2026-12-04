@@ -803,7 +803,7 @@
       "description": "Finished matches whose result could not be written. Anything above 0: read the app's logs.",
       "gridPos": {
         "h": 4,
-        "w": 6,
+        "w": 5,
         "x": 0,
         "y": 24
       },
@@ -868,8 +868,8 @@
       "description": "",
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 6,
+        "w": 5,
+        "x": 5,
         "y": 24
       },
       "targets": [
@@ -933,8 +933,8 @@
       "description": "Client error reports logged: docker compose logs app | grep client_error",
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 12,
+        "w": 5,
+        "x": 10,
         "y": 24
       },
       "targets": [
@@ -1002,8 +1002,8 @@
       "description": "Over the report limit or malformed: a flood or a broken client.",
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 18,
+        "w": 5,
+        "x": 15,
         "y": 24
       },
       "targets": [
@@ -1013,6 +1013,71 @@
             "uid": "prometheus"
           },
           "expr": "sum(increase(fps_chess_client_errors_total{outcome=~\"limited|invalid\"}[24h]))",
+          "refId": "A",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Socket limits hit, last 24 h",
+      "id": 23,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Messages dropped over the rate, and sockets closed for an oversized message, a flood or silence. Above zero by more than a few: check whether honest players hit the limits.",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 24
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(fps_chess_socket_limited_total[24h])) or vector(0)",
           "refId": "A",
           "legendFormat": "__auto",
           "instant": true,
@@ -1098,6 +1163,15 @@
           "expr": "increase(fps_chess_postgres_errors_total[1h])",
           "refId": "C",
           "legendFormat": "PostgreSQL"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (reason) (increase(fps_chess_socket_limited_total[1h]))",
+          "refId": "D",
+          "legendFormat": "socket {{reason}}"
         }
       ],
       "options": {
