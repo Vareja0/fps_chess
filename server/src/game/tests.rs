@@ -3850,3 +3850,77 @@ mod metered {
         db.close().await;
     }
 }
+
+// ---- Duel time limit setting (plan e2e-smoke) ----
+
+/// As `start_both`, with every duel limited to `limit`.
+async fn start_both_limited(limit: Duration) -> (MatchHandle, Rx, Rx) {
+    let (white, mut rw) = seat("w", "alice");
+    let (black, mut rb) = seat("b", "bob");
+    let h = Match::new("m1".into(), white, black)
+        .duel_limit(limit)
+        .spawn();
+    started(&mut rw, Color::White, "bob").await;
+    started(&mut rb, Color::Black, "alice").await;
+    (h, rw, rb)
+}
+
+/// The next `DuelEnded` on `rx` and how long it took from now.
+async fn duel_ended_after(rx: &mut Rx) -> (ServerMessage, Duration) {
+    let from = Instant::now();
+    let msg = next_message_within(rx, Duration::from_secs(70)).await;
+    (msg, Instant::now() - from)
+}
+
+fn timed_out(msg: &ServerMessage) -> bool {
+    matches!(
+        msg,
+        ServerMessage::DuelEnded {
+            winner: DuelRole::Defender,
+            reason: DuelEndReason::Timeout,
+            ..
+        }
+    )
+}
+
+// S4
+#[tokio::test(start_paused = true)]
+async fn a_match_with_a_duel_limit_times_its_duels_out_at_that_limit() {
+    let (h, mut rw, mut rb) = start_both_limited(Duration::from_secs(3)).await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    let (msg, after) = duel_ended_after(&mut rb).await;
+    assert!(timed_out(&msg), "{msg:?}");
+    assert_eq!(after, Duration::from_secs(3));
+    // Without the setting, the game's 60 s.
+    let (h, mut rw, mut rb) = start_both().await;
+    to_duel(&h, &mut rw, &mut rb).await;
+    let (msg, after) = duel_ended_after(&mut rb).await;
+    assert!(timed_out(&msg), "{msg:?}");
+    assert_eq!(after, duel::DUEL_TIME_LIMIT);
+}
+
+// S5
+#[tokio::test(start_paused = true)]
+async fn a_rematch_keeps_the_duel_limit() {
+    let (h, mut rw, mut rb) = start_both_limited(Duration::from_secs(3)).await;
+    send_cmd(&h, resign, "w").await;
+    for rx in [&mut rw, &mut rb] {
+        expect_ended(rx).await;
+        expect_available(rx).await;
+    }
+    let (_alice, bob) = accepted_rematch(&h, &mut rw, &mut rb).await;
+    // Bob ("b") is White now.
+    let h2 = bob.handle;
+    for (who, uci) in [("b", "e2e4"), ("w", "d7d5")] {
+        propose(&h2, who, uci).await;
+        next_state(&mut rw).await;
+        next_state(&mut rb).await;
+    }
+    propose(&h2, "b", "e4d5").await;
+    next_state(&mut rw).await;
+    next_state(&mut rb).await;
+    past_countdown(&mut rw, &mut rb).await;
+    let (msg, after) = duel_ended_after(&mut rw).await;
+    assert!(timed_out(&msg), "{msg:?}");
+    assert_eq!(after, Duration::from_secs(3));
+}

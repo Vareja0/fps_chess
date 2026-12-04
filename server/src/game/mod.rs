@@ -362,6 +362,8 @@ pub struct Match {
     last_arena: Option<String>,
     /// Where it counts itself (plan observability D3); unmetered by default.
     metrics: Metrics,
+    /// Each duel's **Time limit** (plan e2e-smoke D3).
+    duel_limit: Duration,
 }
 
 /// The arena for the next duel: uniformly from `pool`, never the one named
@@ -420,6 +422,7 @@ impl Match {
             arena_rng: StdRng::from_entropy(),
             last_arena: None,
             metrics: Metrics::default(),
+            duel_limit: DUEL_TIME_LIMIT,
         };
         m.seat(Color::White, white);
         m.seat(Color::Black, black);
@@ -443,6 +446,13 @@ impl Match {
     /// Count this match (and its rematches) in `metrics` (plan observability D3).
     pub fn metered(mut self, metrics: Metrics) -> Self {
         self.metrics = metrics;
+        self
+    }
+
+    /// Every duel of this match (and its rematches) has this **Time limit**
+    /// (the `DUEL_TIME_LIMIT_SECS` setting, plan e2e-smoke D3).
+    pub fn duel_limit(mut self, limit: Duration) -> Self {
+        self.duel_limit = limit;
         self
     }
 
@@ -924,7 +934,8 @@ impl Match {
         let mut next = Match::new(uuid::Uuid::new_v4().to_string(), white, black)
             .timed(self.time_control)
             .recording_to(self.db.take())
-            .metered(self.metrics.clone());
+            .metered(self.metrics.clone())
+            .duel_limit(self.duel_limit);
         next.arena_pool = std::mem::take(&mut self.arena_pool);
         next
     }
@@ -1168,7 +1179,8 @@ impl Match {
             &mut self.arena_rng,
         );
         self.last_arena = Some(arena.name.clone());
-        let mut duel = Duel::start(attacker, defender, entrants, arena, now);
+        let mut duel =
+            Duel::start(attacker, defender, entrants, arena, now).limited(self.duel_limit);
         // A seat already away starts the duel away: its grace runs from now
         // (plan reconnect D3).
         for client in self.clients.values() {
