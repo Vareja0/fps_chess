@@ -132,6 +132,7 @@ mod tests {
 
     fn state(trusted: &[&str]) -> Arc<AppState> {
         Arc::new(AppState {
+            socket_limits: Default::default(),
             metrics: Metrics::default(),
             trusted_proxies: trusted.iter().map(|t| t.parse().unwrap()).collect(),
             report_limit: Default::default(),

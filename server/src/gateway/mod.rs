@@ -21,6 +21,7 @@ mod client_errors;
 mod history;
 mod invites;
 mod leaderboard;
+pub mod limits;
 mod me;
 mod session;
 
@@ -111,7 +112,11 @@ async fn health() -> &'static str {
 }
 
 async fn ws_upgrade(ws: WebSocketUpgrade, State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| session::run(socket, state))
+    // Plan socket-limits D1: small messages only.
+    let max = state.socket_limits.max_message;
+    ws.max_message_size(max)
+        .max_frame_size(max)
+        .on_upgrade(move |socket| session::run(socket, state))
 }
 
 #[cfg(test)]
@@ -129,6 +134,7 @@ mod tests {
 
     fn bare_state(metrics: crate::metrics::Metrics) -> Arc<AppState> {
         Arc::new(AppState {
+            socket_limits: Default::default(),
             metrics,
             trusted_proxies: Vec::new(),
             report_limit: Default::default(),
@@ -197,6 +203,7 @@ mod tests {
         }
         drop(kept.pop());
         let state = Arc::new(AppState {
+            socket_limits: Default::default(),
             metrics: crate::metrics::Metrics::default(),
             trusted_proxies: Vec::new(),
             report_limit: Default::default(),
@@ -275,6 +282,7 @@ mod tests {
         sessions: Option<Arc<dyn crate::services::session_tokens::SessionStore>>,
     ) -> String {
         let state = Arc::new(AppState {
+            socket_limits: Default::default(),
             metrics: crate::metrics::Metrics::default(),
             trusted_proxies: Vec::new(),
             report_limit: Default::default(),
@@ -324,6 +332,7 @@ mod tests {
     async fn the_served_app_limits_logins_per_peer() {
         use crate::services::throttle::{MemoryAttemptStore, Throttle};
         let state = Arc::new(AppState {
+            socket_limits: Default::default(),
             metrics: crate::metrics::Metrics::default(),
             trusted_proxies: Vec::new(),
             report_limit: Default::default(),
@@ -359,6 +368,7 @@ mod tests {
         std::fs::write(dir.join("index.html"), "<title>FPS Chess</title>").unwrap();
         std::fs::write(dir.join("assets/app.js"), "console.log(1)").unwrap();
         let state = Arc::new(AppState {
+            socket_limits: Default::default(),
             metrics: crate::metrics::Metrics::default(),
             trusted_proxies: Vec::new(),
             report_limit: Default::default(),
@@ -992,6 +1002,7 @@ mod tests {
     #[tokio::test]
     async fn an_expired_invite_tells_the_host_who_can_host_again() {
         let state = Arc::new(AppState {
+            socket_limits: Default::default(),
             metrics: crate::metrics::Metrics::default(),
             trusted_proxies: Vec::new(),
             report_limit: Default::default(),
@@ -1655,5 +1666,32 @@ mod tests {
             .unwrap();
         send(&mut a, json!({"type": "ping", "t": 1.5})).await;
         assert_eq!(next_of(&mut a, "pong").await["t"], 1.5);
+    }
+
+    // ---- socket limits (plan socket-limits) ---------------------------------
+
+    /// The next frame within 2 s: `None` when the socket closed, errored or ended.
+    async fn next_frame(ws: &mut Client) -> Option<Message> {
+        match timeout(Duration::from_secs(2), ws.next()).await {
+            Ok(Some(Ok(Message::Close(_)))) | Ok(Some(Err(_))) | Ok(None) => None,
+            Ok(Some(Ok(m))) => Some(m),
+            Err(_) => panic!("no frame within 2 s"),
+        }
+    }
+
+    // W1 (size)
+    #[tokio::test]
+    async fn an_oversized_message_closes_the_socket() {
+        let url = serve().await;
+        let mut ok = connect(&url).await;
+        ok.send(Message::Text("x".repeat(4000).into()))
+            .await
+            .unwrap();
+        assert_eq!(next_of(&mut ok, "error").await["type"], "error");
+        let mut big = connect(&url).await;
+        big.send(Message::Text("x".repeat(5000).into()))
+            .await
+            .unwrap();
+        assert!(next_frame(&mut big).await.is_none(), "closed");
     }
 }

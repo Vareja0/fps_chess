@@ -33,6 +33,8 @@ pub struct AppState {
     pub trusted_proxies: Vec<ipnet::IpNet>,
     /// The **Report limit** (plan observability D6).
     pub report_limit: services::report_limit::ReportLimit,
+    /// The **Socket limits** (plan socket-limits D5).
+    pub socket_limits: gateway::limits::SocketLimits,
 }
 
 #[tokio::main]
@@ -63,6 +65,7 @@ async fn main() -> anyhow::Result<()> {
         None => None,
     };
     let state = Arc::new(AppState {
+        socket_limits: Default::default(),
         matchmaker: Matchmaker::new(storage.clone())
             .metered(metrics.clone())
             .duel_limit(config.duel_time_limit),

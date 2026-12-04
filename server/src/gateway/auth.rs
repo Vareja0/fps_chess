@@ -263,6 +263,7 @@ mod tests {
         throttle: Option<Throttle>,
     ) -> Router {
         let state = Arc::new(AppState {
+            socket_limits: Default::default(),
             metrics: crate::metrics::Metrics::default(),
             trusted_proxies: Vec::new(),
             report_limit: Default::default(),
