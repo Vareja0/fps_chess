@@ -118,12 +118,10 @@ mod tests {
     /// Host an invite for "alice" on 3+2; its code and the host's events.
     fn alice_hosts(state: &AppState) -> (String, mpsc::Receiver<SessionEvent>) {
         let (tx, rx) = mpsc::channel(8);
-        let code = state.matchmaker.create_invite(
-            "h".into(),
-            auth::guest("alice"),
-            "3+2".parse().unwrap(),
-            tx,
-        );
+        let code = state
+            .matchmaker
+            .create_invite("h".into(), auth::guest("alice"), "3+2".parse().unwrap(), tx)
+            .expect("not restarting");
         (code, rx)
     }
 

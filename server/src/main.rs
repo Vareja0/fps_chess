@@ -67,12 +67,14 @@ async fn main() -> anyhow::Result<()> {
         }
         None => None,
     };
+    let shutdown = shutdown::Shutdown::default();
     let state = Arc::new(AppState {
         socket_limits: Default::default(),
-        shutdown: Default::default(),
+        shutdown: shutdown.clone(),
         matchmaker: Matchmaker::new(storage.clone())
             .metered(metrics.clone())
-            .duel_limit(config.duel_time_limit),
+            .duel_limit(config.duel_time_limit)
+            .shutdown(shutdown.clone()),
         accounts: storage.db.clone().map(|pool| {
             Arc::new(services::accounts::PgAccountStore::new(pool).metered(metrics.clone()))
                 as Arc<dyn services::accounts::AccountStore>
@@ -107,7 +109,6 @@ async fn main() -> anyhow::Result<()> {
             }
         });
     }
-    let shutdown = state.shutdown.clone();
     let app = gateway::router(state, config.static_dir.clone());
     let listener = tokio::net::TcpListener::bind(&config.bind_addr)
         .await

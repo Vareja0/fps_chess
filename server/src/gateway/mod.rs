@@ -1854,6 +1854,71 @@ mod tests {
         assert_eq!(settles(|| metrics.socket_limits(Idle), 1).await, 1);
     }
 
+    // ---- server restart (plan server-restart) -----------------------------
+
+    /// `serve`, also returning its **Server restart** handle.
+    async fn serve_restartable() -> (String, crate::shutdown::Shutdown) {
+        let shutdown = crate::shutdown::Shutdown::default();
+        let state = Arc::new(AppState {
+            socket_limits: Default::default(),
+            shutdown: shutdown.clone(),
+            metrics: Default::default(),
+            trusted_proxies: Vec::new(),
+            report_limit: Default::default(),
+            throttle: None,
+            matchmaker: Matchmaker::new(Storage::none()).shutdown(shutdown.clone()),
+            storage: Storage::none(),
+            accounts: None,
+            sessions: None,
+            history: None,
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { super::serve(listener, router(state, None)).await.unwrap() });
+        (format!("ws://{addr}/ws"), shutdown)
+    }
+
+    const GRACE: Duration = Duration::from_secs(300);
+
+    // W1
+    #[tokio::test]
+    async fn an_open_socket_is_told_of_the_restart() {
+        let (url, shutdown) = serve_restartable().await;
+        let mut ws = connect(&url).await;
+        // The session is up once it answers.
+        send(&mut ws, json!({"type": "ping", "t": 1})).await;
+        next_of(&mut ws, "pong").await;
+        shutdown.begin(GRACE);
+        let notice = next_of(&mut ws, "server_restarting").await;
+        let ms = notice["ends_in_ms"].as_u64().unwrap();
+        assert!(ms > 0 && ms <= 300_000, "{ms}");
+    }
+
+    // W2
+    #[tokio::test]
+    async fn nobody_is_paired_during_a_restart() {
+        let (url, shutdown) = serve_restartable().await;
+        shutdown.begin(GRACE);
+        let mut a = connect(&url).await;
+        let mut b = connect(&url).await;
+        for ws in [&mut a, &mut b] {
+            next_of(ws, "server_restarting").await;
+            send(ws, json!({"type": "join", "name": "x"})).await;
+            next_of(ws, "server_restarting").await;
+        }
+        let more = timeout(Duration::from_millis(300), a.next()).await;
+        assert!(more.is_err(), "nothing else: {more:?}");
+    }
+
+    // W5
+    #[tokio::test]
+    async fn a_socket_opened_during_a_restart_is_told_first() {
+        let (url, shutdown) = serve_restartable().await;
+        shutdown.begin(GRACE);
+        let mut ws = connect(&url).await;
+        next_of(&mut ws, "server_restarting").await;
+    }
+
     /// `serve` with these **Socket limits** and metrics.
     async fn serve_limited(
         limits: limits::SocketLimits,

@@ -170,6 +170,13 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
         sink,
         state: State::Idle,
     };
+    // Plan server-restart D6: told at once if a restart is under way, else
+    // when one begins.
+    let mut restart = session.app.shutdown.subscribe();
+    if restart.borrow_and_update().is_some() && !session.send_restarting().await {
+        session.close().await;
+        return;
+    }
     loop {
         let alive = tokio::select! {
             frame = stream.next() => {
@@ -212,6 +219,7 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                 }
             }
             event = session.state.next_event() => session.on_event(event).await,
+            Ok(()) = restart.changed() => session.on_restart().await,
             _ = ping.tick() => write(&mut session.sink, Message::Ping(Default::default())).await,
             () = tokio::time::sleep_until(deadline) => {
                 session.app.metrics.socket_limited(LimitReason::Idle);
@@ -239,6 +247,37 @@ impl Session {
         send(&mut self.sink, msg).await
     }
 
+    /// `server_restarting`, with the time left in the **Restart grace**.
+    async fn send_restarting(&mut self) -> bool {
+        let ends_in_ms = self.app.shutdown.deadline().map_or(0, |at| {
+            at.saturating_duration_since(tokio::time::Instant::now())
+                .as_millis()
+        }) as u64;
+        self.send(&ServerMessage::ServerRestarting { ends_in_ms })
+            .await
+    }
+
+    /// A **Server restart** began (plan server-restart D6): tell the client;
+    /// leave the queue or an open invite; end a practice. A match goes on.
+    async fn on_restart(&mut self) -> bool {
+        if !self.send_restarting().await {
+            return false;
+        }
+        match &self.state {
+            // `false`: a pairing made just before is on its way; stay for it.
+            State::Queued { .. } if self.app.matchmaker.leave(&self.id) => {
+                self.state = State::Idle;
+                true
+            }
+            State::Practicing { handle, .. } => {
+                handle.send(PracticeCommand::Leave).await;
+                self.state = State::Idle;
+                self.send(&ServerMessage::PracticeEnded).await
+            }
+            _ => true,
+        }
+    }
+
     /// Send a Close frame, best effort (plan socket-limits D3, D4).
     async fn close_frame(&mut self, code: u16, reason: &'static str) {
         let frame = CloseFrame {
@@ -260,6 +299,10 @@ impl Session {
     /// A `Join`, `CreateInvite`, `JoinInvite` or `Rejoin` from Idle. `false`
     /// if the socket is gone.
     async fn begin(&mut self, msg: ClientMessage) -> bool {
+        // Nothing new starts during a restart; a rejoin still does (D5).
+        if self.app.shutdown.deadline().is_some() && !matches!(msg, ClientMessage::Rejoin { .. }) {
+            return self.send_restarting().await;
+        }
         match msg {
             ClientMessage::Join {
                 name,
@@ -320,7 +363,14 @@ impl Session {
                         self.app
                             .matchmaker
                             .create_invite(self.id.clone(), who, time_control, tx);
-                    self.send(&ServerMessage::InviteCreated { code }).await
+                    match code {
+                        Some(code) => self.send(&ServerMessage::InviteCreated { code }).await,
+                        // A restart began meanwhile (plan server-restart D5).
+                        None => {
+                            self.state = State::Idle;
+                            self.send_restarting().await
+                        }
+                    }
                 }
             },
             ClientMessage::JoinInvite { name, token, code } => {

@@ -65,6 +65,16 @@ test("W1: practice messages have the server's exact JSON shapes (plan practice-r
   expect(inbound.map((m) => m.type)).toEqual(["practice_started", "practice_stats", "practice_ended"]);
 });
 
+test("server restart messages have the server's exact JSON shapes (plan server-restart D10)", () => {
+  const inbound: ServerMessage[] = [
+    JSON.parse('{"type":"server_restarting","ends_in_ms":299000}'),
+    JSON.parse('{"type":"match_aborted"}'),
+  ];
+  expect(inbound.map((m) => m.type)).toEqual(["server_restarting", "match_aborted"]);
+  const restarting = inbound[0];
+  expect(restarting.type === "server_restarting" && restarting.ends_in_ms).toBe(299000);
+});
+
 test("P1: bot messages have the server's exact JSON shapes (plan bot D9)", () => {
   const levels: Difficulty[] = ["easy", "normal", "hard"];
   const out: ClientMessage[] = levels.map((difficulty) => ({ type: "play_bot", name: "neo", time_control: "3+2", difficulty }));

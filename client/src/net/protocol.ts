@@ -273,5 +273,9 @@ export type ServerMessage =
   | { type: "practice_started"; piece: PieceKind; arena: string }
   | { type: "practice_stats"; shots: number; hits: number; last_ttk_ms: number | null; best_ttk_ms: number | null }
   | { type: "practice_ended" }
+  /** A **Server restart** began: finish within `ends_in_ms`; nothing new starts (plan server-restart D10). */
+  | { type: "server_restarting"; ends_in_ms: number }
+  /** Your match ended with **No result**: the server restarted. */
+  | { type: "match_aborted" }
   | { type: "pong"; t: number }
   | { type: "error"; message: string };

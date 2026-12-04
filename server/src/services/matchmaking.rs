@@ -3,6 +3,7 @@
 //! In memory, one server process. Also holds the open **Invite**s of
 //! **Private match**es (plan private-match D10).
 
+use crate::shutdown::Shutdown;
 use std::{
     collections::{HashMap, VecDeque},
     sync::{
@@ -73,6 +74,8 @@ pub struct Matchmaker {
     metrics: Metrics,
     /// The duels' **Time limit** (plan e2e-smoke D3).
     duel_limit: std::time::Duration,
+    /// The **Server restart** (plan server-restart D5).
+    shutdown: Shutdown,
 }
 
 impl Matchmaker {
@@ -93,7 +96,20 @@ impl Matchmaker {
             invite_ttl: INVITE_TTL,
             metrics: Metrics::default(),
             duel_limit: crate::game::DUEL_TIME_LIMIT,
+            shutdown: Shutdown::default(),
         }
+    }
+
+    /// Refuse to pair or open anything once this restart begins (plan
+    /// server-restart D5).
+    pub fn shutdown(mut self, shutdown: Shutdown) -> Self {
+        self.shutdown = shutdown;
+        self
+    }
+
+    /// A **Server restart** is under way: nothing new starts (D5).
+    fn restarting(&self) -> bool {
+        self.shutdown.deadline().is_some()
     }
 
     /// Count in `metrics`: every match it starts, and the queue lengths.
@@ -142,6 +158,9 @@ impl Matchmaker {
         tc: TimeControl,
         tx: mpsc::Sender<SessionEvent>,
     ) {
+        if self.restarting() {
+            return;
+        }
         let pair = {
             let mut queues = self.queues.lock().expect("matchmaker queue poisoned");
             let queue = queues.entry(tc).or_default();
@@ -193,6 +212,9 @@ impl Matchmaker {
         level: Difficulty,
         tx: mpsc::Sender<SessionEvent>,
     ) {
+        if self.restarting() {
+            return;
+        }
         let player = seat(session_id, who, tx);
         let token = player.rejoin_token.clone();
         let (bot, _task) = bot::spawn(level, rand::random());
@@ -245,7 +267,10 @@ impl Matchmaker {
         who: Identity,
         tc: TimeControl,
         tx: mpsc::Sender<SessionEvent>,
-    ) -> String {
+    ) -> Option<String> {
+        if self.restarting() {
+            return None;
+        }
         let id = self.next_invite.fetch_add(1, Ordering::Relaxed);
         let mut invites = self.invites.lock().expect("invites poisoned");
         let code = loop {
@@ -266,7 +291,7 @@ impl Matchmaker {
                 expiry,
             },
         );
-        code
+        Some(code)
     }
 
     /// The **Invite preview** of `code` (case-insensitive, trimmed): the
@@ -288,6 +313,9 @@ impl Matchmaker {
         code: &str,
         tx: mpsc::Sender<SessionEvent>,
     ) -> Result<(), InviteRefused> {
+        if self.restarting() {
+            return Err(InviteRefused::Unavailable);
+        }
         let code = code.trim().to_uppercase();
         let host = {
             let mut invites = self.invites.lock().expect("invites poisoned");
@@ -532,6 +560,60 @@ mod tests {
         );
     }
 
+    // ---- server restart (plan server-restart) -------------------------------
+
+    // K1
+    #[tokio::test]
+    async fn nothing_new_starts_during_a_restart() {
+        let shutdown = crate::shutdown::Shutdown::default();
+        let mm = Matchmaker::with_coin(|| true, Storage::none()).shutdown(shutdown.clone());
+        shutdown.begin(Duration::from_secs(300));
+        let mut a = join_on(&mm, "a", "alice", tc("3+2"));
+        let mut b = join_on(&mm, "b", "bob", tc("3+2"));
+        assert_no_event(&mut a).await;
+        assert_no_event(&mut b).await;
+        assert!(mm.queue_lengths().iter().all(|(_, n)| *n == 0));
+
+        let (tx, mut bot) = mpsc::channel(64);
+        mm.start_bot_match(
+            "c".into(),
+            auth::guest("carol"),
+            tc("3+2"),
+            Difficulty::Easy,
+            tx,
+        );
+        assert_no_event(&mut bot).await;
+
+        let (tx, mut host) = mpsc::channel(64);
+        assert_eq!(
+            mm.create_invite("d".into(), auth::guest("dave"), tc("3+2"), tx),
+            None
+        );
+        assert_no_event(&mut host).await;
+
+        // An invite opened before the restart cannot be joined during it.
+        let shutdown_later = crate::shutdown::Shutdown::default();
+        let mm_later =
+            Matchmaker::with_coin(|| true, Storage::none()).shutdown(shutdown_later.clone());
+        let (tx, mut host) = mpsc::channel(64);
+        let code = mm_later
+            .create_invite("e".into(), auth::guest("erin"), tc("3+2"), tx)
+            .expect("open before the restart");
+        shutdown_later.begin(Duration::from_secs(300));
+        let (tx, mut guest) = mpsc::channel(64);
+        assert!(mm_later
+            .join_invite("f".into(), auth::guest("fay"), &code, tx)
+            .is_err());
+        assert_no_event(&mut host).await;
+        assert_no_event(&mut guest).await;
+    }
+
+    /// No event came, the seat's channel still open or already dropped.
+    async fn assert_no_event(rx: &mut mpsc::Receiver<SessionEvent>) {
+        sleep(Duration::from_millis(50)).await;
+        assert!(rx.try_recv().is_err(), "nothing must start");
+    }
+
     // ---- private match invites (plan private-match) -------------------------
 
     /// `who` hosts an invite for `tc`; its code and the host's events.
@@ -542,7 +624,10 @@ mod tests {
         tc: TimeControl,
     ) -> (String, mpsc::Receiver<SessionEvent>) {
         let (tx, rx) = mpsc::channel(64);
-        (mm.create_invite(session_id.into(), who, tc, tx), rx)
+        (
+            mm.create_invite(session_id.into(), who, tc, tx).unwrap(),
+            rx,
+        )
     }
 
     /// `who` uses `code`; the answer and the friend's events.

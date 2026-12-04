@@ -337,6 +337,13 @@ pub enum ServerMessage {
     },
     /// The practice session is over (`LeavePractice`, or its task stopped).
     PracticeEnded,
+    /// A **Server restart** began: running matches may finish within
+    /// `ends_in_ms`; nothing new starts (plan server-restart D6, D10).
+    ServerRestarting {
+        ends_in_ms: u64,
+    },
+    /// Your match ended with **No result**: the server restarted (D9).
+    MatchAborted,
     Pong {
         t: f64,
     },
@@ -914,6 +921,17 @@ mod tests {
             (
                 ServerMessage::PracticeEnded,
                 json(r#"{"type":"practice_ended"}"#),
+            ),
+            // Plan server-restart D10.
+            (
+                ServerMessage::ServerRestarting {
+                    ends_in_ms: 299_000,
+                },
+                json(r#"{"type":"server_restarting","ends_in_ms":299000}"#),
+            ),
+            (
+                ServerMessage::MatchAborted,
+                json(r#"{"type":"match_aborted"}"#),
             ),
         ] {
             assert_eq!(serde_json::to_value(msg).unwrap(), expected);

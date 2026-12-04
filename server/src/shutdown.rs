@@ -39,6 +39,11 @@ impl Shutdown {
         *self.deadline.borrow()
     }
 
+    /// Wakes when the restart begins (plan server-restart D6).
+    pub fn subscribe(&self) -> watch::Receiver<Option<Instant>> {
+        self.deadline.subscribe()
+    }
+
     /// Resolves once the restart has begun and nothing holds it up.
     pub async fn drained(&self) {
         let mut rx = self.deadline.subscribe();
