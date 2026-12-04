@@ -40,8 +40,10 @@ pub mod bot;
 mod duel;
 pub mod practice;
 
+#[cfg(test)]
+pub use duel::DUEL_COUNTDOWN;
+pub use duel::DUEL_TIME_LIMIT;
 use duel::{Due, Duel, Entrant, Outcome, Tick};
-pub use duel::{DUEL_COUNTDOWN, DUEL_TIME_LIMIT};
 
 /// Free event slots kept for state messages; snapshots are skipped when a
 /// seat's queue has this few or fewer (D17).
