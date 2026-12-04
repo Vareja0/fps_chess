@@ -624,6 +624,7 @@ impl Match {
                 .get(&client.side.opposite())
                 .and_then(Client::budget_deadline)
                 .map(|at| at.saturating_duration_since(now).as_millis() as u64),
+            moves: Vec::new(),
         }
     }
 

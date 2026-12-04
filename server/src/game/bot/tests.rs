@@ -316,6 +316,7 @@ mod direct {
             check: None,
             last_move: game.last_move(),
             opponent_away_ms: None,
+            moves: vec![],
         }
     }
 
@@ -473,6 +474,7 @@ mod direct {
             check: None,
             last_move: None,
             opponent_away_ms: None,
+            moves: vec![],
         }
     }
 

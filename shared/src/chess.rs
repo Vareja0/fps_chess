@@ -73,6 +73,24 @@ pub struct ChessMove {
     pub promotion: Option<PieceKind>,
 }
 
+/// One entry of the **Move list** (plan move-list D4): the move in short
+/// algebraic notation with English piece letters, and its **Duel mark** if
+/// a duel decided it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListedMove {
+    pub san: String,
+    pub duel: Option<DuelMark>,
+}
+
+/// How a capture's duel went, from the attacker's side: `Won`, the capture
+/// stands; `Lost`, a **Failed capture**.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DuelMark {
+    Won,
+    Lost,
+}
+
 /// How a chess game ended. `winner: None` is a draw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameResult {

@@ -1062,6 +1062,7 @@ describe("rematch (plan rematch F1–F8)", () => {
         check: null,
         last_move: null,
         opponent_away_ms: null,
+        moves: [],
       },
       0,
     );

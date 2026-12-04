@@ -58,6 +58,7 @@ function state(
     check: null,
     last_move: lastMove,
     opponent_away_ms: null,
+    moves: [],
     ...over,
   };
 }

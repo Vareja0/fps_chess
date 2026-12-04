@@ -155,6 +155,7 @@ fn state(duel: &Duel, now: Instant) -> ServerMessage {
         check: None,
         last_move: None,
         opponent_away_ms: None,
+        moves: vec![],
     }
 }
 

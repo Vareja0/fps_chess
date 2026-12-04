@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     arena::Arena,
-    chess::{Board, ChessMove, Color, GameResult, Piece, PieceKind, Square},
+    chess::{Board, ChessMove, Color, GameResult, ListedMove, Piece, PieceKind, Square},
     time_control::TimeControl,
     weapons::{stats, WeaponKind},
 };
@@ -281,6 +281,10 @@ pub enum ServerMessage {
         /// null (plan reconnect D8, D10).
         #[serde(default)]
         opponent_away_ms: Option<u64>,
+        /// The **Move list** so far (plan move-list D1); empty outside a
+        /// match's chess game (practice).
+        #[serde(default)]
+        moves: Vec<ListedMove>,
     },
     /// Your proposed move was not applied.
     MoveRejected {
@@ -932,6 +936,7 @@ mod tests {
             check: None,
             last_move: None,
             opponent_away_ms: None,
+            moves: vec![],
         };
         let v = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["opponent_away_ms"], serde_json::Value::Null);
@@ -1212,6 +1217,7 @@ mod tests {
             check: None,
             last_move: None,
             opponent_away_ms: Some(45_000),
+            moves: vec![],
         };
         let v = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["opponent_away_ms"], 45_000);
@@ -1249,10 +1255,58 @@ mod tests {
             check: Some(Color::White),
             last_move: Some(e2e4),
             opponent_away_ms: None,
+            moves: vec![],
         };
         let v = serde_json::to_value(&msg).unwrap();
         assert_eq!(v["check"], "white");
         assert_eq!(v["last_move"], serde_json::to_value(e2e4).unwrap());
+    }
+
+    /// The **Move list** (plan move-list P1).
+    #[test]
+    fn match_state_carries_the_move_list() {
+        use crate::chess::{DuelMark, ListedMove};
+        let msg = ServerMessage::MatchState {
+            phase: PhaseView::Chess,
+            board: Board::standard(),
+            side_to_move: Color::White,
+            clocks: Clocks {
+                white_ms: 1,
+                black_ms: 1,
+                running: None,
+            },
+            legal_moves: vec![],
+            draw_offer: None,
+            check: None,
+            last_move: None,
+            opponent_away_ms: None,
+            moves: vec![
+                ListedMove {
+                    san: "e4".into(),
+                    duel: None,
+                },
+                ListedMove {
+                    san: "exd5".into(),
+                    duel: Some(DuelMark::Won),
+                },
+            ],
+        };
+        let v = serde_json::to_value(&msg).unwrap();
+        assert_eq!(
+            v["moves"],
+            serde_json::json!([{"san":"e4","duel":null},{"san":"exd5","duel":"won"}])
+        );
+        assert_eq!(
+            serde_json::to_value(DuelMark::Lost).unwrap(),
+            serde_json::json!("lost")
+        );
+        let back: ServerMessage = serde_json::from_value(v.clone()).unwrap();
+        assert_eq!(back, msg);
+        // A state without the field parses as an empty list.
+        let mut old = v;
+        old.as_object_mut().unwrap().remove("moves");
+        let back: ServerMessage = serde_json::from_value(old).unwrap();
+        assert!(matches!(back, ServerMessage::MatchState { moves, .. } if moves.is_empty()));
     }
 
     /// Bot messages (plan bot P1, D9).

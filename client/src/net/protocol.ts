@@ -71,6 +71,15 @@ export interface ChessMove {
   promotion: PieceKind | null;
 }
 
+/** How a capture's duel went, from the attacker's side (a **Duel mark**, plan move-list D4). */
+export type DuelMark = "won" | "lost";
+
+/** One entry of the **Move list**: SAN with English piece letters, and its duel mark. */
+export interface ListedMove {
+  san: string;
+  duel: DuelMark | null;
+}
+
 /** 8 ranks (1..8) of 8 files (a..h). */
 export type Board = (Piece | null)[][];
 
@@ -237,6 +246,8 @@ export type ServerMessage =
       last_move: ChessMove | null;
       /** The opponent's Away budget left (ms) while they are away, else null (plan reconnect D8). */
       opponent_away_ms: number | null;
+      /** The **Move list** so far (plan move-list D1); empty in practice. */
+      moves: ListedMove[];
     }
   | { type: "move_rejected"; reason: RejectReason }
   | {

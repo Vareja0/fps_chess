@@ -3,7 +3,7 @@
 
 use super::*;
 use shared::{
-    chess::{Board, ChessMove, PieceKind, Square},
+    chess::{Board, ChessMove, DuelMark, ListedMove, PieceKind, Square},
     protocol::{Clocks, DuelEndReason, DuelRole, PhaseView, RejectReason, ShotEvent, WeaponView},
     weapons::WeaponKind,
 };
@@ -60,6 +60,7 @@ struct State {
     check: Option<Color>,
     last_move: Option<ChessMove>,
     opponent_away_ms: Option<u64>,
+    moves: Vec<ListedMove>,
 }
 
 fn as_state(event: SessionEvent) -> State {
@@ -74,6 +75,7 @@ fn as_state(event: SessionEvent) -> State {
             check,
             last_move,
             opponent_away_ms,
+            moves,
         }) => State {
             phase,
             board,
@@ -84,6 +86,7 @@ fn as_state(event: SessionEvent) -> State {
             check,
             last_move,
             opponent_away_ms,
+            moves,
         },
         _ => panic!("expected MatchState"),
     }
