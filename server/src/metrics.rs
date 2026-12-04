@@ -72,6 +72,8 @@ pub enum LimitReason {
 }
 
 impl LimitReason {
+    const ALL: [LimitReason; 1] = [LimitReason::Oversize];
+
     fn as_str(self) -> &'static str {
         match self {
             LimitReason::Oversize => "oversize",
@@ -196,7 +198,7 @@ impl Metrics {
                 outcome: outcome.as_str(),
             });
         }
-        for reason in [LimitReason::Oversize] {
+        for reason in LimitReason::ALL {
             let _ = m.socket_limited.get_or_create(&ReasonLabel {
                 reason: reason.as_str(),
             });
