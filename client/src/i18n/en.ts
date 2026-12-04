@@ -177,6 +177,14 @@ export const en = {
   },
   /** The board themes' names (plan board-themes). */
   theme: { crypt: "Crypt", classic: "Classic", forest: "Forest", green: "Green", contrast: "High contrast" } as Record<ThemeId, string>,
+  /** The **Move list** panel (plan move-list D7–D9). */
+  moves: {
+    title: (n: number) => `Moves (${n})`,
+    won: "Duel won",
+    lost: "Duel lost: the attacker was removed",
+    /** SAN piece letters (English SAN as the server writes it). */
+    letters: { K: "K", Q: "Q", R: "R", B: "B", N: "N" },
+  },
   hud: {
     resign: "Resign",
     confirmResign: "Confirm resign?",

@@ -8,6 +8,7 @@ import type {
   Board,
   Clocks,
   Color,
+  ListedMove,
   NetId,
   Piece,
   PieceKind,
@@ -36,6 +37,7 @@ import { capturedBy } from "./captured";
 import { damageFlash } from "./damage";
 import { WeaponModel } from "./weapon";
 import { tr } from "../i18n/i18n";
+import { moveListView, scoreText, type MoveListView } from "./moveList";
 
 type DuelPhase = Extract<PhaseView, { type: "duel" }>;
 
@@ -126,6 +128,8 @@ export interface MatchView {
   /** The duel HUD, or null outside a duel. */
   duelHud: DuelHudView | null;
   buttons: DrawButtons;
+  /** The **Move list** (plan move-list D12): in the chess phase and after the match ends; null in a duel, while rejoining, in practice. */
+  moveList: MoveListView | null;
 }
 
 
@@ -204,6 +208,10 @@ export class ClientMatch {
   private tally = { won: 0, lost: 0 };
   /** The match these are about, once one has started. */
   private matchId: string | null = null;
+  /** The latest **Move list** from the server; null until this match's first state (plan move-list D13). */
+  private moves: ListedMove[] | null = null;
+  /** The score once the match has ended. */
+  private score: string | null = null;
 
   receive(msg: ServerMessage, now: number): Effect[] {
     switch (msg.type) {
@@ -266,6 +274,7 @@ export class ClientMatch {
       case "move_rejected":
         return [{ type: "toast", text: rejectText(msg.reason) }];
       case "match_ended": {
+        this.score = scoreText(msg.result);
         const fx: Effect[] = [{ type: "hideOutcome" }];
         this.outcomes.clear();
         fx.push(...this.leaveDuel()); // leaving first person is harmless when not in it
@@ -317,6 +326,8 @@ export class ClientMatch {
     this.weapon = null;
     this.tally = { won: 0, lost: 0 };
     this.matchId = null;
+    this.moves = null;
+    this.score = null;
   }
 
   /** Own display name, wired by the adapter where the match starts (plan hud, D3). */
@@ -327,12 +338,13 @@ export class ClientMatch {
   /** What to show at `now` (clocks and timers count down locally). */
   view(now: number): MatchView {
     const s = this.shown;
-    if (this.rejoining) return { status: tr().flow.rejoining, cards: null, duelHud: null, buttons: "hidden" };
-    if (!s || !this._mySide) return { status: null, cards: null, duelHud: null, buttons: "hidden" };
+    const moveList = this.moveList();
+    if (this.rejoining) return { status: tr().flow.rejoining, cards: null, duelHud: null, buttons: "hidden", moveList };
+    if (!s || !this._mySide) return { status: null, cards: null, duelHud: null, buttons: "hidden", moveList };
     const elapsed = now - s.at;
     // No draw or resign-confirm controls in practice (plan practice-range D14).
     const buttons = this._practice ? "hidden" : drawButtons({ inMatch: true, phase: s.phase.type, drawOffer: s.drawOffer, mySide: this._mySide });
-    if (s.phase.type === "duel") return { status: "", cards: null, duelHud: this.hud(s.phase, s.awayMs, elapsed, now), buttons };
+    if (s.phase.type === "duel") return { status: "", cards: null, duelHud: this.hud(s.phase, s.awayMs, elapsed, now), buttons, moveList };
     const left = (c: Color) => {
       const base = c === "white" ? s.clocks.white_ms : s.clocks.black_ms;
       return s.clocks.running === c ? base - elapsed : base;
@@ -340,7 +352,7 @@ export class ClientMatch {
     // Player cards carry the old status line's information (plan hud, D1/D12).
     // `shown` and `lastBoard` are written together in onState; a chess phase implies both.
     const board = this.lastBoard;
-    if (!board) return { status: null, cards: null, duelHud: null, buttons };
+    if (!board) return { status: null, cards: null, duelHud: null, buttons, moveList };
     const captured = capturedBy(board);
     const card = (side: Color): PlayerCardView => {
       const clockMs = Math.max(0, left(side));
@@ -355,12 +367,20 @@ export class ClientMatch {
       };
     };
     const status = s.awayMs === null ? null : opponentAwayText(s.awayMs - elapsed);
-    return { status, cards: { white: card("white"), black: card("black") }, duelHud: null, buttons };
+    return { status, cards: { white: card("white"), black: card("black") }, duelHud: null, buttons, moveList };
+  }
+
+  /** The **Move list** to show now (plan move-list D12). */
+  private moveList(): MoveListView | null {
+    if (this.rejoining || this._practice || this.moves === null) return null;
+    if (this.shown?.phase.type === "duel") return null;
+    return moveListView(this.moves, this.score, tr().moves.letters);
   }
 
   private onState(msg: Extract<ServerMessage, { type: "match_state" }>, now: number): Effect[] {
     const fx: Effect[] = [{ type: "board", board: msg.board, previous: this.lastBoard }];
     this.lastBoard = msg.board;
+    if (!this._practice) this.moves = msg.moves;
     this.shown = {
       phase: msg.phase,
       toMove: msg.side_to_move,

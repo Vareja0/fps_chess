@@ -179,6 +179,12 @@ export const ptBR: Catalogue = {
   },
   /** The board themes' names (plan board-themes). */
   theme: { crypt: "Cripta", classic: "Clássico", forest: "Floresta", green: "Verde", contrast: "Alto contraste" },
+  moves: {
+    title: (n: number) => `Lances (${n})`,
+    won: "Duelo vencido",
+    lost: "Duelo perdido: o atacante foi removido",
+    letters: { K: "R", Q: "D", R: "T", B: "B", N: "C" },
+  },
   hud: {
     resign: "Desistir",
     confirmResign: "Confirmar desistência?",

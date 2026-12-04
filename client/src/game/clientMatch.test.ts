@@ -561,7 +561,7 @@ describe("ClientMatch", () => {
     const m = inDuel();
     m.reset();
     expect(m.myId).toBeUndefined();
-    expect(m.view(0)).toEqual({ status: null, cards: null, duelHud: null, buttons: "hidden" });
+    expect(m.view(0)).toEqual({ status: null, cards: null, duelHud: null, buttons: "hidden", moveList: null });
   });
 });
 
@@ -696,5 +696,66 @@ describe("practice range (plan practice-range C1–C6)", () => {
     expect(m.myId).toBeUndefined();
     m.reset();
     expect(m.practice).toBe(false);
+  });
+});
+
+describe("move list (plan move-list C1–C5)", () => {
+  const start = (id: string) =>
+    ({ type: "match_started", match_id: id, side: "white", opponent_name: "bob", rejoin_token: "t", time_control: "10+0" }) as const;
+  const moves = [
+    { san: "e4", duel: null },
+    { san: "d5", duel: null },
+    { san: "exd5", duel: "won" },
+  ] as const;
+  const chess = () => state({ type: "chess" }, "black", null, initial(), { moves: [...moves] });
+  const started = () => {
+    const m = new ClientMatch();
+    m.receive(start("m"), 0);
+    m.receive(chess(), 0);
+    return m;
+  };
+
+  test("C1 a chess state shows its moves, paired, with no score", () => {
+    const list = started().view(0).moveList;
+    expect(list?.count).toBe(3);
+    expect(list?.score).toBe(null);
+    expect(list?.rows[1]).toEqual({ number: 2, white: { text: "exd5", mark: "won" }, black: null });
+  });
+
+  test("C2 hidden in a duel, back in the chess phase", () => {
+    const m = started();
+    m.receive(state(duelPhase(), null, null, initial(), { moves: [...moves] }), 0);
+    expect(m.view(0).moveList).toBe(null);
+    m.receive(chess(), 0);
+    expect(m.view(0).moveList?.count).toBe(3);
+  });
+
+  test("C3 after the match ends it stays, with the score; reset clears it", () => {
+    const m = started();
+    m.receive({ type: "match_ended", result: { winner: "black", reason: "resignation" } }, 0);
+    expect(m.view(0).moveList?.score).toBe("0-1");
+    expect(m.view(0).moveList?.count).toBe(3);
+    m.reset();
+    expect(m.view(0).moveList).toBe(null);
+  });
+
+  test("C4 hidden while rejoining and in practice", () => {
+    const m = started();
+    m.socketClosed();
+    expect(m.view(0).moveList).toBe(null);
+    const p = new ClientMatch();
+    p.receive({ type: "practice_started", piece: "rook", arena: "crossroads" }, 0);
+    p.receive(state({ type: "chess" }), 0);
+    expect(p.view(0).moveList).toBe(null);
+  });
+
+  test("C5 a rematch starts with an empty list and no score", () => {
+    const m = started();
+    m.receive({ type: "match_ended", result: { winner: null, reason: "draw_agreement" } }, 0);
+    expect(m.view(0).moveList?.score).toBe("½-½");
+    m.receive(start("m2"), 0);
+    expect(m.view(0).moveList).toBe(null);
+    m.receive(state({ type: "chess" }, "white", null, initial()), 0);
+    expect(m.view(0).moveList).toEqual({ rows: [], count: 0, score: null });
   });
 });
