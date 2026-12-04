@@ -775,6 +775,7 @@ function frame(now: number): void {
   // Null clears the line: the player cards replaced it, so it is not rewritten every frame (plan hud, D12).
   hud.setStatus(view.status ?? "");
   hud.setCards(view.cards);
+  hud.setMoveList(view.moveList);
   // The checked king rocks on the board (plan duel-board-animations D10).
   scene.setCheck(view.cards ? (view.cards.white.checked ? "white" : view.cards.black.checked ? "black" : null) : null, now);
   hud.setDuelHud(view.duelHud);

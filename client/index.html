@@ -14,6 +14,7 @@
         --bg: #0b0a10; --panel: #15121c; --panel-2: #1f1a29; --line: #3a3349; --ink: #050408;
         --text: #e6e0ee; --muted: #9a90ad; --accent: #ff2a4a; --accent-2: #2ad8ff; --gold: #ffa62b;
         --danger: #ff2a4a; /* errors and losses: fixed in every theme (plan board-themes D10) */
+        --good: #3dffa0; /* a won duel in the move list: fixed in every theme (plan move-list D8) */
         --side-white: #d8cfbd; --side-black: #6e2a3a; /* palette whitePiece / blackPiece */
         --hover: #2a1f2e; --input-bg: #0e0c14;
         --cut: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
@@ -35,6 +36,19 @@
       /* Player cards (plan hud, D1/D7): one per side, corners, to-move highlight and check badge. */
       #cards { position: fixed; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; pointer-events: none; z-index: 5; }
       #cards.hidden { display: none; }
+      /* The **Move list** (plan move-list D9, D12): right edge under the cards; above #gameover (no z-index), below the menu (10). */
+      #moves { position: fixed; top: 70px; right: 10px; z-index: 8; width: 200px; background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--line); clip-path: var(--cut-sm); font: 600 13px system-ui, sans-serif; color: var(--text); }
+      #moves.hidden { display: none; }
+      #moves-toggle { display: block; width: 100%; padding: 6px 10px; background: none; border: 0; clip-path: none; color: var(--muted); font: 700 12px system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; text-align: left; cursor: pointer; }
+      #moves-toggle::after { content: " ▾"; }
+      #moves-toggle[aria-expanded="false"]::after { content: " ▸"; }
+      #moves-list { list-style: none; margin: 0; padding: 0 10px 8px; max-height: 40vh; overflow-y: auto; font-variant-numeric: tabular-nums; }
+      #moves-list[hidden] { display: none; }
+      #moves-list li { display: grid; grid-template-columns: 2.4em 1fr 1fr; gap: 4px; line-height: 1.6; }
+      #moves-list .num { color: var(--muted); }
+      #moves-list .won { color: var(--good); }
+      #moves-list .lost { color: var(--danger); }
+      #moves-list .score { display: block; text-align: center; color: var(--gold); }
       .card { width: clamp(170px, 17vw, 240px); padding: 8px 12px 9px; background: linear-gradient(160deg, color-mix(in srgb, var(--panel-2) 92%, transparent), color-mix(in srgb, var(--panel) 92%, transparent)); border: 1px solid var(--line); border-top: 2px solid var(--line); clip-path: var(--cut-sm); display: flex; flex-direction: column; gap: 3px; font: 600 clamp(12px, 1.05vw, 14px) system-ui, sans-serif; }
       .card .row1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
       .card .side-dot { width: 10px; height: 10px; flex: none; border: 1px solid var(--line); clip-path: var(--cut-sm); background: var(--side-white); }
@@ -400,6 +414,10 @@
         <div class="captured"></div>
         <div class="clock"></div>
       </div>
+    </div>
+    <div id="moves" class="hidden">
+      <button id="moves-toggle" aria-expanded="true" aria-controls="moves-list"></button>
+      <ol id="moves-list"></ol>
     </div>
     <div id="buttons" class="hidden">
       <button id="resign" data-i18n="resign">Resign</button>

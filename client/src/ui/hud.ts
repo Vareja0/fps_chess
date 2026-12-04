@@ -7,6 +7,8 @@ import { ammoText, bannerText, clockText, pieceGlyph, recordText, type DrawButto
 import { TraitRow } from "./traitRow";
 import type { ConnectionReading } from "../game/connectionMeter";
 import type { RematchControls } from "../game/clientFlow";
+import { keyStorage } from "../game/keyStorage";
+import { startCollapsed, type MoveCell, type MoveListView } from "../game/moveList";
 
 const TOAST_MS = 2000;
 /** How long "Confirm resign?" waits for the second click (plan D10). */
@@ -69,11 +71,80 @@ export class Hud {
   /** What the connection indicator last showed, so a frame without a change writes nothing (plan connection-indicator D10). */
   private netShown = "";
 
+  private moves = byId("moves");
+  private movesToggle = byId("moves-toggle") as HTMLButtonElement;
+  private movesList = byId("moves-list");
+  private movesShown = "";
+  /** The **Move list**'s collapsed state, stored (plan move-list D11). */
+  private movesStore = keyStorage(() => localStorage, "fps-chess-moves-collapsed");
+  private movesCollapsed = startCollapsed(this.movesStore.get(), window.innerWidth);
+
   constructor() {
     this.outcome.addEventListener("click", (e) => {
       e.stopPropagation();
       this.hideOutcome();
     });
+    this.setMovesCollapsed(this.movesCollapsed);
+    this.movesToggle.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.setMovesCollapsed(!this.movesCollapsed);
+      this.movesStore.set(this.movesCollapsed ? "1" : "0");
+      if (!this.movesCollapsed) this.movesList.scrollTop = this.movesList.scrollHeight;
+    });
+  }
+
+  private setMovesCollapsed(collapsed: boolean): void {
+    this.movesCollapsed = collapsed;
+    this.movesToggle.setAttribute("aria-expanded", String(!collapsed));
+    this.movesList.hidden = collapsed;
+  }
+
+  /** The **Move list** panel (plan move-list D9–D13), or hide it with null; rebuilt only when what it shows changed. */
+  setMoveList(view: MoveListView | null): void {
+    this.moves.classList.toggle("hidden", view === null);
+    if (!view) return;
+    const t = tr().moves;
+    const key = JSON.stringify([view, t.title(0)]);
+    if (key === this.movesShown) return;
+    this.movesShown = key;
+    this.movesToggle.textContent = t.title(view.count);
+    const list = this.movesList;
+    // Follow the newest move unless the player scrolled up (D10).
+    const atBottom = list.scrollTop + list.clientHeight >= list.scrollHeight - 4;
+    const cell = (c: MoveCell | null): HTMLElement => {
+      const span = document.createElement("span");
+      if (!c) return span;
+      if (c.mark === "lost") {
+        const s = document.createElement("s");
+        s.textContent = c.text;
+        span.append(s, " ✗");
+        span.className = "lost";
+        span.title = t.lost;
+      } else {
+        span.textContent = c.mark === "won" ? `${c.text} ⚔` : c.text;
+        if (c.mark === "won") {
+          span.className = "won";
+          span.title = t.won;
+        }
+      }
+      return span;
+    };
+    const rows = view.rows.map((r) => {
+      const li = document.createElement("li");
+      const num = document.createElement("span");
+      num.className = "num";
+      num.textContent = `${r.number}.`;
+      li.append(num, cell(r.white), cell(r.black));
+      return li;
+    });
+    if (view.score !== null) {
+      const li = document.createElement("li");
+      li.className = "score";
+      li.textContent = view.score;
+      rows.push(li);
+    }
+    list.replaceChildren(...rows);
+    if (atBottom && !this.movesCollapsed) list.scrollTop = list.scrollHeight;
   }
 
   /** Wire the match buttons once. Resign needs a confirming second click. */

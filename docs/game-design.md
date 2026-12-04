@@ -48,6 +48,11 @@ The more valuable the piece, the better its gun, and each piece moves in the due
   phase and is paused during duels. Running out of time loses the game (standard chess flag rules).
 - Offering a draw works as in normal chess, during the chess phase. Resigning is allowed at any time,
   including during a duel.
+- The **Move list** (#74) beside the board shows every move so far in short algebraic notation, numbered in pairs
+  (`1. e4 e5`), in the player's language's piece letters. Each capture carries its **Duel mark**: won `exd5 ⚔`, or
+  lost, struck through with ✗ (a failed capture still uses its turn). Check `+` and mate `#` follow the position after
+  the move: a failed capture that leaves the attacker's king exposed gets `+`, and taking that king is written `Qxe1#`.
+  The score (`1-0`, `0-1`, `½-½`) ends the list once the match is over. It can be collapsed and is hidden during duels.
 
 ## Capture → duel
 

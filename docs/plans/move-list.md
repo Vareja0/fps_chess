@@ -120,3 +120,14 @@ Docs: GLOSSARY (done), `docs/game-design.md` (a line on the move list), CLAUDE.m
 8a. i18n keys (en, pt-BR) and `index.html` markup/CSS for `#moves` (catalogue parity and `index.html` keys tests).
 8b. `Hud.setMoveList` and the `main.ts` wiring; `startCollapsed` storage.
 8c. Docs: `docs/game-design.md` line, CLAUDE.md = AGENTS.md sentence.
+
+## As built
+
+- D8: `--good` is `#3dffa0`, the page's existing fixed green (health bars, online dot), declared in `:root` next to
+  `--danger`.
+- The i18n keys (`moves.title`, `won`, `lost`, `letters`) came with slice 7, since the view needs the letters; the
+  title is set by `Hud` (it carries the count), so it has no `data-i18n`.
+- R8's two same-kind attackers of an exposed king: no position was built; the king capture uses the same
+  `disambiguation` helper as R6.
+- The panel itself (`Hud.setMoveList`, DOM) has no unit test, like the rest of `hud.ts`; the view it draws is tested
+  through `ClientMatch` (C1–C5) and `moveList.ts` (L1–L4).
