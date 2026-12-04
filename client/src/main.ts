@@ -66,6 +66,7 @@ if (e2eEnabled(location.search)) {
     webgl: (): boolean => document.createElement("canvas").getContext("webgl2") !== null,
     squarePoint: (square: Square) => scene.screenPoint(square),
     side: (): Color | null => match.mySide ?? null,
+    inDuel: (): boolean => match.myId !== undefined,
   };
 }
 const scene = new GameScene(container);
