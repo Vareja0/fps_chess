@@ -211,7 +211,7 @@ impl ChessGame {
     /// check suffix (plan move-list D2, D5).
     fn san(&self, mv: &ChessMove, engine_move: Option<cc::Move>) -> String {
         match (&self.position, engine_move) {
-            (Position::Normal(board), Some(m)) => san(board, m),
+            (Position::Normal(board), Some(m)) => move_san(board, m),
             (
                 Position::Exposed {
                     pieces, attackers, ..
@@ -541,7 +541,7 @@ fn attackers_of(b: &cc::BoardBuilder, target: cc::Square, by: cc::Color) -> Vec<
 
 /// A legal engine move in short algebraic notation, without the check
 /// suffix (plan move-list D2).
-fn san(board: &cc::Board, m: cc::Move) -> String {
+fn move_san(board: &cc::Board, m: cc::Move) -> String {
     let piece = board
         .piece_on(m.from)
         .expect("a legal move starts on a piece");

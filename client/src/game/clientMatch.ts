@@ -380,7 +380,7 @@ export class ClientMatch {
   private onState(msg: Extract<ServerMessage, { type: "match_state" }>, now: number): Effect[] {
     const fx: Effect[] = [{ type: "board", board: msg.board, previous: this.lastBoard }];
     this.lastBoard = msg.board;
-    if (!this._practice) this.moves = msg.moves;
+    this.moves = msg.moves; // practice sends none, and `moveList()` hides it there anyway
     this.shown = {
       phase: msg.phase,
       toMove: msg.side_to_move,

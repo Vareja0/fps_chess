@@ -75,7 +75,7 @@ export class Hud {
   private movesToggle = byId("moves-toggle") as HTMLButtonElement;
   private movesList = byId("moves-list");
   private movesShown = "";
-  /** The **Move list**'s collapsed state, stored (plan move-list D11). */
+  /** The **Move list**'s collapsed state, stored (plan move-list D11); `movesCollapsed` reads the store, so it is declared after it. */
   private movesStore = keyStorage(() => localStorage, "fps-chess-moves-collapsed");
   private movesCollapsed = startCollapsed(this.movesStore.get(), window.innerWidth);
 
@@ -104,7 +104,9 @@ export class Hud {
     this.moves.classList.toggle("hidden", view === null);
     if (!view) return;
     const t = tr().moves;
-    const key = JSON.stringify([view, t.title(0)]);
+    // What it shows, plus the language (its title text names it), so a language switch rebuilds too.
+    const language = t.title(0);
+    const key = JSON.stringify([view, language]);
     if (key === this.movesShown) return;
     this.movesShown = key;
     this.movesToggle.textContent = t.title(view.count);

@@ -36,8 +36,8 @@
       /* Player cards (plan hud, D1/D7): one per side, corners, to-move highlight and check badge. */
       #cards { position: fixed; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; pointer-events: none; z-index: 5; }
       #cards.hidden { display: none; }
-      /* The **Move list** (plan move-list D9, D12): right edge under the cards; above #gameover (no z-index), below the menu (10). */
-      #moves { position: fixed; top: 70px; right: 10px; z-index: 8; width: 200px; background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--line); clip-path: var(--cut-sm); font: 600 13px system-ui, sans-serif; color: var(--text); }
+      /* The **Move list** (plan move-list D9, D12): right edge under the cards (which end near 104px); above #gameover (no z-index), below the menu (10). */
+      #moves { position: fixed; top: 112px; right: 10px; z-index: 8; width: 200px; background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--line); clip-path: var(--cut-sm); font: 600 13px system-ui, sans-serif; color: var(--text); }
       #moves.hidden { display: none; }
       #moves-toggle { display: block; width: 100%; padding: 6px 10px; background: none; border: 0; clip-path: none; color: var(--muted); font: 700 12px system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; text-align: left; cursor: pointer; }
       #moves-toggle::after { content: " ▾"; }
