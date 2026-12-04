@@ -3924,3 +3924,234 @@ async fn a_rematch_keeps_the_duel_limit() {
     assert!(timed_out(&msg), "{msg:?}");
     assert_eq!(after, Duration::from_secs(3));
 }
+
+// ---- server restart (plan server-restart) ---------------------------------
+
+const GRACE: Duration = Duration::from_secs(300);
+
+/// `start_both` under `shutdown`, counted in `metrics`.
+async fn start_restartable(
+    shutdown: &crate::shutdown::Shutdown,
+    metrics: &Metrics,
+) -> (MatchHandle, Rx, Rx) {
+    let (white, mut rw) = seat("w", "alice");
+    let (black, mut rb) = seat("b", "bob");
+    let h = Match::new("m1".into(), white, black)
+        .shutdown(shutdown.clone())
+        .metered(metrics.clone())
+        .spawn();
+    started(&mut rw, Color::White, "bob").await;
+    started(&mut rb, Color::Black, "alice").await;
+    (h, rw, rb)
+}
+
+/// The next message that is not a state or snapshot.
+async fn next_notice(rx: &mut Rx) -> ServerMessage {
+    loop {
+        match next_msg(rx).await {
+            ServerMessage::MatchState { .. } | ServerMessage::Snapshot { .. } => continue,
+            msg => return msg,
+        }
+    }
+}
+
+/// `drained()` has not resolved (it is given 1 s of paused time).
+async fn not_drained(shutdown: &crate::shutdown::Shutdown) -> bool {
+    timeout(Duration::from_secs(1), shutdown.drained())
+        .await
+        .is_err()
+}
+
+// M1, M4b, M5
+#[tokio::test(start_paused = true)]
+async fn a_match_ending_inside_the_grace_ends_as_usual_without_a_rematch() {
+    let shutdown = crate::shutdown::Shutdown::default();
+    let (h, mut rw, mut rb) = start_restartable(&shutdown, &Metrics::default()).await;
+    shutdown.begin(GRACE);
+    assert!(not_drained(&shutdown).await, "the match holds the restart");
+    send_cmd(&h, resign, "w").await;
+    assert_eq!(
+        expect_ended(&mut rw).await.reason,
+        ResultReason::Resignation
+    );
+    assert_eq!(
+        expect_ended(&mut rb).await.reason,
+        ResultReason::Resignation
+    );
+    expect_no_more(&mut rw).await;
+    expect_no_more(&mut rb).await;
+    timeout(Duration::from_secs(1), shutdown.drained())
+        .await
+        .expect("drained once the match ended");
+}
+
+// M2
+#[tokio::test(start_paused = true)]
+async fn a_match_still_running_at_the_grace_end_has_no_result() {
+    let shutdown = crate::shutdown::Shutdown::default();
+    let metrics = Metrics::default();
+    let (h, mut rw, mut rb) = start_restartable(&shutdown, &metrics).await;
+    shutdown.begin(Duration::from_secs(10));
+    assert_quiet(&mut rw, Duration::from_secs(9)).await;
+    advance(Duration::from_secs(1)).await;
+    assert!(matches!(
+        next_notice(&mut rw).await,
+        ServerMessage::MatchAborted
+    ));
+    assert!(matches!(
+        next_notice(&mut rb).await,
+        ServerMessage::MatchAborted
+    ));
+    expect_stopped(&h).await;
+    expect_no_more(&mut rw).await;
+    assert_eq!(metrics.matches_aborted(), 1);
+    timeout(Duration::from_secs(1), shutdown.drained())
+        .await
+        .expect("drained once aborted");
+}
+
+// M3
+#[tokio::test(start_paused = true)]
+async fn a_bot_match_ends_when_the_restart_begins() {
+    let shutdown = crate::shutdown::Shutdown::default();
+    let metrics = Metrics::default();
+    let (white, mut rw) = seat("w", "alice");
+    let (mut black, _rb) = seat("b", "bot");
+    black.bot = Some(shared::protocol::Difficulty::Easy);
+    let h = Match::new("m1".into(), white, black)
+        .shutdown(shutdown.clone())
+        .metered(metrics.clone())
+        .spawn();
+    started(&mut rw, Color::White, "bot").await;
+    shutdown.begin(GRACE);
+    assert!(matches!(
+        next_notice(&mut rw).await,
+        ServerMessage::MatchAborted
+    ));
+    expect_stopped(&h).await;
+    assert_eq!(metrics.matches_aborted(), 0);
+}
+
+// M4
+#[tokio::test(start_paused = true)]
+async fn the_rematch_window_closes_when_the_restart_begins() {
+    let shutdown = crate::shutdown::Shutdown::default();
+    let (h, mut rw, mut rb) = start_restartable(&shutdown, &Metrics::default()).await;
+    send_cmd(&h, resign, "w").await;
+    expect_ended(&mut rw).await;
+    expect_ended(&mut rb).await;
+    expect_available(&mut rw).await;
+    expect_available(&mut rb).await;
+    shutdown.begin(GRACE);
+    expect_rematch_closed(&mut rw).await;
+    expect_rematch_closed(&mut rb).await;
+    expect_stopped(&h).await;
+}
+
+// M6
+#[tokio::test(start_paused = true)]
+async fn an_accepted_rematch_holds_the_restart_without_a_gap() {
+    let shutdown = crate::shutdown::Shutdown::default();
+    let (h, mut rw, mut rb) = start_restartable(&shutdown, &Metrics::default()).await;
+    send_cmd(&h, resign, "w").await;
+    expect_ended(&mut rw).await;
+    expect_ended(&mut rb).await;
+    expect_available(&mut rw).await;
+    expect_available(&mut rb).await;
+    // Kept, as the sessions keep theirs.
+    let (_white, _black) = accepted_rematch(&h, &mut rw, &mut rb).await;
+    shutdown.begin(GRACE);
+    assert!(
+        not_drained(&shutdown).await,
+        "the rematch holds the restart"
+    );
+}
+
+// M7
+#[tokio::test(start_paused = true)]
+async fn a_match_holds_the_restart_from_its_spawn() {
+    let shutdown = crate::shutdown::Shutdown::default();
+    let (white, _rw) = seat("w", "alice");
+    let (black, _rb) = seat("b", "bob");
+    let _h = Match::new("m1".into(), white, black)
+        .shutdown(shutdown.clone())
+        .spawn();
+    shutdown.begin(GRACE);
+    assert!(not_drained(&shutdown).await);
+}
+
+/// A match between account "neo" (white) and guest bob, recorded to `db`,
+/// under `shutdown`; its handle and both seats, past their start.
+async fn recorded_restartable(
+    db: &crate::storage::test_db::TestDb,
+    shutdown: &crate::shutdown::Shutdown,
+) -> (MatchHandle, Rx, Rx, uuid::Uuid) {
+    use crate::services::auth::AccountIdentity;
+    let neo = db.account("neo").await;
+    let (mut white, mut rw) = seat("w", "neo");
+    white.account = Some(AccountIdentity {
+        id: neo,
+        username: "neo".into(),
+    });
+    let (black, mut rb) = seat("b", "bob");
+    let h = Match::new("m1".into(), white, black)
+        .recording_to(Some(db.pool.clone()))
+        .shutdown(shutdown.clone())
+        .spawn();
+    any_start(&mut rw).await;
+    any_start(&mut rb).await;
+    (h, rw, rb, neo)
+}
+
+async fn match_rows(pool: &sqlx::PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM matches")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+// R1: an aborted match writes nothing and changes no rating.
+#[tokio::test]
+async fn pg_an_aborted_match_is_not_recorded() {
+    let Some(db) = crate::storage::test_db::TestDb::fresh().await else {
+        return;
+    };
+    let shutdown = crate::shutdown::Shutdown::default();
+    let (_h, mut rw, _rb, neo) = recorded_restartable(&db, &shutdown).await;
+    shutdown.begin(Duration::from_millis(50));
+    assert!(matches!(
+        next_notice(&mut rw).await,
+        ServerMessage::MatchAborted
+    ));
+    timeout(Duration::from_secs(5), shutdown.drained())
+        .await
+        .expect("drained");
+    assert_eq!(match_rows(&db.pool).await, 0);
+    let played: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM progress WHERE account_id = $1 AND matches_played > 0",
+    )
+    .bind(neo)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(played, 0);
+    db.close().await;
+}
+
+// R2: a match resigned during the grace is written before the restart drains.
+#[tokio::test]
+async fn pg_a_match_finished_in_the_grace_is_written_before_the_exit() {
+    let Some(db) = crate::storage::test_db::TestDb::fresh().await else {
+        return;
+    };
+    let shutdown = crate::shutdown::Shutdown::default();
+    let (h, mut rw, _rb, _) = recorded_restartable(&db, &shutdown).await;
+    shutdown.begin(GRACE);
+    send_cmd(&h, resign, "w").await;
+    expect_ended(&mut rw).await;
+    timeout(Duration::from_secs(5), shutdown.drained())
+        .await
+        .expect("drained");
+    assert_eq!(match_rows(&db.pool).await, 1);
+    db.close().await;
+}

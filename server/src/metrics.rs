@@ -142,6 +142,7 @@ pub struct Metrics {
     postgres_errors: Counter,
     client_errors: Family<OutcomeLabel, Counter>,
     socket_limited: Family<ReasonLabel, Counter>,
+    matches_aborted: Counter,
 }
 
 impl Default for Metrics {
@@ -185,6 +186,7 @@ impl Metrics {
             postgres_errors: Counter::default(),
             client_errors: Family::default(),
             socket_limited: Family::default(),
+            matches_aborted: Counter::default(),
         };
         // Every labelled series exists from the start, at 0.
         for opponent in [Opponent::Human, Opponent::Bot] {
@@ -261,6 +263,11 @@ impl Metrics {
             "client_errors",
             "Client error reports received",
             m.client_errors.clone(),
+        );
+        r.register(
+            "matches_aborted",
+            "Human matches ended with no result by a server restart",
+            m.matches_aborted.clone(),
         );
         r.register(
             "socket_limited",
@@ -368,6 +375,12 @@ impl Metrics {
             .inc();
     }
 
+    /// A human match ended with **No result** by a **Server restart** (plan
+    /// server-restart D13).
+    pub fn match_aborted(&self) {
+        self.matches_aborted.inc();
+    }
+
     /// A socket met its **Socket limits** (plan socket-limits D7).
     pub fn socket_limited(&self, reason: LimitReason) {
         self.socket_limited
@@ -428,6 +441,10 @@ impl Metrics {
             .get()
     }
 
+    pub fn matches_aborted(&self) -> u64 {
+        self.matches_aborted.get()
+    }
+
     pub fn socket_limits(&self, reason: LimitReason) -> u64 {
         self.socket_limited
             .get_or_create(&ReasonLabel {
@@ -457,6 +474,7 @@ mod tests {
             "redis_errors counter",
             "postgres_errors counter",
             "client_errors counter",
+            "matches_aborted counter",
             "build info",
         ] {
             assert!(

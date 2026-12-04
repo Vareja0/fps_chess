@@ -26,6 +26,7 @@ use tokio::{
     time::{interval, Duration, Instant, Interval, MissedTickBehavior},
 };
 
+use crate::shutdown::{Hold, Shutdown};
 use crate::{
     metrics::{Live, Metrics, Opponent},
     rules::{ChessGame, DuelWinner, MoveError, MoveKind},
@@ -366,6 +367,10 @@ pub struct Match {
     metrics: Metrics,
     /// Each duel's **Time limit** (plan e2e-smoke D3).
     duel_limit: Duration,
+    /// The **Server restart** this match plays under (plan server-restart D3).
+    shutdown: Shutdown,
+    /// A human match's hold on the restart, from `spawn` (D4).
+    hold: Option<Hold>,
 }
 
 /// The arena for the next duel: uniformly from `pool`, never the one named
@@ -425,6 +430,8 @@ impl Match {
             last_arena: None,
             metrics: Metrics::default(),
             duel_limit: DUEL_TIME_LIMIT,
+            shutdown: Shutdown::default(),
+            hold: None,
         };
         m.seat(Color::White, white);
         m.seat(Color::Black, black);
@@ -458,6 +465,13 @@ impl Match {
         self
     }
 
+    /// Play under this **Server restart** (and so its rematches; plan
+    /// server-restart D3, D4).
+    pub fn shutdown(mut self, shutdown: Shutdown) -> Self {
+        self.shutdown = shutdown;
+        self
+    }
+
     /// Record logged-in seats' progress to `db` when the match ends (D13).
     pub fn recording_to(mut self, db: Option<sqlx::PgPool>) -> Self {
         self.db = db;
@@ -472,8 +486,13 @@ impl Match {
         self
     }
 
-    /// Start the match loop on its own task.
-    pub fn spawn(self) -> MatchHandle {
+    /// Start the match loop on its own task. A human match holds the
+    /// restart from here (taken before the task starts; a rematch carries
+    /// its predecessor's; plan server-restart D4).
+    pub fn spawn(mut self) -> MatchHandle {
+        if self.bots.is_empty() && self.hold.is_none() {
+            self.hold = Some(self.shutdown.hold());
+        }
         let (tx, rx) = mpsc::channel(1024);
         let handle = MatchHandle { tx };
         tokio::spawn(self.run(rx, handle.clone()));
@@ -516,7 +535,14 @@ impl Match {
         // The fixed tick runs only while a duel runs and restarts with each
         // run, so the first snapshot after a start or resume is immediate.
         let mut ticker: Option<(u64, Interval)> = None;
+        let mut restart = self.shutdown.subscribe();
         while let Flow::Continue = flow {
+            // A bot match ends when the restart begins; a human one when its
+            // grace runs out (plan server-restart D8, D9).
+            let abort_at = (*restart.borrow_and_update()).map(|at| match opponent {
+                Opponent::Bot => Instant::now(),
+                Opponent::Human => at,
+            });
             let duel_due = match &self.phase {
                 MatchPhase::Duel { duel, .. } => {
                     if !duel.ticking() {
@@ -543,6 +569,8 @@ impl Match {
                 _ = sleep_until_opt(duel_due) => self.before(Instant::now()),
                 _ = sleep_until_opt(flag) => self.before(Instant::now()),
                 _ = sleep_until_opt(budget) => self.before(Instant::now()),
+                Ok(()) = restart.changed() => Flow::Continue,
+                _ = sleep_until_opt(abort_at) => self.abort(opponent).await,
             };
         }
         drop(live);
@@ -767,6 +795,25 @@ impl Match {
         }
     }
 
+    /// End with **No result** for a **Server restart** (plan server-restart
+    /// D8, D9): `match_aborted` to every seat at once, each send bounded.
+    async fn abort(&self, opponent: Opponent) -> Flow {
+        let sends = self.clients.values().map(|client| {
+            tokio::time::timeout(
+                MATCH_ENDED_TIMEOUT,
+                client
+                    .tx
+                    .send(SessionEvent::ToClient(ServerMessage::MatchAborted)),
+            )
+        });
+        futures_util::future::join_all(sends).await;
+        if opponent == Opponent::Human {
+            self.metrics.match_aborted();
+            tracing::warn!(match_id = %self.match_id, "match aborted by restart");
+        }
+        Flow::End(None)
+    }
+
     /// Tell whoever is still seated that the match is over. Unlike other
     /// messages this waits for buffer space (bounded), so it is not lost.
     /// Returns whether both connected players can rematch.
@@ -777,7 +824,10 @@ impl Match {
             // Spawned: a slow PostgreSQL never delays `MatchEnded`; a failure
             // is logged, never fails the match (D9).
             let metrics = self.metrics.clone();
+            // The process waits for this write (plan server-restart D4).
+            let hold = self.shutdown.hold();
             tokio::spawn(async move {
+                let _hold = hold;
                 // Counted as a PostgreSQL error and a record failure (plan observability D4).
                 if let Err(e) = metrics.postgres(progress::record_result(&db, done).await) {
                     metrics.record_failed();
@@ -798,7 +848,8 @@ impl Match {
                 Ok(Ok(()))
             );
         }
-        if !eligible || !delivered {
+        // No rematch during a restart (plan server-restart D7).
+        if !eligible || !delivered || self.shutdown.deadline().is_some() {
             return false;
         }
         let mut available = true;
@@ -825,6 +876,7 @@ impl Match {
             SeatClosed,
         }
         let mut offer = None;
+        let mut restart = self.shutdown.subscribe();
         let step = loop {
             let wake = {
                 let white = &self.clients[&Color::White].tx;
@@ -832,6 +884,8 @@ impl Match {
                 tokio::select! {
                     biased;
                     _ = tokio::time::sleep_until(deadline) => Wake::Deadline,
+                    // A restart closes the window (plan server-restart D7).
+                    _ = restart.wait_for(Option::is_some) => Wake::Deadline,
                     cmd = rx.recv() => Wake::Command(cmd),
                     _ = white.closed() => Wake::SeatClosed,
                     _ = black.closed() => Wake::SeatClosed,
@@ -937,8 +991,11 @@ impl Match {
             .timed(self.time_control)
             .recording_to(self.db.take())
             .metered(self.metrics.clone())
-            .duel_limit(self.duel_limit);
+            .duel_limit(self.duel_limit)
+            .shutdown(self.shutdown.clone());
         next.arena_pool = std::mem::take(&mut self.arena_pool);
+        // No gap in the hold between the two matches (plan server-restart D4).
+        next.hold = self.hold.take();
         next
     }
 

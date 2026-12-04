@@ -246,6 +246,7 @@ impl Matchmaker {
             .recording_to(db)
             .metered(self.metrics.clone())
             .duel_limit(self.duel_limit)
+            .shutdown(self.shutdown.clone())
             .spawn()
             .downgrade()
     }

@@ -11,13 +11,27 @@ use tokio::{sync::watch, time::Instant};
 #[derive(Clone)]
 pub struct Shutdown {
     deadline: Arc<watch::Sender<Option<Instant>>>,
+    /// Live **holds** (D3, D4).
+    holds: Arc<watch::Sender<usize>>,
 }
 
 impl Default for Shutdown {
     fn default() -> Self {
         Self {
             deadline: Arc::new(watch::Sender::new(None)),
+            holds: Arc::new(watch::Sender::new(0)),
         }
+    }
+}
+
+/// One unit holding the process up through a restart, while alive (D4).
+pub struct Hold {
+    holds: Arc<watch::Sender<usize>>,
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        self.holds.send_modify(|n| *n -= 1);
     }
 }
 
@@ -44,11 +58,19 @@ impl Shutdown {
         self.deadline.subscribe()
     }
 
+    /// Hold the process up until the returned `Hold` drops (D4).
+    pub fn hold(&self) -> Hold {
+        self.holds.send_modify(|n| *n += 1);
+        Hold {
+            holds: self.holds.clone(),
+        }
+    }
+
     /// Resolves once the restart has begun and nothing holds it up.
     pub async fn drained(&self) {
-        let mut rx = self.deadline.subscribe();
-        // The sender lives in `self`, so this cannot fail.
-        let _ = rx.wait_for(Option::is_some).await;
+        // The senders live in `self`, so these cannot fail.
+        let _ = self.deadline.subscribe().wait_for(Option::is_some).await;
+        let _ = self.holds.subscribe().wait_for(|n| *n == 0).await;
     }
 }
 
@@ -68,6 +90,23 @@ mod tests {
         assert_eq!(s.deadline(), Some(start + Duration::from_secs(300)));
         s.begin(Duration::from_secs(1));
         assert_eq!(s.deadline(), Some(start + Duration::from_secs(300)));
+    }
+
+    // S2
+    #[tokio::test(start_paused = true)]
+    async fn drained_waits_for_every_hold() {
+        let s = Shutdown::default();
+        let hold = s.hold();
+        let second = s.hold();
+        s.begin(Duration::from_secs(300));
+        let wait = |s: Shutdown| async move {
+            tokio::time::timeout(Duration::from_secs(1), s.drained()).await
+        };
+        assert!(wait(s.clone()).await.is_err(), "two holds");
+        drop(hold);
+        assert!(wait(s.clone()).await.is_err(), "one hold");
+        drop(second);
+        wait(s).await.expect("no hold left");
     }
 
     // S2 (no holds)
