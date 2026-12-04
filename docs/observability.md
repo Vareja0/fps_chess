@@ -78,7 +78,7 @@ All prefixed `fps_chess_`:
 | `record_failures_total` | finished matches whose result could not be written |
 | `redis_errors_total`, `postgres_errors_total` | errors from Redis / PostgreSQL |
 | `client_errors_total{outcome}` | client error reports: `logged`, `limited`, `invalid` |
-| `socket_limited_total{reason}` | sockets that met their **Socket limits**: `oversize` (closed for a message over 4 KiB) |
+| `socket_limited_total{reason}` | sockets that met their **Socket limits**: `dropped` (a message over the rate, not answered), `oversize` (closed for a message over 4 KiB), `abuse` (closed with 1008 after 200 drops in 10 s) |
 | `build_info{build}` | the commit the server runs |
 
 ### Ten useful queries

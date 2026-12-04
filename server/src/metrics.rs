@@ -68,15 +68,23 @@ impl From<DuelEndReason> for Reason {
 /// Why a socket met its **Socket limits** (plan socket-limits D7).
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
 pub enum LimitReason {
+    Dropped,
     Oversize,
+    Abuse,
 }
 
 impl LimitReason {
-    const ALL: [LimitReason; 1] = [LimitReason::Oversize];
+    const ALL: [LimitReason; 3] = [
+        LimitReason::Dropped,
+        LimitReason::Oversize,
+        LimitReason::Abuse,
+    ];
 
     fn as_str(self) -> &'static str {
         match self {
+            LimitReason::Dropped => "dropped",
             LimitReason::Oversize => "oversize",
+            LimitReason::Abuse => "abuse",
         }
     }
 }

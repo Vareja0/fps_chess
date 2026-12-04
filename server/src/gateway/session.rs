@@ -13,7 +13,9 @@
 
 use std::sync::Arc;
 
-use axum::extract::ws::{Message, WebSocket};
+use std::time::Instant;
+
+use axum::extract::ws::{close_code, CloseFrame, Message, WebSocket};
 use futures_util::{stream::SplitSink, SinkExt, StreamExt};
 use shared::{
     chess::{Color, GameResult, ResultReason},
@@ -144,6 +146,7 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
     // Counted for the session's whole life (plan observability D4).
     let _socket = state.metrics.socket();
     let (sink, mut stream) = socket.split();
+    let mut gate = limits::SocketGate::new(&state.socket_limits, Instant::now());
     let mut session = Session {
         id: uuid::Uuid::new_v4().to_string(),
         app: state,
@@ -163,6 +166,24 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
                     Some(Ok(Message::Close(_))) | None => break,
                     Some(Ok(f)) => f,
                 };
+                // Plan socket-limits D2, D3, D6b: a token per message.
+                let kind = match &frame {
+                    Message::Binary(_) => Some(limits::Kind::Input),
+                    Message::Text(_) | Message::Ping(_) => Some(limits::Kind::Json),
+                    _ => None,
+                };
+                let admit = kind.map_or(limits::Admit::Accept, |k| gate.admit(k, Instant::now()));
+                if admit != limits::Admit::Accept {
+                    session.app.metrics.socket_limited(LimitReason::Dropped);
+                }
+                if admit == limits::Admit::Close {
+                    session.app.metrics.socket_limited(LimitReason::Abuse);
+                    session.close_frame(close_code::POLICY, "too many messages").await;
+                    break;
+                }
+                if admit == limits::Admit::Drop {
+                    continue;
+                }
                 match client_message(frame) {
                     Ok(Some(msg)) => session.on_message(msg).await,
                     Ok(None) => true,
@@ -189,6 +210,15 @@ struct Session {
 impl Session {
     async fn send(&mut self, msg: &ServerMessage) -> bool {
         send(&mut self.sink, msg).await
+    }
+
+    /// Send a Close frame, best effort (plan socket-limits D3, D4).
+    async fn close_frame(&mut self, code: u16, reason: &'static str) {
+        let frame = CloseFrame {
+            code,
+            reason: reason.into(),
+        };
+        let _ = self.sink.send(Message::Close(Some(frame))).await;
     }
 
     /// The `welcome` for this session.

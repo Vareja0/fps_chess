@@ -1704,6 +1704,75 @@ mod tests {
         assert_eq!(counted(), 1);
     }
 
+    /// Wait up to 1 s for `read` to reach `want`.
+    async fn settles(read: impl Fn() -> u64, want: u64) -> u64 {
+        for _ in 0..50 {
+            if read() == want {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        read()
+    }
+
+    // W2
+    #[tokio::test]
+    async fn json_over_the_rate_is_dropped_unanswered() {
+        use crate::metrics::LimitReason::Dropped;
+        let metrics = crate::metrics::Metrics::default();
+        let limits = limits::SocketLimits {
+            json: limits::Rate {
+                per_sec: 1,
+                burst: 3,
+            },
+            ..Default::default()
+        };
+        let mut ws = connect(&serve_limited(limits, metrics.clone()).await).await;
+        for t in 0..6 {
+            send(&mut ws, json!({"type": "ping", "t": t})).await;
+        }
+        for _ in 0..3 {
+            next_of(&mut ws, "pong").await;
+        }
+        let more = timeout(Duration::from_millis(500), ws.next()).await;
+        assert!(more.is_err(), "no fourth answer: {more:?}");
+        assert_eq!(settles(|| metrics.socket_limits(Dropped), 3).await, 3);
+    }
+
+    // W3
+    #[tokio::test]
+    async fn a_flood_closes_the_socket_as_a_policy_violation() {
+        use crate::metrics::LimitReason::Abuse;
+        use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+        let metrics = crate::metrics::Metrics::default();
+        let limits = limits::SocketLimits {
+            json: limits::Rate {
+                per_sec: 1,
+                burst: 1,
+            },
+            abuse_drops: 5,
+            ..Default::default()
+        };
+        let mut ws = connect(&serve_limited(limits, metrics.clone()).await).await;
+        for t in 0..10 {
+            send(&mut ws, json!({"type": "ping", "t": t})).await;
+        }
+        let close = timeout(Duration::from_secs(2), async {
+            loop {
+                match ws.next().await {
+                    Some(Ok(Message::Close(frame))) => return frame,
+                    Some(Ok(_)) => continue,
+                    other => panic!("no close frame: {other:?}"),
+                }
+            }
+        })
+        .await
+        .expect("closed within 2 s")
+        .expect("a close frame");
+        assert_eq!(close.code, CloseCode::Policy);
+        assert_eq!(settles(|| metrics.socket_limits(Abuse), 1).await, 1);
+    }
+
     /// `serve` with these **Socket limits** and metrics.
     async fn serve_limited(
         limits: limits::SocketLimits,
