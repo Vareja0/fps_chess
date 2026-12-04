@@ -21,10 +21,10 @@ within a minute, while honest players, including in background tabs, never notic
 
 | # | Decision |
 |---|---|
-| D1 | **Message size**: `WebSocketUpgrade::max_message_size(4096)` and `max_frame_size(4096)` (bytes). A larger incoming message makes the stream yield an error, and the session loop already ends on an error: the socket closes (the session's `close` runs as for any disconnect). Counted `oversize`. |
-| D2 | **Rates**: two token buckets per socket, each full at the start. **Input frames** (binary messages): refill 120 per second, hold 60. **JSON** (text messages): refill 10 per second, hold 20. Refill is continuous (fractional tokens, computed from the elapsed time at each message). Each message takes one token of its kind; with less than one token it is **dropped**: not parsed, not answered (no `Error`), counted `dropped`. Ping/Pong/Close frames are not rate-limited. A binary message that is not a valid input frame still takes an input token before it is decoded (and gets today's `Error` if admitted). |
-| D3 | **Sustained abuse**: drops are counted in fixed 10 s windows (a window starts at the first drop after the previous window ended). The 200th drop within a window closes the socket: the server sends a Close frame with code 1008 (policy violation) and reason `too many messages`, then the session ends as on any disconnect (a seat in a match goes away under ADR-0006 and may rejoin). Counted `abuse` (and that message `dropped` as well). |
-| D4 | **Idle timeout**: the server sends a WebSocket protocol Ping (empty payload) every 20 s; any incoming frame (message, Ping, Pong, Close) resets the socket's silence. After 60 s with no incoming frame the server sends a Close frame with code 1001 (going away) and reason `idle`, and the session ends as on any disconnect. Counted `idle`. Browsers answer protocol pings without JS, so a throttled background tab stays connected. |
+| D1 | **Message size**: `WebSocketUpgrade::max_message_size(4096)` and `max_frame_size(4096)` (bytes). A larger incoming message makes the stream yield an error, and the session loop already ends on an error: the socket closes without a Close frame (tungstenite just errors; the session's `close` runs as for any disconnect). It is counted `oversize` when the error is tungstenite's capacity error: `axum::Error::into_inner()` downcast to `tungstenite::Error` matching `Error::Capacity(_)` (`tungstenite = "0.29"` becomes a server dependency, the version axum 0.8.9 uses); any other stream error is not counted. |
+| D2 | **Rates**: two token buckets per socket, each full at the start. **Input frames** (binary messages): refill 120 per second, hold 120 (a 1 s network stall's backlog; a drop beyond it is harmless, the **Input budget** would not apply it anyway). **JSON** (text messages): refill 10 per second, hold 20. Arithmetic is exact, in micro-tokens (`u64`): a bucket holds `burst × 1_000_000` at most and gains `elapsed_µs × per_sec` at each message (elapsed since its last refill, from `Instant`s); a message needs 1_000_000. `Rate { per_sec: u32, burst: u32 }`, both ≥ 1. Each message takes one token of its kind; with less than one token it is **dropped**: not parsed, not answered (no `Error`), counted `dropped`. Ping/Pong/Close frames are not rate-limited. A binary message that is not a valid input frame still takes an input token before it is decoded (if admitted, it is ignored as today: `client_message` returns nothing for it). |
+| D3 | **Sustained abuse**: drops are counted in fixed 10 s windows (a window starts at the first drop after the previous window ended; a drop exactly 10 s after the window's start opens a new window). Accepted messages do not touch the window. The 200th drop within a window closes the socket: the server sends a Close frame with code 1008 (policy violation) and reason `too many messages`, then the session ends as on any disconnect (a seat in a match goes away under ADR-0006 and may rejoin). Counted `abuse` (and that message `dropped` as well). |
+| D4 | **Idle timeout**: the server sends a WebSocket protocol Ping (empty payload) every 20 s, the first 20 s after the socket opens (`interval_at(now + ping_every)`); any incoming frame (message, Ping, Pong, Close) resets the socket's silence. After 60 s with no incoming frame the server sends a Close frame with code 1001 (going away) and reason `idle`, and the session ends as on any disconnect. Counted `idle`. Browsers answer protocol pings without JS, so a background tab whose JS timers are throttled (Chrome: down to once a minute) stays connected; an active client's JSON `ping` every second resets the silence anyway. |
 | D5 | **Where the numbers live**: `SocketLimits { max_message: usize, input: Rate, json: Rate, abuse_drops: u32, abuse_window: Duration, ping_every: Duration, idle_after: Duration }` with `Rate { per_sec: f64, burst: f64 }`, `Default` = the production values above, in `server/src/gateway/limits.rs`; `AppState.socket_limits: SocketLimits` (main uses `Default`; every `AppState` literal in tests gains `socket_limits: Default::default()`). |
 | D6 | **The per-socket rule is pure**: `SocketGate::new(&SocketLimits, now: Instant)` with `admit(kind: Kind, now: Instant) -> Admit` where `Kind` is `Input` / `Json` and `Admit` is `Accept` / `Drop` / `Close` (`Close` = this drop is the 200th of the window). The session holds one gate and calls it for every text or binary message before `client_message`. |
 | D7 | **Metrics**: counter `fps_chess_socket_limited_total{reason}`, reasons `dropped`, `oversize`, `abuse`, `idle` (lowercase `&'static str`, like the other labels); `Metrics::socket_limited(LimitReason)`. `docs/observability.md`'s metric table gains it. |
@@ -35,25 +35,25 @@ within a minute, while honest players, including in background tabs, never notic
 
 Pure gate (`server/src/gateway/limits.rs` tests), times as `t0 + ms`:
 
-- G1: a fresh gate accepts 20 JSON at `t0`, drops the 21st; 100 ms later accepts one more (10/s), then drops.
-- G2: inputs and JSON are separate: after the JSON bucket is empty at `t0`, 60 inputs are accepted at `t0`, the 61st dropped.
-- G3: a steady 120 inputs/s for 5 s (one every 1/120 s) are all accepted; a steady 60 JSON/s is mostly dropped (exactly: 20 + 10/s accepted, the rest dropped).
+- G1: a fresh gate accepts 20 JSON at `t0`, drops the 21st; at `t0 + 99 ms` drops; at `t0 + 100 ms` accepts one (10/s), then drops.
+- G2: inputs and JSON are separate: after the JSON bucket is empty at `t0`, 120 inputs are accepted at `t0`, the 121st dropped.
+- G3: one input every 8_334 µs (just under 120/s) for 5 s, starting from an emptied input bucket: all accepted; 60 JSON per second (one every 16_667 µs) for 1 s from a full bucket: 20 + 10 = 30 accepted (± 1), the rest dropped.
 - G4: refill stops at the bucket size: after 10 s idle, 20 JSON accepted at once and the 21st dropped.
-- G5: abuse: 199 drops within 10 s → each `Drop`; the 200th → `Close`. Drops spread so that no 10 s window has 200 (199 in one window, then 1 after it ended) → never `Close`.
+- G5: abuse (JSON bucket kept empty): 199 drops within 10 s → each `Drop`; the 200th → `Close`. 199 drops in a window starting at `t0`, then one at exactly `t0 + 10 s` → `Drop` (a new window), never `Close`.
 
 Socket (`server/src/gateway/mod.rs` tests, real server and `tokio-tungstenite` client; a `serve_limited(SocketLimits)` helper):
 
 - W1: a 5000-byte text message → the socket closes (the client's next read is a Close or an error within 2 s); `socket_limited_total{reason="oversize"}` is 1. A 4000-byte text message (not valid JSON) is answered by today's `error` and the socket stays open.
 - W2: with JSON `{per_sec: 1, burst: 3}`, 6 `ping`s sent at once → exactly 3 `pong`s within 1 s, then silence for 500 ms; `dropped` is 3.
 - W3: with JSON `{1, 1}` and `abuse_drops: 5`, 10 `ping`s at once → the client receives a Close frame with code 1008; `abuse` is 1.
-- W4: with `idle_after` 300 ms and `ping_every` 100 ms, a client that reads (so tokio-tungstenite answers pings) but sends nothing stays open for 1 s and has received at least one protocol Ping; a client that does not read is closed with code 1001 within ~1 s (read after 600 ms: a Close); `idle` is 1.
+- W4: with `idle_after` 300 ms and `ping_every` 100 ms, a client that keeps reading (tokio-tungstenite answers each Ping with a Pong when it reads) and sends nothing else stays open for 1 s and has received at least one protocol Ping; a client that reads nothing for 600 ms and then reads, skipping Pings, gets a Close frame with code 1001; `idle` is 1.
 - W5: the existing gateway tests (join, match, rejoin) pass unchanged with the defaults.
 
 Metrics (`server/src/metrics.rs`): M1 `socket_limited(reason)` increments the labelled counter (cfg(test) getter), rendered as `fps_chess_socket_limited_total{reason="dropped"}`.
 
 ## Edge cases
 
-- A legitimate stall burst: at most 15 input frames at once (client `MAX_FRAME_S` 0.25 s) and 60 per second on average: far inside 60 burst / 120 per second.
+- A legitimate stall burst: at most 15 input frames at once (client `MAX_FRAME_S` 0.25 s) and 60 per second on average: far inside 120 burst / 120 per second.
 - A rejoin opens a new socket with full buckets.
 - The idle Close and the abuse Close are best effort: if sending the Close fails, the session still ends.
 - A Close frame from the client ends the session as today (it is not rate-limited).
@@ -64,9 +64,11 @@ Metrics (`server/src/metrics.rs`): M1 `socket_limited(reason)` increments the la
 
 ## Slices
 
-1. Pure `SocketLimits` / `SocketGate` (G1–G5).
-2. Metrics counter (M1).
-3. `AppState.socket_limits` and the size limit on the upgrade (W1).
-4. Rate limit in the session (W2), abuse close (W3).
-5. Idle timeout and protocol pings (W4).
-6. Grafana panels, docs.
+Clippy runs with `-D warnings` on a binary crate, so nothing lands unused: each piece comes with its first use.
+
+1. Mechanical: `SocketLimits` (with its `Default`) in `AppState`, every literal updated; the upgrade uses
+   `max_message` (W1's "a 4000-byte message is answered"). No behaviour change beyond the size limit.
+2. `oversize`: the metrics counter (M1), the capacity-error check (W1).
+3. The gate (G1–G5) wired into the session: drops (W2) and the abuse close (W3).
+4. Idle timeout and protocol pings (W4).
+5. Grafana panels, docs.
