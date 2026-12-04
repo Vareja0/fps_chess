@@ -142,6 +142,8 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **NetId**: stable network id of an entity within a match.
 - **Client error report**: a trimmed record of an uncaught error in a player's browser (message, stack, build, page path), sent to the server to be logged; it carries nothing that identifies the player. _Avoid:_ crash report, telemetry.
 - **Report limit**: how many **Client error report**s the server accepts per minute, per client IP and in total; reports over it are dropped unlogged. _Avoid:_ attempt limit (that is logins and signups).
+- **Socket limits**: what a **Session**'s connection must keep to: a largest message size, a rate of input frames and of other messages (messages over the rate are dropped unanswered), and an **Idle timeout**; a connection far over the rate, or sending an oversized message, is closed. _Avoid:_ rate limit (in prose), throttle (that is the **Attempt limit**), **Input budget** (that limits what a duel applies, not what a socket may send).
+- **Idle timeout**: how long a connection may send nothing at all (not even an answer to the server's ping) before the server closes it. _Avoid:_ keepalive, heartbeat.
 - **Metrics**: the server's live counts and totals (matches, duels, sockets, queues, failures), read privately by a collector; never shown to players. _Avoid:_ stats (players' records), analytics.
 - **Prediction**: client applying its own inputs immediately, then **reconciling** against snapshots.
 - **Interpolation**: client drawing remote entities slightly in the past, between two snapshots, by an adaptive delay on the server's tick timeline.
