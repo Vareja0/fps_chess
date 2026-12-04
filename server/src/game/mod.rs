@@ -40,6 +40,7 @@ pub mod bot;
 mod duel;
 pub mod practice;
 
+pub use duel::DUEL_TIME_LIMIT;
 use duel::{Due, Duel, Entrant, Outcome, Tick};
 
 /// Free event slots kept for state messages; snapshots are skipped when a

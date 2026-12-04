@@ -19,6 +19,9 @@ pub struct Config {
     /// `BUILD_ID`: the build this server runs (plan
     /// observability D7); unset or empty = `dev`.
     pub build_id: String,
+    /// `DUEL_TIME_LIMIT_SECS`: each duel's **Time limit** (plan e2e-smoke D2);
+    /// for tests only. Unset or empty = 60 s.
+    pub duel_time_limit: std::time::Duration,
 }
 
 /// `METRICS_ADDR`'s value: absent or empty = none.
@@ -29,6 +32,20 @@ pub fn parse_metrics_addr(value: Option<&str>) -> anyhow::Result<Option<std::net
             .parse()
             .map(Some)
             .map_err(|e| anyhow::anyhow!("METRICS_ADDR {v:?} is not an address: {e}")),
+    }
+}
+
+/// `DUEL_TIME_LIMIT_SECS`'s value: absent or empty = the game's 60 s, else
+/// a whole number of seconds from 1 to 60.
+pub fn parse_duel_time_limit(value: Option<&str>) -> anyhow::Result<std::time::Duration> {
+    let Some(v) = value.filter(|v| !v.is_empty()) else {
+        return Ok(crate::game::DUEL_TIME_LIMIT);
+    };
+    match v.parse::<u64>() {
+        Ok(secs @ 1..=60) => Ok(std::time::Duration::from_secs(secs)),
+        _ => anyhow::bail!(
+            "DUEL_TIME_LIMIT_SECS {v:?} must be a whole number of seconds from 1 to 60"
+        ),
     }
 }
 
@@ -45,6 +62,7 @@ impl Config {
             )?,
             metrics_addr: parse_metrics_addr(var("METRICS_ADDR").as_deref())?,
             build_id: var("BUILD_ID").unwrap_or_else(|| "dev".into()),
+            duel_time_limit: parse_duel_time_limit(var("DUEL_TIME_LIMIT_SECS").as_deref())?,
         })
     }
 }
@@ -63,5 +81,34 @@ mod tests {
             Some("0.0.0.0:9100".parse().unwrap())
         );
         assert!(parse_metrics_addr(Some("nope")).is_err());
+    }
+
+    // S1 (plan e2e-smoke D2)
+    #[test]
+    fn the_duel_time_limit_defaults_to_sixty_seconds() {
+        use std::time::Duration;
+        assert_eq!(
+            parse_duel_time_limit(None).unwrap(),
+            Duration::from_secs(60)
+        );
+        assert_eq!(
+            parse_duel_time_limit(Some("")).unwrap(),
+            Duration::from_secs(60)
+        );
+        for (v, secs) in [("3", 3), ("1", 1), ("60", 60)] {
+            assert_eq!(
+                parse_duel_time_limit(Some(v)).unwrap(),
+                Duration::from_secs(secs)
+            );
+        }
+    }
+
+    // S2
+    #[test]
+    fn the_duel_time_limit_must_be_one_to_sixty_whole_seconds() {
+        for v in ["0", "61", "abc", "-1", "2.5"] {
+            let e = parse_duel_time_limit(Some(v)).unwrap_err().to_string();
+            assert!(e.contains("DUEL_TIME_LIMIT_SECS"), "{v}: {e}");
+        }
     }
 }
