@@ -21,6 +21,10 @@ services:
     build: .
     image: ${APP_IMAGE:-varejao/fps-chess}:${APP_TAG:-latest}
     restart: unless-stopped
+    # A **Server restart** lets running matches finish for SHUTDOWN_GRACE_SECS
+    # (default 300) after SIGTERM; Docker waits 30 s more before SIGKILL
+    # (plan server-restart D12). Keep the two in step.
+    stop_grace_period: 330s
     ports: ["${APP_BIND:-127.0.0.1}:${APP_PORT:-3000}:3000"]
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-fps_chess}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.prod}@postgres:5432/${POSTGRES_DB:-fps_chess}
@@ -32,6 +36,8 @@ services:
       # The private metrics listener (plan observability D1, ADR-0016): never
       # published; only containers on this stack's network (Prometheus) reach it.
       METRICS_ADDR: 0.0.0.0:9100
+      # The **Restart grace** in seconds (0-1800); unset = 300.
+      SHUTDOWN_GRACE_SECS: ${SHUTDOWN_GRACE_SECS:-}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

@@ -100,7 +100,9 @@ jobs:
       - name: Pull the new image and restart the app (SSM Run Command)
         run: |
           # The host's own compose file (and the .env next to it) runs the
-          # stack. An app image written as varejao/fps-chess:${APP_TAG:-latest}
+          # stack. The app is stopped first with a 330 s timeout, so running
+          # matches finish (plan server-restart D12) whatever that file's
+          # stop_grace_period says. An app image written as varejao/fps-chess:${APP_TAG:-latest}
           # gets this exact commit; plain :latest gets the same build too.
           params=$(jq -n --arg dir "$APP_DIR" --arg tag "$APP_TAG" '{
               commands: [
@@ -109,12 +111,13 @@ jobs:
                 "docker compose config --quiet",
                 "export APP_TAG=\($tag)",
                 "docker compose pull",
+                "docker compose stop --timeout 330 app",
                 "docker compose up -d --wait --wait-timeout 120",
                 "docker image prune -f",
                 "docker compose ps",
                 "echo deployed \($tag)"
               ],
-              executionTimeout: ["600"]
+              executionTimeout: ["900"]
             }')
 
           id=$(aws ssm send-command \
@@ -126,7 +129,7 @@ jobs:
           echo "SSM command $id"
 
           # Poll until done (the CLI waiter gives up after ~100 s).
-          for _ in $(seq 1 120); do
+          for _ in $(seq 1 180); do
             sleep 5
             status=$(aws ssm get-command-invocation --command-id "$id" \
               --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)
