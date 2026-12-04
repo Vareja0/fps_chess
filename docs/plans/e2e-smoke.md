@@ -108,3 +108,12 @@ CI: `.github/workflows/ci.yml`. Docs: CLAUDE.md = AGENTS.md.
 - **The hook in production**: `?e2e` works for anyone, which is harmless: the hook only reads (positions, side, WebGL).
 - **Slices**: 5's `screenPoint` is first exercised by slice 6; slice 6 is split: 6a dependency, config and a spec that
   signs both up and gets them paired; 6b the full scenario.
+
+## As built
+
+- The hook also has `inDuel()` (`match.myId !== undefined`, read-only): `#duel-hud` is not a reliable sign of the duel
+  in a page without pointer lock, so the spec polls `inDuel()` for step 5 and for "out of any duel" before each move.
+- `Scene.screenPoint` tries the square's centre, then eight points around it, returning the first one that `pick` maps
+  back to the square (a nearer piece can hide the centre); `null` if none does.
+- `DUEL_COUNTDOWN` is re-exported from `game` for tests only (the matchmaker's S6 measures countdown + limit).
+- Locally the whole scenario runs in about 14 s (software WebGL).

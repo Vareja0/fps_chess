@@ -75,3 +75,62 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+
+  # Two browsers play a match against the real server and the built client
+  # (plan e2e-smoke D6). A flaky run blocks the deploy; one retry absorbs it.
+  e2e:
+    name: End-to-end smoke (Playwright)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fps_chess
+          POSTGRES_PASSWORD: fps_chess
+          POSTGRES_DB: fps_chess
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U fps_chess -d fps_chess"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p server
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+        working-directory: client
+      - run: npx playwright install --with-deps chromium
+        working-directory: client
+      - run: npm run build
+        working-directory: client
+      - run: npm run e2e:types
+        working-directory: client
+      - run: npm run e2e
+        working-directory: client
+        env:
+          CI: "true"
+          DATABASE_URL: postgres://fps_chess:fps_chess@localhost:5432/fps_chess
+          REDIS_URL: redis://localhost:6379
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: |
+            client/test-results/
+            client/playwright-report/
+          retention-days: 7
