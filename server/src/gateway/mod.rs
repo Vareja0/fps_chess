@@ -1682,7 +1682,8 @@ mod tests {
     // W1 (size)
     #[tokio::test]
     async fn an_oversized_message_closes_the_socket() {
-        let url = serve().await;
+        let metrics = crate::metrics::Metrics::default();
+        let url = serve_limited(Default::default(), metrics.clone()).await;
         let mut ok = connect(&url).await;
         ok.send(Message::Text("x".repeat(4000).into()))
             .await
@@ -1693,5 +1694,36 @@ mod tests {
             .await
             .unwrap();
         assert!(next_frame(&mut big).await.is_none(), "closed");
+        let counted = || metrics.socket_limits(crate::metrics::LimitReason::Oversize);
+        for _ in 0..50 {
+            if counted() == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(counted(), 1);
+    }
+
+    /// `serve` with these **Socket limits** and metrics.
+    async fn serve_limited(
+        limits: limits::SocketLimits,
+        metrics: crate::metrics::Metrics,
+    ) -> String {
+        let state = Arc::new(AppState {
+            socket_limits: limits,
+            metrics,
+            trusted_proxies: Vec::new(),
+            report_limit: Default::default(),
+            throttle: None,
+            matchmaker: Matchmaker::new(Storage::none()),
+            storage: Storage::none(),
+            accounts: None,
+            sessions: None,
+            history: None,
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { super::serve(listener, router(state, None)).await.unwrap() });
+        format!("ws://{addr}/ws")
     }
 }

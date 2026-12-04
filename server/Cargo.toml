@@ -24,6 +24,7 @@ tokio = { version = "1", features = ["full"] }
 tower-http = { version = "0.6", features = ["cors", "fs", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tungstenite = "0.29"
 uuid = { version = "1", features = ["v4", "serde"] }
 cozy-chess = "0.3.4"
 prometheus-client = "0.26.0"

@@ -65,6 +65,20 @@ impl From<DuelEndReason> for Reason {
     }
 }
 
+/// Why a socket met its **Socket limits** (plan socket-limits D7).
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+pub enum LimitReason {
+    Oversize,
+}
+
+impl LimitReason {
+    fn as_str(self) -> &'static str {
+        match self {
+            LimitReason::Oversize => "oversize",
+        }
+    }
+}
+
 /// What became of a **Client error report** (plan observability D6).
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
 pub enum ReportOutcome {
@@ -114,6 +128,7 @@ pub struct Metrics {
     redis_errors: Counter,
     postgres_errors: Counter,
     client_errors: Family<OutcomeLabel, Counter>,
+    socket_limited: Family<ReasonLabel, Counter>,
 }
 
 impl Default for Metrics {
@@ -156,6 +171,7 @@ impl Metrics {
             redis_errors: Counter::default(),
             postgres_errors: Counter::default(),
             client_errors: Family::default(),
+            socket_limited: Family::default(),
         };
         // Every labelled series exists from the start, at 0.
         for opponent in [Opponent::Human, Opponent::Bot] {
@@ -178,6 +194,11 @@ impl Metrics {
         ] {
             let _ = m.client_errors.get_or_create(&OutcomeLabel {
                 outcome: outcome.as_str(),
+            });
+        }
+        for reason in [LimitReason::Oversize] {
+            let _ = m.socket_limited.get_or_create(&ReasonLabel {
+                reason: reason.as_str(),
             });
         }
         for tc in TimeControl::PRESETS {
@@ -227,6 +248,11 @@ impl Metrics {
             "client_errors",
             "Client error reports received",
             m.client_errors.clone(),
+        );
+        r.register(
+            "socket_limited",
+            "Sockets that met their socket limits, by reason",
+            m.socket_limited.clone(),
         );
         r.register(
             "build",
@@ -328,6 +354,15 @@ impl Metrics {
             })
             .inc();
     }
+
+    /// A socket met its **Socket limits** (plan socket-limits D7).
+    pub fn socket_limited(&self, reason: LimitReason) {
+        self.socket_limited
+            .get_or_create(&ReasonLabel {
+                reason: reason.as_str(),
+            })
+            .inc();
+    }
 }
 
 /// Typed reads, for tests.
@@ -379,6 +414,14 @@ impl Metrics {
             })
             .get()
     }
+
+    pub fn socket_limits(&self, reason: LimitReason) -> u64 {
+        self.socket_limited
+            .get_or_create(&ReasonLabel {
+                reason: reason.as_str(),
+            })
+            .get()
+    }
 }
 
 #[cfg(test)]
@@ -418,6 +461,20 @@ mod tests {
         ] {
             assert!(text.contains(line), "{line} missing:\n{text}");
         }
+    }
+
+    // M1 (plan socket-limits)
+    #[test]
+    fn socket_limits_are_counted_by_reason() {
+        let m = Metrics::default();
+        assert!(m
+            .encode()
+            .contains(r#"fps_chess_socket_limited_total{reason="oversize"} 0"#));
+        m.socket_limited(LimitReason::Oversize);
+        assert_eq!(m.socket_limits(LimitReason::Oversize), 1);
+        assert!(m
+            .encode()
+            .contains(r#"fps_chess_socket_limited_total{reason="oversize"} 1"#));
     }
 
     // M2

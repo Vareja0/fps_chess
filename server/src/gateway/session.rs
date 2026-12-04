@@ -27,9 +27,12 @@ use crate::{
         practice::{self, PracticeCommand, PracticeHandle},
         MatchCommand, MatchHandle, SessionEvent,
     },
+    metrics::LimitReason,
     services::{auth, matchmaking::InviteRefused},
     AppState,
 };
+
+use super::limits;
 
 /// Event queue depth per session (≈ 2 s of snapshots, plan tick-60 D2).
 /// Snapshots are dropped when full.
@@ -151,7 +154,13 @@ pub async fn run(socket: WebSocket, state: Arc<AppState>) {
         let alive = tokio::select! {
             frame = stream.next() => {
                 let frame = match frame {
-                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                    Some(Err(err)) => {
+                        if limits::is_oversize(&err) {
+                            session.app.metrics.socket_limited(LimitReason::Oversize);
+                        }
+                        break;
+                    }
+                    Some(Ok(Message::Close(_))) | None => break,
                     Some(Ok(f)) => f,
                 };
                 match client_message(frame) {
