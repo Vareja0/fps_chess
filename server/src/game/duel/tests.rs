@@ -1484,3 +1484,21 @@ fn a_shotgun_overkill_counts_each_pellet_once_and_downs_the_dummy_once() {
     let (entities, _) = r.step(None);
     assert!(!entities.iter().any(|e| e.id == 2));
 }
+
+// S3 (plan e2e-smoke D3)
+#[test]
+fn a_limited_duel_times_out_after_its_own_limit() {
+    let t0 = Instant::now();
+    let duel = open(t0).limited(secs(3));
+    let fight = t0 + DUEL_COUNTDOWN;
+    assert_eq!(duel.view(Color::White, t0).time_left, secs(3));
+    assert_eq!(duel.due(fight + secs(3) - Duration::from_millis(1)), None);
+    match duel.due(fight + secs(3)) {
+        Some(Due::Over(o)) => assert_eq!(
+            (o.winner, o.reason),
+            (DuelRole::Defender, DuelEndReason::Timeout)
+        ),
+        other => panic!("expected a timeout, got {other:?}"),
+    }
+    assert_eq!(duel.fought(fight + secs(10)), secs(3));
+}

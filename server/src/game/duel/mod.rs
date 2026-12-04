@@ -162,6 +162,9 @@ pub struct Duel {
     ends_at: Option<Instant>,
     /// Time limit left when last paused.
     time_left: Duration,
+    /// This duel's whole **Time limit**: `DUEL_TIME_LIMIT` unless `limited`
+    /// (plan e2e-smoke D3).
+    limit: Duration,
     /// When the countdown ends (or ended). Meaningful only while running
     /// (`ends_at` is `Some`); `back` sets it again on resume.
     fight_at: Instant,
@@ -248,6 +251,7 @@ impl Duel {
             seats: [a, d],
             ends_at: Some(now + DUEL_COUNTDOWN + DUEL_TIME_LIMIT),
             time_left: DUEL_TIME_LIMIT,
+            limit: DUEL_TIME_LIMIT,
             fight_at: now + DUEL_COUNTDOWN,
             countdown_on_resume: false,
             runs: 1,
@@ -453,17 +457,27 @@ impl Duel {
         }
     }
 
+    /// The same duel with a **Time limit** of `limit` instead of the game's
+    /// (the `DUEL_TIME_LIMIT_SECS` setting, plan e2e-smoke D3); call it right
+    /// after `start`, before the duel has run.
+    pub fn limited(mut self, limit: Duration) -> Self {
+        self.ends_at = Some(self.fight_at + limit);
+        self.time_left = limit;
+        self.limit = limit;
+        self
+    }
+
     /// How long the duel has been fought at `now`: the time limit used up,
     /// so pauses never count and it stops at the limit (plan duel-detail D8).
     pub fn fought(&self, now: Instant) -> Duration {
-        DUEL_TIME_LIMIT.saturating_sub(self.time_left_at(now))
+        self.limit.saturating_sub(self.time_left_at(now))
     }
 
     /// The time limit left at `now`: the full limit while counting down,
     /// frozen while paused.
     fn time_left_at(&self, now: Instant) -> Duration {
         match self.ends_at {
-            Some(at) => at.saturating_duration_since(now).min(DUEL_TIME_LIMIT),
+            Some(at) => at.saturating_duration_since(now).min(self.limit),
             None => self.time_left,
         }
     }
