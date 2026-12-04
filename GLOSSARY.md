@@ -34,6 +34,8 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Result**: how a match's chess game ended: the winning side (or a draw) and the reason. _Avoid:_ outcome (used for a single duel).
 - **Failed capture**: a capture whose attacker lost the duel; the attacking piece is removed and the defender stays.
 - **Exposed king**: a king left attacked by the side to move after its own side's failed capture; it can be taken (king capture).
+- **Move list**: the moves played so far in a match, in short algebraic notation and numbered in pairs, each capture with its **Duel mark**, ending in the score once the match has a **Result**. _Avoid:_ move history (the History screen is past matches), PGN, score sheet.
+- **Duel mark**: what a capture in the **Move list** shows about its duel: won (the capture stands) or lost (a **Failed capture**: the move is struck through). _Avoid:_ duel result, outcome badge.
 - **Arena**: the map a duel is played in.
 - **Arena pool**: the arenas a duel may be fought in; each duel draws one at random, never the previous duel's arena of the same match.
 - **Spawn**: where a duelist stands when a duel starts; each **Arena** has two, one per side, facing each other. _Avoid:_ start point, respawn (a duel has no respawns).
