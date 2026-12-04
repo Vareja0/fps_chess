@@ -71,6 +71,9 @@ Game rules: [docs/game-design.md](docs/game-design.md).
 - **Piece value**: standard chess value (pawn 1, knight/bishop 3, rook 5, queen 9) used to pick the weapon tier.
 - **Piece**: a chess piece on the board. Has a color and a kind.
 - **Forfeit**: losing because you left the match: your **Away budget** ran out, or your connection stalled (opponent wins, reason "opponent left").
+- **No result**: a match that ended with no winner and no draw: nothing is recorded and no rating changes (both players away at once, or a **Server restart** that ran out of **Restart grace**). _Avoid:_ abort (in prose), void, cancelled.
+- **Server restart**: the time from the server being told to stop until it exits (a deploy): nobody new is paired, bot matches and practice end at once, and running matches may still finish within the **Restart grace**. _Avoid:_ maintenance, downtime, shutdown (in player-facing text).
+- **Restart grace**: how long running matches may still play during a **Server restart** (5 minutes by default); a match still running when it runs out ends with **No result**. _Avoid:_ grace period (that is a duel's rejoin grace).
 - **Board**: the 8x8 chess position (`shared::chess::Board`), and its 3D model.
 - **Square**: one board cell, `file` 0..8 (a..h) and `rank` 0..8 (1..8). `SQUARE_SIZE` world units wide.
 
