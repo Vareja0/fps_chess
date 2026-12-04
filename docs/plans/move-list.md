@@ -15,7 +15,7 @@ rejoin, scrolls to the newest move, and can be collapsed.
 
 ## Out of scope
 
-- Clicking a move to see that position, PGN export, the list on the History screen, anything in practice (Q6).
+- Clicking a move to see that position, PGN export, the list on the History screen, anything in practice.
 - Changing the History screen's `duelNotation` (still English letters, plan history-duels D2).
 - Figurine notation, move times, annotations, the result's reason (the game-over screen says it).
 
@@ -23,20 +23,21 @@ rejoin, scrolls to the newest move, and can be collapsed.
 
 | # | Decision |
 |---|---|
-| D1 (Q1) | **The server keeps the list.** `ChessGame` (`server/src/rules/mod.rs`) appends one `ListedMove` per successful `play` (never on an error). Every `MatchState` carries the whole list in a new field `moves: Vec<ListedMove>` (serde `default`, so an old message without it parses as empty). Reload, rejoin and the post-duel state all carry it; a rematch is a new `ChessGame`, so it starts empty. Practice's `MatchState` sends `moves: []`. The bot ignores the field. |
-| D2 (Q2) | **The server writes the notation** with English letters `K Q R B N` (pawn none). Standard SAN: piece letter; disambiguation for a non-pawn when another legal move of the same piece kind and side reaches the same square: the from-file if it tells them apart, else the from-rank, else both (`Nbd2`, `R1e2`, `Qh4e1`); a pawn capture starts with its from-file (`exd5`); `x` on a capture (en passant included: `exd6`); the target square; promotion `=` + letter (`e8=Q`, `exd8=Q`); castling `O-O` / `O-O-O` (also from the king's two-square move as the client sends it). |
-| D3 (Q3) | **Check suffix from the position after the move**: a normal position whose side to move is in check → `+`, or `#` when that is checkmate (the `Checkmate` result); a failed capture that leaves an **Exposed king** → `+`; a failed capture whose removal of the attacker uncovers a check on the defender → `+` (the normal-position rule); a king capture → `#`; a king that lost its own duel (`KingLostDuel`) → no suffix. |
-| D4 (Q3) | **Duel mark**: `ListedMove { san: String, duel: Option<DuelMark> }`, `DuelMark` = `won` / `lost` (snake_case JSON, from the attacker's side: `won` = `DuelWinner::Attacker`). `duel` is `null` for a quiet move and for a king capture (no duel). JSON: `{"san":"exd5","duel":"won"}`; `null` is always sent (as `last_move`). A lost capture keeps the notation of the attempted move (`exd8=Q` stays as written, struck through on the client). |
-| D5 (Q4) | **Special moves**: a king capture of an **Exposed king** is written as a capture by the capturing piece (letter, or from-file for a pawn; disambiguated like D2 among the attackers of the same kind) + `x` + the king's square + `#` (`Qxe1#`, `dxe3#`). |
-| D6 (Q4) | **Score line**: after `match_ended` the list ends with `1-0` (white won), `0-1` (black won) or `½-½` (draw), for every reason (checkmate, resign, timeout, abandon, agreement…). Written by the client from `match_ended.result.winner`; no server change for it. |
-| D7 (Q2) | **Letters per language** on the client: the SAN's capitals `K Q R B N` are swapped with the catalogue's letters (en: unchanged; pt-BR: `K→R`, `Q→D`, `R→T`, `B→B`, `N→C`). Safe because SAN has no other capitals (`O-O` uses the letter O, kept). The swap is one pass over the characters (no chained replace: pt-BR maps `K→R` and `R→T`). |
-| D8 (Q3) | **Look of a mark**: won → the move text plus ` ⚔` in a green span (`.won`), `title` "Duel won"; lost → the move text struck through (`<s>`) plus ` ✗` in red (`.lost`), `title` "Duel lost: the attacker was removed". Colours from the UI theme variables (`--good`/`--bad` style, whichever `index.html` already has for win/loss; else new ones in every board theme). |
-| D9 (Q5) | **Panel**: `#moves`, fixed on the right edge under the player cards (`top` below the cards, `right: 10px`), 200 px wide, the list at most `40vh` high and scrolling. Header is a `<button id="moves-toggle" aria-expanded aria-controls="moves-list">` reading `Moves (n)` (n = moves played) that collapses/expands the list. Rows: an `<ol id="moves-list">` with one `<li>` per pair: number `1.`, white's move, black's move (empty until played); the score line is a last `<li class="score">`. |
-| D10 (Q5) | **Scrolling**: after a change the list scrolls to the bottom, unless the player had scrolled up (before the update the bottom was more than 4 px out of view); a collapsed list does nothing. |
-| D11 (Q5) | **Collapsed state** saved in localStorage key `fps-chess-moves-collapsed` (`"1"` / `"0"`), through `keyStorage`; with nothing stored, collapsed when the window is narrower than 800 px at the time the panel is first shown. Pure helper `startCollapsed(stored, width)`. |
-| D12 (Q5) | **When shown**: in a match's chess phase, and after `match_ended` on the game-over screen (above its overlay: `z-index` 11) until Play again / Main menu / the rematch's `match_started` resets the match. Hidden in a duel (first person), while rejoining, in practice and outside a match. The panel takes pointer events (scroll, toggle); the cards stay `pointer-events: none`. |
-| D13 | **Client state**: `ClientMatch` keeps `moves: ListedMove[]` (from each `match_state`) and `score: string \| null` (from `match_ended`), cleared by `reset()`. `MatchView.moveList: MoveListView \| null` with `MoveListView { rows: MoveRow[]; count: number; score: string \| null }`, `MoveRow { number: number; white: MoveCell \| null; black: MoveCell \| null }`, `MoveCell { text: string; mark: DuelMark \| null }` (text already with the language's letters). Pure builder `moveListView(moves, score)` in `client/src/game/moveList.ts`, with `localizeSan(san, letters)` and `scoreText(result)`. `Hud.setMoveList(view)` builds DOM (textContent only) and rebuilds only when the view's key changes. |
-| D14 (Q7) | **Glossary**: **Move list**, **Duel mark** (added). |
+| D1 | **The server keeps the list.** `ChessGame` (`server/src/rules/mod.rs`) appends one `ListedMove` per successful `play` (never on an error). Every `MatchState` carries the whole list in a new field `moves: Vec<ListedMove>` (serde `default`, so an old message without it parses as empty). Reload, rejoin and the post-duel state all carry it; a rematch is a new `ChessGame`, so it starts empty. Practice's `MatchState` sends `moves: []`. The bot ignores the field. |
+| D2 | **The server writes the notation** with English letters `K Q R B N` (pawn none). Standard SAN: piece letter; disambiguation for a non-pawn when another legal move of the same piece kind and side reaches the same square: the from-file if it tells them apart, else the from-rank, else both (`Nbd2`, `R1e2`, `Qh4e1`); a pawn capture starts with its from-file (`exd5`); `x` on a capture (en passant included: `exd6`); the target square; promotion `=` + letter (`e8=Q`, `exd8=Q`); castling `O-O` / `O-O-O` (also from the king's two-square move as the client sends it). |
+| D2a | **Where it is computed**: in `ChessGame::play`, after `resolve` succeeds and before the position changes, the base SAN (D2, D5) is taken from the pre-move position (`Position::Normal` board and its legal moves, or the exposed state's attackers). After the branch has run (`record()`/`evaluate()` included, so `result` is set) the suffix (D3) is added and the entry pushed, on the shared success path next to `self.last_move = Some(*mv)`; an error returns before anything is pushed. Castling: the client sends the king's two-square move (`e1g1`), which `find` matches through `external` (engine form king-takes-rook); the SAN is `O-O` when the move is a castle by that test (king moving onto its own rook in engine form). |
+| D3 | **Check suffix from the position after the move**: a normal position whose side to move is in check → `+`, or `#` when that is checkmate (the `Checkmate` result); a failed capture that leaves an **Exposed king** → `+`; a failed capture whose removal of the attacker uncovers a check on the defender → `+` (the normal-position rule); a king capture → `#`; a king that lost its own duel (`KingLostDuel`) → no suffix; stalemate and other draws → no suffix. A failed capture can produce `#` only through the normal-position rule (an uncovered checkmate); not tested specially. |
+| D4 | **Duel mark**: `ListedMove { san: String, duel: Option<DuelMark> }`, `DuelMark` = `won` / `lost` (snake_case JSON, from the attacker's side: `won` = `DuelWinner::Attacker`). `duel` is `null` for a quiet move and for a king capture (no duel). JSON: `{"san":"exd5","duel":"won"}`; `null` is always sent (as `last_move`). A lost capture keeps the notation of the attempted move (`exd8=Q` stays as written, struck through on the client). |
+| D5 | **Special moves**: a king capture of an **Exposed king** is written as a capture by the capturing piece (letter, or from-file for a pawn; disambiguated like D2 among the attackers of the same kind) + `x` + the king's square + `#` (`Qxe1#`, `dxe3#`). |
+| D6 | **Score line**: after `match_ended` the list ends with `1-0` (white won), `0-1` (black won) or `½-½` (draw), for every reason (checkmate, resign, timeout, abandon, agreement…). Written by the client from `match_ended.result.winner`; no server change for it. |
+| D7 | **Letters per language** on the client: the SAN's capitals `K Q R B N` are swapped with the catalogue's letters (en: unchanged; pt-BR: `K→R`, `Q→D`, `R→T`, `B→B`, `N→C`). Safe because SAN has no other capitals (`O-O` uses the letter O, kept). The swap is one pass over the characters (no chained replace: pt-BR maps `K→R` and `R→T`). |
+| D8 | **Look of a mark**: won → the move text plus ` ⚔` in a green span (`.won`), `title` "Duel won"; lost → the move text struck through (`<s>`) plus ` ✗` in red (`.lost`), `title` "Duel lost: the attacker was removed". Colours: lost uses the existing `--danger` (fixed in every theme); won uses a new fixed `--good: #3ddc84` declared next to `--danger` (not per theme). |
+| D9 | **Panel**: `#moves`, fixed on the right edge under the player cards (`top: 70px; right: 10px`; practice never shows it, so it never meets `#practice-hud` at the same spot; `#toast` is centred, no overlap), 200 px wide, the list at most `40vh` high and scrolling. Header is a `<button id="moves-toggle" aria-expanded aria-controls="moves-list">` reading `Moves (n)` (n = moves played) that collapses/expands the list. Rows: an `<ol id="moves-list">` with one `<li>` per pair: number `1.`, white's move, black's move (empty until played); the score line is a last `<li class="score">`. |
+| D10 | **Scrolling**: after a change the list scrolls to the bottom, unless the player had scrolled up (before the update the bottom was more than 4 px out of view); a collapsed list does nothing; expanding it scrolls to the bottom. |
+| D11 | **Collapsed state** saved in localStorage key `fps-chess-moves-collapsed` (`"1"` / `"0"`), through `keyStorage`; a stored value always wins; with nothing stored, collapsed when the window is narrower than 800 px, decided once per page load (when `Hud` is built). Toggling stores the new value. Pure helper `startCollapsed(stored, width)`. |
+| D12 | **When shown**: in a match's chess phase, and after `match_ended` on the game-over screen (`#gameover` is a `.modal` with no z-index; `#moves` gets `z-index: 8`, above it and `#practice-hud` (7), below the menu's `#m-root` / `.m-overlay` (10), so a menu page covers it) until Play again / Main menu / the rematch's `match_started` resets the match. Hidden in a duel (first person), while rejoining, in practice and outside a match. The panel takes pointer events (scroll, toggle); the cards stay `pointer-events: none`. |
+| D13 | **Client state**: `ClientMatch` keeps `moves: ListedMove[]` (from each `match_state`) and `score: string \| null` (from `match_ended`), cleared by `reset()`. `MatchView.moveList: MoveListView \| null` with `MoveListView { rows: MoveRow[]; count: number; score: string \| null }`, `MoveRow { number: number; white: MoveCell \| null; black: MoveCell \| null }`, `MoveCell { text: string; mark: DuelMark \| null }` (text already with the language's letters). Pure builder `moveListView(moves, score)` in `client/src/game/moveList.ts`, with `localizeSan(san, letters)` and `scoreText(result)`. `Hud.setMoveList(view)` builds DOM (textContent only) and rebuilds only when the view's key changes: key = `count|score|language` plus the rows' text and marks joined (structural, so a rematch's reset to 0 or any change rebuilds); a `null` view hides the panel. |
+| D14 | **Glossary**: **Move list**, **Duel mark** (added). |
 
 ## Interfaces
 
@@ -59,12 +60,12 @@ Rules (`server/src/rules/tests.rs`), playing on `ChessGame` and reading `moves()
 - R2: a capture won (`e4d5` with `Attacker` after `e4 d5`) → `exd5`, `Won`; a capture lost (`Defender`) → `exd5`, `Lost`.
 - R3: en passant won → `exd6`, `Won`.
 - R4: promotion quiet → `e8=Q`; promoting capture won → `exd8=Q` `Won`; lost → `exd8=Q` `Lost` (the attempt as written).
-- R5: castling king side and queen side → `O-O`, `O-O-O`.
+- R5: castling king side and queen side, sent as the king's two-square move (`e1g1`, `e8c8`) → `O-O`, `O-O-O`.
 - R6: disambiguation from FENs: two knights on b1/f1 to d2 → `Nbd2`; two rooks on e1/e3 to e2 → `R1e2`; queens on a1, a3 and c1 (`4k3/8/8/8/8/Q7/8/Q1Q1K3 w - - 0 1`), `a1b2` → `Qa1b2` (file and rank both shared); a second knight that is pinned (its move illegal) gives no disambiguation (`Nd2`).
 - R7: check → `+` (`Bb5+`); checkmate (fool's mate `Qh4#`).
-- R8: failed capture leaving an exposed king → that move ends `+` and `Lost`; the next move, the king capture, → `Qxe1#`-style with `duel: None`.
+- R8: failed capture leaving an exposed king → that move ends `+` and `Lost`; the next move, the king capture, → `Qxe1#`-style with `duel: None`; the king capture's disambiguation uses D2's rule among the exposed state's attackers of the same kind (tested if the test can build a position with two same-kind attackers of the exposed king; otherwise covered by the shared helper's R6 tests).
 - R9: a king that loses its own capture duel → `Kxd2`, `Lost`, no suffix.
-- R10: a failed capture uncovering check on the defender → `+`, `Lost`.
+- R10: a failed capture uncovering check on the defender: `4k3/8/3p4/8/4N3/8/8/4R1K1 w - - 0 1`, `e4d6` lost (the knight is removed, the e1 rook now checks e8) → `Nxd6+`, `Lost`.
 - R11: an illegal move or a capture without a duel result adds nothing.
 
 Match (`server/src/game/tests.rs`):
@@ -94,7 +95,7 @@ i18n: catalogue parity tests cover the new keys; `index.html` keys test covers a
 
 ## Edge cases
 
-- A long game (200+ moves): the whole list is resent each state; ~4 KB, fine (Q1).
+- A long game (200+ moves): the whole list is resent each state; ~4 KB, fine.
 - Draw offers, resign, timeout add no move; the score still appears at the end.
 - A failed capture's struck-through move still takes its place in the pairing (the turn passed).
 - Mid-duel reload: the list from the duel-phase state excludes the pending capture; it appears with its mark after the duel.
@@ -109,11 +110,13 @@ Docs: GLOSSARY (done), `docs/game-design.md` (a line on the move list), CLAUDE.m
 
 ## Slices
 
-1. Shared types + protocol field (`ListedMove`, `DuelMark`, `moves`), server fills it empty; client protocol type. (P1)
+1. Shared types + protocol field (`ListedMove`, `DuelMark`, `moves`), server fills it empty in `state_for` (`server/src/game/mod.rs`) and practice (`server/src/game/practice.rs`); test helpers that build `MatchState`; client protocol type. (P1)
 2. Rules: SAN for quiet moves, captures, en passant, promotion, castling, duel marks. (R1–R5, R11)
 3. Rules: disambiguation. (R6)
 4. Rules: check / mate suffixes and the variant cases. (R7–R10)
 5. Match: `state_for` sends `game.moves()`. (M1–M3)
 6. Client pure module `moveList.ts`. (L1–L4)
 7. Client match view. (C1–C5)
-8. HUD panel, CSS, i18n, main wiring; docs.
+8a. i18n keys (en, pt-BR) and `index.html` markup/CSS for `#moves` (catalogue parity and `index.html` keys tests).
+8b. `Hud.setMoveList` and the `main.ts` wiring; `startCollapsed` storage.
+8c. Docs: `docs/game-design.md` line, CLAUDE.md = AGENTS.md sentence.
