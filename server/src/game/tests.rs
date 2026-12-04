@@ -1819,6 +1819,15 @@ async fn a_duelist_who_does_not_return_in_time_loses_the_duel_and_the_match_goes
     let mut rw2 = rejoin(&h, "token-w", "w2").await;
     let back = rejoined(&mut rw2, Color::White, "bob", "token-w").await;
     assert_eq!(back.phase, PhaseView::Chess);
+    // M2 (plan move-list): a rejoin gets the whole list, the lost capture marked.
+    assert_eq!(
+        back.moves,
+        [
+            listed("e4", None),
+            listed("d5", None),
+            listed("exd5", Some(DuelMark::Lost))
+        ]
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -2428,7 +2437,11 @@ async fn match_state_reports_the_last_move_through_a_duel() {
     let after_e4 = next_state(&mut rw).await;
     assert_eq!(after_e4.last_move, Some(mv("e2e4")));
     assert_eq!(after_e4.check, None);
-    assert_eq!(next_state(&mut rb).await.last_move, Some(mv("e2e4")));
+    // M1 (plan move-list): both seats get the list.
+    assert_eq!(after_e4.moves, [listed("e4", None)]);
+    let black_view = next_state(&mut rb).await;
+    assert_eq!(black_view.last_move, Some(mv("e2e4")));
+    assert_eq!(black_view.moves, [listed("e4", None)]);
     propose(&h, "b", "d7d5").await;
     next_state(&mut rw).await;
     next_state(&mut rb).await;
@@ -2436,9 +2449,26 @@ async fn match_state_reports_the_last_move_through_a_duel() {
     let duel = next_state(&mut rw).await;
     assert!(matches!(duel.phase, PhaseView::Duel { .. }));
     assert_eq!(duel.last_move, Some(mv("d7d5")));
+    // The capture is listed once its duel is decided.
+    assert_eq!(duel.moves, [listed("e4", None), listed("d5", None)]);
     win_duel(&h, "w", 1).await;
     let after = until_chess_state(&mut rw).await;
     assert_eq!(after.last_move, Some(mv("e4d5")));
+    assert_eq!(
+        after.moves,
+        [
+            listed("e4", None),
+            listed("d5", None),
+            listed("exd5", Some(DuelMark::Won))
+        ]
+    );
+}
+
+fn listed(san: &str, duel: Option<DuelMark>) -> ListedMove {
+    ListedMove {
+        san: san.into(),
+        duel,
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -3275,6 +3305,8 @@ async fn an_accepted_rematch_starts_a_fresh_match_with_sides_swapped() {
         assert_eq!(state.board, Board::standard());
         assert_eq!(state.side_to_move, Color::White);
         assert_eq!(state.clocks, FULL_CLOCKS);
+        // M3 (plan move-list): a fresh list.
+        assert!(state.moves.is_empty());
     }
     assert_eq!(bob.state.legal_moves.len(), 20);
     expect_stopped(&h).await;
