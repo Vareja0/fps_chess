@@ -181,6 +181,7 @@ impl ChessGame {
             _ => return Err(MoveError::UnexpectedDuelResult),
         }
         self.last_move = Some(*mv);
+        let san = san + self.check_suffix();
         self.moves.push(ListedMove {
             san,
             duel: duel.map(|d| match d {
@@ -189,6 +190,16 @@ impl ChessGame {
             }),
         });
         Ok(())
+    }
+
+    /// `#`, `+` or nothing, from the position a move left (plan move-list D3).
+    fn check_suffix(&self) -> &'static str {
+        match (&self.position, self.result.map(|r| r.reason)) {
+            (_, Some(ResultReason::Checkmate | ResultReason::KingCapture)) => "#",
+            (Position::Normal(board), _) if !board.checkers().is_empty() => "+",
+            (Position::Exposed { .. }, _) => "+",
+            _ => "",
+        }
     }
 
     /// The **Move list** so far.
@@ -201,9 +212,16 @@ impl ChessGame {
     fn san(&self, mv: &ChessMove, engine_move: Option<cc::Move>) -> String {
         match (&self.position, engine_move) {
             (Position::Normal(board), Some(m)) => san(board, m),
-            (Position::Exposed { pieces, attackers, .. }, _) => {
+            (
+                Position::Exposed {
+                    pieces, attackers, ..
+                },
+                _,
+            ) => {
                 let from = square_to(mv.from);
-                let (piece, _) = pieces.square(from).expect("a king capture starts on a piece");
+                let (piece, _) = pieces
+                    .square(from)
+                    .expect("a king capture starts on a piece");
                 let rivals = attackers
                     .iter()
                     .copied()
@@ -524,9 +542,16 @@ fn attackers_of(b: &cc::BoardBuilder, target: cc::Square, by: cc::Color) -> Vec<
 /// A legal engine move in short algebraic notation, without the check
 /// suffix (plan move-list D2).
 fn san(board: &cc::Board, m: cc::Move) -> String {
-    let piece = board.piece_on(m.from).expect("a legal move starts on a piece");
+    let piece = board
+        .piece_on(m.from)
+        .expect("a legal move starts on a piece");
     if piece == cc::Piece::King && board.color_on(m.to) == Some(board.side_to_move()) {
-        return if m.to.file() > m.from.file() { "O-O" } else { "O-O-O" }.into();
+        return if m.to.file() > m.from.file() {
+            "O-O"
+        } else {
+            "O-O-O"
+        }
+        .into();
     }
     let mut rivals = Vec::new();
     board.generate_moves(|moves| {

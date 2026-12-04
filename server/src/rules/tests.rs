@@ -533,7 +533,8 @@ fn play_line(game: &mut ChessGame, line: &[&str]) {
                 None => (*m, None),
             },
         };
-        game.play(&mv(uci), duel).unwrap_or_else(|e| panic!("{uci}: {e:?}"));
+        game.play(&mv(uci), duel)
+            .unwrap_or_else(|e| panic!("{uci}: {e:?}"));
     }
 }
 
@@ -628,4 +629,58 @@ fn a_piece_is_told_apart_from_its_twins_by_file_then_rank_then_both() {
         play_line(&mut game, &[uci]);
         assert_eq!(sans(&game), [want], "{fen} {uci}");
     }
+}
+
+// R7
+#[test]
+fn check_and_checkmate_are_marked() {
+    let mut check = ChessGame::new();
+    play_line(&mut check, &["e2e4", "d7d6", "f1b5"]);
+    assert_eq!(sans(&check)[2], "Bb5+");
+    let mut mate = ChessGame::new();
+    play_line(&mut mate, &["f2f3", "e7e5", "g2g4", "d8h4"]);
+    assert_eq!(sans(&mate)[3], "Qh4#");
+}
+
+// R8
+#[test]
+fn a_failed_capture_exposing_the_king_and_the_king_capture() {
+    let mut game = ChessGame::from_fen("k3r3/8/8/8/8/8/4R3/4K3 w - - 0 1");
+    play_line(&mut game, &["e2e8-", "e8e1"]);
+    assert_eq!(
+        game.moves(),
+        &[listed("Rxe8+", Some(DuelMark::Lost)), listed("Rxe1#", None)]
+    );
+}
+
+// R9
+#[test]
+fn a_king_losing_its_own_duel_has_no_suffix() {
+    let mut game = ChessGame::from_fen("4k3/8/8/8/8/8/3p4/4K3 w - - 0 1");
+    play_line(&mut game, &["e1d2-"]);
+    assert_eq!(game.moves(), &[listed("Kxd2", Some(DuelMark::Lost))]);
+    assert_eq!(
+        game.result().map(|r| r.reason),
+        Some(ResultReason::KingLostDuel)
+    );
+}
+
+// R10
+#[test]
+fn a_failed_capture_that_uncovers_check_is_marked() {
+    let mut game = ChessGame::from_fen("4k3/8/3p4/8/4N3/8/8/4R1K1 w - - 0 1");
+    play_line(&mut game, &["e4d6-"]);
+    assert_eq!(game.moves(), &[listed("Nxd6+", Some(DuelMark::Lost))]);
+}
+
+#[test]
+fn stalemate_has_no_suffix() {
+    // Qg6 leaves the h8 king with no move and not in check.
+    let mut game = ChessGame::from_fen("7k/8/5K2/8/8/8/8/6Q1 w - - 0 1");
+    play_line(&mut game, &["g1g6"]);
+    assert_eq!(
+        game.result().map(|r| r.reason),
+        Some(ResultReason::Stalemate)
+    );
+    assert_eq!(sans(&game), ["Qg6"]);
 }
