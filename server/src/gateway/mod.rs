@@ -1856,8 +1856,8 @@ mod tests {
 
     // ---- server restart (plan server-restart) -----------------------------
 
-    /// `serve`, also returning its **Server restart** handle.
-    async fn serve_restartable() -> (String, crate::shutdown::Shutdown) {
+    /// `serve`, also returning its **Server restart** handle and state.
+    async fn serve_restartable() -> (String, crate::shutdown::Shutdown, Arc<AppState>) {
         let shutdown = crate::shutdown::Shutdown::default();
         let state = Arc::new(AppState {
             socket_limits: Default::default(),
@@ -1874,8 +1874,9 @@ mod tests {
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move { super::serve(listener, router(state, None)).await.unwrap() });
-        (format!("ws://{addr}/ws"), shutdown)
+        let app = router(state.clone(), None);
+        tokio::spawn(async move { super::serve(listener, app).await.unwrap() });
+        (format!("ws://{addr}/ws"), shutdown, state)
     }
 
     const GRACE: Duration = Duration::from_secs(300);
@@ -1883,7 +1884,7 @@ mod tests {
     // W1
     #[tokio::test]
     async fn an_open_socket_is_told_of_the_restart() {
-        let (url, shutdown) = serve_restartable().await;
+        let (url, shutdown, _) = serve_restartable().await;
         let mut ws = connect(&url).await;
         // The session is up once it answers.
         send(&mut ws, json!({"type": "ping", "t": 1})).await;
@@ -1897,7 +1898,7 @@ mod tests {
     // W2
     #[tokio::test]
     async fn nobody_is_paired_during_a_restart() {
-        let (url, shutdown) = serve_restartable().await;
+        let (url, shutdown, _) = serve_restartable().await;
         shutdown.begin(GRACE);
         let mut a = connect(&url).await;
         let mut b = connect(&url).await;
@@ -1910,10 +1911,95 @@ mod tests {
         assert!(more.is_err(), "nothing else: {more:?}");
     }
 
+    // W3
+    #[tokio::test]
+    async fn a_queued_player_leaves_the_queue_at_the_restart() {
+        let (url, shutdown, state) = serve_restartable().await;
+        let mut ws = connect(&url).await;
+        send(&mut ws, json!({"type": "join", "name": "alice"})).await;
+        next_of(&mut ws, "welcome").await;
+        assert_eq!(
+            state
+                .matchmaker
+                .queue_lengths()
+                .iter()
+                .map(|(_, n)| n)
+                .sum::<usize>(),
+            1
+        );
+        shutdown.begin(GRACE);
+        next_of(&mut ws, "server_restarting").await;
+        // Out of the queue: back to idle.
+        send(&mut ws, json!({"type": "leave_queue"})).await;
+        assert_eq!(next_of(&mut ws, "error").await["message"], "not queued");
+        assert_eq!(
+            state
+                .matchmaker
+                .queue_lengths()
+                .iter()
+                .map(|(_, n)| n)
+                .sum::<usize>(),
+            0
+        );
+    }
+
+    // W4
+    #[tokio::test]
+    async fn an_open_invite_closes_at_the_restart() {
+        let (url, shutdown, state) = serve_restartable().await;
+        let mut ws = connect(&url).await;
+        send(
+            &mut ws,
+            json!({"type": "create_invite", "name": "alice", "time_control": "3+2"}),
+        )
+        .await;
+        next_of(&mut ws, "welcome").await;
+        let code = next_of(&mut ws, "invite_created").await["code"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(state.matchmaker.invite_preview(&code).is_some());
+        shutdown.begin(GRACE);
+        next_of(&mut ws, "server_restarting").await;
+        assert!(state.matchmaker.invite_preview(&code).is_none());
+    }
+
+    // P1
+    #[tokio::test]
+    async fn practice_ends_at_the_restart() {
+        let (url, shutdown, _) = serve_restartable().await;
+        let mut ws = connect(&url).await;
+        send(
+            &mut ws,
+            json!({"type": "start_practice", "name": "alice", "piece": "rook", "arena": null}),
+        )
+        .await;
+        next_of(&mut ws, "welcome").await;
+        next_of(&mut ws, "practice_started").await;
+        shutdown.begin(GRACE);
+        // Practice stats may come between; the notice, then the end.
+        let mut seen = Vec::new();
+        timeout(Duration::from_secs(2), async {
+            while seen.last().map(String::as_str) != Some("practice_ended") {
+                let Some(Ok(Message::Text(text))) = ws.next().await else {
+                    continue;
+                };
+                let v: Value = serde_json::from_str(text.as_str()).unwrap();
+                let ty = v["type"].as_str().unwrap().to_string();
+                if ty != "practice_stats" && ty != "match_state" {
+                    seen.push(ty);
+                }
+            }
+        })
+        .await
+        .expect("practice ended within 2 s");
+        assert_eq!(seen, ["server_restarting", "practice_ended"]);
+    }
+
     // W5
     #[tokio::test]
     async fn a_socket_opened_during_a_restart_is_told_first() {
-        let (url, shutdown) = serve_restartable().await;
+        let (url, shutdown, _) = serve_restartable().await;
         shutdown.begin(GRACE);
         let mut ws = connect(&url).await;
         next_of(&mut ws, "server_restarting").await;
