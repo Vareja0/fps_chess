@@ -81,6 +81,8 @@ jobs:
   e2e:
     name: End-to-end smoke (Playwright)
     runs-on: ubuntu-latest
+    # A hung server must not hold the deploy gate for hours.
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16

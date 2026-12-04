@@ -31,6 +31,8 @@ export default defineConfig({
   webServer: {
     command: "../target/debug/server",
     url: `http://127.0.0.1:${PORT}/`,
+    // Locally a server already on the port is reused: it must have DUEL_TIME_LIMIT_SECS=3, or the duel waits 60 s
+    // and the test times out. Stop it first, or start it with these variables.
     reuseExistingServer: !CI,
     timeout: 60_000,
     env: {

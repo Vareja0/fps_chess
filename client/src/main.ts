@@ -53,7 +53,7 @@ import { ACTIONS, keyLabel, traitChipLabel } from "./game/keyBindings";
 import { fetchProfile } from "./net/profile";
 import { detectLanguage, language, setLanguage, tr } from "./i18n/i18n";
 import { applyStatic } from "./i18n/static";
-import { e2eEnabled } from "./game/e2e";
+import { e2eEnabled, type FpsE2EHook } from "./game/e2e";
 
 // Uncaught errors reach the server as client error reports (plan observability D5).
 installErrorReporting(window);
@@ -62,12 +62,13 @@ const container = document.getElementById("app")!;
 // The end-to-end test's read-only hook (plan e2e-smoke D1), installed before the renderer so a page without WebGL
 // still reports it; `scene` and `match` are read only when called, after they exist.
 if (e2eEnabled(location.search)) {
-  (window as unknown as { fpsE2E: unknown }).fpsE2E = {
-    webgl: (): boolean => document.createElement("canvas").getContext("webgl2") !== null,
-    squarePoint: (square: Square) => scene.screenPoint(square),
-    side: (): Color | null => match.mySide ?? null,
-    inDuel: (): boolean => match.myId !== undefined,
+  const hook: FpsE2EHook = {
+    webgl: () => document.createElement("canvas").getContext("webgl2") !== null,
+    squarePoint: (square) => scene.screenPoint(square),
+    side: () => match.mySide ?? null,
+    inDuel: () => match.myId !== undefined,
   };
+  (window as unknown as { fpsE2E: FpsE2EHook }).fpsE2E = hook;
 }
 const scene = new GameScene(container);
 const controls = new Controls(scene.renderer.domElement);

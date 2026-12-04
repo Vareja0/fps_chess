@@ -4,22 +4,17 @@
 // limited to 5 per IP per hour (#58): after a few local runs, `docker compose exec redis redis-cli FLUSHDB`.
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
+import type { FpsE2EHook } from "../src/game/e2e";
+
 interface Square {
   file: number;
   rank: number;
 }
 type Side = "white" | "black";
 
-interface Hook {
-  webgl(): boolean;
-  squarePoint(square: Square): { x: number; y: number } | null;
-  side(): Side | null;
-  /** In a duel's first person. */
-  inDuel(): boolean;
-}
 declare global {
   interface Window {
-    fpsE2E?: Hook;
+    fpsE2E?: FpsE2EHook;
   }
 }
 
@@ -62,9 +57,11 @@ async function awaitTurn(page: Page, side: Side): Promise<void> {
 /** Click a square on the canvas at the point the hook says picks it, read right before the click. */
 async function clickSquare(page: Page, name: string): Promise<void> {
   const square = sq(name);
-  await expect.poll(() => page.evaluate((s) => window.fpsE2E!.squarePoint(s), square), `${name} is on screen`).not.toBeNull();
-  const point = (await page.evaluate((s) => window.fpsE2E!.squarePoint(s), square))!;
-  await page.mouse.click(point.x, point.y);
+  let point: { x: number; y: number } | null = null;
+  await expect
+    .poll(async () => (point = await page.evaluate((s) => window.fpsE2E!.squarePoint(s), square)), `${name} is on screen`)
+    .not.toBeNull();
+  await page.mouse.click(point!.x, point!.y);
 }
 
 async function play(page: Page, side: Side, from: string, to: string): Promise<void> {
