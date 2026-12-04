@@ -517,3 +517,115 @@ fn last_move_is_the_last_move_applied() {
     castle.play(&mv("e1g1"), None).unwrap();
     assert_eq!(castle.last_move(), Some(mv("e1g1")));
 }
+
+// ---- Move list (plan move-list) ----
+
+use shared::chess::{DuelMark, ListedMove};
+
+/// Play `uci` moves; a trailing `+` means the attacker wins its duel, `-`
+/// that it loses.
+fn play_line(game: &mut ChessGame, line: &[&str]) {
+    for m in line {
+        let (uci, duel) = match m.strip_suffix('+') {
+            Some(u) => (u, Some(DuelWinner::Attacker)),
+            None => match m.strip_suffix('-') {
+                Some(u) => (u, Some(DuelWinner::Defender)),
+                None => (*m, None),
+            },
+        };
+        game.play(&mv(uci), duel).unwrap_or_else(|e| panic!("{uci}: {e:?}"));
+    }
+}
+
+fn listed(san: &str, duel: Option<DuelMark>) -> ListedMove {
+    ListedMove {
+        san: san.into(),
+        duel,
+    }
+}
+
+fn sans(game: &ChessGame) -> Vec<&str> {
+    game.moves().iter().map(|m| m.san.as_str()).collect()
+}
+
+// R1
+#[test]
+fn quiet_moves_are_listed_in_short_notation() {
+    let mut game = ChessGame::new();
+    play_line(&mut game, &["e2e4", "e7e5", "g1f3"]);
+    assert_eq!(
+        game.moves(),
+        &[listed("e4", None), listed("e5", None), listed("Nf3", None)]
+    );
+}
+
+// R2
+#[test]
+fn a_capture_is_listed_with_its_duel_mark() {
+    let mut won = ChessGame::new();
+    play_line(&mut won, &["e2e4", "d7d5", "e4d5+"]);
+    assert_eq!(won.moves()[2], listed("exd5", Some(DuelMark::Won)));
+    let mut lost = ChessGame::new();
+    play_line(&mut lost, &["e2e4", "d7d5", "e4d5-"]);
+    assert_eq!(lost.moves()[2], listed("exd5", Some(DuelMark::Lost)));
+}
+
+// R3
+#[test]
+fn en_passant_is_a_pawn_capture() {
+    let mut game = ChessGame::new();
+    play_line(&mut game, &["e2e4", "a7a6", "e4e5", "d7d5", "e5d6+"]);
+    assert_eq!(game.moves()[4], listed("exd6", Some(DuelMark::Won)));
+}
+
+// R4
+#[test]
+fn promotions_name_the_new_piece_even_when_the_capture_fails() {
+    let fen = "3r4/4P3/k7/8/8/8/8/4K3 w - - 0 1";
+    let mut quiet = ChessGame::from_fen(fen);
+    play_line(&mut quiet, &["e7e8q"]);
+    assert_eq!(sans(&quiet), ["e8=Q"]);
+    let mut won = ChessGame::from_fen(fen);
+    play_line(&mut won, &["e7d8q+"]);
+    assert_eq!(won.moves(), &[listed("exd8=Q", Some(DuelMark::Won))]);
+    let mut lost = ChessGame::from_fen(fen);
+    play_line(&mut lost, &["e7d8q-"]);
+    assert_eq!(lost.moves(), &[listed("exd8=Q", Some(DuelMark::Lost))]);
+}
+
+// R5
+#[test]
+fn castling_is_listed_as_o_o_and_o_o_o() {
+    let mut game = ChessGame::from_fen("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1");
+    play_line(&mut game, &["e1g1", "e8c8"]);
+    assert_eq!(sans(&game), ["O-O", "O-O-O"]);
+}
+
+// R11
+#[test]
+fn a_move_that_is_not_played_is_not_listed() {
+    let mut game = ChessGame::new();
+    assert_eq!(game.play(&mv("e2e5"), None), Err(MoveError::Illegal));
+    play_line(&mut game, &["e2e4", "d7d5"]);
+    assert_eq!(
+        game.play(&mv("e4d5"), None),
+        Err(MoveError::DuelResultMissing)
+    );
+    assert_eq!(sans(&game), ["e4", "d5"]);
+}
+
+// R6
+#[test]
+fn a_piece_is_told_apart_from_its_twins_by_file_then_rank_then_both() {
+    for (fen, uci, want) in [
+        ("4k3/8/8/8/8/8/8/1N3N1K w - - 0 1", "b1d2", "Nbd2"),
+        ("k7/8/8/8/8/4R3/8/4R2K w - - 0 1", "e1e2", "R1e2"),
+        ("4k3/8/8/8/8/Q7/8/Q1Q1K3 w - - 0 1", "a1b2", "Qa1b2"),
+        // The e2 knight is pinned: its c3 move is illegal, so no twin.
+        ("k3r3/8/8/8/8/8/4N3/1N2K3 w - - 0 1", "b1c3", "Nc3"),
+    ] {
+        let mut game = ChessGame::from_fen(fen);
+        play_line(&mut game, &[uci]);
+        assert_eq!(sans(&game), [want], "{fen} {uci}");
+    }
+}

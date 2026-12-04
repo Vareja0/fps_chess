@@ -3,7 +3,10 @@
 //! Rules: docs/game-design.md; plan: docs/plans/chess-rules.md.
 
 use cozy_chess as cc;
-use shared::chess::{Board, ChessMove, Color, GameResult, Piece, PieceKind, ResultReason, Square};
+use shared::chess::{
+    Board, ChessMove, Color, DuelMark, GameResult, ListedMove, Piece, PieceKind, ResultReason,
+    Square,
+};
 
 /// What a legal move is, decided before it is played.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +73,8 @@ pub struct ChessGame {
     result: Option<GameResult>,
     /// The last move applied to the board (a failed capture: the attempt).
     last_move: Option<ChessMove>,
+    /// The **Move list** (plan move-list D1): every move played, in order.
+    moves: Vec<ListedMove>,
 }
 
 impl ChessGame {
@@ -102,6 +107,7 @@ impl ChessGame {
             position: Position::Normal(board),
             result: None,
             last_move: None,
+            moves: Vec::new(),
         };
         game.evaluate();
         game
@@ -149,6 +155,8 @@ impl ChessGame {
     /// Play a move; captures need the duel's winner. On error nothing changes.
     pub fn play(&mut self, mv: &ChessMove, duel: Option<DuelWinner>) -> Result<(), MoveError> {
         let (kind, engine_move) = self.resolve(mv)?;
+        // From the position before the move (plan move-list D2a).
+        let san = self.san(mv, engine_move);
         match (kind, duel, engine_move) {
             (MoveKind::KingCapture, None, _) => self.capture_king(mv),
             (MoveKind::Quiet, None, Some(m))
@@ -173,7 +181,37 @@ impl ChessGame {
             _ => return Err(MoveError::UnexpectedDuelResult),
         }
         self.last_move = Some(*mv);
+        self.moves.push(ListedMove {
+            san,
+            duel: duel.map(|d| match d {
+                DuelWinner::Attacker => DuelMark::Won,
+                DuelWinner::Defender => DuelMark::Lost,
+            }),
+        });
         Ok(())
+    }
+
+    /// The **Move list** so far.
+    pub fn moves(&self) -> &[ListedMove] {
+        &self.moves
+    }
+
+    /// `mv` in short algebraic notation, before it is played, without the
+    /// check suffix (plan move-list D2, D5).
+    fn san(&self, mv: &ChessMove, engine_move: Option<cc::Move>) -> String {
+        match (&self.position, engine_move) {
+            (Position::Normal(board), Some(m)) => san(board, m),
+            (Position::Exposed { pieces, attackers, .. }, _) => {
+                let from = square_to(mv.from);
+                let (piece, _) = pieces.square(from).expect("a king capture starts on a piece");
+                let rivals = attackers
+                    .iter()
+                    .copied()
+                    .filter(|sq| *sq != from && pieces.square(*sq).map(|(p, _)| p) == Some(piece));
+                capture_san(piece, from, square_to(mv.to), None, rivals)
+            }
+            _ => unreachable!("a resolved move is a normal move or a king capture"),
+        }
     }
 
     /// Classify a move and find its engine form (none for a king capture).
@@ -481,6 +519,105 @@ fn attackers_of(b: &cc::BoardBuilder, target: cc::Square, by: cc::Color) -> Vec<
                 }
         })
         .collect()
+}
+
+/// A legal engine move in short algebraic notation, without the check
+/// suffix (plan move-list D2).
+fn san(board: &cc::Board, m: cc::Move) -> String {
+    let piece = board.piece_on(m.from).expect("a legal move starts on a piece");
+    if piece == cc::Piece::King && board.color_on(m.to) == Some(board.side_to_move()) {
+        return if m.to.file() > m.from.file() { "O-O" } else { "O-O-O" }.into();
+    }
+    let mut rivals = Vec::new();
+    board.generate_moves(|moves| {
+        rivals.extend(
+            moves
+                .into_iter()
+                .filter(|o| o.to == m.to && o.from != m.from && moves.piece == piece)
+                .map(|o| o.from),
+        );
+        false
+    });
+    let to = square_from(m.to);
+    let promotion = m.promotion.map(kind_from);
+    if matches!(classify(board, m), MoveKind::Capture { .. }) {
+        return capture_san(piece, m.from, m.to, promotion, rivals.into_iter());
+    }
+    let mut out = String::new();
+    if piece != cc::Piece::Pawn {
+        out.push(letter(piece));
+        out.push_str(&disambiguation(m.from, rivals.into_iter()));
+    }
+    push_square(&mut out, to);
+    push_promotion(&mut out, promotion);
+    out
+}
+
+/// A capture by `piece` from `from` on `to`; `rivals` are the other
+/// squares a piece of the same kind could take from.
+fn capture_san(
+    piece: cc::Piece,
+    from: cc::Square,
+    to: cc::Square,
+    promotion: Option<PieceKind>,
+    rivals: impl Iterator<Item = cc::Square>,
+) -> String {
+    let mut out = String::new();
+    if piece == cc::Piece::Pawn {
+        out.push(file_char(from.file()));
+    } else {
+        out.push(letter(piece));
+        out.push_str(&disambiguation(from, rivals));
+    }
+    out.push('x');
+    push_square(&mut out, square_from(to));
+    push_promotion(&mut out, promotion);
+    out
+}
+
+/// Nothing, the from-file, the from-rank, or both: the least that tells
+/// `from` apart from `rivals`.
+fn disambiguation(from: cc::Square, rivals: impl Iterator<Item = cc::Square>) -> String {
+    let rivals: Vec<_> = rivals.collect();
+    if rivals.is_empty() {
+        return String::new();
+    }
+    let file = file_char(from.file());
+    let rank = char::from(b'1' + from.rank() as u8);
+    if rivals.iter().all(|r| r.file() != from.file()) {
+        file.to_string()
+    } else if rivals.iter().all(|r| r.rank() != from.rank()) {
+        rank.to_string()
+    } else {
+        format!("{file}{rank}")
+    }
+}
+
+fn letter(piece: cc::Piece) -> char {
+    match piece {
+        cc::Piece::King => 'K',
+        cc::Piece::Queen => 'Q',
+        cc::Piece::Rook => 'R',
+        cc::Piece::Bishop => 'B',
+        cc::Piece::Knight => 'N',
+        cc::Piece::Pawn => unreachable!("pawns have no letter"),
+    }
+}
+
+fn file_char(f: cc::File) -> char {
+    char::from(b'a' + f as u8)
+}
+
+fn push_square(out: &mut String, sq: Square) {
+    out.push(char::from(b'a' + sq.file));
+    out.push(char::from(b'1' + sq.rank));
+}
+
+fn push_promotion(out: &mut String, promotion: Option<PieceKind>) {
+    if let Some(kind) = promotion {
+        out.push('=');
+        out.push(letter(kind_to(kind)));
+    }
 }
 
 /// A legal engine move as players write it.
